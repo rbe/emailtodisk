@@ -50,7 +50,10 @@ def one_day(count: int, name: str = UMLAUT) -> list[tuple[str, str]]:
 def test_umlaut_names_into_one_day_folder_are_listed_a_fixed_number_of_times(
     tmp_path, monkeypatch
 ):
-    """On a file system that keeps names as given, the first umlaut name decides."""
+    """On a file system that keeps names as given, the first umlaut name decides.
+
+    id: ADR-0012
+    """
     _, _, few = counted_run(tmp_path / "few", monkeypatch, *one_day(5))
     moved, collisions, many = counted_run(tmp_path / "many", monkeypatch, *one_day(80))
 
@@ -63,6 +66,7 @@ def test_umlaut_names_into_one_day_folder_are_listed_a_fixed_number_of_times(
 def test_a_normalising_file_system_still_has_every_umlaut_name_read_as_stored(
     tmp_path, monkeypatch
 ):
+    """id: ADR-0012"""
     archive = tmp_path / "archive"
     for old, _new in one_day(4):
         (archive / old).mkdir(parents=True)  # the sources as given, before the folding
@@ -80,8 +84,13 @@ def test_a_normalising_file_system_still_has_every_umlaut_name_read_as_stored(
     ]
 
 
-def test_a_name_given_in_nfd_does_not_decide_for_one_given_in_nfc(tmp_path, monkeypatch):
-    """A file system that stores NFD keeps an NFD name as given, and still decomposes NFC."""
+def test_a_name_given_in_nfd_does_not_decide_for_one_given_in_nfc(
+    tmp_path, monkeypatch
+):
+    """A file system that stores NFD keeps an NFD name as given, and still decomposes NFC.
+
+    id: ADR-0012
+    """
     decomposed = unicodedata.normalize("NFD", "Jürgen")
     pairs = [
         ("2020-01/a", "2020-01-05/a"),
@@ -109,7 +118,10 @@ def test_a_name_given_in_nfd_does_not_decide_for_one_given_in_nfc(tmp_path, monk
 def test_a_name_kept_as_given_does_not_stop_a_later_one_folding_onto_it(
     tmp_path, monkeypatch
 ):
-    """Deciding the file system keeps names never skips a name that folds onto one listed."""
+    """Deciding the file system keeps names never skips a name that folds onto one listed.
+
+    id: ADR-0012
+    """
     fold(monkeypatch)
     archive = tmp_path / "archive"
     upper = unicodedata.normalize("NFC", "Müller")
@@ -132,7 +144,10 @@ def test_a_name_kept_as_given_does_not_stop_a_later_one_folding_onto_it(
 def test_a_failed_move_under_a_parent_the_plan_spells_otherwise_is_listed_afresh(
     tmp_path, monkeypatch
 ):
-    """``Web/Anna/u2`` fails after ``mkdir`` made ``web/Anna``; ``web/anna/u3`` lands in it."""
+    """``Web/Anna/u2`` fails after ``mkdir`` made ``web/Anna``; ``web/anna/u3`` lands in it.
+
+    id: ADR-0012
+    """
     fold(monkeypatch, fail_rename_into="u2")
     archive = tmp_path / "archive"
 
@@ -154,32 +169,48 @@ def test_a_failed_move_under_a_parent_the_plan_spells_otherwise_is_listed_afresh
 def _decomposed_by_hfs(char: str) -> str:
     """HFS+ keeps U+2000-2FFF, U+F900-FAFF, U+2F800-2FAFF and what Unicode 3.2 did not decompose."""
     code = ord(char)
-    if 0x2000 <= code <= 0x2FFF or 0xF900 <= code <= 0xFAFF or 0x2F800 <= code <= 0x2FAFF:
+    if (
+        0x2000 <= code <= 0x2FFF
+        or 0xF900 <= code <= 0xFAFF
+        or 0x2F800 <= code <= 0x2FAFF
+    ):
         return char
     return unicodedata.ucd_3_2_0.normalize("NFD", char)
 
 
 @pytest.mark.parametrize("kept", ["\u2260", "\u1b06"], ids=["not-equal", "balinese"])
-def test_a_name_hfs_keeps_as_given_does_not_decide_for_its_form(tmp_path, monkeypatch, kept):
+def test_a_name_hfs_keeps_as_given_does_not_decide_for_its_form(
+    tmp_path, monkeypatch, kept
+):
     """HFS+ stores ``≠`` (U+2260) or Balinese ``ᬆ`` as given and still decomposes ``ü``.
 
     ``Kosten ≠ Angebot`` is NFC and lands on disk exactly; were that taken to
     mean NFC names are kept, ``Müller`` would be recorded composed while disk
     holds it decomposed. ``ᬆ`` decomposes since Unicode 4.1, after HFS+ froze
     its tables.
+
+    id: ADR-0012
     """
     real_mkdir, real_rename = Path.mkdir, Path.rename
 
     def hfs(path: Path) -> Path:
         resolved = Path(path.anchor)
         for part in path.parts[1:]:
-            listed = {name.casefold(): name for name in os.listdir(resolved)} if resolved.is_dir() else {}
+            listed = (
+                {name.casefold(): name for name in os.listdir(resolved)}
+                if resolved.is_dir()
+                else {}
+            )
             stored = "".join(_decomposed_by_hfs(char) for char in part)
             resolved = resolved / listed.get(stored.casefold(), stored)
         return resolved
 
-    monkeypatch.setattr(Path, "mkdir", lambda self, *a, **k: real_mkdir(hfs(self), *a, **k))
-    monkeypatch.setattr(Path, "rename", lambda self, target: real_rename(hfs(self), hfs(Path(target))))
+    monkeypatch.setattr(
+        Path, "mkdir", lambda self, *a, **k: real_mkdir(hfs(self), *a, **k)
+    )
+    monkeypatch.setattr(
+        Path, "rename", lambda self, target: real_rename(hfs(self), hfs(Path(target)))
+    )
     archive = tmp_path / "archive"
     mueller = unicodedata.normalize("NFC", "Müller")
 

@@ -176,7 +176,9 @@ def build_eml(
             part = MIMEBase(maintype or "application", subtype or "octet-stream")
             part.set_payload(att.content)
             encode_base64(part)
-            part.add_header("Content-Disposition", att.disposition, filename=att.filename)
+            part.add_header(
+                "Content-Disposition", att.disposition, filename=att.filename
+            )
             msg.attach(part)
     else:
         msg = body
@@ -249,7 +251,11 @@ def _b_multipart_alternative(seed: int) -> _BuilderResult:
         ),
     )
     return [
-        (_dt(2024, 1, 16, 14, 5), raw, "multipart/alternative with text/plain and text/html")
+        (
+            _dt(2024, 1, 16, 14, 5),
+            raw,
+            "multipart/alternative with text/plain and text/html",
+        )
     ]
 
 
@@ -281,11 +287,16 @@ def _b_multipart_mixed_attachments(seed: int) -> _BuilderResult:
         ),
         Attachment(
             "Vertrag.docx",
-            make_docx(["Vertragsentwurf", "Bitte pruefen und gegenzeichnen."], heading="Vertrag"),
+            make_docx(
+                ["Vertragsentwurf", "Bitte pruefen und gegenzeichnen."],
+                heading="Vertrag",
+            ),
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         ),
         Attachment("Notizen.txt", make_txt("Kurze Notizen zum Projekt."), "text/plain"),
-        Attachment("Seite.html", make_html("<p>Statusseite</p>", "Status"), "text/html"),
+        Attachment(
+            "Seite.html", make_html("<p>Statusseite</p>", "Status"), "text/html"
+        ),
     ]
     raw = build_eml(
         subject="Projektunterlagen",
@@ -305,7 +316,11 @@ def _b_encoded_subject_qp(seed: int) -> _BuilderResult:
         body_text="Der Termin ist bestaetigt.",
     )
     return [
-        (_dt(2024, 1, 19, 10, 0), raw, "RFC 2047 quoted-printable encoded-word Subject (umlaut)")
+        (
+            _dt(2024, 1, 19, 10, 0),
+            raw,
+            "RFC 2047 quoted-printable encoded-word Subject (umlaut)",
+        )
     ]
 
 
@@ -316,7 +331,9 @@ def _b_encoded_subject_b64(seed: int) -> _BuilderResult:
         date=_dt_tz(2024, 1, 19, 10, 5),
         body_text="Der Termin ist bestaetigt (Base64 Subject).",
     )
-    return [(_dt(2024, 1, 19, 10, 5), raw, "RFC 2047 base64 encoded-word Subject (umlaut)")]
+    return [
+        (_dt(2024, 1, 19, 10, 5), raw, "RFC 2047 base64 encoded-word Subject (umlaut)")
+    ]
 
 
 def _b_charset_iso8859_1(seed: int) -> _BuilderResult:
@@ -389,7 +406,11 @@ def _b_long_subject(seed: int) -> _BuilderResult:
         body_text="Dieser Betreff ist laenger als die 50-Zeichen-Grenze fuer Ordnernamen.",
     )
     return [
-        (_dt(2024, 1, 22, 9, 30), raw, "subject longer than the 50-char folder-name truncation limit")
+        (
+            _dt(2024, 1, 22, 9, 30),
+            raw,
+            "subject longer than the 50-char folder-name truncation limit",
+        )
     ]
 
 
@@ -405,9 +426,15 @@ def _b_sanitize_stress_attachments(seed: int) -> _BuilderResult:
             "application/pdf",
         ),
         Attachment("Final Report Draft V2.txt", make_txt("draft"), "text/plain"),
-        Attachment("../../etc/passwd.txt", make_txt("path traversal attempt"), "text/plain"),
-        Attachment("sub\\dir\\evil.txt", make_txt("backslash path attempt"), "text/plain"),
-        Attachment(f"{long_stem}.pdf", make_text_pdf("long name payload"), "application/pdf"),
+        Attachment(
+            "../../etc/passwd.txt", make_txt("path traversal attempt"), "text/plain"
+        ),
+        Attachment(
+            "sub\\dir\\evil.txt", make_txt("backslash path attempt"), "text/plain"
+        ),
+        Attachment(
+            f"{long_stem}.pdf", make_text_pdf("long name payload"), "application/pdf"
+        ),
     ]
     raw = build_eml(
         subject="Dateinamen-Stresstest",
@@ -417,13 +444,21 @@ def _b_sanitize_stress_attachments(seed: int) -> _BuilderResult:
         attachments=atts,
     )
     return [
-        (_dt(2024, 1, 23, 10, 0), raw, "attachment filenames stressing EmailTools.sanitize_filename")
+        (
+            _dt(2024, 1, 23, 10, 0),
+            raw,
+            "attachment filenames stressing EmailTools.sanitize_filename",
+        )
     ]
 
 
 def _b_docx_pdf_name_collision(seed: int) -> _BuilderResult:
     atts = [
-        Attachment("report.pdf", make_text_pdf("Report content, PDF version."), "application/pdf"),
+        Attachment(
+            "report.pdf",
+            make_text_pdf("Report content, PDF version."),
+            "application/pdf",
+        ),
         Attachment(
             "report.docx",
             make_docx(["Report content, DOCX version."], heading="Report"),
@@ -461,7 +496,11 @@ def _b_colliding_sanitized_attachment_names(seed: int) -> _BuilderResult:
         attachments=atts,
     )
     return [
-        (_dt(2024, 1, 23, 12, 0), raw, "two attachments colliding after sanitize_filename")
+        (
+            _dt(2024, 1, 23, 12, 0),
+            raw,
+            "two attachments colliding after sanitize_filename",
+        )
     ]
 
 
@@ -505,7 +544,9 @@ def _b_text_and_scanned_pdf(seed: int) -> _BuilderResult:
         ),
         Attachment(
             "Scan.pdf",
-            _freeze_pdf_timestamps(make_scanned_pdf("Gescanntes Dokument\nMARKER-SCAN-0001")),
+            _freeze_pdf_timestamps(
+                make_scanned_pdf("Gescanntes Dokument\nMARKER-SCAN-0001")
+            ),
             "application/pdf",
         ),
     ]
@@ -543,7 +584,9 @@ def _b_large_document(seed: int) -> _BuilderResult:
         body_text="Anbei ein sehr umfangreiches Dokument.",
         attachments=atts,
     )
-    return [(_dt(2024, 1, 25, 9, 0), raw, "large document exceeding the chunk threshold")]
+    return [
+        (_dt(2024, 1, 25, 9, 0), raw, "large document exceeding the chunk threshold")
+    ]
 
 
 def _b_mixed_german_english(seed: int) -> _BuilderResult:
@@ -601,7 +644,11 @@ def _b_thread(seed: int) -> _BuilderResult:
     return [
         (_dt(2024, 1, 29, 9, 0), raw_a, "thread message 1/4 (root)"),
         (_dt(2024, 1, 30, 10, 15), raw_b, "thread message 2/4 (Re:)"),
-        (_dt(2024, 2, 2, 8, 30), raw_c, "thread message 3/4 (AW:), different month folder"),
+        (
+            _dt(2024, 2, 2, 8, 30),
+            raw_c,
+            "thread message 3/4 (AW:), different month folder",
+        ),
         (_dt(2024, 2, 5, 16, 45), raw_d, "thread message 4/4 (Re: AW:)"),
     ]
 
@@ -643,7 +690,13 @@ def _b_explicit_request(seed: int) -> _BuilderResult:
             "Viele Gruesse\nSabine Vogt"
         ),
     )
-    return [(_dt(2024, 2, 5, 10, 15), raw, "an explicit request plus a deadline that is not one")]
+    return [
+        (
+            _dt(2024, 2, 5, 10, 15),
+            raw,
+            "an explicit request plus a deadline that is not one",
+        )
+    ]
 
 
 def _b_tempting_other(seed: int) -> _BuilderResult:
@@ -668,7 +721,13 @@ def _b_tempting_other(seed: int) -> _BuilderResult:
             "Gruesse\nMartin"
         ),
     )
-    return [(_dt(2024, 2, 8, 8, 0), raw, "four appointments named things the vocabulary does not use")]
+    return [
+        (
+            _dt(2024, 2, 8, 8, 0),
+            raw,
+            "four appointments named things the vocabulary does not use",
+        )
+    ]
 
 
 def _b_genuine_other(seed: int) -> _BuilderResult:
@@ -707,7 +766,9 @@ def _b_partial_dates(seed: int) -> _BuilderResult:
             "Gruesse\nPlanungsbuero"
         ),
     )
-    return [(_dt(2024, 2, 12, 11, 5), raw, "month, year and day precision in one message")]
+    return [
+        (_dt(2024, 2, 12, 11, 5), raw, "month, year and day precision in one message")
+    ]
 
 
 def _b_named_times(seed: int) -> _BuilderResult:
@@ -798,7 +859,11 @@ def _b_answered_request(
     )
     return [
         (_dt(2024, 3, 11, 9, 0), raw_request, "an explicit request with a deadline"),
-        (_dt(2024, 3, 14, 11, 30), raw_answer, "the reply that discharges it, plus an earlier distractor"),
+        (
+            _dt(2024, 3, 14, 11, 30),
+            raw_answer,
+            "the reply that discharges it, plus an earlier distractor",
+        ),
     ]
 
 
@@ -820,7 +885,13 @@ def _b_amounts_and_currencies(seed: int) -> _BuilderResult:
             "Gruesse\nBuchhaltung"
         ),
     )
-    return [(_dt(2024, 2, 14, 9, 20), raw, "decimal comma, a non-EUR currency, and an unpriced item")]
+    return [
+        (
+            _dt(2024, 2, 14, 9, 20),
+            raw,
+            "decimal comma, a non-EUR currency, and an unpriced item",
+        )
+    ]
 
 
 def _b_forwarded_message(seed: int) -> _BuilderResult:
@@ -852,7 +923,13 @@ def _b_forwarded_message(seed: int) -> _BuilderResult:
         body_text="Hallo Ralf,\n\nzur Kenntnis, siehe unten.\n\nGruesse\nSabine",
         forwarded=inner,
     )
-    return [(_dt(2024, 2, 19, 9, 0), raw, "a date and an amount present only in the forwarded part")]
+    return [
+        (
+            _dt(2024, 2, 19, 9, 0),
+            raw,
+            "a date and an amount present only in the forwarded part",
+        )
+    ]
 
 
 def _b_decisions_and_commitments(seed: int) -> _BuilderResult:
@@ -877,7 +954,9 @@ def _b_decisions_and_commitments(seed: int) -> _BuilderResult:
             "Gruesse\nDr. Meyer"
         ),
     )
-    return [(_dt(2024, 2, 21, 13, 30), raw, "a refusal, an undertaking and a correction")]
+    return [
+        (_dt(2024, 2, 21, 13, 30), raw, "a refusal, an undertaking and a correction")
+    ]
 
 
 # --------------------------------------------------------------------------
@@ -1040,7 +1119,11 @@ def _b_quoted_original_in_archive(seed: int) -> _BuilderResult:
     )
     return [
         (_dt(2024, 3, 12, 9, 15), raw_original, "the original a later reply quotes"),
-        (_dt(2024, 3, 14, 15, 0), raw_reply, "a reply quoting an original that is in the archive"),
+        (
+            _dt(2024, 3, 14, 15, 0),
+            raw_reply,
+            "a reply quoting an original that is in the archive",
+        ),
     ]
 
 
@@ -1050,7 +1133,9 @@ def _b_quoted_original_absent(seed: int) -> _BuilderResult:
         subject="Re: Storage unit rent",
         message_id="<synth-storage-reply@fixtures.email-to-disk.test>",
         in_reply_to="<synth-storage-original-not-in-corpus@fixtures.email-to-disk.test>",
-        references=["<synth-storage-original-not-in-corpus@fixtures.email-to-disk.test>"],
+        references=[
+            "<synth-storage-original-not-in-corpus@fixtures.email-to-disk.test>"
+        ],
         sender="Ralf Bensmann <ralf@bensmann.test>",
         to="Northwind Storage <billing@northwind.example.test>",
         date=_dt_tz(2024, 3, 6, 8, 0),
@@ -1063,7 +1148,13 @@ def _b_quoted_original_absent(seed: int) -> _BuilderResult:
             "> Northwind Storage\n"
         ),
     )
-    return [(_dt(2024, 3, 6, 8, 0), raw, "a reply quoting an original that is not in the archive")]
+    return [
+        (
+            _dt(2024, 3, 6, 8, 0),
+            raw,
+            "a reply quoting an original that is not in the archive",
+        )
+    ]
 
 
 ALL_GROUPS: tuple[str, ...] = (
@@ -1259,7 +1350,14 @@ def build_answered_thread(root: Path, seed: int = 1_700_000_000) -> Path:
         (unit_dir / "email.eml").write_bytes(raw)
         body = extract_body_and_attachments(msg, unit_dir)
         write_export_metadata(
-            unit_dir, uid, None, "INBOX", subject,
-            parsedate_to_datetime(msg["Date"]), False, body, threading=threading,
+            unit_dir,
+            uid,
+            None,
+            "INBOX",
+            subject,
+            parsedate_to_datetime(msg["Date"]),
+            False,
+            body,
+            threading=threading,
         )
     return root

@@ -66,7 +66,9 @@ class Index:
         self.zone = zone
         self.conn = sqlite3.connect(index_path(root))
         create_schema(self.conn)
-        self.conn.execute("INSERT INTO meta (key, value) VALUES ('time_zone', ?)", (zone,))
+        self.conn.execute(
+            "INSERT INTO meta (key, value) VALUES ('time_zone', ?)", (zone,)
+        )
         self.ordinals: dict[int, int] = {}
 
     def unit(
@@ -94,7 +96,9 @@ class Index:
         )
         return int(cursor.lastrowid)
 
-    def person(self, name: str, *, address: str = "", aliases: tuple[str, ...] = ()) -> int:
+    def person(
+        self, name: str, *, address: str = "", aliases: tuple[str, ...] = ()
+    ) -> int:
         cursor = self.conn.execute(
             "INSERT INTO people (key, display_name, address, origin) VALUES (?, ?, ?, 'headers')",
             (address or f"manual:{normalise(name)}", name, address),
@@ -107,7 +111,12 @@ class Index:
                     INSERT OR IGNORE INTO aliases (person_id, value, normalised, kind, evidence)
                     VALUES (?, ?, ?, ?, 'headers')
                     """,
-                    (person_id, value, normalise(value), "address" if "@" in value else "name"),
+                    (
+                        person_id,
+                        value,
+                        normalise(value),
+                        "address" if "@" in value else "name",
+                    ),
                 )
         return person_id
 
@@ -117,7 +126,13 @@ class Index:
             INSERT INTO mentions (unit_id, value, normalised, origin, person_id, resolution)
             VALUES (?, ?, ?, 'participant', ?, ?)
             """,
-            (unit_id, value, normalise(value), person_id, "address" if person_id else "unknown"),
+            (
+                unit_id,
+                value,
+                normalise(value),
+                person_id,
+                "address" if person_id else "unknown",
+            ),
         )
 
     def event(
@@ -138,7 +153,16 @@ class Index:
                                     verified, source_file, quote)
             VALUES (?, ?, ?, ?, ?, ?, ?, 'message_body.txt', ?)
             """,
-            (unit_id, ordinal, date, filed_date(date), kind, description, int(verified), quote),
+            (
+                unit_id,
+                ordinal,
+                date,
+                filed_date(date),
+                kind,
+                description,
+                int(verified),
+                quote,
+            ),
         )
         return int(cursor.lastrowid)
 
@@ -217,7 +241,9 @@ class Index:
 
     def unit_of(self, event_id: int) -> int:
         return int(
-            self.conn.execute("SELECT unit_id FROM events WHERE id = ?", (event_id,)).fetchone()[0]
+            self.conn.execute(
+                "SELECT unit_id FROM events WHERE id = ?", (event_id,)
+            ).fetchone()[0]
         )
 
     def done(self) -> None:
@@ -241,7 +267,9 @@ def ask(root: Path, **kwargs):
 
 
 def records(result) -> list[tuple[str, str]]:
-    return [(unit.path, hit.description) for unit in result.units for hit in unit.events]
+    return [
+        (unit.path, hit.description) for unit in result.units for hit in unit.events
+    ]
 
 
 def letters(root: Path) -> dict[str, int]:
@@ -271,8 +299,20 @@ def letters(root: Path) -> dict[str, int]:
         precision="second",
         evidence="headers",
     )
-    index.role(request, "speaker", name="Anna Beispiel", address="anna@example.test", person=anna)
-    index.role(request, "addressee", name="Ralf Owner", address="ralf@example.test", person=ralf)
+    index.role(
+        request,
+        "speaker",
+        name="Anna Beispiel",
+        address="anna@example.test",
+        person=anna,
+    )
+    index.role(
+        request,
+        "addressee",
+        name="Ralf Owner",
+        address="ralf@example.test",
+        person=ralf,
+    )
 
     reply = index.unit(REPLY, date="2024-01-15T09:30:00+01:00", subject="Re: Vertrag")
     index.mention(reply, "anna@example.test", anna)
@@ -290,8 +330,16 @@ def letters(root: Path) -> dict[str, int]:
         precision="second",
         evidence="headers",
     )
-    index.role(promise, "speaker", name="Ralf Owner", address="ralf@example.test", person=ralf)
-    index.role(promise, "addressee", name="Anna Beispiel", address="anna@example.test", person=anna)
+    index.role(
+        promise, "speaker", name="Ralf Owner", address="ralf@example.test", person=ralf
+    )
+    index.role(
+        promise,
+        "addressee",
+        name="Anna Beispiel",
+        address="anna@example.test",
+        person=anna,
+    )
     copy = index.event(
         reply,
         kind="request",
@@ -342,7 +390,13 @@ def letters(root: Path) -> dict[str, int]:
         evidence="quoted-header",
     )
     index.done()
-    return {"ralf": ralf, "anna": anna, "request": request, "promise": promise, "copy": copy}
+    return {
+        "ralf": ralf,
+        "anna": anna,
+        "request": request,
+        "promise": promise,
+        "copy": copy,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -351,6 +405,7 @@ def letters(root: Path) -> dict[str, int]:
 
 
 def test_said_by_lists_what_that_person_said_not_the_units_they_were_in(tmp_path):
+    """id: ADR-0008"""
     letters(tmp_path)
 
     by_anna = ask(tmp_path, said_by=("Anna Beispiel",))
@@ -364,7 +419,10 @@ def test_said_by_lists_what_that_person_said_not_the_units_they_were_in(tmp_path
 
 
 def test_the_owners_commitment_on_a_message_to_anna_is_not_annas(tmp_path):
-    """RQ1: --person selects the unit; --said-by selects the record."""
+    """RQ1: --person selects the unit; --said-by selects the record.
+
+    id: ADR-0008
+    """
     letters(tmp_path)
 
     said = ask(tmp_path, said_by=("Anna Beispiel",), kinds=("commitment",))
@@ -375,16 +433,30 @@ def test_the_owners_commitment_on_a_message_to_anna_is_not_annas(tmp_path):
 
 
 def test_a_signer_said_the_letter_they_signed(tmp_path):
+    """id: ADR-0008"""
     index = Index(tmp_path)
     hans = index.person("Hans Muster", address="hans@muster.test")
     letter = index.unit("2024-02-01_0000_c_1002", source_kind="document")
-    notice = index.event(letter, description="Kuendigung zum Monatsende", quote="kuendigen wir")
-    index.statement(
-        notice, span_kind="document", said_at="2024-02-01", precision="day", evidence="letter"
+    notice = index.event(
+        letter, description="Kuendigung zum Monatsende", quote="kuendigen wir"
     )
-    index.role(notice, "speaker", name="Muster GmbH", evidence="letter", cue="Muster GmbH")
+    index.statement(
+        notice,
+        span_kind="document",
+        said_at="2024-02-01",
+        precision="day",
+        evidence="letter",
+    )
     index.role(
-        notice, "signer", name="Hans Muster", person=hans, resolution="name", evidence="letter"
+        notice, "speaker", name="Muster GmbH", evidence="letter", cue="Muster GmbH"
+    )
+    index.role(
+        notice,
+        "signer",
+        name="Hans Muster",
+        person=hans,
+        resolution="name",
+        evidence="letter",
     )
     index.done()
 
@@ -398,6 +470,7 @@ def test_a_signer_said_the_letter_they_signed(tmp_path):
 
 
 def test_said_to_and_about_read_their_own_roles(tmp_path):
+    """id: ADR-0008"""
     index = Index(tmp_path)
     anna = index.person("Anna Beispiel", address="anna@example.test")
     bob = index.person("Bob Muster", address="bob@example.test")
@@ -408,15 +481,26 @@ def test_said_to_and_about_read_their_own_roles(tmp_path):
     about_anna = index.event(unit, description="about anna")
     index.role(about_anna, "speaker", name="Bob Muster", person=bob)
     index.role(
-        about_anna, "about", name="Anna Beispiel", person=anna, resolution="name", evidence="quote"
+        about_anna,
+        "about",
+        name="Anna Beispiel",
+        person=anna,
+        resolution="name",
+        evidence="quote",
     )
     by_anna = index.event(unit, description="by anna")
     index.role(by_anna, "speaker", name="Anna Beispiel", person=anna)
     index.done()
 
-    assert [d for _, d in records(ask(tmp_path, said_to=("Anna Beispiel",)))] == ["to anna"]
-    assert [d for _, d in records(ask(tmp_path, about=("anna@example.test",)))] == ["about anna"]
-    assert [d for _, d in records(ask(tmp_path, said_by=("Anna Beispiel",)))] == ["by anna"]
+    assert [d for _, d in records(ask(tmp_path, said_to=("Anna Beispiel",)))] == [
+        "to anna"
+    ]
+    assert [d for _, d in records(ask(tmp_path, about=("anna@example.test",)))] == [
+        "about anna"
+    ]
+    assert [d for _, d in records(ask(tmp_path, said_by=("Anna Beispiel",)))] == [
+        "by anna"
+    ]
     # --person is unchanged by any of this: no mention, no unit.
     assert ask(tmp_path, person=("Anna Beispiel",)).matched_units == 0
 
@@ -426,14 +510,23 @@ def test_said_to_and_about_read_their_own_roles(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_a_resolved_row_matches_by_its_person_and_an_unresolved_one_by_its_string(tmp_path):
+def test_a_resolved_row_matches_by_its_person_and_an_unresolved_one_by_its_string(
+    tmp_path,
+):
+    """id: ADR-0008"""
     index = Index(tmp_path)
     anna = index.person("Anna Beispiel", address="anna@example.test")
     unit = index.unit("2024-03-01_0900_d_1003")
     by_name = index.event(unit, description="resolved by name")
     index.role(by_name, "speaker", name="Anna Beispiel", person=anna, resolution="name")
     by_address = index.event(unit, description="resolved by address")
-    index.role(by_address, "speaker", name="Dr. A. B.", address="anna@example.test", person=anna)
+    index.role(
+        by_address,
+        "speaker",
+        name="Dr. A. B.",
+        address="anna@example.test",
+        person=anna,
+    )
     literal = index.event(unit, description="an unresolved name")
     index.role(literal, "speaker", name="Frau Schmidt", evidence="quoted-header")
     stranger = index.event(unit, description="an unresolved address")
@@ -451,7 +544,10 @@ def test_a_resolved_row_matches_by_its_person_and_an_unresolved_one_by_its_strin
     by_address = ask(tmp_path, said_by=("Carol@Elsewhere.test",))
     resolved_elsewhere = ask(tmp_path, said_by=("Dr. A. B.",))
 
-    assert sorted(d for _, d in records(person)) == ["resolved by address", "resolved by name"]
+    assert sorted(d for _, d in records(person)) == [
+        "resolved by address",
+        "resolved by name",
+    ]
     assert not person.notes
     assert [d for _, d in records(by_string)] == ["an unresolved name"]
     assert by_string.notes == [
@@ -465,6 +561,7 @@ def test_a_resolved_row_matches_by_its_person_and_an_unresolved_one_by_its_strin
 
 
 def test_a_name_several_people_answer_to_includes_them_all_and_says_so(tmp_path):
+    """id: ADR-0008"""
     index = Index(tmp_path)
     one = index.person("Anna", address="one@example.test")
     two = index.person("Anna", address="two@example.test")
@@ -491,6 +588,7 @@ def test_a_name_several_people_answer_to_includes_them_all_and_says_so(tmp_path)
 
 
 def test_a_shared_display_name_is_matched_as_a_string_and_said_to_be_one(tmp_path):
+    """id: ADR-0008"""
     index = Index(tmp_path)
     index.conn.execute(
         "INSERT INTO shared_names (normalised, value, owners, domain) "
@@ -512,8 +610,11 @@ def test_a_shared_display_name_is_matched_as_a_string_and_said_to_be_one(tmp_pat
 
 
 def test_a_topic_in_people_json_is_matched_as_a_string_and_said_to_be_one(tmp_path):
+    """id: ADR-0008"""
     (tmp_path / MANUAL_PEOPLE_FILENAME).write_text(
-        json.dumps({"people": [], "topics": [{"name": "Kindergarten", "kind": "place"}]}),
+        json.dumps(
+            {"people": [], "topics": [{"name": "Kindergarten", "kind": "place"}]}
+        ),
         encoding="utf-8",
     )
     index = Index(tmp_path)
@@ -532,15 +633,23 @@ def test_a_topic_in_people_json_is_matched_as_a_string_and_said_to_be_one(tmp_pa
 
 
 def test_repeating_a_flag_narrows_and_so_does_adding_another(tmp_path):
+    """id: ADR-0008"""
     index = Index(tmp_path)
     anna = index.person("Anna Beispiel", address="anna@example.test")
     bob = index.person("Bob Muster", address="bob@example.test")
     unit = index.unit("2024-03-01_0900_d_1003")
     both = index.event(unit, description="signed by both")
     index.role(
-        both, "speaker", name="Anna Beispiel", person=anna, evidence="named-in-text", disputed=True
+        both,
+        "speaker",
+        name="Anna Beispiel",
+        person=anna,
+        evidence="named-in-text",
+        disputed=True,
     )
-    index.role(both, "speaker", name="Bob Muster", person=bob, evidence="letter", disputed=True)
+    index.role(
+        both, "speaker", name="Bob Muster", person=bob, evidence="letter", disputed=True
+    )
     only_anna = index.event(unit, description="anna to bob")
     index.role(only_anna, "speaker", name="Anna Beispiel", person=anna)
     index.role(only_anna, "addressee", name="Bob Muster", person=bob)
@@ -558,7 +667,10 @@ def test_repeating_a_flag_narrows_and_so_does_adding_another(tmp_path):
 
 
 def test_a_record_filter_nobody_resolved_narrows_to_nothing():
-    """A caller that skipped resolving a value must not get every record back."""
+    """A caller that skipped resolving a value must not get every record back.
+
+    id: ADR-0008
+    """
     from email_to_disk.index.query import _event_clauses
 
     where, _ = _event_clauses(QuerySpec(said_by=("Anna",)))
@@ -583,13 +695,18 @@ def said_on(root: Path) -> None:
         ("nothing states when", None, ""),
     ):
         record = index.event(unit, date=None, description=description)
-        index.statement(record, said_at=said_at, precision=precision, evidence="headers")
+        index.statement(
+            record, said_at=said_at, precision=precision, evidence="headers"
+        )
     index.event(unit, date=None, description="never attributed")
     index.event(unit, kind="payment", date=None, description="a payment nobody dated")
     index.done()
 
 
-def test_said_since_and_until_take_a_partial_date_and_keep_the_period_it_names(tmp_path):
+def test_said_since_and_until_take_a_partial_date_and_keep_the_period_it_names(
+    tmp_path,
+):
+    """id: ADR-0008"""
     said_on(tmp_path)
 
     december = ask(tmp_path, said_since="2024-12", said_until="2024-12")
@@ -609,6 +726,7 @@ def test_said_since_and_until_take_a_partial_date_and_keep_the_period_it_names(t
 
 
 def test_a_record_nothing_dates_cannot_match_and_is_counted_in_scope(tmp_path):
+    """id: ADR-0008"""
     said_on(tmp_path)
 
     everything = ask(tmp_path, said_since="2024")
@@ -628,17 +746,21 @@ def test_a_record_nothing_dates_cannot_match_and_is_counted_in_scope(tmp_path):
 
 
 def test_said_at_is_shown_in_the_index_zone_to_the_precision_stated():
-    assert said_at_shown("2024-01-10T08:00:00", "2024-01-10T08:00:00+01:00", "second", ZONE) == (
-        "2024-01-10 08:00:00"
-    )
+    """id: ADR-0008"""
+    assert said_at_shown(
+        "2024-01-10T08:00:00", "2024-01-10T08:00:00+01:00", "second", ZONE
+    ) == ("2024-01-10 08:00:00")
     assert said_at_shown("2024-01-10T08:00:00", "2024-01-10T08:00", "minute", ZONE) == (
         "2024-01-10 08:00"
     )
     assert said_at_shown("2018-06-07", "2018-06-07", "day", ZONE) == "2018-06-07"
     # A UTC server's Date: the zone's clock, and the sender's where it differs.
-    assert said_at_shown(
-        "2024-03-14T00:30:00", "2024-03-13T23:30:00+00:00", "minute", ZONE
-    ) == "2024-03-14 00:30 (sent 2024-03-13 23:30 +00:00)"
+    assert (
+        said_at_shown(
+            "2024-03-14T00:30:00", "2024-03-13T23:30:00+00:00", "minute", ZONE
+        )
+        == "2024-03-14 00:30 (sent 2024-03-13 23:30 +00:00)"
+    )
     # Prose the source wrote is not a stamp; the stored wall clock is used.
     assert said_at_shown("2024-03-14T00:30:00", "Do, 14. März", "minute", ZONE) == (
         "2024-03-14 00:30"
@@ -652,6 +774,7 @@ def test_said_at_is_shown_in_the_index_zone_to_the_precision_stated():
 
 
 def test_a_quoted_copy_is_hidden_and_counted_unless_asked_for(tmp_path):
+    """id: ADR-0008"""
     letters(tmp_path)
 
     default = ask(tmp_path)
@@ -680,6 +803,7 @@ def test_a_quoted_copy_is_hidden_and_counted_unless_asked_for(tmp_path):
 
 
 def test_a_copy_of_an_obligation_is_the_same_obligation(tmp_path):
+    """id: ADR-0008"""
     letters(tmp_path)
 
     unanswered = ask(tmp_path, unanswered=True)
@@ -695,6 +819,7 @@ def test_a_copy_of_an_obligation_is_the_same_obligation(tmp_path):
 
 
 def test_a_unit_holding_only_copies_is_not_selected_by_a_record_filter(tmp_path):
+    """id: ADR-0008"""
     index = Index(tmp_path)
     first = index.unit(FIRST, date="2024-01-10T08:00:00+01:00")
     original = index.event(first, kind="request")
@@ -718,6 +843,7 @@ def test_a_unit_holding_only_copies_is_not_selected_by_a_record_filter(tmp_path)
 
 
 def test_a_role_query_says_how_many_records_in_scope_it_cannot_judge_and_why(tmp_path):
+    """id: ADR-0008"""
     index = Index(tmp_path)
     anna = index.person("Anna Beispiel", address="anna@example.test")
     unit = index.unit("2024-03-01_0900_d_1003")
@@ -740,11 +866,18 @@ def test_a_role_query_says_how_many_records_in_scope_it_cannot_judge_and_why(tmp
     index.statement(copy, span_kind="quoted", duplicate_of=resolved)
     index.done()
 
-    result, printed, payload = run(tmp_path, said_by=("Anna Beispiel",), kinds=("statement",))
+    result, printed, payload = run(
+        tmp_path, said_by=("Anna Beispiel",), kinds=("statement",)
+    )
     found = result.role_coverage["said_by"]
 
     assert (found.records, found.resolved) == (7, 1)
-    assert (found.unknown, found.unresolved, found.ambiguous, found.shared) == (2, 1, 2, 1)
+    assert (found.unknown, found.unresolved, found.ambiguous, found.shared) == (
+        2,
+        1,
+        2,
+        1,
+    )
     assert (
         "--said-by: 1 of 7 record(s) in scope name a resolved person as speaker or signer; "
         "6 cannot match a person: 2 unknown (nothing states one), 1 unresolved, "
@@ -765,6 +898,7 @@ def test_a_role_query_says_how_many_records_in_scope_it_cannot_judge_and_why(tmp
 
 
 def test_each_role_is_counted_over_what_the_other_filters_select(tmp_path):
+    """id: ADR-0008"""
     index = Index(tmp_path)
     anna = index.person("Anna Beispiel", address="anna@example.test")
     bob = index.person("Bob Muster", address="bob@example.test")
@@ -790,10 +924,14 @@ def test_each_role_is_counted_over_what_the_other_filters_select(tmp_path):
 
 
 def test_unit_filters_bound_every_count_in_scope(tmp_path):
+    """id: ADR-0008"""
     index = Index(tmp_path)
     anna = index.person("Anna Beispiel", address="anna@example.test")
     said: dict[str, int] = {}
-    for kind, path in (("mail", "2024-03-01_0900_d_1003"), ("chat", "2024-03-02_0900_e_1004")):
+    for kind, path in (
+        ("mail", "2024-03-01_0900_d_1003"),
+        ("chat", "2024-03-02_0900_e_1004"),
+    ):
         unit = index.unit(path, source_kind=kind)
         said[kind] = index.event(unit, description=f"said in {kind}")
         index.statement(said[kind], said_at="2024-03-01T09:00:00", precision="minute")
@@ -814,6 +952,7 @@ def test_unit_filters_bound_every_count_in_scope(tmp_path):
 
 
 def test_a_role_query_that_matched_nothing_still_says_what_it_could_not_see(tmp_path):
+    """id: ADR-0008"""
     index = Index(tmp_path)
     unit = index.unit("2024-03-01_0900_d_1003")
     record = index.event(unit)
@@ -828,6 +967,7 @@ def test_a_role_query_that_matched_nothing_still_says_what_it_could_not_see(tmp_
 
 
 def test_person_keeps_its_mention_coverage_line(tmp_path):
+    """id: ADR-0008"""
     letters(tmp_path)
 
     printed = run(tmp_path, person=("Anna Beispiel",))[1]
@@ -842,13 +982,16 @@ def test_person_keeps_its_mention_coverage_line(tmp_path):
 
 
 def test_a_text_hit_says_who_to_whom_when_and_how_each_was_known(tmp_path):
+    """id: ADR-0008"""
     letters(tmp_path)
 
     printed = run(tmp_path, said_by=("Anna Beispiel",))[1]
     lines = printed.splitlines()
 
     first = lines.index(f"{FIRST[:10]}   mail      {FIRST}")
-    assert lines[first + 2].startswith("    ?          request     Bitte um den Vertrag")
+    assert lines[first + 2].startswith(
+        "    ?          request     Bitte um den Vertrag"
+    )
     assert lines[first + 3] == (
         "             by Anna Beispiel [headers] · to Ralf Owner [headers] "
         "· 2024-01-10 08:00:00 [headers]"
@@ -861,6 +1004,7 @@ def test_a_text_hit_says_who_to_whom_when_and_how_each_was_known(tmp_path):
 
 
 def test_the_quote_is_shown_only_when_a_role_filter_asked(tmp_path):
+    """id: ADR-0008"""
     letters(tmp_path)
 
     printed = run(tmp_path, kinds=("commitment",))[1]
@@ -870,30 +1014,45 @@ def test_the_quote_is_shown_only_when_a_role_filter_asked(tmp_path):
 
 
 def test_unknown_is_printed_as_unknown_with_the_reason_the_location_gives(tmp_path):
+    """id: ADR-0008"""
     index = Index(tmp_path)
     unit = index.unit("2024-03-01_0900_d_1003")
     ambiguous = index.event(unit, description="in two people's text")
     index.statement(ambiguous, location="ambiguous")
     undated = index.event(unit, description="a date line that did not parse")
-    index.statement(undated, location="quote", span_kind="document", original="im Juni 2018")
+    index.statement(
+        undated, location="quote", span_kind="document", original="im Juni 2018"
+    )
     index.role(undated, "about", name="Frau A.", evidence="quote")
-    index.role(undated, "about", name="Bob", resolution="ambiguous", evidence="named-in-text")
+    index.role(
+        undated, "about", name="Bob", resolution="ambiguous", evidence="named-in-text"
+    )
     index.done()
 
     printed = run(tmp_path)[1]
 
     assert "             by unknown (ambiguous) · to unknown · when unknown" in printed
-    assert '             by unknown · to unknown · when unknown ("im Juni 2018")' in printed
+    assert (
+        '             by unknown · to unknown · when unknown ("im Juni 2018")'
+        in printed
+    )
     assert (
         "             about Frau A. [quote, unresolved], Bob [named-in-text, ambiguous]"
     ) in printed
 
 
 def test_a_long_list_of_parties_stays_one_line(tmp_path):
+    """id: ADR-0008"""
     index = Index(tmp_path)
     unit = index.unit("2024-03-01_0900_d_1003", source_kind="chat")
     line = index.event(unit, description="to the group")
-    index.role(line, "speaker", name="Anna", resolution="conversation", person=index.person("Anna"))
+    index.role(
+        line,
+        "speaker",
+        name="Anna",
+        resolution="conversation",
+        person=index.person("Anna"),
+    )
     for member in ("Bob", "Carol", "Dan", "Eve", "Frank", "Grace"):
         index.role(
             line,
@@ -911,6 +1070,7 @@ def test_a_long_list_of_parties_stays_one_line(tmp_path):
 
 
 def test_a_json_hit_carries_roles_evidence_statement_quote_and_ordinal(tmp_path):
+    """id: ADR-0008"""
     letters(tmp_path)
 
     payload = run(tmp_path, said_by=("Anna Beispiel",))[2]
@@ -934,7 +1094,9 @@ def test_a_json_hit_carries_roles_evidence_statement_quote_and_ordinal(tmp_path)
             "cue": "",
         }
     ]
-    assert {role: parties for role, parties in hit["roles"].items() if role != "speaker"} == {
+    assert {
+        role: parties for role, parties in hit["roles"].items() if role != "speaker"
+    } == {
         "signer": [],
         "addressee": [],
         "passed_on_by": [],
@@ -952,6 +1114,7 @@ def test_a_json_hit_carries_roles_evidence_statement_quote_and_ordinal(tmp_path)
 
 
 def test_undated_records_sort_by_when_they_were_said(tmp_path):
+    """id: ADR-0008"""
     index = Index(tmp_path)
     unit = index.unit("2024-03-10_0900_f_1005", date="2024-03-10T09:00:00+01:00")
     index.event(unit, date="2024-03-05", description="dated the fifth")
@@ -980,6 +1143,7 @@ def test_undated_records_sort_by_when_they_were_said(tmp_path):
 
 
 def test_the_new_filters_survive_a_payload_round_trip():
+    """id: ADR-0008"""
     spec = QuerySpec(
         said_by=("Anna", "anna@example.test"),
         said_to=("Bob",),
@@ -1002,9 +1166,16 @@ def test_the_new_filters_survive_a_payload_round_trip():
     }
     assert again == spec
     # The workshop posts one string where the CLI repeats a flag.
-    posted = spec_from_payload({"said_by": "Anna", "about": ""}, near_miss_threshold=0.8, limit=25)
+    posted = spec_from_payload(
+        {"said_by": "Anna", "about": ""}, near_miss_threshold=0.8, limit=25
+    )
     assert (posted.said_by, posted.about) == (("Anna",), ())
-    assert not spec.is_empty and spec.uses_people and spec.uses_roles and not spec.uses_mentions
+    assert (
+        not spec.is_empty
+        and spec.uses_people
+        and spec.uses_roles
+        and not spec.uses_mentions
+    )
     assert QuerySpec(with_quoted_copies=True).is_empty
     assert not QuerySpec(said_until="2024").is_empty
 
@@ -1024,16 +1195,23 @@ def args(**kwargs):
 
 
 def test_save_then_load_asks_the_same_record_question(tmp_path, settings_for, capsys):
+    """id: ADR-0008"""
     letters(tmp_path)
     settings = settings_for(tmp_path)
 
-    run_query(settings, args(said_by=["Anna Beispiel"], said_until="2023", save_as="anna-early"))
+    run_query(
+        settings,
+        args(said_by=["Anna Beispiel"], said_until="2023", save_as="anna-early"),
+    )
     capsys.readouterr()
     stored = json.loads((tmp_path / SAVED_QUERIES_FILENAME).read_text(encoding="utf-8"))
     run_query(settings, args(load_name="anna-early", json=True))
     payload = json.loads(capsys.readouterr().out)
 
-    assert stored["queries"]["anna-early"] == {"said_by": ["Anna Beispiel"], "said_until": "2023"}
+    assert stored["queries"]["anna-early"] == {
+        "said_by": ["Anna Beispiel"],
+        "said_until": "2023",
+    }
     assert payload["matched_records"] == 1
     assert payload["units"][0]["records"][0]["description"] == "Frist Ende Januar"
     assert payload["role_coverage"]["said_by"]["records"] == 1
@@ -1041,6 +1219,7 @@ def test_save_then_load_asks_the_same_record_question(tmp_path, settings_for, ca
 
 
 def test_a_loaded_question_refuses_quoted_copies_on_top(tmp_path, settings_for, capsys):
+    """id: ADR-0008"""
     (tmp_path / SAVED_QUERIES_FILENAME).write_text(
         json.dumps({"queries": {"anna": {"said_by": ["Anna"]}}}), encoding="utf-8"
     )
@@ -1051,17 +1230,24 @@ def test_a_loaded_question_refuses_quoted_copies_on_top(tmp_path, settings_for, 
 
 
 def test_the_flags_are_wired_to_query():
+    """id: ADR-0008"""
     from email_to_disk.cli import build_parser
 
     parsed = build_parser().parse_args(
         [
             "query",
-            "--said-by", "Anna",
-            "--said-by", "anna@example.test",
-            "--said-to", "Bob",
-            "--about", "Frau A.",
-            "--said-since", "2024-01",
-            "--said-until", "2024-12",
+            "--said-by",
+            "Anna",
+            "--said-by",
+            "anna@example.test",
+            "--said-to",
+            "Bob",
+            "--about",
+            "Frau A.",
+            "--said-since",
+            "2024-01",
+            "--said-until",
+            "2024-12",
             "--with-quoted-copies",
         ]
     )
@@ -1081,13 +1267,18 @@ def test_the_flags_are_wired_to_query():
 
 def unattributed(root: Path) -> None:
     index = Index(root)
-    unit = index.unit("2024-03-10_0900_f_1005", date="2024-03-10T09:00:00+01:00", subject="Termin")
-    index.event(unit, date="2024-03-05", kind="appointment", description="Termin am Dienstag")
+    unit = index.unit(
+        "2024-03-10_0900_f_1005", date="2024-03-10T09:00:00+01:00", subject="Termin"
+    )
+    index.event(
+        unit, date="2024-03-05", kind="appointment", description="Termin am Dienstag"
+    )
     index.event(unit, date=None, description="undated")
     index.done()
 
 
 def test_an_index_without_statement_rows_prints_what_it_always_printed(tmp_path):
+    """id: ADR-0008"""
     unattributed(tmp_path)
 
     result, printed, payload = run(tmp_path)
@@ -1111,6 +1302,7 @@ def test_an_index_without_statement_rows_prints_what_it_always_printed(tmp_path)
 
 
 def test_a_record_question_on_such_an_index_says_to_rebuild(tmp_path):
+    """id: ADR-0008"""
     unattributed(tmp_path)
 
     result, printed, _ = run(tmp_path, said_by=("Anna",))
@@ -1128,6 +1320,7 @@ def test_a_record_question_on_such_an_index_says_to_rebuild(tmp_path):
 
 
 def test_an_index_without_the_tables_at_all_still_answers(tmp_path):
+    """id: ADR-0008"""
     unattributed(tmp_path)
     conn = sqlite3.connect(index_path(tmp_path))
     conn.execute("DROP TABLE statements")
@@ -1180,7 +1373,12 @@ def mail(
     message.set_content(body)
     (unit / "email.eml").write_bytes(bytes(message))
     (unit / "message_body.txt").write_text(body, encoding="utf-8")
-    metadata = {"kind": "mail", "subject": "Vertrag", "date": iso, "message_id": message_id}
+    metadata = {
+        "kind": "mail",
+        "subject": "Vertrag",
+        "date": iso,
+        "message_id": message_id,
+    }
     if in_reply_to:
         metadata["in_reply_to"] = [in_reply_to]
     (unit / "unit_metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
@@ -1193,7 +1391,9 @@ def mail(
             subject="Vertrag",
             language="German",
             participants=tuple(
-                Participant(name_, address, "sender" if header == sender else "recipient")
+                Participant(
+                    name_, address, "sender" if header == sender else "recipient"
+                )
                 for name_, address, header in (
                     ("Anna Beispiel", "anna@example.test", ANNA_HEADER),
                     ("Ralf Owner", "ralf@example.test", RALF_HEADER),
@@ -1226,7 +1426,10 @@ def mail(
 
 
 def test_index_then_query_lists_what_anna_said_and_hides_its_quoted_copy(tmp_path):
-    """RQ1 and decision 2 through the real build: a reply quoting Anna is not Anna's reply."""
+    """RQ1 and decision 2 through the real build: a reply quoting Anna is not Anna's reply.
+
+    id: ADR-0008
+    """
     mail(
         tmp_path,
         FIRST,
@@ -1252,7 +1455,10 @@ def test_index_then_query_lists_what_anna_said_and_hides_its_quoted_copy(tmp_pat
             "Am 10.01.2024 um 08:00 schrieb Anna Beispiel <anna@example.test>:\n"
             f"> Hallo Ralf,\n>\n> {REQUEST}.\n>\n> Anna\n"
         ),
-        records=[(EventKind.COMMITMENT, PROMISE, "2024-01-19"), (EventKind.REQUEST, REQUEST, None)],
+        records=[
+            (EventKind.COMMITMENT, PROMISE, "2024-01-19"),
+            (EventKind.REQUEST, REQUEST, None),
+        ],
     )
     build_index(ArchiveStorage(tmp_path))
 
@@ -1260,22 +1466,29 @@ def test_index_then_query_lists_what_anna_said_and_hides_its_quoted_copy(tmp_pat
     with_copies = ask(tmp_path, said_by=("anna@example.test",), with_quoted_copies=True)
     to_anna = ask(tmp_path, said_to=("Anna Beispiel",))
 
-    assert [(unit.path, hit.quote) for unit in by_anna.units for hit in unit.events] == [
-        (FIRST, REQUEST)
-    ]
+    assert [
+        (unit.path, hit.quote) for unit in by_anna.units for hit in unit.events
+    ] == [(FIRST, REQUEST)]
     assert by_anna.quoted_copies_hidden == 1
     said = by_anna.units[0].events[0]
-    assert [(p.person, p.evidence) for p in said.party("speaker")] == [("Anna Beispiel", "headers")]
-    assert said.said_at == "2024-01-10T08:00:00"
-    copy = next(hit for unit in with_copies.units if unit.path == REPLY for hit in unit.events)
-    assert (copy.quote, copy.quoted_copy, copy.copy_of) == (REQUEST, True, f"{FIRST}#0")
-    assert [(unit.path, hit.quote) for unit in to_anna.units for hit in unit.events] == [
-        (REPLY, PROMISE)
+    assert [(p.person, p.evidence) for p in said.party("speaker")] == [
+        ("Anna Beispiel", "headers")
     ]
+    assert said.said_at == "2024-01-10T08:00:00"
+    copy = next(
+        hit for unit in with_copies.units if unit.path == REPLY for hit in unit.events
+    )
+    assert (copy.quote, copy.quoted_copy, copy.copy_of) == (REQUEST, True, f"{FIRST}#0")
+    assert [
+        (unit.path, hit.quote) for unit in to_anna.units for hit in unit.events
+    ] == [(REPLY, PROMISE)]
 
 
 def test_a_web_page_is_said_to_the_public_not_to_nobody_known(tmp_path):
-    """A page states no addressee because it addresses everyone; render and the workshop say so too."""
+    """A page states no addressee because it addresses everyone; render and the workshop say so too.
+
+    id: ADR-0008
+    """
     index = Index(tmp_path)
     page = index.unit("2024-01-15_0930_page", source_kind="document")
     event = index.event(page, quote="Die Gebühren steigen")

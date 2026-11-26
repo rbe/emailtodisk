@@ -48,6 +48,7 @@ from tests.test_index_relations import event, unit
 
 def headers(sender: str, *recipients: str) -> tuple[Participant, ...]:
     """Header participants, so each record's speaker resolves (feature 40)."""
+
     def person(address: str, role: str) -> Participant:
         name = address.split("@")[0].title()
         return Participant(name, address, role, provenance="headers")
@@ -83,11 +84,23 @@ def edges(conn) -> list[tuple[str, str, str]]:
 
 
 def test_a_requesters_own_follow_up_in_a_reply_does_not_answer_the_request(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST)],
-         participants=headers(ANNA, BOB), message_id="<one@x>")
-    unit(tmp_path, "2024-01-16_0930_b_1002", [event(EventKind.DECISION, date="2024-01-16")],
-         participants=headers(ANNA, BOB), message_id="<two@x>", in_reply_to=["<one@x>"],
-         date="2024-01-16T09:30:00")
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.REQUEST)],
+        participants=headers(ANNA, BOB),
+        message_id="<one@x>",
+    )
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [event(EventKind.DECISION, date="2024-01-16")],
+        participants=headers(ANNA, BOB),
+        message_id="<two@x>",
+        in_reply_to=["<one@x>"],
+        date="2024-01-16T09:30:00",
+    )
 
     stats, conn = build(tmp_path)
 
@@ -97,14 +110,32 @@ def test_a_requesters_own_follow_up_in_a_reply_does_not_answer_the_request(tmp_p
 
 
 def test_the_other_partys_later_reply_still_answers_past_the_follow_up(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST)],
-         participants=headers(ANNA, BOB), message_id="<one@x>")
-    unit(tmp_path, "2024-01-16_0930_b_1002", [event(EventKind.DECISION, date="2024-01-16")],
-         participants=headers(ANNA, BOB), message_id="<two@x>", in_reply_to=["<one@x>"],
-         date="2024-01-16T09:30:00")
-    unit(tmp_path, "2024-01-17_0930_c_1003", [event(EventKind.DECISION, date="2024-01-17")],
-         participants=headers(BOB, ANNA), message_id="<three@x>", in_reply_to=["<two@x>"],
-         date="2024-01-17T09:30:00")
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.REQUEST)],
+        participants=headers(ANNA, BOB),
+        message_id="<one@x>",
+    )
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [event(EventKind.DECISION, date="2024-01-16")],
+        participants=headers(ANNA, BOB),
+        message_id="<two@x>",
+        in_reply_to=["<one@x>"],
+        date="2024-01-16T09:30:00",
+    )
+    unit(
+        tmp_path,
+        "2024-01-17_0930_c_1003",
+        [event(EventKind.DECISION, date="2024-01-17")],
+        participants=headers(BOB, ANNA),
+        message_id="<three@x>",
+        in_reply_to=["<two@x>"],
+        date="2024-01-17T09:30:00",
+    )
 
     _, conn = build(tmp_path)
 
@@ -115,11 +146,23 @@ def test_the_other_partys_later_reply_still_answers_past_the_follow_up(tmp_path)
     assert answer == "2024-01-17"
 
 
-def test_a_speaker_does_not_make_a_tier_two_candidate_for_their_own_obligation(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")],
-         participants=headers(ANNA, BOB))
-    unit(tmp_path, "2024-02-01_0930_b_1002", [event(EventKind.PAYMENT, date="2024-02-01")],
-         participants=headers(ANNA, BOB), date="2024-02-01T09:30:00")
+def test_a_speaker_does_not_make_a_tier_two_candidate_for_their_own_obligation(
+    tmp_path,
+):
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.COMMITMENT, date="2024-01-15")],
+        participants=headers(ANNA, BOB),
+    )
+    unit(
+        tmp_path,
+        "2024-02-01_0930_b_1002",
+        [event(EventKind.PAYMENT, date="2024-02-01")],
+        participants=headers(ANNA, BOB),
+        date="2024-02-01T09:30:00",
+    )
 
     stats, conn = build(tmp_path)
 
@@ -128,11 +171,22 @@ def test_a_speaker_does_not_make_a_tier_two_candidate_for_their_own_obligation(t
 
 
 def test_an_unknown_speaker_on_either_side_lets_the_pair_through(tmp_path):
-    """Only two records resolved to one person are blocked; unknown is not "same"."""
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")],
-         participants=headers(ANNA, BOB))
-    unit(tmp_path, "2024-02-01_0930_b_1002", [event(EventKind.PAYMENT, date="2024-02-01")],
-         date="2024-02-01T09:30:00")  # participants without provenance: no speaker
+    """Only two records resolved to one person are blocked; unknown is not "same".
+
+    id: ADR-0008
+    """
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.COMMITMENT, date="2024-01-15")],
+        participants=headers(ANNA, BOB),
+    )
+    unit(
+        tmp_path,
+        "2024-02-01_0930_b_1002",
+        [event(EventKind.PAYMENT, date="2024-02-01")],
+        date="2024-02-01T09:30:00",
+    )  # participants without provenance: no speaker
 
     stats, conn = build(tmp_path)
 
@@ -147,13 +201,23 @@ def test_an_unknown_speaker_on_either_side_lets_the_pair_through(tmp_path):
 
 def _owner_corpus(root: Path) -> None:
     """Anna writes to Bob; weeks later Zoe writes to Anna. Only Anna is shared."""
-    unit(root, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")],
-         participants=headers(ANNA, BOB))
-    unit(root, "2024-02-03_0930_b_1002", [event(EventKind.PAYMENT, date="2024-02-03")],
-         participants=headers(ZOE, ANNA), date="2024-02-03T09:30:00")
+    unit(
+        root,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.COMMITMENT, date="2024-01-15")],
+        participants=headers(ANNA, BOB),
+    )
+    unit(
+        root,
+        "2024-02-03_0930_b_1002",
+        [event(EventKind.PAYMENT, date="2024-02-03")],
+        participants=headers(ZOE, ANNA),
+        date="2024-02-03T09:30:00",
+    )
 
 
 def test_a_mail_that_shares_only_the_owner_is_no_candidate(tmp_path):
+    """id: ADR-0008"""
     _owner_corpus(tmp_path)
 
     stats, conn = build(tmp_path, owner_addresses=("Anna@Example.test",))
@@ -163,16 +227,21 @@ def test_a_mail_that_shares_only_the_owner_is_no_candidate(tmp_path):
 
 
 def test_with_no_owner_known_no_one_is_dropped_and_the_summary_says_so(tmp_path):
+    """id: ADR-0008"""
     _owner_corpus(tmp_path)
 
     stats, conn = build(tmp_path)
 
     assert edges(conn) == [("commitment", DERIVATION_HEURISTIC, "")]
     printed = format_stats(stats, "index")
-    assert 'owner: no address known, so tier 2 drops no one from "shared person"' in printed
+    assert (
+        'owner: no address known, so tier 2 drops no one from "shared person"'
+        in printed
+    )
 
 
 def test_an_owner_address_not_in_the_archive_is_said_to_drop_no_one(tmp_path):
+    """id: ADR-0008"""
     _owner_corpus(tmp_path)
 
     stats, conn = build(tmp_path, owner_addresses=("me@elsewhere.example",))
@@ -182,6 +251,7 @@ def test_an_owner_address_not_in_the_archive_is_said_to_drop_no_one(tmp_path):
 
 
 def test_run_index_reads_the_owner_from_the_settings(tmp_path, settings_for, capsys):
+    """id: ADR-0008"""
     from email_to_disk.index.build import run_index
 
     _owner_corpus(tmp_path)
@@ -200,11 +270,22 @@ def test_run_index_reads_the_owner_from_the_settings(tmp_path, settings_for, cap
 
 
 def test_a_deadline_met_before_it_falls_due_gets_a_candidate(tmp_path):
-    """Stated on the 11th, due on the 20th, paid on the 14th in another thread."""
-    unit(tmp_path, "2024-03-11_0900_a_1001", [event(EventKind.DEADLINE, date="2024-03-20")],
-         date="2024-03-11T09:00:00")
-    unit(tmp_path, "2024-03-14_1130_b_1002", [event(EventKind.PAYMENT, date="2024-03-14")],
-         date="2024-03-14T11:30:00")
+    """Stated on the 11th, due on the 20th, paid on the 14th in another thread.
+
+    id: ADR-0008
+    """
+    unit(
+        tmp_path,
+        "2024-03-11_0900_a_1001",
+        [event(EventKind.DEADLINE, date="2024-03-20")],
+        date="2024-03-11T09:00:00",
+    )
+    unit(
+        tmp_path,
+        "2024-03-14_1130_b_1002",
+        [event(EventKind.PAYMENT, date="2024-03-14")],
+        date="2024-03-14T11:30:00",
+    )
 
     _, conn = build(tmp_path)
 
@@ -213,12 +294,25 @@ def test_a_deadline_met_before_it_falls_due_gets_a_candidate(tmp_path):
     assert detail == "shared person, 3d after it was stated"
 
 
-def test_an_answer_ninety_days_past_the_statement_is_outside_even_if_near_the_due_date(tmp_path):
-    """Stated on 2 January, due 1 June, paid 15 July: 195 days after it was said."""
-    unit(tmp_path, "2024-01-02_0900_a_1001", [event(EventKind.DEADLINE, date="2024-06-01")],
-         date="2024-01-02T09:00:00")
-    unit(tmp_path, "2024-07-15_0900_b_1002", [event(EventKind.PAYMENT, date="2024-07-15")],
-         date="2024-07-15T09:00:00")
+def test_an_answer_ninety_days_past_the_statement_is_outside_even_if_near_the_due_date(
+    tmp_path,
+):
+    """Stated on 2 January, due 1 June, paid 15 July: 195 days after it was said.
+
+    id: ADR-0008
+    """
+    unit(
+        tmp_path,
+        "2024-01-02_0900_a_1001",
+        [event(EventKind.DEADLINE, date="2024-06-01")],
+        date="2024-01-02T09:00:00",
+    )
+    unit(
+        tmp_path,
+        "2024-07-15_0900_b_1002",
+        [event(EventKind.PAYMENT, date="2024-07-15")],
+        date="2024-07-15T09:00:00",
+    )
 
     _, conn = build(tmp_path)
 
@@ -231,21 +325,50 @@ def test_an_answer_ninety_days_past_the_statement_is_outside_even_if_near_the_du
 
 
 def test_relation_outcome_reads_the_verdict_then_the_kind():
+    """id: ADR-0008"""
     assert CLOSING_DERIVATIONS == (DERIVATION_REPLY, DERIVATION_MODEL)
     assert OUTCOMES == (OUTCOME_RESPONDED, OUTCOME_FULFILLED, OUTCOME_REFUSED)
     model = DERIVATION_MODEL
-    assert relation_outcome(derivation=model, answer_kind="decision", verdict_outcome="refused") == "refused"
-    assert relation_outcome(derivation=model, answer_kind="payment", verdict_outcome="") == "fulfilled"
-    assert relation_outcome(derivation=DERIVATION_REPLY, answer_kind="decision") == "responded"
-    assert relation_outcome(derivation=DERIVATION_REPLY, answer_kind="payment") == "fulfilled"
-    assert relation_outcome(derivation=DERIVATION_HEURISTIC, answer_kind="payment") == ""
+    assert (
+        relation_outcome(
+            derivation=model, answer_kind="decision", verdict_outcome="refused"
+        )
+        == "refused"
+    )
+    assert (
+        relation_outcome(derivation=model, answer_kind="payment", verdict_outcome="")
+        == "fulfilled"
+    )
+    assert (
+        relation_outcome(derivation=DERIVATION_REPLY, answer_kind="decision")
+        == "responded"
+    )
+    assert (
+        relation_outcome(derivation=DERIVATION_REPLY, answer_kind="payment")
+        == "fulfilled"
+    )
+    assert (
+        relation_outcome(derivation=DERIVATION_HEURISTIC, answer_kind="payment") == ""
+    )
     assert relation_outcome(derivation=DERIVATION_REJECTED, answer_kind="payment") == ""
 
 
 def test_a_reply_edge_says_how_it_closed(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT)], message_id="<one@x>")
-    unit(tmp_path, "2024-01-16_0930_b_1002", [event(EventKind.PAYMENT, date="2024-01-16")],
-         message_id="<two@x>", in_reply_to=["<one@x>"], date="2024-01-16T09:30:00")
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.COMMITMENT)],
+        message_id="<one@x>",
+    )
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [event(EventKind.PAYMENT, date="2024-01-16")],
+        message_id="<two@x>",
+        in_reply_to=["<one@x>"],
+        date="2024-01-16T09:30:00",
+    )
 
     _, conn = build(tmp_path)
 
@@ -266,11 +389,17 @@ class FakeLLM:
 
 
 def _candidate(root: Path) -> None:
-    unit(root, "2024-01-15_0930_a_1001",
-         [event(EventKind.REQUEST, date="2024-01-15", description="bitte zahlen")])
-    unit(root, "2024-02-01_0930_b_1002",
-         [event(EventKind.DECISION, date="2024-02-01", description="wir lehnen ab")],
-         date="2024-02-01T09:30:00")
+    unit(
+        root,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.REQUEST, date="2024-01-15", description="bitte zahlen")],
+    )
+    unit(
+        root,
+        "2024-02-01_0930_b_1002",
+        [event(EventKind.DECISION, date="2024-02-01", description="wir lehnen ab")],
+        date="2024-02-01T09:30:00",
+    )
     build_index(ArchiveStorage(root))
 
 
@@ -285,6 +414,7 @@ def _ask(root: Path, answer: dict) -> FakeLLM:
 
 
 def test_a_refusal_closes_the_obligation_and_is_labelled_refused(tmp_path):
+    """id: ADR-0008"""
     _candidate(tmp_path)
     llm = _ask(tmp_path, {"answers": True, "outcome": "refused", "reason": "abgelehnt"})
 
@@ -298,6 +428,7 @@ def test_a_refusal_closes_the_obligation_and_is_labelled_refused(tmp_path):
 
 
 def test_a_no_stores_no_outcome_and_a_bad_one_falls_back_to_the_kind(tmp_path):
+    """id: ADR-0008"""
     _candidate(tmp_path)
     _ask(tmp_path, {"answers": False, "outcome": "refused", "reason": "nein"})
     assert next(iter(read_verdicts(tmp_path).values())).outcome == ""
@@ -314,7 +445,10 @@ def test_a_no_stores_no_outcome_and_a_bad_one_falls_back_to_the_kind(tmp_path):
 
 def test_a_verdict_from_before_the_outcome_field_still_reads_and_applies(tmp_path):
     """An old relations.json is not re-asked: no outcome reads as "", and the
-    answer's kind decides."""
+    answer's kind decides.
+
+    id: ADR-0008
+    """
     _candidate(tmp_path)
     (tmp_path / RELATIONS_FILENAME).write_text(
         json.dumps(
@@ -341,9 +475,15 @@ def test_a_verdict_from_before_the_outcome_field_still_reads_and_applies(tmp_pat
 
 
 def test_the_outcome_round_trips_through_the_file(tmp_path):
+    """id: ADR-0008"""
     verdict = Verdict(
-        from_key="u#0", to_key="v#0", answers=True, reason="r", model="m",
-        decided_at="t", outcome=OUTCOME_FULFILLED,
+        from_key="u#0",
+        to_key="v#0",
+        answers=True,
+        reason="r",
+        model="m",
+        decided_at="t",
+        outcome=OUTCOME_FULFILLED,
     )
     write_verdicts(tmp_path, {("u#0", "v#0"): verdict})
 
@@ -351,10 +491,13 @@ def test_the_outcome_round_trips_through_the_file(tmp_path):
 
 
 def test_the_prompt_says_a_refusal_answers():
+    """id: ADR-0008"""
     from email_to_disk.analysis.prompts import load_template
 
     template, _ = load_template("relation_adjudication", None)
-    assert "A\nrefusal answers" in template or "A refusal answers" in template.replace("\n", " ")
+    assert "A\nrefusal answers" in template or "A refusal answers" in template.replace(
+        "\n", " "
+    )
     assert "Say false when you are unsure" in template
     assert '"none"' in template
 
@@ -365,6 +508,7 @@ def test_the_prompt_says_a_refusal_answers():
 
 
 def test_shown_date_marks_a_date_that_does_not_file():
+    """id: ADR-0008"""
     assert shown_date("2024-01-15", "2024-01-15", "confirmed") == "2024-01-15"
     assert shown_date(None, None) == "undated"
     assert "its own quote contradicts" in shown_date("2024-12-07", None, "contradicted")
@@ -372,11 +516,25 @@ def test_shown_date_marks_a_date_that_does_not_file():
 
 
 def test_relate_is_shown_a_contradicted_obligation_date_marked(tmp_path):
-    """The window opens at the unit date, so such an obligation now reaches `relate`."""
-    unit(tmp_path, "2024-01-15_0930_a_1001",
-         [replace(event(EventKind.REQUEST, date="2024-12-07"), date_check="contradicted")])
-    unit(tmp_path, "2024-02-01_0930_b_1002", [event(EventKind.DECISION, date="2024-02-01")],
-         date="2024-02-01T09:30:00")
+    """The window opens at the unit date, so such an obligation now reaches `relate`.
+
+    id: ADR-0008
+    """
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [
+            replace(
+                event(EventKind.REQUEST, date="2024-12-07"), date_check="contradicted"
+            )
+        ],
+    )
+    unit(
+        tmp_path,
+        "2024-02-01_0930_b_1002",
+        [event(EventKind.DECISION, date="2024-02-01")],
+        date="2024-02-01T09:30:00",
+    )
     build_index(ArchiveStorage(tmp_path))
     conn = sqlite3.connect(index_path(tmp_path))
     conn.row_factory = sqlite3.Row
@@ -385,17 +543,29 @@ def test_relate_is_shown_a_contradicted_obligation_date_marked(tmp_path):
     finally:
         conn.close()
 
-    assert "dated 2024-12-07, which its own quote contradicts, so treat it as undated" in prompt
+    assert (
+        "dated 2024-12-07, which its own quote contradicts, so treat it as undated"
+        in prompt
+    )
     assert "17 days after the first was written" in prompt
 
 
 def test_a_contradicted_answer_date_gives_no_gap():
+    """id: ADR-0008"""
     row = {
-        "from_kind": "request", "from_date": "2024-01-15", "from_date_filed": "2024-01-15",
-        "from_date_check": "", "from_description": "d1", "from_quote": "q1",
+        "from_kind": "request",
+        "from_date": "2024-01-15",
+        "from_date_filed": "2024-01-15",
+        "from_date_check": "",
+        "from_description": "d1",
+        "from_quote": "q1",
         "from_unit_date": "2024-01-15T09:30:00",
-        "to_kind": "decision", "to_date": "2024-02-02", "to_date_filed": None,
-        "to_date_check": "contradicted", "to_description": "d2", "to_quote": "q2",
+        "to_kind": "decision",
+        "to_date": "2024-02-02",
+        "to_date_filed": None,
+        "to_date_check": "contradicted",
+        "to_description": "d2",
+        "to_quote": "q2",
     }
 
     prompt = build_prompt(row)
@@ -405,6 +575,7 @@ def test_a_contradicted_answer_date_gives_no_gap():
 
 
 def test_candidates_carry_the_filed_dates(tmp_path):
+    """id: ADR-0008"""
     _candidate(tmp_path)
     conn = sqlite3.connect(index_path(tmp_path))
     try:
@@ -423,12 +594,27 @@ def test_candidates_carry_the_filed_dates(tmp_path):
 
 
 def test_a_candidate_no_longer_closes_an_obligation(tmp_path):
-    """Decided: unadjudicated candidates stop closing obligations."""
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")])
-    unit(tmp_path, "2024-02-01_0930_b_1002", [event(EventKind.STATEMENT, date="2024-02-01")],
-         date="2024-02-01T09:30:00")
-    unit(tmp_path, "2024-02-02_0930_c_1003", [event(EventKind.PAYMENT, date="2024-02-02")],
-         date="2024-02-02T09:30:00")
+    """Decided: unadjudicated candidates stop closing obligations.
+
+    id: ADR-0008
+    """
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.COMMITMENT, date="2024-01-15")],
+    )
+    unit(
+        tmp_path,
+        "2024-02-01_0930_b_1002",
+        [event(EventKind.STATEMENT, date="2024-02-01")],
+        date="2024-02-01T09:30:00",
+    )
+    unit(
+        tmp_path,
+        "2024-02-02_0930_c_1003",
+        [event(EventKind.PAYMENT, date="2024-02-02")],
+        date="2024-02-02T09:30:00",
+    )
 
     stats, conn = build(tmp_path)
     rel = stats.relations
@@ -440,10 +626,15 @@ def test_a_candidate_no_longer_closes_an_obligation(tmp_path):
 
 
 def test_the_summary_counts_at_the_verified_floor_and_shows_every_grade(tmp_path):
-    """Bug 132: `index` counted every grade, `query --unanswered` verified only."""
+    """Bug 132: `index` counted every grade, `query --unanswered` verified only.
+
+    id: ADR-0008
+    """
     unverified = replace(
-        event(EventKind.REQUEST, description="unbestaetigt"), verified=False,
-        verification_reason="not-found", overlap=0.1,
+        event(EventKind.REQUEST, description="unbestaetigt"),
+        verified=False,
+        verification_reason="not-found",
+        overlap=0.1,
     )
     unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST), unverified])
 
@@ -454,21 +645,40 @@ def test_the_summary_counts_at_the_verified_floor_and_shows_every_grade(tmp_path
     assert (stats.relations.floor.verified, stats.relations.floor.unanswered) == (1, 1)
     words = " ".join(printed.split())
     assert "obligations 2 (every grade)" in words
-    assert "verified 1 (query --unanswered's floor; 1 below it, --grade lowers it)" in words
+    assert (
+        "verified 1 (query --unanswered's floor; 1 below it, --grade lowers it)"
+        in words
+    )
     assert "unanswered 1 (what query --unanswered lists)" in words
 
 
 def test_only_a_note_that_states_its_outcome_closes_an_obligation(tmp_path):
-    """Decided 16 November. `index` writes `Annotation.outcome` into the column."""
+    """Decided 16 November. `index` writes `Annotation.outcome` into the column.
+
+    id: ADR-0008
+    """
     from email_to_disk.archive import annotations
 
     first = unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST)])
-    second = unit(tmp_path, "2024-01-16_0930_b_1002", [event(EventKind.REQUEST, date="2024-01-16")],
-                  date="2024-01-16T09:30:00")
-    annotations.add(first, source_file="message_body.txt", quote="the quoted span",
-                    note="am Telefon besprochen")
-    annotations.add(second, source_file="message_body.txt", quote="the quoted span",
-                    note="bar bezahlt", outcome=OUTCOME_FULFILLED)
+    second = unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [event(EventKind.REQUEST, date="2024-01-16")],
+        date="2024-01-16T09:30:00",
+    )
+    annotations.add(
+        first,
+        source_file="message_body.txt",
+        quote="the quoted span",
+        note="am Telefon besprochen",
+    )
+    annotations.add(
+        second,
+        source_file="message_body.txt",
+        quote="the quoted span",
+        note="bar bezahlt",
+        outcome=OUTCOME_FULFILLED,
+    )
 
     stats, conn = build(tmp_path)
 
@@ -479,31 +689,79 @@ def test_only_a_note_that_states_its_outcome_closes_an_obligation(tmp_path):
 
 
 def test_count_open_agrees_with_query_unanswered(tmp_path):
-    """The two readings of one rule: what the summary says query lists, it lists."""
+    """The two readings of one rule: what the summary says query lists, it lists.
+
+    id: ADR-0008
+    """
     from email_to_disk.index.query import QuerySpec, open_index, search
 
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST)], message_id="<one@x>")
-    unit(tmp_path, "2024-01-16_0930_b_1002", [event(EventKind.DECISION, date="2024-01-16")],
-         message_id="<two@x>", in_reply_to=["<one@x>"], date="2024-01-16T09:30:00")
-    unit(tmp_path, "2024-02-01_0930_c_1003", [event(EventKind.COMMITMENT, date="2024-02-01")],
-         date="2024-02-01T09:30:00")
-    unit(tmp_path, "2024-02-10_0930_d_1004", [event(EventKind.PAYMENT, date="2024-02-10")],
-         date="2024-02-10T09:30:00")
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.REQUEST)],
+        message_id="<one@x>",
+    )
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [event(EventKind.DECISION, date="2024-01-16")],
+        message_id="<two@x>",
+        in_reply_to=["<one@x>"],
+        date="2024-01-16T09:30:00",
+    )
+    unit(
+        tmp_path,
+        "2024-02-01_0930_c_1003",
+        [event(EventKind.COMMITMENT, date="2024-02-01")],
+        date="2024-02-01T09:30:00",
+    )
+    unit(
+        tmp_path,
+        "2024-02-10_0930_d_1004",
+        [event(EventKind.PAYMENT, date="2024-02-10")],
+        date="2024-02-10T09:30:00",
+    )
     # Far apart and with no one in common, so no candidates cross these three.
     alone = (Participant("Solo", "solo@example.test", "sender"),)
-    silent = unit(tmp_path, "2025-01-10_0930_e_1005", [event(EventKind.REQUEST, date=None)],
-                  participants=alone, date="2025-01-10T09:30:00")
-    settled = unit(tmp_path, "2025-06-10_0930_f_1006", [event(EventKind.REQUEST, date=None)],
-                   participants=alone, date="2025-06-10T09:30:00")
-    unverified = replace(event(EventKind.REQUEST, date=None), verified=False,
-                         verification_reason="not-found", overlap=0.1)
-    unit(tmp_path, "2025-12-10_0930_g_1007", [unverified], participants=alone,
-         date="2025-12-10T09:30:00")
+    silent = unit(
+        tmp_path,
+        "2025-01-10_0930_e_1005",
+        [event(EventKind.REQUEST, date=None)],
+        participants=alone,
+        date="2025-01-10T09:30:00",
+    )
+    settled = unit(
+        tmp_path,
+        "2025-06-10_0930_f_1006",
+        [event(EventKind.REQUEST, date=None)],
+        participants=alone,
+        date="2025-06-10T09:30:00",
+    )
+    unverified = replace(
+        event(EventKind.REQUEST, date=None),
+        verified=False,
+        verification_reason="not-found",
+        overlap=0.1,
+    )
+    unit(
+        tmp_path,
+        "2025-12-10_0930_g_1007",
+        [unverified],
+        participants=alone,
+        date="2025-12-10T09:30:00",
+    )
     from email_to_disk.archive import annotations
 
-    annotations.add(silent, source_file="message_body.txt", quote="the quoted span", note="n")
-    annotations.add(settled, source_file="message_body.txt", quote="the quoted span", note="n",
-                    outcome=OUTCOME_RESPONDED)
+    annotations.add(
+        silent, source_file="message_body.txt", quote="the quoted span", note="n"
+    )
+    annotations.add(
+        settled,
+        source_file="message_body.txt",
+        quote="the quoted span",
+        note="n",
+        outcome=OUTCOME_RESPONDED,
+    )
     stats, _ = build(tmp_path)
 
     conn = open_index(tmp_path)
@@ -515,8 +773,16 @@ def test_count_open_agrees_with_query_unanswered(tmp_path):
     # c's commitment (possibly answered by d), d's payment, e's request (its
     # note states no outcome). Not a's (replied), f's (noted), g's (unverified).
     listed = sorted(u.path for u in result.units)
-    assert listed == ["2024-02-01_0930_c_1003", "2024-02-10_0930_d_1004", "2025-01-10_0930_e_1005"]
-    assert sum(len(u.events) for u in result.units) == stats.relations.floor.unanswered == 3
+    assert listed == [
+        "2024-02-01_0930_c_1003",
+        "2024-02-10_0930_d_1004",
+        "2025-01-10_0930_e_1005",
+    ]
+    assert (
+        sum(len(u.events) for u in result.units)
+        == stats.relations.floor.unanswered
+        == 3
+    )
     assert stats.relations.floor.possibly_answered == 1
     assert stats.relations.floor.by_note == 1
     assert stats.relations.obligations == 6

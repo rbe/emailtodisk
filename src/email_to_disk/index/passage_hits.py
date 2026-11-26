@@ -150,7 +150,8 @@ def shown_passages(
             voice_link=row["voice_link"] or "",
             from_ocr=bool(row["from_ocr"]),
             from_transcript=bool(row["from_transcript"]),
-            may_be_transcript=not row["from_transcript"] and row["doc_transcribed"] == 2,
+            may_be_transcript=not row["from_transcript"]
+            and row["doc_transcribed"] == 2,
             from_edited_text=bool(row["from_edited_text"]),
             suspect=bool(row["suspect"]),
             inside_word=inside,
@@ -189,7 +190,9 @@ def _attach_roles(conn: sqlite3.Connection, hits: dict[int, PassageHit]) -> None
             PartyHit(
                 role=row["role"],
                 value=row["value"] or row["name"] or row["address"] or "",
-                person=(row["display_name"] or row["person_address"] or "") if resolved else "",
+                person=(row["display_name"] or row["person_address"] or "")
+                if resolved
+                else "",
                 resolved=resolved,
                 evidence=row["evidence"] or "",
                 resolution=row["resolution"] or "",
@@ -200,7 +203,9 @@ def _attach_roles(conn: sqlite3.Connection, hits: dict[int, PassageHit]) -> None
 
 
 def _address_the_conversation(
-    conn: sqlite3.Connection, hits: dict[int, PassageHit], chat_lines: list[tuple[int, int]]
+    conn: sqlite3.Connection,
+    hits: dict[int, PassageHit],
+    chat_lines: list[tuple[int, int]],
 ) -> None:
     """A chat line that names no one is addressed to everyone else in its conversation.
 
@@ -235,7 +240,8 @@ def _address_the_conversation(
                 resolution=member.resolution,
             )
             for member in members.get(unit_id, [])
-            if member.name not in names and not (member.resolved and member.person in people)
+            if member.name not in names
+            and not (member.resolved and member.person in people)
         ]
 
 
@@ -283,10 +289,13 @@ def passage_json(hit: PassageHit) -> dict:
     if hit.inside_kind:
         shape["inside_kind"] = hit.inside_kind
     if hit.by_synonym:
-        shape["synonyms"] = [{"of": of, "synonym": written} for of, written in hit.synonyms]
+        shape["synonyms"] = [
+            {"of": of, "synonym": written} for of, written in hit.synonyms
+        ]
     if hit.by_form:
         shape["forms"] = [
-            {"form": written, "lemmas": list(lemmas), "is_lemma": is_lemma} for written, lemmas, is_lemma in hit.forms
+            {"form": written, "lemmas": list(lemmas), "is_lemma": is_lemma}
+            for written, lemmas, is_lemma in hit.forms
         ]
     return shape
 
@@ -319,7 +328,9 @@ def count_passages(
     return PassageCounts(*(int(value or 0) for value in row))
 
 
-def count_in(conn: sqlite3.Connection, unit_ids: Sequence[int] | None, where: str, params: list) -> int:
+def count_in(
+    conn: sqlite3.Connection, unit_ids: Sequence[int] | None, where: str, params: list
+) -> int:
     """Passages ``where`` keeps, in these units (None: anywhere)."""
     scope = ""
     head: list = []
@@ -329,5 +340,7 @@ def count_in(conn: sqlite3.Connection, unit_ids: Sequence[int] | None, where: st
         scope = "p.unit_id IN (SELECT value FROM json_each(?)) AND "
         head = [json.dumps(list(unit_ids))]
     return int(
-        conn.execute(f"SELECT count(*) FROM passages p WHERE {scope}{where}", [*head, *params]).fetchone()[0]
+        conn.execute(
+            f"SELECT count(*) FROM passages p WHERE {scope}{where}", [*head, *params]
+        ).fetchone()[0]
     )

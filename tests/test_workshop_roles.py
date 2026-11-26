@@ -93,7 +93,7 @@ TIMELINE_FIELDS = (
     "date_problem",
 )
 
-ROLES =("speaker", "signer", "addressee", "passed_on_by", "about")
+ROLES = ("speaker", "signer", "addressee", "passed_on_by", "about")
 
 
 def thread(root: Path, *, index: bool = True) -> Path:
@@ -177,6 +177,7 @@ def drop_the_tables(root: Path) -> None:
 
 
 def test_a_timeline_record_says_who_said_it_to_whom_and_when(tmp_path):
+    """id: ADR-0009"""
     records = timeline_records(thread(tmp_path), month="2024-01")
 
     request = records[(FIRST, 0)]
@@ -193,20 +194,35 @@ def test_a_timeline_record_says_who_said_it_to_whom_and_when(tmp_path):
     ]
     assert persons(request, "addressee") == [("Ralf Owner", "headers")]
     assert [role for role in request["roles"]] == list(ROLES)
-    assert (request["said_at"], request["said_at_shown"]) == ("2024-01-10T08:00:00", "2024-01-10 08:00:00")
-    assert (request["location"], request["span_kind"], request["copy_of"]) == ("quote", "own", "")
+    assert (request["said_at"], request["said_at_shown"]) == (
+        "2024-01-10T08:00:00",
+        "2024-01-10 08:00:00",
+    )
+    assert (request["location"], request["span_kind"], request["copy_of"]) == (
+        "quote",
+        "own",
+        "",
+    )
 
     # The declared zone's clock, and the sender's own where it differs.
     promise = records[(REPLY, 0)]
     assert persons(promise, "speaker") == [("Ralf Owner", "headers")]
-    assert promise["said_at_shown"] == "2024-01-15 09:30:00 (sent 2024-01-15 08:30:00 +00:00)"
+    assert (
+        promise["said_at_shown"]
+        == "2024-01-15 09:30:00 (sent 2024-01-15 08:30:00 +00:00)"
+    )
 
     # Anna's words inside Ralf's reply are hers, to the minute the attribution line states.
     copy = records[(REPLY, 1)]
     assert persons(copy, "speaker") == [("Anna Beispiel", "quoted-header")]
     assert copy["roles"]["addressee"] == []
     assert copy["said_at_shown"] == "2024-01-10 08:00"
-    assert (copy["span_kind"], copy["quoted_copy"], copy["copy_of"], copy["quoted_from"]) == (
+    assert (
+        copy["span_kind"],
+        copy["quoted_copy"],
+        copy["copy_of"],
+        copy["quoted_from"],
+    ) == (
         "quoted",
         True,
         f"{FIRST}#0",
@@ -215,6 +231,7 @@ def test_a_timeline_record_says_who_said_it_to_whom_and_when(tmp_path):
 
 
 def test_a_record_reads_the_same_on_the_timeline_as_in_a_query_hit(tmp_path):
+    """id: ADR-0009"""
     root = thread(tmp_path)
     spec = QuerySpec(with_quoted_copies=True)
     conn = open_index(root)
@@ -236,6 +253,7 @@ def test_a_record_reads_the_same_on_the_timeline_as_in_a_query_hit(tmp_path):
 
 
 def test_the_centered_window_carries_roles_too(tmp_path):
+    """id: ADR-0009"""
     records = timeline_records(thread(tmp_path), path=REPLY, ordinal=0)
 
     assert records[(REPLY, 0)]["center"] is True
@@ -245,6 +263,7 @@ def test_the_centered_window_carries_roles_too(tmp_path):
 
 @pytest.mark.parametrize("emptied", [empty_the_tables, drop_the_tables])
 def test_an_index_that_says_nothing_shows_the_timeline_as_before(tmp_path, emptied):
+    """id: ADR-0009"""
     root = thread(tmp_path)
     before = timeline_records(root, month="2024-01")
     emptied(root)
@@ -266,6 +285,7 @@ def test_an_index_that_says_nothing_shows_the_timeline_as_before(tmp_path, empti
 
 
 def test_each_event_in_a_unit_carries_its_roles_joined_on_its_ordinal(tmp_path):
+    """id: ADR-0009"""
     detail = unit_detail(thread(tmp_path), REPLY)
 
     promise, copy = detail["events"]
@@ -274,12 +294,16 @@ def test_each_event_in_a_unit_carries_its_roles_joined_on_its_ordinal(tmp_path):
     assert promise["source"]["quote"] == PROMISE
     assert persons(promise, "speaker") == [("Ralf Owner", "headers")]
     assert persons(promise, "addressee") == [("Anna Beispiel", "headers")]
-    assert promise["said_at_shown"] == "2024-01-15 09:30:00 (sent 2024-01-15 08:30:00 +00:00)"
+    assert (
+        promise["said_at_shown"]
+        == "2024-01-15 09:30:00 (sent 2024-01-15 08:30:00 +00:00)"
+    )
     assert persons(copy, "speaker") == [("Anna Beispiel", "quoted-header")]
     assert (copy["quoted_copy"], copy["copy_of"]) == (True, f"{FIRST}#0")
 
 
 def test_a_unit_s_events_read_the_same_as_its_timeline_records(tmp_path):
+    """id: ADR-0009"""
     root = thread(tmp_path)
     records = timeline_records(root, month="2024-01")
 
@@ -288,15 +312,20 @@ def test_a_unit_s_events_read_the_same_as_its_timeline_records(tmp_path):
 
 
 def test_without_an_index_the_events_carry_empty_fields(tmp_path):
+    """id: ADR-0009"""
     detail = unit_detail(thread(tmp_path, index=False), REPLY)
 
     assert [stated(event) for event in detail["events"]] == [unstated(), unstated()]
     assert detail["roles_note"] == ""
-    assert [event["description"] for event in detail["events"]] == [PROMISE[:24], REQUEST[:24]]
+    assert [event["description"] for event in detail["events"]] == [
+        PROMISE[:24],
+        REQUEST[:24],
+    ]
 
 
 @pytest.mark.parametrize("emptied", [empty_the_tables, drop_the_tables])
 def test_an_index_that_says_nothing_leaves_the_events_empty(tmp_path, emptied):
+    """id: ADR-0009"""
     root = thread(tmp_path)
     emptied(root)
 
@@ -308,7 +337,10 @@ def test_an_index_that_says_nothing_leaves_the_events_empty(tmp_path, emptied):
 
 def test_an_analysis_rewritten_after_the_index_gets_no_other_record_s_roles(tmp_path):
     """The index's ordinal 0 is Ralf's promise. Reordered on disk, ordinal 0 is
-    Anna's quoted request, and Ralf's roles on it would be a wrong answer."""
+    Anna's quoted request, and Ralf's roles on it would be a wrong answer.
+
+    id: ADR-0009
+    """
     root = thread(tmp_path)
     unit = root / REPLY
     analysis = store.load(unit)
@@ -316,12 +348,16 @@ def test_an_analysis_rewritten_after_the_index_gets_no_other_record_s_roles(tmp_
 
     detail = unit_detail(root, REPLY)
 
-    assert [event["source"]["quote"] for event in detail["events"]] == [REQUEST, PROMISE]
+    assert [event["source"]["quote"] for event in detail["events"]] == [
+        REQUEST,
+        PROMISE,
+    ]
     assert [stated(event) for event in detail["events"]] == [unstated(), unstated()]
     assert detail["roles_note"] == ROLES_STALE_NOTE
 
 
 def test_a_record_added_after_the_index_is_the_only_one_left_empty(tmp_path):
+    """id: ADR-0009"""
     root = thread(tmp_path)
     unit = root / REPLY
     analysis = store.load(unit)
@@ -344,7 +380,9 @@ def test_a_record_added_after_the_index_is_the_only_one_left_empty(tmp_path):
 
 def _req(method: str, path: str, body: dict | None = None) -> ServeRequest:
     raw = json.dumps(body).encode("utf-8") if body is not None else b""
-    return ServeRequest(method, path, raw, {"Host": "127.0.0.1:8765"}, "127.0.0.1", 8765)
+    return ServeRequest(
+        method, path, raw, {"Host": "127.0.0.1:8765"}, "127.0.0.1", 8765
+    )
 
 
 def _query(root: Path, payload: dict) -> dict:
@@ -354,21 +392,30 @@ def _query(root: Path, payload: dict) -> dict:
 
 
 def _listed(body: dict) -> list[tuple[str, int]]:
-    return [(unit["path"], record["ordinal"]) for unit in body["units"] for record in unit["records"]]
+    return [
+        (unit["path"], record["ordinal"])
+        for unit in body["units"]
+        for record in unit["records"]
+    ]
 
 
 def test_the_query_form_s_keys_ask_records_who_said_them(tmp_path):
+    """id: ADR-0009"""
     root = thread(tmp_path)
 
     by_anna = _query(root, {"said_by": ["Anna Beispiel"]})
-    with_copies = _query(root, {"said_by": ["Anna Beispiel"], "with_quoted_copies": True})
+    with_copies = _query(
+        root, {"said_by": ["Anna Beispiel"], "with_quoted_copies": True}
+    )
     to_anna = _query(root, {"said_to": ["anna@example.test"]})
     both = _query(root, {"said_by": ["Anna Beispiel", "Ralf Owner"]})
     since = _query(root, {"said_since": "2024-01-12", "with_quoted_copies": True})
     until = _query(root, {"said_until": "2024-01-12", "with_quoted_copies": True})
 
     assert _listed(by_anna) == [(FIRST, 0)]
-    assert persons(by_anna["units"][0]["records"][0], "speaker") == [("Anna Beispiel", "headers")]
+    assert persons(by_anna["units"][0]["records"][0], "speaker") == [
+        ("Anna Beispiel", "headers")
+    ]
     assert by_anna["quoted_copies_hidden"] == 1
     assert by_anna["role_coverage"]["said_by"]["records"] == 2
     assert sorted(_listed(with_copies)) == [(FIRST, 0), (REPLY, 1)]
@@ -380,10 +427,13 @@ def test_the_query_form_s_keys_ask_records_who_said_them(tmp_path):
 
 
 def test_the_unit_and_the_timeline_carry_roles_through_the_workshop(tmp_path):
+    """id: ADR-0009"""
     root = thread(tmp_path)
 
     unit = dispatch(root, _req("GET", f"/api/unit?path={REPLY}"))
-    window = dispatch(root, _req("POST", "/api/timeline", {"path": REPLY, "ordinal": 1}))
+    window = dispatch(
+        root, _req("POST", "/api/timeline", {"path": REPLY, "ordinal": 1})
+    )
 
     assert unit.status == 200 and window.status == 200
     events = json.loads(unit.body)["events"]
@@ -403,16 +453,31 @@ def _static(name: str) -> str:
 
 
 def test_the_page_asks_by_role_and_when_and_shows_the_denominators(tmp_path):
+    """id: ADR-0009"""
     page = dispatch(tmp_path, _req("GET", "/query"))
     script = dispatch(tmp_path, _req("GET", "/static/who.js"))
 
     assert page.status == 200 and script.status == 200
     html = page.body.decode("utf-8")
-    for field in ("q-said-by", "q-said-to", "q-about", "q-said-since", "q-said-until", "q-with-copies"):
+    for field in (
+        "q-said-by",
+        "q-said-to",
+        "q-about",
+        "q-said-since",
+        "q-said-until",
+        "q-with-copies",
+    ):
         assert f'id="{field}"' in html, field
     assert 'id="query-coverage"' in html
     query = _static("query.js")
-    for key in ("said_by", "said_to", "about", "said_since", "said_until", "with_quoted_copies"):
+    for key in (
+        "said_by",
+        "said_to",
+        "about",
+        "said_since",
+        "said_until",
+        "with_quoted_copies",
+    ):
         assert key in query, key
     assert "role_coverage" in _static("who.js") and "quoted_copies_hidden" in query
     # Several names are split on ";" only: "Schmidt, Anna" is one name.
@@ -459,7 +524,14 @@ def _render(records: list[dict]) -> list[str]:
     if node is None:
         pytest.skip("node is not installed; who.js is checked in a browser instead")
     done = subprocess.run(
-        [node, "--input-type=module", "-e", _RENDER, (STATIC_DIR / "who.js").as_uri(), json.dumps(records)],
+        [
+            node,
+            "--input-type=module",
+            "-e",
+            _RENDER,
+            (STATIC_DIR / "who.js").as_uri(),
+            json.dumps(records),
+        ],
         capture_output=True,
         text=True,
         timeout=60,
@@ -483,6 +555,7 @@ def _party(**fields) -> dict:
 
 
 def test_a_name_that_is_markup_is_rendered_as_text(tmp_path):
+    """id: ADR-0009"""
     hostile = {
         **unstated(),
         "location": "quote",
@@ -506,7 +579,11 @@ def test_a_name_that_is_markup_is_rendered_as_text(tmp_path):
         "copy_of": f'{EVIL}"#0',
         "quoted_copy": True,
     }
-    unreadable = {**unstated(), "location": "quote", "said_at_original": "<b>7. Juni</b>"}
+    unreadable = {
+        **unstated(),
+        "location": "quote",
+        "said_at_original": "<b>7. Juni</b>",
+    }
 
     lines = _render([hostile, unreadable, unstated()])
 
@@ -522,7 +599,12 @@ def test_a_name_that_is_markup_is_rendered_as_text(tmp_path):
         }
     markup = _Markup()
     markup.feed(lines[0])
-    for written in (EVIL, "</p><script>alert(3)</script>", "<svg onload=alert(4)>", "<b>Bob</b>"):
+    for written in (
+        EVIL,
+        "</p><script>alert(3)</script>",
+        "<svg onload=alert(4)>",
+        "<b>Bob</b>",
+    ):
         assert written in markup.text, written
     assert 'x" onmouseover="alert(2)' in markup.text
     assert f'From: "{EVIL}" <evil@example.test>' in " ".join(markup.attributes)

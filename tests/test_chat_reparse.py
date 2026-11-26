@@ -24,7 +24,7 @@ Every export is built here, in a temporary directory. Nothing reads a real one.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -84,11 +84,15 @@ def metadata(settings, relative: str) -> dict:
 
 
 def body(settings, relative: str) -> str:
-    return (Path(settings.output_dir) / relative / BODY_FILENAME).read_text(encoding="utf-8")
+    return (Path(settings.output_dir) / relative / BODY_FILENAME).read_text(
+        encoding="utf-8"
+    )
 
 
 def chat_state(settings) -> dict:
-    return json.loads((Path(settings.output_dir) / CHAT_STATE_FILENAME).read_text(encoding="utf-8"))
+    return json.loads(
+        (Path(settings.output_dir) / CHAT_STATE_FILENAME).read_text(encoding="utf-8")
+    )
 
 
 def write_whatsapp(directory: Path, text: str) -> Path:
@@ -111,7 +115,9 @@ def as_written_before(settings) -> None:
         lines = body_path.read_text(encoding="utf-8").split("\n")
         index, total = meta["segment"], meta["segments_total"]
         assert lines[1].startswith(f"# Segment {index}: ")
-        lines[1] = lines[1].replace(f"# Segment {index}: ", f"# Segment {index} of {total}: ")
+        lines[1] = lines[1].replace(
+            f"# Segment {index}: ", f"# Segment {index} of {total}: "
+        )
         body_path.write_text("\n".join(lines), encoding="utf-8")
         meta["date"], meta["ended_at"] = meta["date"][:19], meta["ended_at"][:19]
         meta.pop("source_zone")
@@ -140,13 +146,21 @@ def old_parse() -> ChatConversation:
     conversation = ChatConversation(name="Chat Anna", platform=WHATSAPP)
     conversation.messages.extend(
         [
-            ChatMessage(sent_at=datetime(2024, 3, 12, 14, 32), sender="Anna", text="Termine:"),
-            ChatMessage(sent_at=datetime(2024, 3, 15, 10, 0), sender="", text="Zahnarzt"),
             ChatMessage(
-                sent_at=datetime(2024, 3, 20, 8, 30), sender="", text="Treffen\nBitte bestaetigen"
+                sent_at=datetime(2024, 3, 12, 14, 32), sender="Anna", text="Termine:"
+            ),
+            ChatMessage(
+                sent_at=datetime(2024, 3, 15, 10, 0), sender="", text="Zahnarzt"
+            ),
+            ChatMessage(
+                sent_at=datetime(2024, 3, 20, 8, 30),
+                sender="",
+                text="Treffen\nBitte bestaetigen",
             ),
             ChatMessage(sent_at=datetime(2024, 3, 12, 14, 40), sender="Bob", text="ok"),
-            ChatMessage(sent_at=datetime(2024, 3, 13, 9, 0), sender="Anna", text="Danke"),
+            ChatMessage(
+                sent_at=datetime(2024, 3, 13, 9, 0), sender="Anna", text="Danke"
+            ),
         ]
     )
     return conversation
@@ -168,18 +182,27 @@ def imported_before_wave_86(tmp_path, settings, monkeypatch):
     """
     source = write_whatsapp(tmp_path / "exports" / "Chat Anna", BUG_86_EXPORT)
     with monkeypatch.context() as patch:
-        patch.setattr(importer, "read_conversation", lambda *args, **kwargs: old_parse())
+        patch.setattr(
+            importer, "read_conversation", lambda *args, **kwargs: old_parse()
+        )
         run_chat_import(settings, source)
     as_written_before(settings)
     for relative in units(settings):
-        (Path(settings.output_dir) / relative / ANALYSIS_FILENAME).write_text("{}", encoding="utf-8")
+        (Path(settings.output_dir) / relative / ANALYSIS_FILENAME).write_text(
+            "{}", encoding="utf-8"
+        )
     return source
 
 
 class TestBug86:
-    def test_the_fixture_is_the_archive_the_bug_describes(self, settings, imported_before_wave_86):
+    def test_the_fixture_is_the_archive_the_bug_describes(
+        self, settings, imported_before_wave_86
+    ):
+        """id: ADR-0005"""
         old = conversation_fingerprint(old_parse().messages)
-        new = conversation_fingerprint(read_conversation(imported_before_wave_86).messages)
+        new = conversation_fingerprint(
+            read_conversation(imported_before_wave_86).messages
+        )
 
         # The digests in the bug's own evidence, to twelve characters.
         assert (old[:12], new[:12]) == ("b21c2bd293c1", "03124e386631")
@@ -192,7 +215,10 @@ class TestBug86:
     def test_a_refresh_alone_still_refuses_and_names_the_re_parse(
         self, settings, imported_before_wave_86, capsys
     ):
-        """(a) What must not change: a refusal still writes nothing."""
+        """(a) What must not change: a refusal still writes nothing.
+
+        id: ADR-0005
+        """
         before = snapshot(settings)
         capsys.readouterr()
 
@@ -209,18 +235,27 @@ class TestBug86:
         self, settings, imported_before_wave_86
     ):
         """(b) The bursts are rewritten in place, the two misdated ones go
-        aside with their analyses, and the new digest replaces the old one."""
+        aside with their analyses, and the new digest replaces the old one.
+
+        id: ADR-0005
+        """
         first = units(settings)[0]
         misdated = [u for u in units(settings) if u.startswith(MISDATED)]
-        new = conversation_fingerprint(read_conversation(imported_before_wave_86).messages)
+        new = conversation_fingerprint(
+            read_conversation(imported_before_wave_86).messages
+        )
         old = conversation_fingerprint(old_parse().messages)
 
-        report = run_chat_import(settings, imported_before_wave_86, refresh=True, reparse=True)
+        report = run_chat_import(
+            settings, imported_before_wave_86, refresh=True, reparse=True
+        )
 
         assert report.reparsed and report.refreshed == 2 and report.imported == 0
         assert sorted(report.moved_aside) == misdated
         remaining = units(settings)
-        assert len(remaining) == 2 and not [u for u in remaining if u.startswith(MISDATED)]
+        assert len(remaining) == 2 and not [
+            u for u in remaining if u.startswith(MISDATED)
+        ]
         # Rewritten in place: same folder, analysis kept for --redo-changed-sources.
         assert first in remaining
         assert (Path(settings.output_dir) / first / ANALYSIS_FILENAME).exists()
@@ -237,25 +272,35 @@ class TestBug86:
         assert state["conversation_fingerprint"] == new
         assert state["replaced_fingerprint"] == old
         assert state["reparsed_at"]
-        assert {metadata(settings, u)["conversation_fingerprint"] for u in remaining} == {new}
+        assert {
+            metadata(settings, u)["conversation_fingerprint"] for u in remaining
+        } == {new}
 
     def test_after_the_re_parse_a_plain_refresh_has_nothing_to_change(
         self, settings, imported_before_wave_86
     ):
-        """(c)"""
+        """(c)
+
+        id: ADR-0005
+        """
         run_chat_import(settings, imported_before_wave_86, refresh=True, reparse=True)
         before = snapshot(settings)
 
         report = run_chat_import(settings, imported_before_wave_86, refresh=True)
 
         assert report.refresh_refused == 0
-        assert (report.refreshed, report.metadata_refreshed, report.imported) == (0, 0, 0)
+        assert (report.refreshed, report.metadata_refreshed, report.imported) == (
+            0,
+            0,
+            0,
+        )
         assert report.already_present == 2
         assert snapshot(settings) == before
 
     def test_a_dry_run_prints_the_plan_and_writes_nothing(
         self, settings, imported_before_wave_86, capsys
     ):
+        """id: ADR-0005"""
         before = snapshot(settings)
         capsys.readouterr()
 
@@ -278,19 +323,32 @@ class TestBug86:
     ):
         """The bug's fourth step: every unit deleted and imported again, and
         the old digest in ``chat_state.json`` still refused the refresh,
-        because ``remember_fingerprint`` only ever fills a gap."""
+        because ``remember_fingerprint`` only ever fills a gap.
+
+        id: ADR-0005
+        """
         for relative in units(settings):
             shutil.rmtree(Path(settings.output_dir) / relative)
         run_chat_import(settings, imported_before_wave_86)
-        assert run_chat_import(settings, imported_before_wave_86, refresh=True).refresh_refused == 2
+        assert (
+            run_chat_import(
+                settings, imported_before_wave_86, refresh=True
+            ).refresh_refused
+            == 2
+        )
 
-        reparsed = run_chat_import(settings, imported_before_wave_86, refresh=True, reparse=True)
+        reparsed = run_chat_import(
+            settings, imported_before_wave_86, refresh=True, reparse=True
+        )
         after = run_chat_import(settings, imported_before_wave_86, refresh=True)
 
         assert reparsed.moved_aside == [] and reparsed.refreshed == 0
         assert after.refresh_refused == 0 and after.already_present == 2
 
-    def test_reparse_is_given_with_refresh(self, settings, imported_before_wave_86, capsys):
+    def test_reparse_is_given_with_refresh(
+        self, settings, imported_before_wave_86, capsys
+    ):
+        """id: ADR-0005"""
         before = snapshot(settings)
         capsys.readouterr()
 
@@ -306,10 +364,15 @@ class TestAReparseStillRefusesAnotherConversation:
     to have been unpacked under the same folder name."""
 
     def test_nobody_who_spoke_before_speaks_now(self, tmp_path, settings, capsys):
-        write_whatsapp(tmp_path / "a" / "chat", "12.03.24, 14:32 - Anna: hallo\n12.03.24, 14:40 - Bob: ok\n")
+        """id: ADR-0005"""
+        write_whatsapp(
+            tmp_path / "a" / "chat",
+            "12.03.24, 14:32 - Anna: hallo\n12.03.24, 14:40 - Bob: ok\n",
+        )
         run_chat_import(settings, tmp_path / "a" / "chat")
         other = write_whatsapp(
-            tmp_path / "b" / "chat", "04.06.24, 08:15 - Bea: Miete ist raus\n04.06.24, 08:16 - Timo: danke\n"
+            tmp_path / "b" / "chat",
+            "04.06.24, 08:15 - Bea: Miete ist raus\n04.06.24, 08:16 - Timo: danke\n",
         )
         before = snapshot(settings)
         capsys.readouterr()
@@ -323,13 +386,22 @@ class TestAReparseStillRefusesAnotherConversation:
 
     def test_a_stored_parse_it_begins_none_of(self, tmp_path, settings, capsys):
         """Anna speaks in both, so the participants pass. What gives it away is
-        that this export begins its own bursts and none of the other's."""
-        write_whatsapp(tmp_path / "a" / "chat", "12.03.24, 14:32 - Anna: hallo\n12.03.24, 14:40 - Bob: ok\n")
+        that this export begins its own bursts and none of the other's.
+
+        id: ADR-0005
+        """
+        write_whatsapp(
+            tmp_path / "a" / "chat",
+            "12.03.24, 14:32 - Anna: hallo\n12.03.24, 14:40 - Bob: ok\n",
+        )
         run_chat_import(settings, tmp_path / "a" / "chat")
         other = write_whatsapp(
-            tmp_path / "b" / "chat", "04.06.24, 08:15 - Anna: Miete ist raus\n04.06.24, 08:16 - Carla: danke\n"
+            tmp_path / "b" / "chat",
+            "04.06.24, 08:15 - Anna: Miete ist raus\n04.06.24, 08:16 - Carla: danke\n",
         )
-        run_chat_import(settings, other)  # the refusal's own advice: import it as new units
+        run_chat_import(
+            settings, other
+        )  # the refusal's own advice: import it as new units
         assert len(units(settings)) == 2
         before = snapshot(settings)
         capsys.readouterr()
@@ -354,15 +426,23 @@ def three_bursts(directory: Path, *, fourth: bool = False) -> Path:
         days.append((15, "Bob", "vierte"))
     lines = []
     for day, who, word in days:
-        lines += [f"{day}.03.24, 09:00 - {who}: {word} a", f"{day}.03.24, 09:05 - {who}: {word} b"]
+        lines += [
+            f"{day}.03.24, 09:00 - {who}: {word} a",
+            f"{day}.03.24, 09:05 - {who}: {word} b",
+        ]
     return write_whatsapp(directory, "\n".join(lines) + "\n")
 
 
 class TestRC6:
-    def test_an_archive_under_the_old_header_is_not_imported_again(self, tmp_path, settings):
+    def test_an_archive_under_the_old_header_is_not_imported_again(
+        self, tmp_path, settings
+    ):
         """The first run of this version meets bodies that say "Segment 2 of 3".
         Compared whole, every one of them would be new, and the archive would
-        double one last time."""
+        double one last time.
+
+        id: ADR-0005
+        """
         run_chat_import(settings, three_bursts(tmp_path / "chat"))
         as_written_before(settings)
         before = units(settings)
@@ -377,7 +457,10 @@ class TestRC6:
     ):
         """What RC6 left behind: "Adding one day took 5 units to 11". Each
         burst sits in the archive twice, the copy made under the new total.
-        The analysed copy is the one kept."""
+        The analysed copy is the one kept.
+
+        id: ADR-0005
+        """
         source = three_bursts(tmp_path / "chat")
         run_chat_import(settings, source)
         as_written_before(settings)
@@ -390,7 +473,9 @@ class TestRC6:
             shutil.copytree(original, copy)
             (copy / ANALYSIS_FILENAME).unlink()
             text = (copy / BODY_FILENAME).read_text(encoding="utf-8")
-            (copy / BODY_FILENAME).write_text(text.replace(" of 3: ", " of 4: "), encoding="utf-8")
+            (copy / BODY_FILENAME).write_text(
+                text.replace(" of 3: ", " of 4: "), encoding="utf-8"
+            )
         assert len(storage.list_unit_dirs()) == 6
         capsys.readouterr()
 
@@ -404,7 +489,9 @@ class TestRC6:
         report = run_chat_import(settings, source, refresh=True, reparse=True)
 
         assert units(settings) == originals
-        assert sorted(report.moved_aside) == sorted(u[:-9] + "cffffffff" for u in originals)
+        assert sorted(report.moved_aside) == sorted(
+            u[:-9] + "cffffffff" for u in originals
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -424,14 +511,23 @@ def test_the_repeated_autumn_hour_keeps_its_order(tmp_path, settings):
     """On 27 October 2024 Berlin went from 03:00 back to 02:00, so 02:20
     happened twice. Telegram says which: +02:00 is the first, +01:00 the
     second. With the offset dropped, "nach der Umstellung" sorted before a
-    message written half an hour earlier."""
+    message written half an hour earlier.
+
+    id: ADR-0005
+    """
     source = tmp_path / "Telegram Anna"
     source.mkdir()
     (source / "messages.html").write_text(
         "<html><body>"
-        + telegram_line("message1", "27.10.2024 02:10:00 UTC+02:00", "Anna", "vor der Umstellung")
-        + telegram_line("message2", "27.10.2024 02:50:00 UTC+02:00", "Bob", "kurz vor drei")
-        + telegram_line("message3", "27.10.2024 02:20:00 UTC+01:00", "Anna", "nach der Umstellung")
+        + telegram_line(
+            "message1", "27.10.2024 02:10:00 UTC+02:00", "Anna", "vor der Umstellung"
+        )
+        + telegram_line(
+            "message2", "27.10.2024 02:50:00 UTC+02:00", "Bob", "kurz vor drei"
+        )
+        + telegram_line(
+            "message3", "27.10.2024 02:20:00 UTC+01:00", "Anna", "nach der Umstellung"
+        )
         + "</body></html>",
         encoding="utf-8",
     )
@@ -470,13 +566,18 @@ IN_NEW_YORK = "12.03.24, 20:30 - Anna: Bist du gelandet?\n12.03.24, 20:45 - Ralf
 
 
 class TestTheExportsClock:
-    def test_an_export_made_abroad_is_written_on_the_archive_s_clock(self, tmp_path, settings):
+    def test_an_export_made_abroad_is_written_on_the_archive_s_clock(
+        self, tmp_path, settings
+    ):
+        """id: ADR-0005"""
         source = write_whatsapp(tmp_path / "ny" / "Chat Ralf", IN_NEW_YORK)
 
         run_chat_import(settings, source, zone="America/New_York")
 
         [unit] = units(settings)
-        assert unit.startswith("whatsapp/Chat-Ralf/2024-03-13/2024-03-13_0130_Chat_Ralf_0001_")
+        assert unit.startswith(
+            "whatsapp/Chat-Ralf/2024-03-13/2024-03-13_0130_Chat_Ralf_0001_"
+        )
         assert message_lines(body(settings, unit)).lstrip("\n") == (
             "[2024-03-13 01:30] Anna: Bist du gelandet?\n[2024-03-13 01:45] Ralf: Ja, gerade eben\n"
         )
@@ -486,22 +587,40 @@ class TestTheExportsClock:
         assert stored["subject"] == "Chat Ralf 2024-03-13"
         assert stored["source_zone"] == "America/New_York"
 
-    def test_and_matches_the_same_conversation_exported_at_home(self, tmp_path, settings):
+    def test_and_matches_the_same_conversation_exported_at_home(
+        self, tmp_path, settings
+    ):
         """The point of writing on one clock: the second export is the same
-        conversation, not a new one beside it."""
-        run_chat_import(settings, write_whatsapp(tmp_path / "ny" / "Chat Ralf", IN_NEW_YORK), zone="America/New_York")
+        conversation, not a new one beside it.
 
-        report = run_chat_import(settings, write_whatsapp(tmp_path / "home" / "Chat Ralf", IN_BERLIN))
+        id: ADR-0005
+        """
+        run_chat_import(
+            settings,
+            write_whatsapp(tmp_path / "ny" / "Chat Ralf", IN_NEW_YORK),
+            zone="America/New_York",
+        )
+
+        report = run_chat_import(
+            settings, write_whatsapp(tmp_path / "home" / "Chat Ralf", IN_BERLIN)
+        )
 
         assert (report.imported, report.already_present) == (0, 1)
         assert len(units(settings)) == 1
         assert conversation_fingerprint(
-            read_conversation(tmp_path / "ny" / "Chat Ralf", zone="America/New_York").messages
-        ) == conversation_fingerprint(read_conversation(tmp_path / "home" / "Chat Ralf").messages)
+            read_conversation(
+                tmp_path / "ny" / "Chat Ralf", zone="America/New_York"
+            ).messages
+        ) == conversation_fingerprint(
+            read_conversation(tmp_path / "home" / "Chat Ralf").messages
+        )
 
     def test_the_zone_is_not_remembered(self, tmp_path, settings):
         """It is a property of one export. The same file read without it is
-        read on the archive's clock, which is a different conversation."""
+        read on the archive's clock, which is a different conversation.
+
+        id: ADR-0005
+        """
         source = write_whatsapp(tmp_path / "ny" / "Chat Ralf", IN_NEW_YORK)
         run_chat_import(settings, source, zone="America/New_York")
         before = snapshot(settings)
@@ -513,7 +632,10 @@ class TestTheExportsClock:
         assert again.refresh_refused == 0 and again.already_present == 1
         assert snapshot(settings) == before
 
-    def test_an_unknown_zone_is_refused_before_anything_is_written(self, tmp_path, settings, capsys):
+    def test_an_unknown_zone_is_refused_before_anything_is_written(
+        self, tmp_path, settings, capsys
+    ):
+        """id: ADR-0005"""
         source = write_whatsapp(tmp_path / "Chat Ralf", IN_BERLIN)
 
         report = run_chat_import(settings, source, zone="Mars/Olympus_Mons")
@@ -522,6 +644,7 @@ class TestTheExportsClock:
         assert report.imported == 0 and snapshot(settings) == {}
 
     def test_the_cli_passes_zone_and_reparse(self, tmp_path, settings, monkeypatch):
+        """id: ADR-0005"""
         from email_to_disk.cli import build_parser, run_import_chat
 
         seen: dict = {}
@@ -532,11 +655,23 @@ class TestTheExportsClock:
 
         monkeypatch.setattr(importer, "run_chat_import", fake)
         args = build_parser().parse_args(
-            ["import-chat", "--from", str(tmp_path), "--zone", "America/New_York", "--refresh", "--reparse"]
+            [
+                "import-chat",
+                "--from",
+                str(tmp_path),
+                "--zone",
+                "America/New_York",
+                "--refresh",
+                "--reparse",
+            ]
         )
         run_import_chat(settings, args)
 
-        assert (seen["zone"], seen["reparse"], seen["refresh"]) == ("America/New_York", True, True)
+        assert (seen["zone"], seen["reparse"], seen["refresh"]) == (
+            "America/New_York",
+            True,
+            True,
+        )
 
 
 @contextmanager
@@ -558,12 +693,18 @@ def machine_zone(name: str):
 @pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs POSIX tzset")
 def test_the_machine_s_own_zone_changes_nothing(tmp_path, settings_for):
     """RP2's root, for chat: the same export imported on machines in three
-    zones files and writes identically."""
+    zones files and writes identically.
+
+    id: ADR-0005
+    """
     seen = []
     for name in ("Europe/Berlin", "America/New_York", "Asia/Kathmandu"):
         settings = settings_for(tmp_path / name.replace("/", "_"))
         with machine_zone(name):
-            run_chat_import(settings, three_bursts(tmp_path / name.replace("/", "_") / "src" / "chat"))
+            run_chat_import(
+                settings,
+                three_bursts(tmp_path / name.replace("/", "_") / "src" / "chat"),
+            )
         seen.append(
             [
                 (u, message_lines(body(settings, u)), metadata(settings, u)["date"])

@@ -27,7 +27,11 @@ from tests.fixtures import MailboxSpec, build_mailbox
 class ThinkingProvider:
     """Records what it was asked, answers with a fixed trace."""
 
-    def __init__(self, thinking: str = "Step 1. Is this an appointment?", done_reason: str = "stop"):
+    def __init__(
+        self,
+        thinking: str = "Step 1. Is this an appointment?",
+        done_reason: str = "stop",
+    ):
         self.thinking = thinking
         self.done_reason = done_reason
         self.prompts: list[str] = []
@@ -80,8 +84,13 @@ def _expected_explain_files(mailbox: Path, limit: int) -> set[Path]:
     return files
 
 
-def test_writes_a_report_and_records_the_reasoning(mailbox, settings_for, monkeypatch, capsys):
-    provider = ThinkingProvider(thinking="I considered 'appointment' and chose 'other'.")
+def test_writes_a_report_and_records_the_reasoning(
+    mailbox, settings_for, monkeypatch, capsys
+):
+    """id: ADR-0007"""
+    provider = ThinkingProvider(
+        thinking="I considered 'appointment' and chose 'other'."
+    )
     _install(monkeypatch, provider)
 
     assert explain_mailbox(settings_for(mailbox), 2) == 0
@@ -92,17 +101,20 @@ def test_writes_a_report_and_records_the_reasoning(mailbox, settings_for, monkey
 
 
 def test_writes_nothing_else_at_all(mailbox, settings_for, monkeypatch):
-    """The property that makes this safe to point at a real archive."""
+    """The property that makes this safe to point at a real archive.
+
+    id: ADR-0007
+    """
     before = {
-        path: path.read_bytes()
-        for path in sorted(mailbox.rglob("*"))
-        if path.is_file()
+        path: path.read_bytes() for path in sorted(mailbox.rglob("*")) if path.is_file()
     }
     _install(monkeypatch, ThinkingProvider())
 
     explain_mailbox(settings_for(mailbox), 3)
 
-    after = {path: path.read_bytes() for path in sorted(mailbox.rglob("*")) if path.is_file()}
+    after = {
+        path: path.read_bytes() for path in sorted(mailbox.rglob("*")) if path.is_file()
+    }
     new_files = set(after) - set(before)
     assert new_files == _expected_explain_files(mailbox, 3)
     for path, content in before.items():
@@ -112,8 +124,13 @@ def test_writes_nothing_else_at_all(mailbox, settings_for, monkeypatch):
     assert not (mailbox / "MASTER_TIMELINE.md").exists()
 
 
-def test_a_trace_lands_beside_the_unit_and_at_the_root(mailbox, settings_for, monkeypatch):
-    """The JSON is the record; both Markdown files are renderings of it."""
+def test_a_trace_lands_beside_the_unit_and_at_the_root(
+    mailbox, settings_for, monkeypatch
+):
+    """The JSON is the record; both Markdown files are renderings of it.
+
+    id: ADR-0007
+    """
     thinking = "I considered 'appointment' and chose 'other'."
     _install(monkeypatch, ThinkingProvider(thinking=thinking))
 
@@ -136,14 +153,21 @@ def test_a_trace_lands_beside_the_unit_and_at_the_root(mailbox, settings_for, mo
 
 
 def test_explain_artifacts_are_excluded_from_analysis_inputs():
-    from email_to_disk.archive.storage import ANALYSIS_OUTPUT_NAMES, is_generated_markdown
+    """id: ADR-0007"""
+    from email_to_disk.archive.storage import (
+        ANALYSIS_OUTPUT_NAMES,
+        is_generated_markdown,
+    )
 
     assert EXPLAIN_FILENAME in ANALYSIS_OUTPUT_NAMES
     assert EXPLAIN_RECORD_FILENAME in ANALYSIS_OUTPUT_NAMES
     assert is_generated_markdown(EXPLAIN_FILENAME) is True
 
 
-def test_sends_the_same_system_prompt_the_analyzer_sends(mailbox, settings_for, monkeypatch):
+def test_sends_the_same_system_prompt_the_analyzer_sends(
+    mailbox, settings_for, monkeypatch
+):
+    """id: ADR-0007"""
     from email_to_disk.analysis.analyzers.structured import SYSTEM_PROMPT
 
     provider = ThinkingProvider()
@@ -156,12 +180,15 @@ def test_sends_the_same_system_prompt_the_analyzer_sends(mailbox, settings_for, 
 
 
 def test_limit_is_capped(mailbox, settings_for, monkeypatch, capsys):
+    """id: ADR-0007"""
     provider = ThinkingProvider()
     _install(monkeypatch, provider)
 
     assert explain_mailbox(settings_for(mailbox), MAX_EXPLAIN + 1) == 2
 
-    assert not provider.prompts, "the cap must be checked before any inference is paid for"
+    assert not provider.prompts, (
+        "the cap must be checked before any inference is paid for"
+    )
     assert not list(mailbox.rglob(EXPLAIN_FILENAME))
     assert not list(mailbox.rglob(EXPLAIN_RECORD_FILENAME))
     assert str(MAX_EXPLAIN) in capsys.readouterr().out
@@ -169,6 +196,7 @@ def test_limit_is_capped(mailbox, settings_for, monkeypatch, capsys):
 
 @pytest.mark.parametrize("limit", [0, -1])
 def test_limit_must_be_positive(mailbox, settings_for, monkeypatch, limit):
+    """id: ADR-0007"""
     provider = ThinkingProvider()
     _install(monkeypatch, provider)
 
@@ -176,7 +204,10 @@ def test_limit_must_be_positive(mailbox, settings_for, monkeypatch, limit):
     assert not provider.prompts
 
 
-def test_traces_at_most_the_requested_number_of_messages(mailbox, settings_for, monkeypatch):
+def test_traces_at_most_the_requested_number_of_messages(
+    mailbox, settings_for, monkeypatch
+):
+    """id: ADR-0007"""
     provider = ThinkingProvider()
     _install(monkeypatch, provider)
 
@@ -187,7 +218,10 @@ def test_traces_at_most_the_requested_number_of_messages(mailbox, settings_for, 
 
 
 def test_a_truncated_trace_is_marked_as_incomplete(mailbox, settings_for, monkeypatch):
-    """Reasoning cut mid-sentence invites a conclusion the model had not reached."""
+    """Reasoning cut mid-sentence invites a conclusion the model had not reached.
+
+    id: ADR-0007
+    """
     _install(monkeypatch, ThinkingProvider(done_reason="length"))
 
     explain_mailbox(settings_for(mailbox), 1)
@@ -198,6 +232,7 @@ def test_a_truncated_trace_is_marked_as_incomplete(mailbox, settings_for, monkey
 def test_a_provider_without_a_thinking_channel_stops_immediately(
     mailbox, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0007"""
     _install(monkeypatch, NoThinkingProvider())
 
     assert explain_mailbox(settings_for(mailbox), 5) == 1
@@ -211,7 +246,10 @@ def test_warns_when_the_token_budget_cannot_finish_inside_the_timeout(
     mailbox, settings_for, monkeypatch, capsys
 ):
     """Raising num_predict without the timeout moves the failure from truncation
-    to timeout, and charges the full wall clock before it happens."""
+    to timeout, and charges the full wall clock before it happens.
+
+    id: ADR-0007
+    """
     _install(monkeypatch, ThinkingProvider())
     settings = settings_for(mailbox, **{"llm.num_predict": 12288, "llm.timeout": 600})
 
@@ -223,6 +261,7 @@ def test_warns_when_the_token_budget_cannot_finish_inside_the_timeout(
 
 
 def test_no_warning_when_the_budget_fits(mailbox, settings_for, monkeypatch, capsys):
+    """id: ADR-0007"""
     _install(monkeypatch, ThinkingProvider())
     settings = settings_for(mailbox, **{"llm.num_predict": 4096, "llm.timeout": 600})
 
@@ -234,7 +273,10 @@ def test_no_warning_when_the_budget_fits(mailbox, settings_for, monkeypatch, cap
 def test_progress_is_printed_before_each_chunk_not_after(
     mailbox, settings_for, monkeypatch, capsys
 ):
-    """A chunk can hold the terminal for ten minutes; silence reads as a hang."""
+    """A chunk can hold the terminal for ten minutes; silence reads as a hang.
+
+    id: ADR-0007
+    """
     announced: list[str] = []
 
     class Announcing(ThinkingProvider):
@@ -252,7 +294,10 @@ def test_progress_is_printed_before_each_chunk_not_after(
 
 
 def test_the_report_states_what_it_does_not_observe(mailbox, settings_for, monkeypatch):
-    """The grammar-off caveat must reach whoever reads the file, not just the source."""
+    """The grammar-off caveat must reach whoever reads the file, not just the source.
+
+    id: ADR-0007
+    """
     _install(monkeypatch, ThinkingProvider())
 
     explain_mailbox(settings_for(mailbox), 1)
@@ -261,8 +306,13 @@ def test_the_report_states_what_it_does_not_observe(mailbox, settings_for, monke
     assert "grammar" in report and "OFF" in report
 
 
-def test_a_trace_beside_a_different_prompt_is_marked_stale(mailbox, settings_for, monkeypatch):
-    """The comparison is already on disk; the caption has to read it."""
+def test_a_trace_beside_a_different_prompt_is_marked_stale(
+    mailbox, settings_for, monkeypatch
+):
+    """The comparison is already on disk; the caption has to read it.
+
+    id: ADR-0007
+    """
     unit = _first_unit(mailbox)
     analysis = unit / ANALYSIS_FILENAME
     analysis.write_text(
@@ -285,12 +335,15 @@ def test_a_trace_beside_a_different_prompt_is_marked_stale(mailbox, settings_for
 
 
 def test_a_matching_analysis_is_not_marked_stale(mailbox, settings_for, monkeypatch):
+    """id: ADR-0007"""
     from email_to_disk.analysis.analyzers.structured import system_prompt_for
     from email_to_disk.analysis.prompts import prompt_id
 
     settings = settings_for(mailbox)
     prompt = system_prompt_for(settings)
-    matching = prompt_id(prompt, settings.analysis.prompt_dir or None, settings=settings)
+    matching = prompt_id(
+        prompt, settings.analysis.prompt_dir or None, settings=settings
+    )
     unit = _first_unit(mailbox)
     (unit / ANALYSIS_FILENAME).write_text(
         json.dumps({"prompt_hash": matching}), encoding="utf-8"

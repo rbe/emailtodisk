@@ -20,12 +20,16 @@ from email_to_disk.serve.http import ServeRequest, dispatch
 from tests.test_index_query import event, unit
 
 NAMES = [f"Person {n}" for n in range(8)]
-STATIC = Path(__file__).resolve().parents[1] / "src" / "email_to_disk" / "serve" / "static"
+STATIC = (
+    Path(__file__).resolve().parents[1] / "src" / "email_to_disk" / "serve" / "static"
+)
 
 
 def request(method: str, path: str, body: dict | None = None) -> ServeRequest:
     raw = json.dumps(body).encode("utf-8") if body is not None else b""
-    return ServeRequest(method, path, raw, {"Host": "127.0.0.1:8765"}, "127.0.0.1", 8765)
+    return ServeRequest(
+        method, path, raw, {"Host": "127.0.0.1:8765"}, "127.0.0.1", 8765
+    )
 
 
 def archive(root: Path) -> Path:
@@ -62,10 +66,13 @@ def all_at_once(work) -> list:
 
 
 def test_eight_concurrent_people_saves_all_land(tmp_path):
+    """id: ADR-0009"""
     root = archive(tmp_path)
 
     responses = all_at_once(
-        lambda i: dispatch(root, request("POST", "/api/people/ignore", {"name": NAMES[i]}))
+        lambda i: dispatch(
+            root, request("POST", "/api/people/ignore", {"name": NAMES[i]})
+        )
     )
 
     assert [response.status for response in responses] == [200] * len(NAMES)
@@ -75,6 +82,7 @@ def test_eight_concurrent_people_saves_all_land(tmp_path):
 
 
 def test_concurrent_index_builds_all_succeed_and_leave_one_index(tmp_path):
+    """id: ADR-0009"""
     root = archive(tmp_path)
 
     responses = all_at_once(lambda i: dispatch(root, request("POST", "/api/index", {})))
@@ -85,7 +93,10 @@ def test_concurrent_index_builds_all_succeed_and_leave_one_index(tmp_path):
 
 
 def test_a_query_is_not_made_to_wait_for_a_writer(tmp_path):
-    """Reads stay concurrent: a query POST does not take the write lock."""
+    """Reads stay concurrent: a query POST does not take the write lock.
+
+    id: ADR-0009
+    """
     import email_to_disk.serve.http as http
 
     root = archive(tmp_path)
@@ -95,6 +106,7 @@ def test_a_query_is_not_made_to_wait_for_a_writer(tmp_path):
 
 
 def test_a_write_button_is_disabled_while_its_request_is_in_flight():
+    """id: ADR-0009"""
     util = (STATIC / "util.js").read_text(encoding="utf-8")
     assert "export function whileBusy(button, work)" in util
     assert "button.disabled = true" in util

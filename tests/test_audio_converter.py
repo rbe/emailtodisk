@@ -28,7 +28,11 @@ from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.convert import engine as engine_mod
 from email_to_disk.convert.audio import AudioConverter
 from email_to_disk.convert.base import ConversionResult, Converter
-from email_to_disk.convert.driver import mark_hand_edited, print_stats_summary, run_extraction
+from email_to_disk.convert.driver import (
+    mark_hand_edited,
+    print_stats_summary,
+    run_extraction,
+)
 from email_to_disk.convert.registry import ConverterRegistry, build_default_registry
 from email_to_disk.convert.speech import state
 from tests.fixtures import speech as fake
@@ -43,8 +47,15 @@ NOTHING_INSTALLED = (
 
 #: What every row had before transcripts, and what every other row still has.
 PLAIN_KEYS = {
-    "source_file", "extractor", "used_ocr", "generated_at", "status",
-    "error_message", "page_count", "sha256", "hand_edited",
+    "source_file",
+    "extractor",
+    "used_ocr",
+    "generated_at",
+    "status",
+    "error_message",
+    "page_count",
+    "sha256",
+    "hand_edited",
 }
 
 
@@ -73,7 +84,9 @@ def audio(folder: Path, name: str = "note.ogg") -> Path:
 
 
 def rows(folder: Path) -> dict[str, dict]:
-    return json.loads((folder / SIDECAR_MANIFEST_NAME).read_text(encoding="utf-8"))["sidecars"]
+    return json.loads((folder / SIDECAR_MANIFEST_NAME).read_text(encoding="utf-8"))[
+        "sidecars"
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -84,6 +97,7 @@ def rows(folder: Path) -> dict[str, dict]:
 def test_a_voice_note_becomes_a_sidecar_of_words_and_a_row_of_provenance(
     tmp_path, settings_for, engine, capsys
 ):
+    """id: ADR-0006"""
     folder = unit(tmp_path)
     audio(folder)
     root = tmp_path / "archive"
@@ -95,7 +109,11 @@ def test_a_voice_note_becomes_a_sidecar_of_words_and_a_row_of_provenance(
         "Ich bringe die Unterlagen morgen vorbei.\n"
     )
     row = read_manifest(folder)["note.ogg.md"]
-    assert (row.source_file, row.extractor, row.status) == ("note.ogg", "audio", "converted")
+    assert (row.source_file, row.extractor, row.status) == (
+        "note.ogg",
+        "audio",
+        "converted",
+    )
     assert row.transcribed is True and row.used_ocr is False
     assert (row.engine, row.engine_version) == ("whisper.cpp", "1.9.5")
     # The file's name, never its path on this machine.
@@ -109,20 +127,39 @@ def test_a_voice_note_becomes_a_sidecar_of_words_and_a_row_of_provenance(
     assert row.local is True
     assert (row.suspect, row.replaced_bytes, row.last_error) == ((), 0, "")
     out = capsys.readouterr().out
-    assert f" Converted (transcribed, de, 0:42): {UNIT}/note.ogg -> note.ogg.md\n" in out
-    assert "   audio      1 converted, 0 skipped, 0 failed, 1 via transcription\n" in out
+    assert (
+        f" Converted (transcribed, de, 0:42): {UNIT}/note.ogg -> note.ogg.md\n" in out
+    )
+    assert (
+        "   audio      1 converted, 0 skipped, 0 failed, 1 via transcription\n" in out
+    )
     # Nothing says where the model lives.
     assert str(engine.model.parent) not in (folder / SIDECAR_MANIFEST_NAME).read_text()
 
 
 def test_every_audio_suffix_is_claimed_by_the_one_converter():
+    """id: ADR-0006"""
     registry = build_default_registry()
     assert AudioConverter.suffixes == AUDIO_SUFFIXES
-    for suffix in (".opus", ".ogg", ".oga", ".m4a", ".mp3", ".wav", ".aac", ".amr", ".caf", ".flac"):
+    for suffix in (
+        ".opus",
+        ".ogg",
+        ".oga",
+        ".m4a",
+        ".mp3",
+        ".wav",
+        ".aac",
+        ".amr",
+        ".caf",
+        ".flac",
+    ):
         assert registry.for_suffix(suffix).name == "audio"
 
 
-def test_without_a_vad_model_the_run_says_so_once(tmp_path, settings_for, engine, capsys):
+def test_without_a_vad_model_the_run_says_so_once(
+    tmp_path, settings_for, engine, capsys
+):
+    """id: ADR-0006"""
     folder = unit(tmp_path)
     audio(folder, "a.ogg")
     audio(folder, "b.ogg")
@@ -132,8 +169,13 @@ def test_without_a_vad_model_the_run_says_so_once(tmp_path, settings_for, engine
     assert capsys.readouterr().out.count("No VAD model is set") == 1
 
 
-def test_a_row_that_is_no_transcript_keeps_exactly_its_nine_keys(tmp_path, settings_for, engine):
-    """So no OCR or text row is ever claimed to have been computed anywhere."""
+def test_a_row_that_is_no_transcript_keeps_exactly_its_nine_keys(
+    tmp_path, settings_for, engine
+):
+    """So no OCR or text row is ever claimed to have been computed anywhere.
+
+    id: ADR-0006
+    """
     folder = unit(tmp_path)
     audio(folder)
     (folder / "brief.txt").write_text("Sehr geehrte Frau Beispiel", encoding="utf-8")
@@ -143,17 +185,33 @@ def test_a_row_that_is_no_transcript_keeps_exactly_its_nine_keys(tmp_path, setti
     written = rows(folder)
     assert set(written["brief.txt.md"]) == PLAIN_KEYS
     assert set(written["note.ogg.md"]) - PLAIN_KEYS == {
-        "transcribed", "engine", "engine_version", "engine_sha256", "model", "model_sha256",
-        "vad_model", "vad_model_sha256", "language", "language_pinned", "vad",
-        "duration_seconds", "decoding", "suspect", "replaced_bytes", "local",
+        "transcribed",
+        "engine",
+        "engine_version",
+        "engine_sha256",
+        "model",
+        "model_sha256",
+        "vad_model",
+        "vad_model_sha256",
+        "language",
+        "language_pinned",
+        "vad",
+        "duration_seconds",
+        "decoding",
+        "suspect",
+        "replaced_bytes",
+        "local",
     }
-    ocr = SidecarRecord(source_file="scan.pdf", extractor="pdf", used_ocr=True, status="converted")
-    assert set(json.loads(render_manifest({"scan.pdf.md": ocr}))["sidecars"]["scan.pdf.md"]) == (
-        PLAIN_KEYS
+    ocr = SidecarRecord(
+        source_file="scan.pdf", extractor="pdf", used_ocr=True, status="converted"
     )
+    assert set(
+        json.loads(render_manifest({"scan.pdf.md": ocr}))["sidecars"]["scan.pdf.md"]
+    ) == (PLAIN_KEYS)
 
 
 def test_a_manifest_from_before_transcripts_reads_unchanged(tmp_path):
+    """id: ADR-0006"""
     (tmp_path / SIDECAR_MANIFEST_NAME).write_text(
         json.dumps(
             {
@@ -161,7 +219,11 @@ def test_a_manifest_from_before_transcripts_reads_unchanged(tmp_path):
                 "manifest_version": 1,
                 "sidecars": {
                     "scan.pdf.md": {"source_file": "scan.pdf", "used_ocr": True},
-                    "odd.ogg.md": {"source_file": "odd.ogg", "transcribed": "yes", "local": "no"},
+                    "odd.ogg.md": {
+                        "source_file": "odd.ogg",
+                        "transcribed": "yes",
+                        "local": "no",
+                    },
                 },
             }
         ),
@@ -170,13 +232,19 @@ def test_a_manifest_from_before_transcripts_reads_unchanged(tmp_path):
 
     read = read_manifest(tmp_path)
 
-    assert read["scan.pdf.md"].transcribed is False and read["scan.pdf.md"].local is None
-    assert read["scan.pdf.md"].transcribed_members == () and read["scan.pdf.md"].suspect == ()
+    assert (
+        read["scan.pdf.md"].transcribed is False and read["scan.pdf.md"].local is None
+    )
+    assert (
+        read["scan.pdf.md"].transcribed_members == ()
+        and read["scan.pdf.md"].suspect == ()
+    )
     # Only a literal true counts, as for hand_edited.
     assert read["odd.ogg.md"].transcribed is False and read["odd.ogg.md"].local is None
 
 
 def test_a_skip_carries_every_transcript_field(tmp_path, settings_for, engine):
+    """id: ADR-0006"""
     folder = unit(tmp_path)
     audio(folder)
     root = tmp_path / "archive"
@@ -197,16 +265,35 @@ def test_a_skip_carries_every_transcript_field(tmp_path, settings_for, engine):
     second = read_manifest(folder)["note.ogg.md"]
     assert second.status == "skipped"
     for name in (
-        "transcribed", "engine", "engine_version", "engine_sha256", "model", "model_sha256",
-        "vad_model", "vad_model_sha256", "language", "language_pinned", "vad",
-        "duration_seconds", "decoding", "suspect", "replaced_bytes", "local", "sha256",
+        "transcribed",
+        "engine",
+        "engine_version",
+        "engine_sha256",
+        "model",
+        "model_sha256",
+        "vad_model",
+        "vad_model_sha256",
+        "language",
+        "language_pinned",
+        "vad",
+        "duration_seconds",
+        "decoding",
+        "suspect",
+        "replaced_bytes",
+        "local",
+        "sha256",
     ):
         assert getattr(second, name) == getattr(first, name), name
     assert second.suspect == ("Vielen Dank.",) and second.vad is True
 
 
-def test_an_audio_sidecar_with_no_row_is_recorded_as_a_transcript(tmp_path, settings_for):
-    """An audio file's sidecar is a transcript whoever wrote it."""
+def test_an_audio_sidecar_with_no_row_is_recorded_as_a_transcript(
+    tmp_path, settings_for
+):
+    """An audio file's sidecar is a transcript whoever wrote it.
+
+    id: ADR-0006
+    """
     folder = unit(tmp_path)
     audio(folder)
     (folder / "note.ogg.md").write_text("Von Hand abgetippt.\n", encoding="utf-8")
@@ -222,7 +309,10 @@ def test_an_audio_sidecar_with_no_row_is_recorded_as_a_transcript(tmp_path, sett
 def test_a_failed_force_keeps_the_transcripts_row_and_says_why(
     tmp_path, settings_for, engine
 ):
-    """A failed row would orphan the transcript: every reader skips failed rows."""
+    """A failed row would orphan the transcript: every reader skips failed rows.
+
+    id: ADR-0006
+    """
     folder = unit(tmp_path)
     audio(folder)
     root = tmp_path / "archive"
@@ -239,7 +329,10 @@ def test_a_failed_force_keeps_the_transcripts_row_and_says_why(
     assert after.status == "converted" and after.transcribed is True
     assert after.last_error == "whisper-cli not found (brew install whisper.cpp)"
     assert (after.engine, after.model_sha256, after.sha256, after.generated_at) == (
-        before.engine, before.model_sha256, before.sha256, before.generated_at,
+        before.engine,
+        before.model_sha256,
+        before.sha256,
+        before.generated_at,
     )
     assert (folder / "note.ogg.md").read_bytes() == words
     assert "note.ogg.md" in written_sidecars(folder)
@@ -252,7 +345,10 @@ def test_a_failed_force_keeps_the_transcripts_row_and_says_why(
     assert "last_error" not in rows(folder)["note.ogg.md"]
 
 
-def test_a_failure_with_no_sidecar_on_disk_is_still_a_failed_row(tmp_path, settings_for):
+def test_a_failure_with_no_sidecar_on_disk_is_still_a_failed_row(
+    tmp_path, settings_for
+):
+    """id: ADR-0006"""
     folder = unit(tmp_path)
     audio(folder)
 
@@ -264,7 +360,10 @@ def test_a_failure_with_no_sidecar_on_disk_is_still_a_failed_row(tmp_path, setti
     assert set(rows(folder)["note.ogg.md"]) == PLAIN_KEYS
 
 
-def test_marking_a_typed_transcript_marks_it_a_transcript(tmp_path, settings_for, capsys):
+def test_marking_a_typed_transcript_marks_it_a_transcript(
+    tmp_path, settings_for, capsys
+):
+    """id: ADR-0006"""
     folder = unit(tmp_path)
     audio(folder)
     typed = folder / "note.ogg.md"
@@ -280,7 +379,10 @@ def test_marking_a_typed_transcript_marks_it_a_transcript(tmp_path, settings_for
     assert marked["brief.txt.md"].hand_edited and not marked["brief.txt.md"].transcribed
 
 
-def test_stats_counts_transcripts_from_the_archive(tmp_path, settings_for, engine, capsys):
+def test_stats_counts_transcripts_from_the_archive(
+    tmp_path, settings_for, engine, capsys
+):
+    """id: ADR-0006"""
     folder = unit(tmp_path)
     audio(folder)
     root = tmp_path / "archive"
@@ -299,7 +401,10 @@ def test_stats_counts_transcripts_from_the_archive(tmp_path, settings_for, engin
 # ---------------------------------------------------------------------------
 
 
-def test_a_file_waiting_for_the_transcriber_says_so(tmp_path, settings_for, engine, capsys):
+def test_a_file_waiting_for_the_transcriber_says_so(
+    tmp_path, settings_for, engine, capsys
+):
+    """id: ADR-0006"""
     folder = unit(tmp_path)
     note = audio(folder)
     settings = settings_for(tmp_path / "archive", **engine.settings())
@@ -319,12 +424,15 @@ def test_a_file_waiting_for_the_transcriber_says_so(tmp_path, settings_for, engi
     worker.join(timeout=30)
 
     assert results and results[0].ok
-    assert f"⏳ Waiting for the transcriber: {UNIT}/note.ogg\n" in capsys.readouterr().out
+    assert (
+        f"⏳ Waiting for the transcriber: {UNIT}/note.ogg\n" in capsys.readouterr().out
+    )
 
 
 def test_transcripts_of_another_engine_or_model_are_named_once(
     tmp_path, settings_for, engine, capsys
 ):
+    """id: ADR-0006"""
     folder = unit(tmp_path)
     audio(folder, "a.ogg")
     audio(folder, "b.m4a")
@@ -354,6 +462,7 @@ def test_transcripts_of_another_engine_or_model_are_named_once(
 def test_with_no_model_set_old_transcripts_are_not_called_stale(
     tmp_path, settings_for, engine, capsys
 ):
+    """id: ADR-0006"""
     folder = unit(tmp_path)
     audio(folder)
     root = tmp_path / "archive"
@@ -381,6 +490,7 @@ def zipped(members) -> bytes:
 def test_a_zips_audio_member_is_transcribed_and_recorded_in_the_zips_row(
     tmp_path, settings_for, engine, capsys
 ):
+    """id: ADR-0006"""
     folder = unit(tmp_path)
     (folder / "post.zip").write_bytes(
         zipped([("anhang/gruss.ogg", b"OggS"), ("anhang/liste.txt", "Brot, Milch")])
@@ -395,14 +505,18 @@ def test_a_zips_audio_member_is_transcribed_and_recorded_in_the_zips_row(
     assert row.transcribed is False and row.engine == ""
     (member,) = row.transcribed_members
     assert (member.member, member.engine, member.model) == (
-        "anhang/gruss.ogg", "whisper.cpp", "ggml-test.bin",
+        "anhang/gruss.ogg",
+        "whisper.cpp",
+        "ggml-test.bin",
     )
     assert member.local is True and member.duration_seconds == 42.0
     written = rows(folder)["post.zip.md"]
     assert set(written) == PLAIN_KEYS | {"transcribed_members"}
     out = capsys.readouterr().out
     assert "Converted (transcribed 1 of 2 files)" in out
-    assert "   zip        1 converted, 0 skipped, 0 failed, 1 via transcription\n" in out
+    assert (
+        "   zip        1 converted, 0 skipped, 0 failed, 1 via transcription\n" in out
+    )
     # A skip carries the members.
     run_extraction(settings_for(tmp_path / "archive", **engine.settings()))
     assert read_manifest(folder)["post.zip.md"].transcribed_members == (member,)
@@ -412,7 +526,10 @@ def test_a_zips_sidecar_does_not_depend_on_what_was_converted_before_it(
     tmp_path, settings_for
 ):
     """A member's reason is written into the ZIP's sidecar, so it must not vary
-    with whether another audio file already used up the run's full message."""
+    with whether another audio file already used up the run's full message.
+
+    id: ADR-0006
+    """
     members = [("gruss.ogg", b"OggS"), ("liste.txt", "Brot, Milch")]
     first = unit(tmp_path, "2026-03-01_0900_A_1")
     audio(first, "a.ogg")
@@ -436,19 +553,25 @@ def test_a_zips_sidecar_does_not_depend_on_what_was_converted_before_it(
 
 
 def test_import_url_does_not_fetch_audio_linked_from_a_page():
+    """id: ADR-0006"""
     page = (
         '<a href="https://example.com/files/antrag.pdf">Antrag</a>'
         '<a href="https://example.com/files/ansage.ogg">Ansage</a>'
         '<a href="https://example.com/files/podcast.mp3">Podcast</a>'
     )
 
-    urls = attachment_urls(page, "https://example.com/seite", suffixes=document_suffixes())
+    urls = attachment_urls(
+        page, "https://example.com/seite", suffixes=document_suffixes()
+    )
 
     assert urls == ["https://example.com/files/antrag.pdf"]
     assert not set(AUDIO_SUFFIXES) & document_suffixes()
 
 
-def test_process_says_what_it_transcribed(tmp_path, settings_for, engine, monkeypatch, capsys):
+def test_process_says_what_it_transcribed(
+    tmp_path, settings_for, engine, monkeypatch, capsys
+):
+    """id: ADR-0006"""
     folder = unit(tmp_path)
     audio(folder)
     monkeypatch.setattr(
@@ -457,10 +580,16 @@ def test_process_says_what_it_transcribed(tmp_path, settings_for, engine, monkey
 
     process_new_units(settings_for(tmp_path / "archive", **engine.settings()), [folder])
 
-    assert "Transcribed 1 audio file of these units, on this machine.\n" in capsys.readouterr().out
+    assert (
+        "Transcribed 1 audio file of these units, on this machine.\n"
+        in capsys.readouterr().out
+    )
 
 
-def test_process_says_what_it_could_not_transcribe(tmp_path, settings_for, monkeypatch, capsys):
+def test_process_says_what_it_could_not_transcribe(
+    tmp_path, settings_for, monkeypatch, capsys
+):
+    """id: ADR-0006"""
     folder = unit(tmp_path)
     audio(folder)
     monkeypatch.setattr(
@@ -493,8 +622,13 @@ def redo(root: Path, settings, **payload) -> dict:
     return json.loads(response.body)
 
 
-def test_the_workshops_redo_keeps_a_transcript_unless_asked(tmp_path, settings_for, engine):
-    """Redo converts inside one request, under the one write lock."""
+def test_the_workshops_redo_keeps_a_transcript_unless_asked(
+    tmp_path, settings_for, engine
+):
+    """Redo converts inside one request, under the one write lock.
+
+    id: ADR-0006
+    """
     folder = unit(tmp_path)
     audio(folder)
     (folder / "brief.txt").write_text("Brief", encoding="utf-8")
@@ -518,12 +652,15 @@ def test_the_workshops_redo_keeps_a_transcript_unless_asked(tmp_path, settings_f
 
     assert body["kept_transcripts"] == 0 and body["message"] == ""
     assert len(engine.calls("ffmpeg")) == heard + 1
-    assert (folder / "note.ogg.md").read_text(encoding="utf-8") == "Jetzt anders gehört.\n"
+    assert (folder / "note.ogg.md").read_text(
+        encoding="utf-8"
+    ) == "Jetzt anders gehört.\n"
 
 
 def test_redo_still_transcribes_a_voice_note_that_has_no_transcript(
     tmp_path, settings_for, engine
 ):
+    """id: ADR-0006"""
     folder = unit(tmp_path)
     audio(folder)
     root = tmp_path / "archive"
@@ -540,7 +677,10 @@ def test_redo_still_transcribes_a_voice_note_that_has_no_transcript(
 
 
 def test_the_shared_markitdown_engine_holds_no_audio_converter():
-    """Its audio path calls a web service once one optional package is installed."""
+    """Its audio path calls a web service once one optional package is installed.
+
+    id: ADR-0006
+    """
     from markitdown import MarkItDown
 
     stock = MarkItDown()
@@ -551,7 +691,10 @@ def test_the_shared_markitdown_engine_holds_no_audio_converter():
     assert len(names) > 5 and "AudioConverter" in names
 
     engine_mod.reset_markitdown_engine()
-    ours = [type(entry.converter).__name__ for entry in engine_mod.markitdown_engine()._converters]
+    ours = [
+        type(entry.converter).__name__
+        for entry in engine_mod.markitdown_engine()._converters
+    ]
 
     assert "AudioConverter" not in ours
     assert len(ours) == len(names) - names.count("AudioConverter")
@@ -561,12 +704,18 @@ def test_the_shared_markitdown_engine_holds_no_audio_converter():
 def test_audio_bytes_under_another_name_never_reach_markitdowns_audio_converter(
     tmp_path, monkeypatch
 ):
-    """MarkItDown dispatches by content too: WAV bytes named .pdf are audio to it."""
+    """MarkItDown dispatches by content too: WAV bytes named .pdf are audio to it.
+
+    id: ADR-0006
+    """
     from markitdown.converters import AudioConverter as TheirAudio
 
     reached: list[str] = []
     monkeypatch.setattr(
-        TheirAudio, "convert", lambda self, *a, **k: reached.append("convert"), raising=True
+        TheirAudio,
+        "convert",
+        lambda self, *a, **k: reached.append("convert"),
+        raising=True,
     )
     disguised = tmp_path / "note.pdf"
     with wave.open(str(disguised), "wb") as out:
@@ -596,6 +745,8 @@ def test_audio_bytes_under_another_name_never_reach_markitdowns_audio_converter(
 
 
 def test_the_guard_refuses_a_markitdown_it_cannot_inspect():
+    """id: ADR-0006"""
+
     class Opaque:
         pass
 
@@ -609,6 +760,7 @@ def test_the_guard_refuses_a_markitdown_it_cannot_inspect():
 
 
 def test_the_converter_never_raises(tmp_path, settings_for, engine, monkeypatch):
+    """id: ADR-0006"""
     folder = unit(tmp_path)
     note = audio(folder)
 
@@ -628,7 +780,10 @@ def test_the_converter_never_raises(tmp_path, settings_for, engine, monkeypatch)
 
 
 def test_a_registry_without_audio_still_counts_it_unreadable(tmp_path, settings_for):
-    """The count follows the registry, as for every format."""
+    """The count follows the registry, as for every format.
+
+    id: ADR-0006
+    """
 
     class Text(Converter):
         name = "text"
@@ -652,8 +807,13 @@ def test_a_registry_without_audio_still_counts_it_unreadable(tmp_path, settings_
 # ---------------------------------------------------------------------------
 
 
-def test_redo_keeps_a_zip_whose_members_were_transcribed(tmp_path, settings_for, engine):
-    """A ZIP's voice notes take as long as any other; Redo must not hear them again."""
+def test_redo_keeps_a_zip_whose_members_were_transcribed(
+    tmp_path, settings_for, engine
+):
+    """A ZIP's voice notes take as long as any other; Redo must not hear them again.
+
+    id: ADR-0006
+    """
     folder = unit(tmp_path)
     (folder / "post.zip").write_bytes(
         zipped([("gruss.ogg", b"OggS"), ("liste.txt", "Brot, Milch")])
@@ -679,6 +839,7 @@ def test_redo_keeps_a_zip_whose_members_were_transcribed(tmp_path, settings_for,
 def test_a_model_path_that_cannot_be_resolved_is_a_reason_not_a_crash(
     tmp_path, settings_for, engine, model, capsys
 ):
+    """id: ADR-0006"""
     folder = unit(tmp_path)
     audio(folder)
     root = tmp_path / "archive"
@@ -687,7 +848,9 @@ def test_a_model_path_that_cannot_be_resolved_is_a_reason_not_a_crash(
 
     # The skip compares the old row with this run's model; --force asks the converter.
     run_extraction(settings_for(root, **{"extraction.asr_model": model}))
-    result = AudioConverter().to_markdown(audio(folder), settings_for(root, **{"extraction.asr_model": model}))
+    result = AudioConverter().to_markdown(
+        audio(folder), settings_for(root, **{"extraction.asr_model": model})
+    )
 
     assert result.error_message.startswith(
         "no speech model set (extraction.asr_model; see README)"
@@ -697,7 +860,10 @@ def test_a_model_path_that_cannot_be_resolved_is_a_reason_not_a_crash(
 def test_the_notice_does_not_promise_a_retry_that_never_comes(
     tmp_path, settings_for, engine, monkeypatch, capsys
 ):
-    """--retry-failed passes over every file that has a sidecar: a kept transcript, a ZIP."""
+    """--retry-failed passes over every file that has a sidecar: a kept transcript, a ZIP.
+
+    id: ADR-0006
+    """
     folder = unit(tmp_path)
     audio(folder)
     root = tmp_path / "archive"
@@ -719,7 +885,10 @@ def test_the_notice_does_not_promise_a_retry_that_never_comes(
 def test_a_skipped_transcript_is_not_counted_as_transcribed_by_this_run(
     tmp_path, settings_for, engine, capsys
 ):
-    """As with OCR: the run's line counts what the run did, `stats` what the archive holds."""
+    """As with OCR: the run's line counts what the run did, `stats` what the archive holds.
+
+    id: ADR-0006
+    """
     folder = unit(tmp_path)
     audio(folder)
     root = tmp_path / "archive"
@@ -742,7 +911,10 @@ def test_a_skipped_transcript_is_not_counted_as_transcribed_by_this_run(
 def test_a_forced_zip_that_can_no_longer_be_heard_keeps_its_transcript(
     tmp_path, settings_for, engine, capsys
 ):
-    """One readable member made the ZIP a success, and the success overwrote the words."""
+    """One readable member made the ZIP a success, and the success overwrote the words.
+
+    id: ADR-0006
+    """
     folder = unit(tmp_path)
     (folder / "post.zip").write_bytes(
         zipped([("gruss.ogg", b"OggS"), ("liste.txt", "Brot, Milch")])
@@ -774,7 +946,10 @@ def test_a_forced_zip_that_can_no_longer_be_heard_keeps_its_transcript(
 def test_a_voice_note_is_not_taken_for_converted_by_another_files_legacy_sidecar(
     tmp_path, settings_for, engine
 ):
-    """`memo.md` is the old name of memo.txt's sidecar; audio never had an old name."""
+    """`memo.md` is the old name of memo.txt's sidecar; audio never had an old name.
+
+    id: ADR-0006
+    """
     folder = unit(tmp_path)
     (folder / "memo.txt").write_text("Notiz", encoding="utf-8")
     (folder / "memo.md").write_text("Notiz\n", encoding="utf-8")
@@ -796,7 +971,10 @@ def test_a_voice_note_is_not_taken_for_converted_by_another_files_legacy_sidecar
     assert redo(root, settings)["kept_transcripts"] == 1
 
 
-def test_redo_says_when_the_requested_re_transcription_failed(tmp_path, settings_for, engine):
+def test_redo_says_when_the_requested_re_transcription_failed(
+    tmp_path, settings_for, engine
+):
+    """id: ADR-0006"""
     folder = unit(tmp_path)
     audio(folder)
     root = tmp_path / "archive"
@@ -817,6 +995,7 @@ def test_redo_says_when_the_requested_re_transcription_failed(tmp_path, settings
 def test_an_unknown_engine_stops_process_before_anything_is_summarized(
     tmp_path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0006"""
     folder = unit(tmp_path)
     (folder / "brief.txt").write_text("Brief", encoding="utf-8")
     summarized: list[int] = []
@@ -842,6 +1021,7 @@ def test_an_unknown_engine_stops_process_before_anything_is_summarized(
 
 
 def test_redo_refuses_an_unknown_engine(tmp_path, settings_for):
+    """id: ADR-0006"""
     from email_to_disk.serve.http import ServeRequest, dispatch
 
     unit(tmp_path)
@@ -866,8 +1046,11 @@ def test_redo_refuses_an_unknown_engine(tmp_path, settings_for):
 def test_process_counts_the_recordings_inside_a_zip(
     tmp_path, settings_for, engine, monkeypatch, capsys
 ):
+    """id: ADR-0006"""
     folder = unit(tmp_path)
-    (folder / "stimmen.zip").write_bytes(zipped([("a.ogg", b"OggS"), ("b.ogg", b"OggS")]))
+    (folder / "stimmen.zip").write_bytes(
+        zipped([("a.ogg", b"OggS"), ("b.ogg", b"OggS")])
+    )
     audio(folder)
     monkeypatch.setattr(
         "email_to_disk.acquire.process.process_mailbox_timeline", lambda *a, **k: None
@@ -875,10 +1058,16 @@ def test_process_counts_the_recordings_inside_a_zip(
 
     process_new_units(settings_for(tmp_path / "archive", **engine.settings()), [folder])
 
-    assert "Transcribed 3 audio files of these units, on this machine.\n" in capsys.readouterr().out
+    assert (
+        "Transcribed 3 audio files of these units, on this machine.\n"
+        in capsys.readouterr().out
+    )
 
 
-def test_the_stored_engine_version_is_the_number_never_the_line_with_a_build_path(tmp_path, settings_for):
+def test_the_stored_engine_version_is_the_number_never_the_line_with_a_build_path(
+    tmp_path, settings_for
+):
+    """id: ADR-0006"""
     import subprocess
 
     from email_to_disk.convert.speech.whisper_cpp import WhisperCpp
@@ -894,9 +1083,16 @@ def test_the_stored_engine_version_is_the_number_never_the_line_with_a_build_pat
     try:
         record = WhisperCpp().provenance(settings, run_with(line))
         assert record.engine_version == "1.7.5"
-        for out, code in ((b"version ~/secret/whisper\n", 0), (b"no such flag\n", 0), (line, 1)):
+        for out, code in (
+            (b"version ~/secret/whisper\n", 0),
+            (b"no such flag\n", 0),
+            (line, 1),
+        ):
             state.reset_checks()
-            assert WhisperCpp().provenance(settings, run_with(out, code)).engine_version == "unknown"
+            assert (
+                WhisperCpp().provenance(settings, run_with(out, code)).engine_version
+                == "unknown"
+            )
     finally:
         state.which = original
         state.reset_checks()

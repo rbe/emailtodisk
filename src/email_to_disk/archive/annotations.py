@@ -137,7 +137,11 @@ def load(unit_dir: Path, *, archive_root: str | Path | None = None) -> list[Anno
     path = annotations_path(unit_dir)
     if not path.exists():
         return []
-    where = shown_path(path, archive_root) if archive_root is not None else ANNOTATIONS_FILENAME
+    where = (
+        shown_path(path, archive_root)
+        if archive_root is not None
+        else ANNOTATIONS_FILENAME
+    )
     try:
         document = _read_file(path)
     except AnnotationError as e:
@@ -179,9 +183,7 @@ def _write(path: Path, document: _Document | None, rows: list) -> Path:
     payload = dict(document.top) if document is not None else {}
     payload["schema_version"] = SCHEMA_VERSION
     payload["annotations"] = rows
-    return atomic_write_text(
-        path, json.dumps(payload, indent=2, ensure_ascii=False)
-    )
+    return atomic_write_text(path, json.dumps(payload, indent=2, ensure_ascii=False))
 
 
 def add(
@@ -304,7 +306,9 @@ def _replace_outcome(
     path: Path, document: _Document, position: int, outcome: str
 ) -> Annotation:
     """The note at ``position`` with a new outcome, written in its place; nothing else moves."""
-    changed = replace(document.notes[position], outcome=outcome, outcome_at=timestamps.now())
+    changed = replace(
+        document.notes[position], outcome=outcome, outcome_at=timestamps.now()
+    )
     rows = list(document.rows)
     rows[document.positions[position]] = _to_dict(changed)
     _write(path, document, rows)
@@ -312,7 +316,11 @@ def _replace_outcome(
 
 
 def is_dangling(
-    unit_dir: Path, source_file: str, quote: str, *, archive_root: str | Path | None = None
+    unit_dir: Path,
+    source_file: str,
+    quote: str,
+    *,
+    archive_root: str | Path | None = None,
 ) -> bool:
     """True when no event or action item cites this ``(file, quote)``.
 
@@ -394,13 +402,17 @@ def _cited_pairs(
     if not store.analysis_path(unit_dir).exists():
         return None
     try:
-        analysis = store.load(unit_dir, upgrade_in_place=False, archive_root=archive_root)
+        analysis = store.load(
+            unit_dir, upgrade_in_place=False, archive_root=archive_root
+        )
     except store.AnalysisStoreError:
         return None
     if analysis is None:
         return None
     pairs = {(event.source.file, event.source.quote) for event in analysis.events}
-    pairs.update((item.source.file, item.source.quote) for item in analysis.action_items)
+    pairs.update(
+        (item.source.file, item.source.quote) for item in analysis.action_items
+    )
     return pairs
 
 
@@ -463,7 +475,9 @@ def _read_file(path: Path) -> _Document:
             )
         notes.append(parsed)
         positions.append(index)
-    return _Document(top=data, rows=list(rows), notes=notes, positions=positions, problems=problems)
+    return _Document(
+        top=data, rows=list(rows), notes=notes, positions=positions, problems=problems
+    )
 
 
 def _from_dict(entry: object) -> Annotation | None:

@@ -30,8 +30,11 @@ def write_config(tmp_path: Path, data: dict) -> Path:
 
 
 def test_defaults_only_when_nothing_else_present(tmp_path: Path):
+    """id: ADR-0010"""
     missing_config = tmp_path / "does-not-exist.json"
-    settings = PipelineSettings.resolve(config_file=missing_config, env={}, overrides={})
+    settings = PipelineSettings.resolve(
+        config_file=missing_config, env={}, overrides={}
+    )
 
     assert settings.imap.server == ""
     assert settings.imap.folders == ()
@@ -47,6 +50,7 @@ def test_defaults_only_when_nothing_else_present(tmp_path: Path):
 
 
 def test_config_json_overrides_defaults(tmp_path: Path):
+    """id: ADR-0010"""
     config_file = write_config(
         tmp_path,
         {
@@ -69,7 +73,11 @@ def test_config_json_overrides_defaults(tmp_path: Path):
 
 
 def test_env_overrides_config_json(tmp_path: Path):
-    config_file = write_config(tmp_path, {"IMAP_SERVER": "from-config.example.com", "OUTPUT_DIR": "./from-config"})
+    """id: ADR-0010"""
+    config_file = write_config(
+        tmp_path,
+        {"IMAP_SERVER": "from-config.example.com", "OUTPUT_DIR": "./from-config"},
+    )
     env = {"IMAP_SERVER": "from-env.example.com"}
 
     settings = PipelineSettings.resolve(config_file=config_file, env=env, overrides={})
@@ -80,6 +88,7 @@ def test_env_overrides_config_json(tmp_path: Path):
 
 
 def test_explicit_cli_override_wins_over_everything(tmp_path: Path):
+    """id: ADR-0010"""
     config_file = write_config(tmp_path, {"OUTPUT_DIR": "./from-config"})
     env = {"IMAP_OUTPUT_DIR": "./from-env"}
 
@@ -92,14 +101,23 @@ def test_explicit_cli_override_wins_over_everything(tmp_path: Path):
 
 def test_argparse_default_none_does_not_clobber_config_json(tmp_path: Path):
     """The critical case: an unset CLI flag (argparse default=None) must never
-    override a value that came from config.json."""
-    config_file = write_config(tmp_path, {"OUTPUT_DIR": "./from-config", "TARGET_LANGUAGE": "Spanish"})
+    override a value that came from config.json.
+
+    id: ADR-0010
+    """
+    config_file = write_config(
+        tmp_path, {"OUTPUT_DIR": "./from-config", "TARGET_LANGUAGE": "Spanish"}
+    )
 
     # Simulate argparse.parse_args() where the user did not pass --dir or --to-lang.
-    args = argparse.Namespace(dir=None, to_lang=None, model=None, force=None, verbose=None)
+    args = argparse.Namespace(
+        dir=None, to_lang=None, model=None, force=None, verbose=None
+    )
     overrides = build_overrides(args)
 
-    settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides=overrides)
+    settings = PipelineSettings.resolve(
+        config_file=config_file, env={}, overrides=overrides
+    )
 
     assert str(settings.output_dir) == "from-config"
     assert settings.translation.target_language == "Spanish"
@@ -109,18 +127,24 @@ def test_argparse_default_none_does_not_clobber_config_json(tmp_path: Path):
 
 
 def test_argparse_explicit_value_does_override_config_json(tmp_path: Path):
+    """id: ADR-0010"""
     config_file = write_config(tmp_path, {"OUTPUT_DIR": "./from-config"})
     args = argparse.Namespace(dir="./from-cli", force=True)
 
     overrides = build_overrides(args)
-    settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides=overrides)
+    settings = PipelineSettings.resolve(
+        config_file=config_file, env={}, overrides=overrides
+    )
 
     assert str(settings.output_dir) == "from-cli"
     assert settings.force is True
 
 
 def test_legacy_flat_keys_still_resolve(tmp_path: Path):
-    """The exact shape of the user's live config.json today."""
+    """The exact shape of the user's live config.json today.
+
+    id: ADR-0010
+    """
     config_file = write_config(
         tmp_path,
         {
@@ -145,6 +169,7 @@ def test_legacy_flat_keys_still_resolve(tmp_path: Path):
 
 
 def test_flat_legacy_keys_take_precedence_over_nested_form(tmp_path: Path):
+    """id: ADR-0010"""
     config_file = write_config(
         tmp_path,
         {
@@ -160,9 +185,13 @@ def test_flat_legacy_keys_take_precedence_over_nested_form(tmp_path: Path):
 
 
 def test_nested_config_form_is_read_when_no_flat_key_present(tmp_path: Path):
+    """id: ADR-0010"""
     config_file = write_config(
         tmp_path,
-        {"llm": {"model": "llama3", "host": "http://example:1234"}, "output_dir": "./nested-out"},
+        {
+            "llm": {"model": "llama3", "host": "http://example:1234"},
+            "output_dir": "./nested-out",
+        },
     )
     settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
 
@@ -172,12 +201,16 @@ def test_nested_config_form_is_read_when_no_flat_key_present(tmp_path: Path):
 
 
 def test_settings_are_frozen(tmp_path: Path):
-    settings = PipelineSettings.resolve(config_file=tmp_path / "missing.json", env={}, overrides={})
+    """id: ADR-0010"""
+    settings = PipelineSettings.resolve(
+        config_file=tmp_path / "missing.json", env={}, overrides={}
+    )
     with pytest.raises(Exception):
         settings.force = True  # type: ignore[misc]
 
 
 def test_build_overrides_converts_lists_to_tuples_and_drops_none():
+    """id: ADR-0010"""
     args = argparse.Namespace(files=["a.md", "b.md"], patterns=None, dir="./x")
     overrides = build_overrides(args)
 
@@ -205,21 +238,25 @@ def test_build_overrides_converts_lists_to_tuples_and_drops_none():
     ],
 )
 def test_parse_token_count_accepts_numbers_and_shorthand(value, expected):
+    """id: ADR-0010"""
     assert parse_token_count(value) == expected
 
 
 @pytest.mark.parametrize("value", ["banana", "", "16kk", "-5", "0", True])
 def test_parse_token_count_rejects_nonsense(value):
+    """id: ADR-0010"""
     with pytest.raises(ValueError):
         parse_token_count(value)
 
 
 def test_parse_token_count_error_names_the_field():
+    """id: ADR-0010"""
     with pytest.raises(ValueError, match="llm.num_ctx"):
         parse_token_count("banana", name="llm.num_ctx")
 
 
 def test_num_ctx_shorthand_in_config_json(tmp_path):
+    """id: ADR-0010"""
     config = tmp_path / "config.json"
     config.write_text(
         json.dumps({"llm": {"model": "gemma4:12b", "num_ctx": "32k"}}), encoding="utf-8"
@@ -231,6 +268,7 @@ def test_num_ctx_shorthand_in_config_json(tmp_path):
 
 
 def test_num_ctx_shorthand_from_env_and_cli_override(tmp_path):
+    """id: ADR-0010"""
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"llm": {"num_ctx": "8k"}}), encoding="utf-8")
 
@@ -254,6 +292,7 @@ def test_num_ctx_shorthand_from_env_and_cli_override(tmp_path):
 
 
 def test_bad_num_ctx_in_config_is_reported_with_its_key(tmp_path):
+    """id: ADR-0010"""
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"llm": {"num_ctx": "lots"}}), encoding="utf-8")
     with pytest.raises(ValueError, match="llm.num_ctx"):
@@ -266,9 +305,12 @@ def test_bad_num_ctx_in_config_is_reported_with_its_key(tmp_path):
 
 
 def test_sampling_fields_from_nested_config_json(tmp_path):
+    """id: ADR-0010"""
     config = tmp_path / "config.json"
     config.write_text(
-        json.dumps({"llm": {"temperature": 0.3, "top_p": 0.9, "top_k": 40, "seed": 42}}),
+        json.dumps(
+            {"llm": {"temperature": 0.3, "top_p": 0.9, "top_k": 40, "seed": 42}}
+        ),
         encoding="utf-8",
     )
     settings = PipelineSettings.resolve(config_file=config, env={}, overrides={})
@@ -280,6 +322,7 @@ def test_sampling_fields_from_nested_config_json(tmp_path):
 
 
 def test_sampling_fields_from_env(tmp_path):
+    """id: ADR-0010"""
     missing_config = tmp_path / "does-not-exist.json"
     env = {
         "EMAIL_TO_DISK_LLM_TEMPERATURE": "0.5",
@@ -287,7 +330,9 @@ def test_sampling_fields_from_env(tmp_path):
         "EMAIL_TO_DISK_LLM_TOP_K": "20",
         "EMAIL_TO_DISK_LLM_SEED": "7",
     }
-    settings = PipelineSettings.resolve(config_file=missing_config, env=env, overrides={})
+    settings = PipelineSettings.resolve(
+        config_file=missing_config, env=env, overrides={}
+    )
 
     assert settings.llm.temperature == 0.5
     assert settings.llm.top_p == 0.8
@@ -296,8 +341,11 @@ def test_sampling_fields_from_env(tmp_path):
 
 
 def test_sampling_fields_cli_override_wins_and_unset_does_not_clobber(tmp_path):
+    """id: ADR-0010"""
     config = tmp_path / "config.json"
-    config.write_text(json.dumps({"llm": {"temperature": 0.4, "seed": 99}}), encoding="utf-8")
+    config.write_text(
+        json.dumps({"llm": {"temperature": 0.4, "seed": 99}}), encoding="utf-8"
+    )
 
     # Simulate argparse: --temperature explicitly passed, --seed not passed (stays None).
     args = argparse.Namespace(temperature=0.7, seed=None)
@@ -311,8 +359,11 @@ def test_sampling_fields_cli_override_wins_and_unset_does_not_clobber(tmp_path):
 
 
 def test_sampling_fields_default_when_nothing_set(tmp_path):
+    """id: ADR-0010"""
     missing_config = tmp_path / "does-not-exist.json"
-    settings = PipelineSettings.resolve(config_file=missing_config, env={}, overrides={})
+    settings = PipelineSettings.resolve(
+        config_file=missing_config, env={}, overrides={}
+    )
 
     assert settings.llm.temperature == 0.0
     assert settings.llm.top_p == 1.0
@@ -322,65 +373,79 @@ def test_sampling_fields_default_when_nothing_set(tmp_path):
 
 @pytest.mark.parametrize("value,expected", [(0, 0.0), (0.5, 0.5), ("1.5", 1.5)])
 def test_parse_temperature_accepts_valid_values(value, expected):
+    """id: ADR-0010"""
     assert parse_temperature(value) == expected
 
 
 @pytest.mark.parametrize("value", [-0.1, -1, True])
 def test_parse_temperature_rejects_negative_or_bool(value):
+    """id: ADR-0010"""
     with pytest.raises(ValueError):
         parse_temperature(value)
 
 
 def test_parse_temperature_error_names_the_field():
+    """id: ADR-0010"""
     with pytest.raises(ValueError, match="llm.temperature"):
         parse_temperature(-1, name="llm.temperature")
 
 
 @pytest.mark.parametrize("value,expected", [(0, 0.0), (0.5, 0.5), (1, 1.0)])
 def test_parse_top_p_accepts_values_in_range(value, expected):
+    """id: ADR-0010"""
     assert parse_top_p(value) == expected
 
 
 @pytest.mark.parametrize("value", [-0.1, 1.1, 2, True])
 def test_parse_top_p_rejects_out_of_range_or_bool(value):
+    """id: ADR-0010"""
     with pytest.raises(ValueError):
         parse_top_p(value)
 
 
 def test_parse_top_p_error_names_the_field():
+    """id: ADR-0010"""
     with pytest.raises(ValueError, match="llm.top_p"):
         parse_top_p(1.5, name="llm.top_p")
 
 
 @pytest.mark.parametrize("value,expected", [(0, 0), (40, 40), ("64", 64)])
 def test_parse_top_k_accepts_valid_values(value, expected):
+    """id: ADR-0010"""
     assert parse_top_k(value) == expected
 
 
 @pytest.mark.parametrize("value", [-1, -40, True])
 def test_parse_top_k_rejects_negative_or_bool(value):
+    """id: ADR-0010"""
     with pytest.raises(ValueError):
         parse_top_k(value)
 
 
 def test_parse_top_k_error_names_the_field():
+    """id: ADR-0010"""
     with pytest.raises(ValueError, match="llm.top_k"):
         parse_top_k(-1, name="llm.top_k")
 
 
 def test_parse_seed_accepts_none_and_ints():
+    """id: ADR-0010"""
     assert parse_seed(None) is None
     assert parse_seed(42) == 42
     assert parse_seed("42") == 42
 
 
 def test_parse_seed_rejects_bool():
+    """id: ADR-0010"""
     with pytest.raises(ValueError, match="llm.seed"):
         parse_seed(True, name="llm.seed")
 
 
 def test_json_null_seed_means_let_the_server_choose(tmp_path):
-    """C8: _apply used to drop None, so seed null silently became the default 0."""
+    """C8: _apply used to drop None, so seed null silently became the default 0.
+
+    id: ADR-0010
+    """
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"llm": {"seed": None}}), encoding="utf-8")
     settings = PipelineSettings.resolve(config_file=config, env={}, overrides={})
@@ -388,6 +453,7 @@ def test_json_null_seed_means_let_the_server_choose(tmp_path):
 
 
 def test_omitted_seed_stays_the_default_zero(tmp_path):
+    """id: ADR-0010"""
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"llm": {"model": "m"}}), encoding="utf-8")
     settings = PipelineSettings.resolve(config_file=config, env={}, overrides={})
@@ -395,7 +461,10 @@ def test_omitted_seed_stays_the_default_zero(tmp_path):
 
 
 def test_string_timeout_port_and_retries_become_ints(tmp_path):
-    """C6: these three bypassed every parser and reached the network layer as str."""
+    """C6: these three bypassed every parser and reached the network layer as str.
+
+    id: ADR-0010
+    """
     config = tmp_path / "config.json"
     config.write_text(
         json.dumps(
@@ -413,6 +482,7 @@ def test_string_timeout_port_and_retries_become_ints(tmp_path):
 
 
 def test_bad_timeout_in_config_is_reported_with_its_key(tmp_path):
+    """id: ADR-0010"""
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"llm": {"timeout": "forever"}}), encoding="utf-8")
     with pytest.raises(ValueError, match="llm.timeout"):
@@ -420,6 +490,7 @@ def test_bad_timeout_in_config_is_reported_with_its_key(tmp_path):
 
 
 def test_resolve_or_exit_turns_a_bad_value_into_systemexit(tmp_path):
+    """id: ADR-0010"""
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"llm": {"timeout": "forever"}}), encoding="utf-8")
     with pytest.raises(SystemExit, match="llm.timeout") as exc:
@@ -428,6 +499,7 @@ def test_resolve_or_exit_turns_a_bad_value_into_systemexit(tmp_path):
 
 
 def test_parse_int_refuses_bool_and_respects_none():
+    """id: ADR-0010"""
     assert parse_int("993", name="imap.port", allow_none=True) == 993
     assert parse_int(None, name="imap.port", allow_none=True) is None
     with pytest.raises(ValueError, match="imap.port"):
@@ -437,6 +509,7 @@ def test_parse_int_refuses_bool_and_respects_none():
 
 
 def test_bad_temperature_in_config_is_reported_with_its_key(tmp_path):
+    """id: ADR-0010"""
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"llm": {"temperature": -1}}), encoding="utf-8")
     with pytest.raises(ValueError, match="llm.temperature"):
@@ -444,6 +517,7 @@ def test_bad_temperature_in_config_is_reported_with_its_key(tmp_path):
 
 
 def test_bad_top_p_in_config_is_reported_with_its_key(tmp_path):
+    """id: ADR-0010"""
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"llm": {"top_p": 1.5}}), encoding="utf-8")
     with pytest.raises(ValueError, match="llm.top_p"):
@@ -451,6 +525,7 @@ def test_bad_top_p_in_config_is_reported_with_its_key(tmp_path):
 
 
 def test_bad_top_k_in_config_is_reported_with_its_key(tmp_path):
+    """id: ADR-0010"""
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"llm": {"top_k": -5}}), encoding="utf-8")
     with pytest.raises(ValueError, match="llm.top_k"):
@@ -465,15 +540,33 @@ def test_bad_top_k_in_config_is_reported_with_its_key(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "value", ["1", "true", "True", "TRUE", "yes", "on", "0", "false", "off", "disabled", "banana"]
+    "value",
+    [
+        "1",
+        "true",
+        "True",
+        "TRUE",
+        "yes",
+        "on",
+        "0",
+        "false",
+        "off",
+        "disabled",
+        "banana",
+    ],
 )
 def test_allow_remote_env_cannot_open_the_gate(tmp_path, value, capsys):
     """Feature 35: a sticky env var is how correspondence leaves by accident.
     EMAIL_TO_DISK_LLM_ALLOW_REMOTE used to parse with a deny-list (bug: 'off'
-    enabled it). It now cannot open the gate at all, any spelling."""
+    enabled it). It now cannot open the gate at all, any spelling.
+
+    id: ADR-0010
+    """
     missing_config = tmp_path / "does-not-exist.json"
     settings = PipelineSettings.resolve(
-        config_file=missing_config, env={"EMAIL_TO_DISK_LLM_ALLOW_REMOTE": value}, overrides={}
+        config_file=missing_config,
+        env={"EMAIL_TO_DISK_LLM_ALLOW_REMOTE": value},
+        overrides={},
     )
     assert settings.llm.allow_remote_providers is False
     assert "EMAIL_TO_DISK_LLM_ALLOW_REMOTE is ignored" in capsys.readouterr().out
@@ -481,28 +574,39 @@ def test_allow_remote_env_cannot_open_the_gate(tmp_path, value, capsys):
 
 @pytest.mark.parametrize("value", ["1", "true", "yes", "on"])
 def test_use_ssl_env_truthy_values_enable_it(tmp_path, value):
+    """id: ADR-0010"""
     missing_config = tmp_path / "does-not-exist.json"
     settings = PipelineSettings.resolve(
-        config_file=missing_config, env={"EMAIL_TO_DISK_IMAP_USE_SSL": value}, overrides={}
+        config_file=missing_config,
+        env={"EMAIL_TO_DISK_IMAP_USE_SSL": value},
+        overrides={},
     )
     assert settings.imap.use_ssl is True
 
 
 @pytest.mark.parametrize("value", ["0", "false", "no", "off"])
 def test_use_ssl_env_falsy_values_disable_it(tmp_path, value):
+    """id: ADR-0010"""
     missing_config = tmp_path / "does-not-exist.json"
     settings = PipelineSettings.resolve(
-        config_file=missing_config, env={"EMAIL_TO_DISK_IMAP_USE_SSL": value}, overrides={}
+        config_file=missing_config,
+        env={"EMAIL_TO_DISK_IMAP_USE_SSL": value},
+        overrides={},
     )
     assert settings.imap.use_ssl is False
 
 
 @pytest.mark.parametrize("value", ["disabled", "nope", "banana"])
 def test_use_ssl_env_unrecognised_values_fail_closed_to_encrypted(tmp_path, value):
-    """Safe default for this flag is the opposite direction: stay encrypted."""
+    """Safe default for this flag is the opposite direction: stay encrypted.
+
+    id: ADR-0010
+    """
     missing_config = tmp_path / "does-not-exist.json"
     settings = PipelineSettings.resolve(
-        config_file=missing_config, env={"EMAIL_TO_DISK_IMAP_USE_SSL": value}, overrides={}
+        config_file=missing_config,
+        env={"EMAIL_TO_DISK_IMAP_USE_SSL": value},
+        overrides={},
     )
     assert settings.imap.use_ssl is True
 
@@ -516,6 +620,7 @@ def test_use_ssl_env_unrecognised_values_fail_closed_to_encrypted(tmp_path, valu
 
 @pytest.mark.parametrize("value", ["1", "true", "TRUE", "yes", "on"])
 def test_drop_unverified_env_truthy_values_enable_it(value):
+    """id: ADR-0010"""
     settings = PipelineSettings.resolve(
         config_file=None, env={"EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED": value}
     )
@@ -524,6 +629,7 @@ def test_drop_unverified_env_truthy_values_enable_it(value):
 
 @pytest.mark.parametrize("value", ["0", "false", "FALSE", "no", "off"])
 def test_drop_unverified_env_falsy_values_disable_it(value):
+    """id: ADR-0010"""
     settings = PipelineSettings.resolve(
         config_file=None, env={"EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED": value}
     )
@@ -532,6 +638,7 @@ def test_drop_unverified_env_falsy_values_disable_it(value):
 
 @pytest.mark.parametrize("value", ["disabled", "nope", "flase", "  ", "2", "off!"])
 def test_drop_unverified_env_unrecognised_values_keep_the_filter_on(value):
+    """id: ADR-0010"""
     settings = PipelineSettings.resolve(
         config_file=None, env={"EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED": value}
     )
@@ -546,6 +653,7 @@ def test_drop_unverified_env_unrecognised_values_keep_the_filter_on(value):
 
 
 def test_tilde_in_output_dir_from_config_json_is_expanded(tmp_path: Path, monkeypatch):
+    """id: ADR-0010"""
     monkeypatch.setenv("HOME", str(tmp_path))
     config_file = write_config(tmp_path, {"OUTPUT_DIR": "~/Desktop/Mailbox_vN"})
 
@@ -556,6 +664,7 @@ def test_tilde_in_output_dir_from_config_json_is_expanded(tmp_path: Path, monkey
 
 
 def test_tilde_in_output_dir_from_cli_override_is_expanded(tmp_path: Path, monkeypatch):
+    """id: ADR-0010"""
     monkeypatch.setenv("HOME", str(tmp_path))
 
     settings = PipelineSettings.resolve(
@@ -567,6 +676,7 @@ def test_tilde_in_output_dir_from_cli_override_is_expanded(tmp_path: Path, monke
 
 
 def test_tilde_in_output_dir_from_env_is_expanded(tmp_path: Path, monkeypatch):
+    """id: ADR-0010"""
     monkeypatch.setenv("HOME", str(tmp_path))
 
     settings = PipelineSettings.resolve(
@@ -578,6 +688,7 @@ def test_tilde_in_output_dir_from_env_is_expanded(tmp_path: Path, monkeypatch):
 
 
 def test_tilde_in_translate_files_override_is_expanded(tmp_path: Path, monkeypatch):
+    """id: ADR-0010"""
     monkeypatch.setenv("HOME", str(tmp_path))
 
     settings = PipelineSettings.resolve(
@@ -588,7 +699,10 @@ def test_tilde_in_translate_files_override_is_expanded(tmp_path: Path, monkeypat
 
 
 def test_output_dir_without_tilde_is_unaffected(tmp_path: Path):
-    """The fix must be a no-op for ordinary relative/absolute paths."""
+    """The fix must be a no-op for ordinary relative/absolute paths.
+
+    id: ADR-0010
+    """
     settings = PipelineSettings.resolve(
         config_file=None, env={}, overrides={"output_dir": "./Organized_Mailbox"}
     )
@@ -608,7 +722,10 @@ def test_output_dir_without_tilde_is_unaffected(tmp_path: Path):
     ['["a", "b", "c"]', '"just a string"', "42", "true", "null"],
     ids=["list", "string", "number", "bool", "null"],
 )
-def test_non_object_config_json_falls_back_to_defaults_with_a_warning(tmp_path, capsys, raw):
+def test_non_object_config_json_falls_back_to_defaults_with_a_warning(
+    tmp_path, capsys, raw
+):
+    """id: ADR-0010"""
     config_file = tmp_path / "config.json"
     config_file.write_text(raw, encoding="utf-8")
 
@@ -624,8 +741,13 @@ def test_non_object_config_json_falls_back_to_defaults_with_a_warning(tmp_path, 
     assert str(config_file) in captured.out
 
 
-def test_non_object_config_json_warning_matches_malformed_json_warning_shape(tmp_path, capsys):
-    """Same degrade-gracefully contract as unparsable JSON, not a special case."""
+def test_non_object_config_json_warning_matches_malformed_json_warning_shape(
+    tmp_path, capsys
+):
+    """Same degrade-gracefully contract as unparsable JSON, not a special case.
+
+    id: ADR-0010
+    """
     malformed = tmp_path / "malformed.json"
     malformed.write_text("{not valid json", encoding="utf-8")
     PipelineSettings.resolve(config_file=malformed, env={}, overrides={})
@@ -648,7 +770,10 @@ def test_non_object_config_json_warning_matches_malformed_json_warning_shape(tmp
 
 def test_default_config_document_round_trips_to_the_defaults(tmp_path):
     """The template must resolve to exactly the defaults, or it is lying about
-    what it contains."""
+    what it contains.
+
+    id: ADR-0010
+    """
     path = tmp_path / "config.json"
     path.write_text(json.dumps(default_config_document(), indent=2), encoding="utf-8")
 
@@ -660,7 +785,10 @@ def test_default_config_document_round_trips_to_the_defaults(tmp_path):
 def test_default_config_document_covers_every_configurable_setting():
     """Guards the drift this template exists to prevent: a setting added to
     _default_layer but missing here would be invisible to anyone who started
-    from the generated file."""
+    from the generated file.
+
+    id: ADR-0010
+    """
     document = default_config_document()
     flattened = {
         f"{section}.{name}"
@@ -670,24 +798,35 @@ def test_default_config_document_covers_every_configurable_setting():
     }
     flattened |= {key for key, value in document.items() if not isinstance(value, dict)}
 
-    expected = {key for key in _default_layer() if "." in key} | {"output_dir", "time_zone", "owner_addresses"}
+    expected = {key for key in _default_layer() if "." in key} | {
+        "output_dir",
+        "time_zone",
+        "owner_addresses",
+    }
     assert flattened == expected
 
 
 def test_time_zone_defaults_to_the_declared_zone_not_the_machines():
-    """DECISIONS #32 (a): one declared zone, never the clock of whoever ran it."""
-    settings = PipelineSettings.resolve(config_file=None, env={"TZ": "America/New_York"})
+    """DECISIONS #32 (a): one declared zone, never the clock of whoever ran it.
+
+    id: ADR-0010
+    """
+    settings = PipelineSettings.resolve(
+        config_file=None, env={"TZ": "America/New_York"}
+    )
     assert settings.time_zone == "Europe/Berlin"
     assert settings.zone.key == "Europe/Berlin"
 
 
 def test_time_zone_is_read_from_the_top_of_config_json(tmp_path):
+    """id: ADR-0010"""
     config_file = write_config(tmp_path, {"time_zone": "America/New_York"})
     settings = PipelineSettings.resolve(config_file=config_file, env={})
     assert settings.time_zone == "America/New_York"
 
 
 def test_an_unknown_time_zone_is_refused_with_what_to_write_instead(tmp_path):
+    """id: ADR-0010"""
     config_file = write_config(tmp_path, {"time_zone": "Mars/Olympus"})
     with pytest.raises(SystemExit, match="time_zone: 'Mars/Olympus'.*IANA"):
         resolve_or_exit(config_file=config_file, env={})
@@ -695,7 +834,10 @@ def test_an_unknown_time_zone_is_refused_with_what_to_write_instead(tmp_path):
 
 def test_default_config_document_offers_no_password_field():
     """A slot for a password is what invites one to be typed in plaintext; the
-    password belongs in the Keychain."""
+    password belongs in the Keychain.
+
+    id: ADR-0010
+    """
     document = default_config_document()
     assert "PASSWORD" not in document
     assert not any("password" in str(key).lower() for key in document)
@@ -703,6 +845,7 @@ def test_default_config_document_offers_no_password_field():
 
 
 def test_default_config_document_omits_per_run_cli_flags():
+    """id: ADR-0010"""
     document = default_config_document()
     for flag in ("force", "verbose", "retry_failed", "inplace", "files", "patterns"):
         assert flag not in document
@@ -713,21 +856,31 @@ def test_default_config_document_omits_per_run_cli_flags():
 
 def test_generated_config_names_folders_not_folder():
     """The settings object has one list. A slot named folder is how INBOX
-    kept arriving as a second field the operator did not mean to export."""
+    kept arriving as a second field the operator did not mean to export.
+
+    id: ADR-0010
+    """
     document = default_config_document()
     assert "folder" not in document["imap"]
     assert document["imap"]["folders"] == ()
 
 
 def test_config_cannot_open_the_remote_gate(tmp_path, capsys):
-    path = write_config(tmp_path, {"llm": {"allow_remote_providers": True, "provider": "openai"}})
+    """id: ADR-0010"""
+    path = write_config(
+        tmp_path, {"llm": {"allow_remote_providers": True, "provider": "openai"}}
+    )
     settings = PipelineSettings.resolve(config_file=path, env={}, overrides={})
     assert settings.llm.allow_remote_providers is False
     assert settings.llm.provider == "openai"
-    assert "llm.allow_remote_providers in config.json is ignored" in capsys.readouterr().out
+    assert (
+        "llm.allow_remote_providers in config.json is ignored"
+        in capsys.readouterr().out
+    )
 
 
 def test_remote_flag_opens_the_gate_for_one_invocation(tmp_path):
+    """id: ADR-0010"""
     args = argparse.Namespace(remote="openai", model="gpt-4o", dir=str(tmp_path))
     settings = PipelineSettings.resolve(
         config_file=None, env={}, overrides=build_overrides(args)
@@ -739,7 +892,10 @@ def test_remote_flag_opens_the_gate_for_one_invocation(tmp_path):
 
 
 def test_remote_openai_keeps_a_host_the_operator_named(tmp_path):
-    args = argparse.Namespace(remote="openai", host="https://api.together.xyz/v1", dir=str(tmp_path))
+    """id: ADR-0010"""
+    args = argparse.Namespace(
+        remote="openai", host="https://api.together.xyz/v1", dir=str(tmp_path)
+    )
     settings = PipelineSettings.resolve(
         config_file=None, env={}, overrides=build_overrides(args)
     )
@@ -747,7 +903,10 @@ def test_remote_openai_keeps_a_host_the_operator_named(tmp_path):
 
 
 def test_remote_without_the_dest_does_not_open_the_gate(tmp_path):
-    """A command that never advertised --remote cannot sneak the gate open."""
+    """A command that never advertised --remote cannot sneak the gate open.
+
+    id: ADR-0010
+    """
     args = argparse.Namespace(dir=str(tmp_path), model="gemma4:12b")
     settings = PipelineSettings.resolve(
         config_file=None, env={}, overrides=build_overrides(args)
@@ -837,7 +996,10 @@ def _flatten(settings: PipelineSettings) -> dict:
 
 def test_the_value_table_covers_every_generated_key():
     """Forces this test to be updated when a setting is added, which is what
-    makes the check below a guard rather than a snapshot."""
+    makes the check below a guard rather than a snapshot.
+
+    id: ADR-0010
+    """
     document = default_config_document()
     generated = {
         f"{section}.{name}" if isinstance(values, dict) else section
@@ -850,7 +1012,10 @@ def test_the_value_table_covers_every_generated_key():
 def test_every_setting_in_config_json_is_actually_read_back(tmp_path):
     """The round-trip test above compares defaults to defaults, so a key that is
     written to config.json but never parsed out of it still 'round-trips'. This
-    writes a different, legal value for every key and asserts each one arrives."""
+    writes a different, legal value for every key and asserts each one arrives.
+
+    id: ADR-0010
+    """
     document = default_config_document()
     for section, values in document.items():
         if isinstance(values, dict):
@@ -885,13 +1050,19 @@ def test_one_account_and_one_folder_nests_from_the_first_export(tmp_path):
     """The feature-10 promise (one account, one folder writes straight into
     output_dir) is withdrawn: it made a stream's path depend on how many
     streams were configured, so a config edit moved it. The path now depends
-    only on the stream's own account and folder."""
-    settings = PipelineSettings(output_dir=tmp_path, imap=ImapSettings(server="s", username="u"))
+    only on the stream's own account and folder.
+
+    id: ADR-0010
+    """
+    settings = PipelineSettings(
+        output_dir=tmp_path, imap=ImapSettings(server="s", username="u")
+    )
 
     assert settings.tree_for(settings.imap, "INBOX") == tmp_path / "u" / "INBOX"
 
 
 def test_a_second_account_is_read_from_config(tmp_path):
+    """id: ADR-0010"""
     path = tmp_path / "config.json"
     path.write_text(
         json.dumps(
@@ -914,10 +1085,15 @@ def test_a_second_account_is_read_from_config(tmp_path):
 
 
 def test_an_account_with_nothing_to_connect_to_is_dropped(tmp_path):
-    """Better than an account that fails to connect halfway through an export."""
+    """Better than an account that fails to connect halfway through an export.
+
+    id: ADR-0010
+    """
     path = tmp_path / "config.json"
     path.write_text(
-        json.dumps({"imap": {"server": "s", "accounts": [{"label": "typo"}, "not-a-record"]}}),
+        json.dumps(
+            {"imap": {"server": "s", "accounts": [{"label": "typo"}, "not-a-record"]}}
+        ),
         encoding="utf-8",
     )
 
@@ -932,6 +1108,8 @@ def test_each_account_gets_its_own_tree(tmp_path):
     A folder slug is always present, even for a one-folder primary: adding a
     folder later is then a sibling, not a relocation of everything already
     exported.
+
+    id: ADR-0010
     """
     work = ImapSettings(server="s", username="work@x.test")
     home = ImapSettings(server="s", username="home@x.test")
@@ -942,6 +1120,7 @@ def test_each_account_gets_its_own_tree(tmp_path):
 
 
 def test_several_folders_of_one_account_get_their_own_trees(tmp_path):
+    """id: ADR-0010"""
     account = ImapSettings(server="s", username="u", folders=("INBOX", "Archive"))
     settings = PipelineSettings(output_dir=tmp_path, imap=account)
 
@@ -952,7 +1131,10 @@ def test_several_folders_of_one_account_get_their_own_trees(tmp_path):
 def test_a_tree_name_never_carries_an_underscore(tmp_path):
     """`list_unit_dirs` recognises a message folder by the underscore in its
     name and stops descending into it. An account directory that looked like a
-    unit would hide every message underneath it."""
+    unit would hide every message underneath it.
+
+    id: ADR-0010
+    """
     account = ImapSettings(server="s", username="first_last@x.test")
     other = ImapSettings(server="s", username="b@x.test")
     settings = PipelineSettings(output_dir=tmp_path, imap=account, accounts=(other,))
@@ -963,14 +1145,21 @@ def test_a_tree_name_never_carries_an_underscore(tmp_path):
 
 def test_the_merged_timeline_needs_no_home_of_its_own(tmp_path):
     """Feature 10 left this open, and the answer is that output_dir was always
-    above the per-account trees: every account's units are found by one walk."""
+    above the per-account trees: every account's units are found by one walk.
+
+    id: ADR-0010
+    """
     from email_to_disk.archive.storage import ArchiveStorage
 
     work = ImapSettings(server="s", username="work@x.test")
     home = ImapSettings(server="s", username="home@x.test")
     settings = PipelineSettings(output_dir=tmp_path, imap=work, accounts=(home,))
     for account in settings.mail_accounts:
-        unit = settings.tree_for(account, "INBOX") / "2024-01" / "2024-01-05_0900_Betreff_1"
+        unit = (
+            settings.tree_for(account, "INBOX")
+            / "2024-01"
+            / "2024-01-05_0900_Betreff_1"
+        )
         unit.mkdir(parents=True)
         (unit / "message_body.txt").write_text("text", encoding="utf-8")
 
@@ -980,6 +1169,7 @@ def test_the_merged_timeline_needs_no_home_of_its_own(tmp_path):
 
 
 def test_folders_drops_repeats_and_quotes():
+    """id: ADR-0010"""
     account = ImapSettings(folders=('"INBOX"', "INBOX", "Archive", ""))
 
     assert account.folders == ("INBOX", "Archive")
@@ -992,13 +1182,18 @@ def test_folders_drops_repeats_and_quotes():
 
 def test_one_account_and_one_folder_gets_the_layout_a_second_account_gets(tmp_path):
     """The property that matters most here now: a stream's directory is the
-    same whatever else is configured, so nothing configured later moves it."""
+    same whatever else is configured, so nothing configured later moves it.
+
+    id: ADR-0010
+    """
     from email_to_disk.settings import ImapSettings, PipelineSettings
 
     account = ImapSettings(server="s", username="one@x.test", folders=("INBOX",))
     alone = PipelineSettings(output_dir=tmp_path, imap=account)
     beside = PipelineSettings(
-        output_dir=tmp_path, imap=account, accounts=(ImapSettings(server="s", username="b@x.test"),)
+        output_dir=tmp_path,
+        imap=account,
+        accounts=(ImapSettings(server="s", username="b@x.test"),),
     )
 
     assert alone.tree_for(account, "INBOX") == tmp_path / "one-x.test" / "INBOX"
@@ -1006,6 +1201,7 @@ def test_one_account_and_one_folder_gets_the_layout_a_second_account_gets(tmp_pa
 
 
 def test_a_second_account_gets_its_own_tree(tmp_path):
+    """id: ADR-0010"""
     from email_to_disk.settings import ImapSettings, PipelineSettings
 
     first = ImapSettings(server="s", username="work@x.test")
@@ -1019,10 +1215,15 @@ def test_a_second_account_gets_its_own_tree(tmp_path):
 def test_a_second_folder_gets_its_own_tree(tmp_path):
     """Each stream keeps its own .acquisition.sqlite3 inside its own tree, which
     is what stops two of them colliding on UID 4711 without the state store
-    having to learn about accounts at all."""
+    having to learn about accounts at all.
+
+    id: ADR-0010
+    """
     from email_to_disk.settings import ImapSettings, PipelineSettings
 
-    account = ImapSettings(server="s", username="one@x.test", folders=("INBOX", "Archive"))
+    account = ImapSettings(
+        server="s", username="one@x.test", folders=("INBOX", "Archive")
+    )
     settings = PipelineSettings(output_dir=tmp_path, imap=account)
 
     assert settings.tree_for(account, "INBOX") == tmp_path / "one-x.test" / "INBOX"
@@ -1047,8 +1248,15 @@ def test_no_config_edit_moves_an_existing_stream(tmp_path, before, after):
     """Bug 88: each of these used to move INBOX's tree with nothing following
     it, so the next export started again from UID 1 beside the old copy. The
     one edit that still renames a directory is a label, which nest-mail
-    handles; adding or removing a stream is never a move."""
-    second = ImapSettings(server="imap.example.invalid", username="home@example.invalid", folders=("INBOX",))
+    handles; adding or removing a stream is never a move.
+
+    id: ADR-0010
+    """
+    second = ImapSettings(
+        server="imap.example.invalid",
+        username="home@example.invalid",
+        folders=("INBOX",),
+    )
 
     def configured(edit: dict) -> PipelineSettings:
         primary = ImapSettings(
@@ -1062,31 +1270,45 @@ def test_no_config_edit_moves_an_existing_stream(tmp_path, before, after):
     old, new = configured(before), configured(after)
 
     assert old.tree_for(old.imap, "INBOX") == new.tree_for(new.imap, "INBOX")
-    assert new.tree_for(new.imap, "INBOX") == tmp_path / "user-example.invalid" / "INBOX"
+    assert (
+        new.tree_for(new.imap, "INBOX") == tmp_path / "user-example.invalid" / "INBOX"
+    )
 
 
 def test_a_label_is_the_one_edit_that_renames_a_stream_directory(tmp_path):
-    """The account slug is the account's name on disk; nest-mail moves the tree."""
-    plain = ImapSettings(server="s", username="user@example.invalid", folders=("INBOX",))
-    labelled = ImapSettings(server="s", username="user@example.invalid", label="work", folders=("INBOX",))
+    """The account slug is the account's name on disk; nest-mail moves the tree.
 
-    assert PipelineSettings(output_dir=tmp_path, imap=plain).tree_for(plain, "INBOX") == (
-        tmp_path / "user-example.invalid" / "INBOX"
+    id: ADR-0010
+    """
+    plain = ImapSettings(
+        server="s", username="user@example.invalid", folders=("INBOX",)
     )
-    assert PipelineSettings(output_dir=tmp_path, imap=labelled).tree_for(labelled, "INBOX") == (
-        tmp_path / "work" / "INBOX"
+    labelled = ImapSettings(
+        server="s", username="user@example.invalid", label="work", folders=("INBOX",)
     )
+
+    assert PipelineSettings(output_dir=tmp_path, imap=plain).tree_for(
+        plain, "INBOX"
+    ) == (tmp_path / "user-example.invalid" / "INBOX")
+    assert PipelineSettings(output_dir=tmp_path, imap=labelled).tree_for(
+        labelled, "INBOX"
+    ) == (tmp_path / "work" / "INBOX")
 
 
 def test_a_tree_name_never_contains_an_underscore():
     """`list_unit_dirs` recognises a message folder by the underscore in its
     name, so an account directory called `work_gmail` would be read as one
-    message and everything inside it would never be found."""
+    message and everything inside it would never be found.
+
+    id: ADR-0010
+    """
     from email_to_disk.settings import ImapSettings, PipelineSettings
 
     account = ImapSettings(server="s", username="work_gmail@x.test")
     settings = PipelineSettings(
-        output_dir=Path("/box"), imap=account, accounts=(ImapSettings(server="s", username="b@x.test"),)
+        output_dir=Path("/box"),
+        imap=account,
+        accounts=(ImapSettings(server="s", username="b@x.test"),),
     )
 
     relative = settings.tree_for(account, "INBOX").relative_to(Path("/box"))
@@ -1094,6 +1316,7 @@ def test_a_tree_name_never_contains_an_underscore():
 
 
 def test_folders_are_deduplicated_and_ordered_with_the_primary_first():
+    """id: ADR-0010"""
     from email_to_disk.settings import ImapSettings
 
     account = ImapSettings(folders=("INBOX", "Archive", "INBOX", ""))
@@ -1102,7 +1325,10 @@ def test_folders_are_deduplicated_and_ordered_with_the_primary_first():
 
 
 def test_a_folders_list_does_not_imply_inbox(tmp_path):
-    """INBOX is exported only when named. An empty folders list is none, not INBOX."""
+    """INBOX is exported only when named. An empty folders list is none, not INBOX.
+
+    id: ADR-0010
+    """
     path = tmp_path / "config.json"
     path.write_text(
         json.dumps(
@@ -1123,7 +1349,10 @@ def test_a_folders_list_does_not_imply_inbox(tmp_path):
 
 
 def test_legacy_folder_and_folders_join_one_list(tmp_path):
-    """Older configs named one mailbox as folder; it is the same list as folders."""
+    """Older configs named one mailbox as folder; it is the same list as folders.
+
+    id: ADR-0010
+    """
     path = tmp_path / "config.json"
     path.write_text(
         json.dumps(
@@ -1145,6 +1374,7 @@ def test_legacy_folder_and_folders_join_one_list(tmp_path):
 
 
 def test_imap_folder_env_joins_folders(tmp_path):
+    """id: ADR-0010"""
     settings = PipelineSettings.resolve(
         config_file=tmp_path / "missing.json",
         env={"IMAP_FOLDER": "Work/Inbox"},
@@ -1154,6 +1384,7 @@ def test_imap_folder_env_joins_folders(tmp_path):
 
 
 def test_an_extra_account_does_not_gain_inbox_by_default(tmp_path):
+    """id: ADR-0010"""
     path = tmp_path / "config.json"
     path.write_text(
         json.dumps(
@@ -1178,6 +1409,7 @@ def test_an_extra_account_does_not_gain_inbox_by_default(tmp_path):
 
 
 def test_an_extra_account_with_no_named_folder_exports_none(tmp_path):
+    """id: ADR-0010"""
     path = tmp_path / "config.json"
     path.write_text(
         json.dumps(
@@ -1200,7 +1432,10 @@ def test_an_extra_account_with_no_named_folder_exports_none(tmp_path):
 
 def test_an_extra_account_inherits_the_connection_but_not_the_identity(tmp_path):
     """A second mailbox on the same server needs only its username to connect.
-    Folder names are not inherited; INBOX is not assumed."""
+    Folder names are not inherited; INBOX is not assumed.
+
+    id: ADR-0010
+    """
     config = tmp_path / "config.json"
     config.write_text(
         json.dumps(
@@ -1227,11 +1462,20 @@ def test_an_extra_account_inherits_the_connection_but_not_the_identity(tmp_path)
 
 def test_an_account_entry_describing_nothing_is_dropped(tmp_path):
     """Rather than becoming an account that fails to connect halfway through a
-    long export."""
+    long export.
+
+    id: ADR-0010
+    """
     config = tmp_path / "config.json"
     config.write_text(
         json.dumps(
-            {"imap": {"server": "s", "username": "u@x.test", "accounts": [{"label": "empty"}]}}
+            {
+                "imap": {
+                    "server": "s",
+                    "username": "u@x.test",
+                    "accounts": [{"label": "empty"}],
+                }
+            }
         ),
         encoding="utf-8",
     )
@@ -1245,6 +1489,7 @@ def test_an_account_entry_describing_nothing_is_dropped(tmp_path):
 
 
 def test_a_file_of_typos_warns_and_resolves_like_no_file(tmp_path, capsys):
+    """id: ADR-0010"""
     config_file = write_config(tmp_path, {"modle": "x", "timeount": 1})
     from_typos = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
     from_missing = PipelineSettings.resolve(
@@ -1258,6 +1503,7 @@ def test_a_file_of_typos_warns_and_resolves_like_no_file(tmp_path, capsys):
 
 
 def test_unknown_nested_key_warns_and_known_keys_still_apply(tmp_path, capsys):
+    """id: ADR-0010"""
     config_file = write_config(tmp_path, {"llm": {"model": "kept:1", "modle": "typo"}})
     settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
     assert settings.llm.model == "kept:1"
@@ -1267,6 +1513,7 @@ def test_unknown_nested_key_warns_and_known_keys_still_apply(tmp_path, capsys):
 
 
 def test_password_and_legacy_flat_keys_are_not_unknown(tmp_path, capsys):
+    """id: ADR-0010"""
     config_file = write_config(
         tmp_path,
         {
@@ -1284,6 +1531,7 @@ def test_password_and_legacy_flat_keys_are_not_unknown(tmp_path, capsys):
 
 
 def test_legacy_imap_folder_key_is_not_unknown(tmp_path, capsys):
+    """id: ADR-0010"""
     config_file = write_config(tmp_path, {"imap": {"server": "s", "folder": "INBOX"}})
     settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
     assert settings.imap.folders == ("INBOX",)
@@ -1291,6 +1539,7 @@ def test_legacy_imap_folder_key_is_not_unknown(tmp_path, capsys):
 
 
 def test_generated_config_does_not_warn_about_unknown_keys(tmp_path, capsys):
+    """id: ADR-0010"""
     path = tmp_path / "config.json"
     path.write_text(json.dumps(default_config_document(), indent=2), encoding="utf-8")
     PipelineSettings.resolve(config_file=path, env={})
@@ -1298,6 +1547,7 @@ def test_generated_config_does_not_warn_about_unknown_keys(tmp_path, capsys):
 
 
 def test_unknown_account_key_is_named_with_its_index(tmp_path, capsys):
+    """id: ADR-0010"""
     config_file = write_config(
         tmp_path,
         {
@@ -1314,6 +1564,7 @@ def test_unknown_account_key_is_named_with_its_index(tmp_path, capsys):
 
 
 def test_non_object_section_warns_and_is_ignored(tmp_path, capsys):
+    """id: ADR-0010"""
     config_file = write_config(tmp_path, {"llm": "ollama"})
     settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
     assert settings.llm.model == "gemma4:12b"
@@ -1323,7 +1574,10 @@ def test_non_object_section_warns_and_is_ignored(tmp_path, capsys):
 
 
 def test_underscore_comment_keys_are_not_a_convention(tmp_path, capsys):
-    config_file = write_config(tmp_path, {"_comment": "not a setting", "llm": {"model": "kept:1"}})
+    """id: ADR-0010"""
+    config_file = write_config(
+        tmp_path, {"_comment": "not a setting", "llm": {"model": "kept:1"}}
+    )
     settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
     assert settings.llm.model == "kept:1"
     out = capsys.readouterr().out
@@ -1332,6 +1586,7 @@ def test_underscore_comment_keys_are_not_a_convention(tmp_path, capsys):
 
 
 def test_unknown_env_var_warns_and_known_env_vars_still_apply(tmp_path, capsys):
+    """id: ADR-0010"""
     missing = tmp_path / "does-not-exist.json"
     settings = PipelineSettings.resolve(
         config_file=missing,
@@ -1350,6 +1605,7 @@ def test_unknown_env_var_warns_and_known_env_vars_still_apply(tmp_path, capsys):
 
 
 def test_known_env_vars_including_the_api_key_do_not_warn(tmp_path, capsys):
+    """id: ADR-0010"""
     missing = tmp_path / "does-not-exist.json"
     PipelineSettings.resolve(
         config_file=missing,
@@ -1365,7 +1621,10 @@ def test_known_env_vars_including_the_api_key_do_not_warn(tmp_path, capsys):
 
 
 def test_unprefixed_env_typos_are_not_scanned(tmp_path, capsys):
-    """IMAP_* is a crowded namespace; only EMAIL_TO_DISK_* typos are named."""
+    """IMAP_* is a crowded namespace; only EMAIL_TO_DISK_* typos are named.
+
+    id: ADR-0010
+    """
     missing = tmp_path / "does-not-exist.json"
     PipelineSettings.resolve(
         config_file=missing, env={"IMAP_SERVR": "typo"}, overrides={}
@@ -1383,22 +1642,38 @@ def test_unprefixed_env_typos_are_not_scanned(tmp_path, capsys):
     [
         pytest.param(
             {"server": "s", "username": "web"},
-            "web", "web", "import-url", "Give the account a label (imap.label",
+            "web",
+            "web",
+            "import-url",
+            "Give the account a label (imap.label",
             id="primary username",
         ),
         pytest.param(
             {"server": "s", "username": "Web"},
-            "Web", "Web", "import-url", "Give the account a label",
+            "Web",
+            "Web",
+            "import-url",
+            "Give the account a label",
             id="without case: Web/ and web/ are one directory on macOS",
         ),
         pytest.param(
             {"server": "s", "username": "u@example.invalid", "label": "Telegram"},
-            "Telegram", "Telegram", "import-chat (Telegram exports)", "Choose another label",
+            "Telegram",
+            "Telegram",
+            "import-chat (Telegram exports)",
+            "Choose another label",
             id="a label that is itself reserved",
         ),
         pytest.param(
-            {"server": "s", "username": "u@example.invalid", "accounts": [{"username": "files"}]},
-            "files", "files", "import-files", "'label' on its imap.accounts entry",
+            {
+                "server": "s",
+                "username": "u@example.invalid",
+                "accounts": [{"username": "files"}],
+            },
+            "files",
+            "files",
+            "import-files",
+            "'label' on its imap.accounts entry",
             id="a further account",
         ),
         pytest.param(
@@ -1407,12 +1682,17 @@ def test_unprefixed_env_typos_are_not_scanned(tmp_path, capsys):
                 "username": "u@example.invalid",
                 "accounts": [{"username": "x", "label": "whatsapp"}],
             },
-            "whatsapp", "whatsapp", "import-chat (WhatsApp exports)", "Choose another label",
+            "whatsapp",
+            "whatsapp",
+            "import-chat (WhatsApp exports)",
+            "Choose another label",
             id="a further account's label",
         ),
         pytest.param(
             {"server": "s", "username": "Chat"},
-            "Chat", "Chat", "chats whose platform is not settled yet (corpus nest)",
+            "Chat",
+            "Chat",
+            "chats whose platform is not settled yet (corpus nest)",
             "Give the account a label",
             id="chat/, where nest files a chat it cannot settle",
         ),
@@ -1423,7 +1703,10 @@ def test_an_account_on_a_reserved_directory_is_refused_with_the_remedy(
 ):
     """Refused rather than renamed: the slug is the account's name on disk,
     and a name the operator did not choose would move the stream the moment
-    they changed it."""
+    they changed it.
+
+    id: ADR-0010
+    """
     config_file = write_config(tmp_path, {"imap": imap})
 
     with pytest.raises(ValueError) as refused:
@@ -1437,11 +1720,15 @@ def test_an_account_on_a_reserved_directory_is_refused_with_the_remedy(
 
 
 def test_every_reserved_directory_has_an_owner_to_name():
-    """A reserved name without one would refuse with a KeyError, not the remedy."""
+    """A reserved name without one would refuse with a KeyError, not the remedy.
+
+    id: ADR-0010
+    """
     assert set(settings_module._RESERVED_OWNERS) == layout.RESERVED
 
 
 def test_a_label_takes_the_account_off_the_reserved_directory(tmp_path):
+    """id: ADR-0010"""
     config_file = write_config(
         tmp_path,
         {
@@ -1452,17 +1739,29 @@ def test_a_label_takes_the_account_off_the_reserved_directory(tmp_path):
 
     settings = PipelineSettings.resolve(config_file=config_file, env={})
 
-    assert settings.tree_for(settings.imap, "INBOX") == tmp_path / "box" / "web-mail" / "INBOX"
+    assert (
+        settings.tree_for(settings.imap, "INBOX")
+        == tmp_path / "box" / "web-mail" / "INBOX"
+    )
 
 
 def test_a_name_that_only_contains_a_reserved_word_is_not_refused(tmp_path):
-    """``web@example.org`` files under ``web-example.org/``, which no import owns."""
-    config_file = write_config(tmp_path, {"imap": {"server": "s", "username": "web@example.org"}})
+    """``web@example.org`` files under ``web-example.org/``, which no import owns.
 
-    assert PipelineSettings.resolve(config_file=config_file, env={}).imap.name == "web@example.org"
+    id: ADR-0010
+    """
+    config_file = write_config(
+        tmp_path, {"imap": {"server": "s", "username": "web@example.org"}}
+    )
+
+    assert (
+        PipelineSettings.resolve(config_file=config_file, env={}).imap.name
+        == "web@example.org"
+    )
 
 
 def test_the_refusal_is_an_exit_message_not_a_traceback(tmp_path):
+    """id: ADR-0010"""
     config_file = write_config(tmp_path, {"imap": {"server": "s", "username": "files"}})
 
     with pytest.raises(SystemExit, match="reserved for import-files"):
@@ -1474,8 +1773,13 @@ def test_the_refusal_is_an_exit_message_not_a_traceback(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_the_owner_is_every_account_username_that_is_an_address_plus_owner_addresses(tmp_path):
-    """Decided 16 November: tier 2 drops the owner from "shared person" on mail."""
+def test_the_owner_is_every_account_username_that_is_an_address_plus_owner_addresses(
+    tmp_path,
+):
+    """Decided 16 November: tier 2 drops the owner from "shared person" on mail.
+
+    id: ADR-0010
+    """
     config_file = write_config(
         tmp_path,
         {
@@ -1499,11 +1803,17 @@ def test_the_owner_is_every_account_username_that_is_an_address_plus_owner_addre
 
 
 def test_no_owner_is_known_by_default():
-    assert PipelineSettings.resolve(config_file=None, env={}).archive_owner_addresses == ()
+    """id: ADR-0010"""
+    assert (
+        PipelineSettings.resolve(config_file=None, env={}).archive_owner_addresses == ()
+    )
 
 
 def test_an_owner_address_that_is_not_one_is_named_and_left_out(tmp_path, capsys):
-    config_file = write_config(tmp_path, {"owner_addresses": ["me@example.org", "not an address"]})
+    """id: ADR-0010"""
+    config_file = write_config(
+        tmp_path, {"owner_addresses": ["me@example.org", "not an address"]}
+    )
 
     settings = PipelineSettings.resolve(config_file=config_file, env={})
 

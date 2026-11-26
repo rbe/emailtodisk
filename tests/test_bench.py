@@ -52,18 +52,31 @@ def _record(label: str, **overrides) -> dict:
         },
         "groups": {
             "explicit_request": {
-                "seconds": 40.0, "events": 2, "kinds": {"deadline": 2}, "subtypes": [],
-                "amounts": [], "currencies": [], "action_items": 1,
+                "seconds": 40.0,
+                "events": 2,
+                "kinds": {"deadline": 2},
+                "subtypes": [],
+                "amounts": [],
+                "currencies": [],
+                "action_items": 1,
                 "verdict": ["missing ['request']"],
             },
             "genuine_other": {
-                "seconds": 20.0, "events": 1, "kinds": {"other": 1}, "subtypes": [],
-                "amounts": [], "currencies": [], "action_items": 0, "verdict": ["ok"],
+                "seconds": 20.0,
+                "events": 1,
+                "kinds": {"other": 1},
+                "subtypes": [],
+                "amounts": [],
+                "currencies": [],
+                "action_items": 0,
+                "verdict": ["ok"],
             },
         },
         "distribution": {"deadline": 2, "other": 1},
         "totals": {
-            "events": 3, "other_share": 0.333, "statement_share": 0.0,
+            "events": 3,
+            "other_share": 0.333,
+            "statement_share": 0.0,
             "failing": ["explicit_request"],
         },
     }
@@ -78,18 +91,31 @@ def _record(label: str, **overrides) -> dict:
 
 def test_the_stamp_carries_every_setting_that_moves_the_result(tmp_path, settings_for):
     """A record without these cannot be compared to another. bug 42 lost a day
-    to a temperature: 0.1 run being read against a temperature: 0.0 one."""
+    to a temperature: 0.1 run being read against a temperature: 0.0 one.
+
+    id: ADR-0007
+    """
     recorded = bench.stamp(settings_for(tmp_path))
 
     assert recorded["prompt_id"] and recorded["extraction_schema_id"]
-    for name in ("temperature", "enable_thinking", "model", "num_predict", "num_ctx", "top_p"):
+    for name in (
+        "temperature",
+        "enable_thinking",
+        "model",
+        "num_predict",
+        "num_ctx",
+        "top_p",
+    ):
         assert name in recorded["llm"], f"{name} changes the result and must be stamped"
 
 
 def test_the_stamp_notices_a_prompt_change(tmp_path, settings_for):
+    """id: ADR-0007"""
     (tmp_path / "structured_system.md").write_text("a variant prompt", encoding="utf-8")
     plain = bench.stamp(settings_for(tmp_path))
-    variant = bench.stamp(settings_for(tmp_path, **{"analysis.prompt_dir": str(tmp_path)}))
+    variant = bench.stamp(
+        settings_for(tmp_path, **{"analysis.prompt_dir": str(tmp_path)})
+    )
 
     assert plain["prompt_id"] != variant["prompt_id"]
 
@@ -101,7 +127,10 @@ def test_the_stamp_notices_a_prompt_change(tmp_path, settings_for):
 
 def test_an_identical_stamp_is_reported_as_nondeterminism(tmp_path):
     """Same prompt and settings: a difference is the model wobbling, not an
-    effect. Reading it as an effect is how a working fix gets reverted."""
+    effect. Reading it as an effect is how a working fix gets reverted.
+
+    id: ADR-0007
+    """
     before = _record("before")
     after = _record("after")
     after["groups"]["genuine_other"]["kinds"] = {"statement": 1}
@@ -113,6 +142,7 @@ def test_an_identical_stamp_is_reported_as_nondeterminism(tmp_path):
 
 
 def test_a_changed_setting_is_named(tmp_path):
+    """id: ADR-0007"""
     before = _record("before")
     after = _record("after")
     after["stamp"]["llm"]["enable_thinking"] = False
@@ -124,6 +154,7 @@ def test_a_changed_setting_is_named(tmp_path):
 
 
 def test_a_changed_prompt_is_named(tmp_path):
+    """id: ADR-0007"""
     before = _record("before")
     after = _record("after")
     after["stamp"]["prompt_id"] = "cccccccccccc"
@@ -132,6 +163,7 @@ def test_a_changed_prompt_is_named(tmp_path):
 
 
 def test_a_group_that_starts_passing_is_marked_fixed():
+    """id: ADR-0007"""
     before = _record("before")
     after = _record("after")
     after["stamp"]["prompt_id"] = "cccccccccccc"
@@ -146,6 +178,7 @@ def test_a_group_that_starts_passing_is_marked_fixed():
 
 
 def test_a_group_that_starts_failing_is_marked_regressed():
+    """id: ADR-0007"""
     before = _record("before")
     after = _record("after")
     after["stamp"]["prompt_id"] = "cccccccccccc"
@@ -160,7 +193,10 @@ def test_a_group_that_starts_failing_is_marked_regressed():
 
 def test_a_kind_change_that_does_not_flip_the_verdict_is_still_shown():
     """The distribution is the subject of bug 39, and it moves without any
-    expectation changing - that is exactly what pass/fail could not show."""
+    expectation changing - that is exactly what pass/fail could not show.
+
+    id: ADR-0007
+    """
     before = _record("before")
     after = _record("after")
     after["stamp"]["prompt_id"] = "cccccccccccc"
@@ -173,6 +209,7 @@ def test_a_kind_change_that_does_not_flip_the_verdict_is_still_shown():
 
 
 def test_the_shares_bug_39_is_about_are_carried_in_the_diff():
+    """id: ADR-0007"""
     before = _record("before")
     after = _record("after")
     after["stamp"]["prompt_id"] = "cccccccccccc"
@@ -190,8 +227,12 @@ def test_the_shares_bug_39_is_about_are_carried_in_the_diff():
 
 
 def test_records_are_listed_newest_first(tmp_path, monkeypatch):
+    """id: ADR-0007"""
     monkeypatch.setattr(bench, "BENCH_DIR", tmp_path)
-    for label, taken in (("old", "2026-08-01T10:00:00"), ("new", "2026-08-17T10:00:00")):
+    for label, taken in (
+        ("old", "2026-08-01T10:00:00"),
+        ("new", "2026-08-17T10:00:00"),
+    ):
         record = _record(label)
         record["taken_at"] = taken
         (tmp_path / f"{label}.json").write_text(json.dumps(record), encoding="utf-8")
@@ -200,6 +241,7 @@ def test_records_are_listed_newest_first(tmp_path, monkeypatch):
 
 
 def test_an_unreadable_record_does_not_break_the_listing(tmp_path, monkeypatch):
+    """id: ADR-0007"""
     monkeypatch.setattr(bench, "BENCH_DIR", tmp_path)
     (tmp_path / "good.json").write_text(json.dumps(_record("good")), encoding="utf-8")
     (tmp_path / "broken.json").write_text("{not json", encoding="utf-8")
@@ -208,6 +250,7 @@ def test_an_unreadable_record_does_not_break_the_listing(tmp_path, monkeypatch):
 
 
 def test_a_record_round_trips(tmp_path, monkeypatch):
+    """id: ADR-0007"""
     monkeypatch.setattr(bench, "BENCH_DIR", tmp_path)
     original = _record("round-trip")
 
@@ -217,6 +260,7 @@ def test_a_record_round_trips(tmp_path, monkeypatch):
 
 
 def test_a_missing_record_names_the_way_to_find_one(tmp_path, monkeypatch):
+    """id: ADR-0007"""
     monkeypatch.setattr(bench, "BENCH_DIR", tmp_path)
     with pytest.raises(SystemExit) as excinfo:
         bench.load("never-taken")
@@ -230,14 +274,20 @@ def test_a_missing_record_names_the_way_to_find_one(tmp_path, monkeypatch):
 
 def test_every_expectation_group_has_a_folder_to_find_it_by():
     """The join is by subject substring; a group missing from it is measured by
-    nothing and would silently vanish from every record."""
+    nothing and would silently vanish from every record.
+
+    id: ADR-0007
+    """
     from tests.fixtures.expectations import EXPECTATIONS_BY_GROUP
 
     assert set(bench.SUBJECT_FOR) == set(EXPECTATIONS_BY_GROUP)
 
 
 def test_the_verdict_matches_what_the_corpus_expects():
-    """Same rule the fact tests apply, so a record cannot disagree with them."""
+    """Same rule the fact tests apply, so a record cannot disagree with them.
+
+    id: ADR-0007
+    """
     verdict = bench.verdict_for("genuine_other", {"statement": 1}, [], [])
     assert verdict == ["missing ['other']"]
 
@@ -246,25 +296,40 @@ def test_the_verdict_matches_what_the_corpus_expects():
 
 def test_a_forbidden_kind_is_reported():
     """tempting_other is the guard that a prompt tightened against `other` has
-    not gone too far; it fails by finding something, not by missing it."""
-    verdict = bench.verdict_for("tempting_other", {"appointment": 3, "other": 1}, [], [])
+    not gone too far; it fails by finding something, not by missing it.
+
+    id: ADR-0007
+    """
+    verdict = bench.verdict_for(
+        "tempting_other", {"appointment": 3, "other": 1}, [], []
+    )
     assert verdict == ["forbidden ['other']"]
 
 
 def test_a_missing_amount_is_reported_even_when_the_kind_is_right():
     """bug 49's shape: the kind can be present while the amount it should carry
-    is not, and a check on kinds alone would call that fine."""
-    verdict = bench.verdict_for("amounts_and_currencies", {"payment": 1}, [12480.75], ["EUR"])
+    is not, and a check on kinds alone would call that fine.
+
+    id: ADR-0007
+    """
+    verdict = bench.verdict_for(
+        "amounts_and_currencies", {"payment": 1}, [12480.75], ["EUR"]
+    )
     assert any("amounts missing" in problem for problem in verdict)
     assert any("950.0" in problem for problem in verdict)
 
 
 def test_the_group_join_ignores_unrelated_folders():
-    assert bench.group_for("2024-02-05_1015_Unterlagen_zur_Pruefung_1001") == "explicit_request"
+    """id: ADR-0007"""
+    assert (
+        bench.group_for("2024-02-05_1015_Unterlagen_zur_Pruefung_1001")
+        == "explicit_request"
+    )
     assert bench.group_for("2024-01-01_0900_Something_Else_99") is None
 
 
 def test_a_record_of_a_clean_run_reports_no_failures():
+    """id: ADR-0007"""
     record = _record("clean")
     record["groups"]["explicit_request"]["verdict"] = ["ok"]
     record["totals"]["failing"] = []
@@ -274,13 +339,17 @@ def test_a_record_of_a_clean_run_reports_no_failures():
 
 def test_the_summary_names_the_prompt_that_produced_it():
     """A measurement that does not say which prompt produced it is unfalsifiable
-    a week later - the same argument --explain's header makes."""
+    a week later - the same argument --explain's header makes.
+
+    id: ADR-0007
+    """
     text = bench.summary(_record("stamped"))
     assert "aaaaaaaaaaaa" in text
     assert "bbbbbbbbbbbb" in text
 
 
 def test_diffing_a_record_against_a_copy_of_itself_shows_nothing_moved():
+    """id: ADR-0007"""
     record = _record("same")
     text = bench.diff(record, copy.deepcopy(record))
 
@@ -289,12 +358,17 @@ def test_diffing_a_record_against_a_copy_of_itself_shows_nothing_moved():
     assert "nondeterminism" in text
 
 
-def test_label_with_compare_is_refused_rather_than_silently_ignored(tmp_path, monkeypatch):
+def test_label_with_compare_is_refused_rather_than_silently_ignored(
+    tmp_path, monkeypatch
+):
     """--compare reads records that exist and runs nothing. With --label the
     obvious reading is "measure, then compare against that" - and the silent one
     is what happened twice in one afternoon: a four-minute run was believed to
     have happened, and a backwards diff of two old records was read as its
-    result. Two plausible meanings, so refuse instead of picking one."""
+    result. Two plausible meanings, so refuse instead of picking one.
+
+    id: ADR-0007
+    """
     monkeypatch.setattr(bench, "BENCH_DIR", tmp_path)
     bench.save(_record("before"))
     bench.save(_record("after"))

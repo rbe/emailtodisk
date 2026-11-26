@@ -94,7 +94,9 @@ def _properties(page: bytes, offset: int) -> Paragraph:
         start, length = offset + 2, 2 * page[offset + 1]
     else:
         start, length = offset + 1, 2 * size - 1
-    grpprl = page[start + 2 : min(start + length, _PAGE_SIZE - 1)]  # after the style index
+    grpprl = page[
+        start + 2 : min(start + length, _PAGE_SIZE - 1)
+    ]  # after the style index
     depth, flags = 0, {}
     pos = 0
     while pos + 2 <= len(grpprl):
@@ -105,7 +107,12 @@ def _properties(page: bytes, offset: int) -> Paragraph:
             break
         if sprm == _SPRM_TABLE_DEPTH:
             depth = struct.unpack_from("<i", grpprl, pos)[0]
-        elif sprm in (_SPRM_IN_TABLE, _SPRM_ROW_END, _SPRM_INNER_CELL, _SPRM_INNER_ROW_END):
+        elif sprm in (
+            _SPRM_IN_TABLE,
+            _SPRM_ROW_END,
+            _SPRM_INNER_CELL,
+            _SPRM_INNER_ROW_END,
+        ):
             flags[sprm] = grpprl[pos] == 1
         pos += operand
     # Word 2000 and later state the nesting depth; Word 97 only says "in a table".
@@ -133,8 +140,14 @@ def _operand_size(sprm: int, grpprl: bytes, pos: int) -> int | None:
     if pos >= len(grpprl):
         return None
     if sprm == _SPRM_TABLE_DEFINITION:  # a 2-byte size, counting one byte too many
-        return struct.unpack_from("<H", grpprl, pos)[0] + 1 if pos + 2 <= len(grpprl) else None
-    if sprm == _SPRM_CHANGE_TABS and grpprl[pos] == 255:  # size spelled out by its tab counts
+        return (
+            struct.unpack_from("<H", grpprl, pos)[0] + 1
+            if pos + 2 <= len(grpprl)
+            else None
+        )
+    if (
+        sprm == _SPRM_CHANGE_TABS and grpprl[pos] == 255
+    ):  # size spelled out by its tab counts
         deleted_at = pos + 1
         if deleted_at >= len(grpprl):
             return None

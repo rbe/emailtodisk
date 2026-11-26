@@ -15,7 +15,11 @@ from pathlib import Path
 import pytest
 
 from email_to_disk.analysis import store
-from email_to_disk.analysis.analyzers.structured import event_key, merge_results, parse_extraction
+from email_to_disk.analysis.analyzers.structured import (
+    event_key,
+    merge_results,
+    parse_extraction,
+)
 from email_to_disk.analysis.pipeline import _is_repair_target, process_mailbox_timeline
 from email_to_disk.analysis.verify import verify_analysis
 from tests.test_analyzers import FakeProvider, patch_provider
@@ -24,7 +28,9 @@ BODY = "message_body.txt"
 QUOTE = "Die Miete fuer Juli ist am 15.07.2024 faellig."
 
 
-def _record(*, date: str, precision: str, actors=(), confidence=0.5, description="Miete faellig") -> dict:
+def _record(
+    *, date: str, precision: str, actors=(), confidence=0.5, description="Miete faellig"
+) -> dict:
     return {
         "date": date,
         "precision": precision,
@@ -43,14 +49,31 @@ def _chunk(*records: dict):
 
 @pytest.mark.parametrize(
     ("first", "second"),
-    [pytest.param("day", "month", id="supported-first"), pytest.param("month", "day", id="supported-second")],
+    [
+        pytest.param("day", "month", id="supported-first"),
+        pytest.param("month", "day", id="supported-second"),
+    ],
 )
-def test_one_fact_from_two_chunks_differing_only_in_precision_merges_once(first: str, second: str):
+def test_one_fact_from_two_chunks_differing_only_in_precision_merges_once(
+    first: str, second: str
+):
+    """id: ADR-0007"""
     merged = merge_results(
         [
-            _chunk(_record(date="2024-07-15", precision=first, actors=("Anna",), confidence=0.6)),
-            _chunk(_record(date="2024-07-15", precision=second, actors=("Ralf",), confidence=0.9,
-                           description="miete  faellig")),
+            _chunk(
+                _record(
+                    date="2024-07-15", precision=first, actors=("Anna",), confidence=0.6
+                )
+            ),
+            _chunk(
+                _record(
+                    date="2024-07-15",
+                    precision=second,
+                    actors=("Ralf",),
+                    confidence=0.9,
+                    description="miete  faellig",
+                )
+            ),
         ]
     )
 
@@ -65,6 +88,7 @@ def test_one_fact_from_two_chunks_differing_only_in_precision_merges_once(first:
 
 
 def test_when_neither_precision_fits_the_date_the_first_stays_and_verification_corrects_it():
+    """id: ADR-0007"""
     merged = merge_results(
         [
             _chunk(_record(date="2024-07", precision="day")),
@@ -79,14 +103,24 @@ def test_when_neither_precision_fits_the_date_the_first_stays_and_verification_c
 
 
 def test_a_repeat_inside_one_chunk_differing_only_in_precision_merges_once():
-    """``analyze`` runs the merge over a single chunk too (bug 51); same rule there."""
-    merged = merge_results([_chunk(_record(date="2024-07-15", precision="month"),
-                                   _record(date="2024-07-15", precision="day"))])
+    """``analyze`` runs the merge over a single chunk too (bug 51); same rule there.
+
+    id: ADR-0007
+    """
+    merged = merge_results(
+        [
+            _chunk(
+                _record(date="2024-07-15", precision="month"),
+                _record(date="2024-07-15", precision="day"),
+            )
+        ]
+    )
 
     assert [e.precision for e in merged.events] == ["day"]
 
 
 def test_records_differing_in_date_still_stay_apart():
+    """id: ADR-0007"""
     merged = merge_results(
         [
             _chunk(_record(date="2024-07-15", precision="day")),
@@ -98,6 +132,7 @@ def test_records_differing_in_date_still_stay_apart():
 
 
 def test_a_merged_and_verified_unit_is_no_longer_a_repair_target():
+    """id: ADR-0007"""
     merged = merge_results(
         [
             _chunk(_record(date="2024-07-15", precision="day")),
@@ -112,10 +147,14 @@ def test_a_merged_and_verified_unit_is_no_longer_a_repair_target():
 
 
 def test_a_stored_pair_is_still_found_by_only_repair():
-    """An archive written before the fix holds the pair; ``--only-repair`` must still see it."""
+    """An archive written before the fix holds the pair; ``--only-repair`` must still see it.
+
+    id: ADR-0007
+    """
     first = _chunk(_record(date="2024-07-15", precision="day")).events[0]
     stored = replace(
-        _as_analysis(merge_results([])), events=(first, replace(first, precision="month"))
+        _as_analysis(merge_results([])),
+        events=(first, replace(first, precision="month")),
     )
     pair = verify_analysis(stored, {BODY: QUOTE})
 
@@ -124,15 +163,23 @@ def test_a_stored_pair_is_still_found_by_only_repair():
     assert _is_repair_target(pair) is True
 
 
-def test_only_repair_under_force_clears_a_stored_pair(tmp_path: Path, settings_for, monkeypatch):
-    """The re-run that used to reproduce the pair now converges, so the unit leaves the target list."""
+def test_only_repair_under_force_clears_a_stored_pair(
+    tmp_path: Path, settings_for, monkeypatch
+):
+    """The re-run that used to reproduce the pair now converges, so the unit leaves the target list.
+
+    id: ADR-0007
+    """
     root = tmp_path / "archive"
     unit_dir = root / "2024-07" / "2024-07-01_0900_Miete_1001"
     unit_dir.mkdir(parents=True)
     (unit_dir / BODY).write_text(f"Hallo,\n\n{QUOTE}\n", encoding="utf-8")
     first = _chunk(_record(date="2024-07-15", precision="day")).events[0]
     pair = verify_analysis(
-        replace(_as_analysis(merge_results([])), events=(first, replace(first, precision="month"))),
+        replace(
+            _as_analysis(merge_results([])),
+            events=(first, replace(first, precision="month")),
+        ),
         {BODY: QUOTE},
     )
     store.save(unit_dir, pair)
@@ -142,8 +189,10 @@ def test_only_repair_under_force_clears_a_stored_pair(tmp_path: Path, settings_f
         return {
             "language": "German",
             "gist": "Miete",
-            "events": [_record(date="2024-07-15", precision="day"),
-                       _record(date="2024-07-15", precision="month")],
+            "events": [
+                _record(date="2024-07-15", precision="day"),
+                _record(date="2024-07-15", precision="month"),
+            ],
             "action_items": [],
             "participants": [],
         }

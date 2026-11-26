@@ -63,7 +63,9 @@ def correct(storage: ArchiveStorage, payload: dict) -> tuple[int, dict]:
     if action not in (ACTION_AMEND, ACTION_HIDE):
         # Adding a record names a quote the page has no way to check as it is
         # typed; it stays on the command line (corpus correct --add).
-        return 400, {"error": "action is amend or hide. Add a missed record with corpus correct --add."}
+        return 400, {
+            "error": "action is amend or hide. Add a missed record with corpus correct --add."
+        }
     position = None
     if record != RECORD_GIST:
         try:

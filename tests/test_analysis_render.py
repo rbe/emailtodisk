@@ -45,18 +45,24 @@ BODY = "message_body.txt"
 def event(date, kind, description, **kwargs) -> Event:
     return Event(
         date=date,
-        precision=kwargs.pop("precision", "day" if date and len(date) == 10 else "month"),
+        precision=kwargs.pop(
+            "precision", "day" if date and len(date) == 10 else "month"
+        ),
         kind=kind,
         subtype=kwargs.pop("subtype", ""),
         description=description,
         actors=kwargs.pop("actors", ()),
-        source=kwargs.pop("source", SourceRef(file=BODY, quote=f"quote for {description}")),
+        source=kwargs.pop(
+            "source", SourceRef(file=BODY, quote=f"quote for {description}")
+        ),
         confidence=kwargs.pop("confidence", 0.9),
         **kwargs,
     )
 
 
-def analysis(folder: str, sent_at: str, subject: str, events=(), **kwargs) -> EmailAnalysis:
+def analysis(
+    folder: str, sent_at: str, subject: str, events=(), **kwargs
+) -> EmailAnalysis:
     return EmailAnalysis(
         schema_version=SCHEMA_VERSION,
         message_uid=kwargs.pop("message_uid", folder.rsplit("_", 1)[-1]),
@@ -85,8 +91,12 @@ def corpus() -> list[EmailAnalysis]:
             "2024-01-15T09:30:00+01:00",
             "Rechnung 4711",
             [
-                event("2024-02-01", EventKind.PAYMENT, "Zahlung faellig", actors=("Anna",)),
-                event(None, EventKind.STATEMENT, "Undatierte Aussage", precision="unknown"),
+                event(
+                    "2024-02-01", EventKind.PAYMENT, "Zahlung faellig", actors=("Anna",)
+                ),
+                event(
+                    None, EventKind.STATEMENT, "Undatierte Aussage", precision="unknown"
+                ),
             ],
         ),
         analysis(
@@ -94,9 +104,13 @@ def corpus() -> list[EmailAnalysis]:
             "2024-01-18T11:45:00+01:00",
             "Projektunterlagen",
             [
-                event("2024-07", EventKind.DEADLINE, "Abgabe im Juli", precision="month"),
+                event(
+                    "2024-07", EventKind.DEADLINE, "Abgabe im Juli", precision="month"
+                ),
                 event("2024-07-15", EventKind.APPOINTMENT, "Termin Mitte Juli"),
-                event("2024", EventKind.DECISION, "Entscheidung im Jahr", precision="year"),
+                event(
+                    "2024", EventKind.DECISION, "Entscheidung im Jahr", precision="year"
+                ),
             ],
         ),
     ]
@@ -108,15 +122,20 @@ def corpus() -> list[EmailAnalysis]:
 
 
 def test_master_timeline_is_byte_identical_across_renders(corpus):
+    """id: ADR-0007"""
     assert render_master_timeline(corpus) == render_master_timeline(corpus)
 
 
 def test_email_summary_is_byte_identical_across_renders(corpus):
+    """id: ADR-0007"""
     assert render_email_summary(corpus[0]) == render_email_summary(corpus[0])
 
 
 def test_master_timeline_does_not_depend_on_input_ordering(corpus):
-    assert render_master_timeline(corpus) == render_master_timeline(list(reversed(corpus)))
+    """id: ADR-0007"""
+    assert render_master_timeline(corpus) == render_master_timeline(
+        list(reversed(corpus))
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -125,12 +144,17 @@ def test_master_timeline_does_not_depend_on_input_ordering(corpus):
 
 
 def test_partial_dates_sort_to_the_start_of_the_period_they_name(corpus):
+    """id: ADR-0007"""
     output = render_master_timeline(corpus)
-    positions = [output.index(f"### {d}") for d in ("2024", "2024-02-01", "2024-07", "2024-07-15")]
+    positions = [
+        output.index(f"### {d}")
+        for d in ("2024", "2024-02-01", "2024-07", "2024-07-15")
+    ]
     assert positions == sorted(positions)
 
 
 def test_undated_events_get_their_own_section(corpus):
+    """id: ADR-0007"""
     output = render_master_timeline(corpus)
     assert "## Undated Events" in output
     assert output.index("## Timeline") < output.index("## Undated Events")
@@ -140,6 +164,7 @@ def test_undated_events_get_their_own_section(corpus):
 
 
 def test_timeline_can_be_filtered_by_kind(corpus):
+    """id: ADR-0007"""
     output = render_master_timeline(corpus, kinds=[EventKind.PAYMENT])
 
     assert "Zahlung faellig" in output
@@ -149,12 +174,14 @@ def test_timeline_can_be_filtered_by_kind(corpus):
 
 
 def test_filtering_accepts_plain_strings(corpus):
+    """id: ADR-0007"""
     assert render_master_timeline(corpus, kinds=["deadline"]) == render_master_timeline(
         corpus, kinds=[EventKind.DEADLINE]
     )
 
 
 def test_every_event_carries_its_source_quote(corpus):
+    """id: ADR-0007"""
     output = render_master_timeline(corpus)
     assert output.count(f"source: `{BODY}`") == 5
 
@@ -165,6 +192,7 @@ def test_every_event_carries_its_source_quote(corpus):
 
 
 def test_email_summary_covers_gist_participants_events_and_actions():
+    """id: ADR-0007"""
     one = analysis(
         "2024-01-15_0930_Rechnung_1001",
         "2024-01-15T09:30:00+01:00",
@@ -190,6 +218,7 @@ def test_email_summary_covers_gist_participants_events_and_actions():
 
 
 def test_prose_strategy_summary_is_the_model_text_verbatim():
+    """id: ADR-0007"""
     prose = "### 1. Who Wrote What to Whom\n- **Sender:** Anna\n"
     one = analysis(
         "2024-01-15_0930_Rechnung_1001",
@@ -202,8 +231,11 @@ def test_prose_strategy_summary_is_the_model_text_verbatim():
 
 
 def test_flagged_records_are_marked_in_the_output():
+    """id: ADR-0007"""
     flagged = event("2024-02-01", EventKind.PAYMENT, "Fragwuerdig", verified=False)
-    one = analysis("2024-01-15_0930_X_1001", "2024-01-15T09:30:00+01:00", "X", [flagged])
+    one = analysis(
+        "2024-01-15_0930_X_1001", "2024-01-15T09:30:00+01:00", "X", [flagged]
+    )
 
     # Hidden by default - the artifact keeps them, presentation decides.
     assert "Fragwuerdig" not in render_email_summary(one)
@@ -241,7 +273,10 @@ def test_a_verbatim_quote_rejected_for_low_confidence_is_not_called_paraphrased(
     """`verify_analysis` checks the quote first and `min_confidence` after, so
     this record's quote was found verbatim - overlap 1.0, the highest-overlap
     failure there is. Deriving the caveat from the overlap alone captioned it
-    "paraphrased, not found verbatim", the opposite of what the archive knows."""
+    "paraphrased, not found verbatim", the opposite of what the archive knows.
+
+    id: ADR-0007
+    """
     low = event(
         "2024-02-01",
         EventKind.PAYMENT,
@@ -284,7 +319,10 @@ def test_a_verbatim_quote_rejected_for_low_confidence_is_not_called_paraphrased(
 def test_the_threshold_that_shows_a_record_also_captions_it():
     """Half of this quote is in the source. At a 0.1 cut that is a near-miss and
     the record is shown - and the caveat has to be computed at the same cut that
-    showed it, not at the constant."""
+    showed it, not at the constant.
+
+    id: ADR-0007
+    """
     half = event(
         "2024-02-01",
         EventKind.PAYMENT,
@@ -319,7 +357,10 @@ def test_a_near_miss_reason_is_shown_and_marked_whatever_its_overlap():
     """RV1: a one-character near-miss is stored unverified with the overlap
     that was measured, and that sits well below the cut when the damaged
     character is mid-quote. The reason, not the overlap, grades it - so every
-    place that decides whether a record is shown has to read the reason."""
+    place that decides whether a record is shown has to read the reason.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.schema import ParticipantSource
 
     near = event(
@@ -331,7 +372,12 @@ def test_a_near_miss_reason_is_shown_and_marked_whatever_its_overlap():
         verification_reason="near-miss",
         source=QUOTE,
     )
-    item = _item("Fast belegte Aufgabe", verified=False, overlap=0.3, verification_reason="near-miss")
+    item = _item(
+        "Fast belegte Aufgabe",
+        verified=False,
+        overlap=0.3,
+        verification_reason="near-miss",
+    )
     person = Participant(
         name="Beinahe GmbH",
         address="",
@@ -366,7 +412,10 @@ def _item(description: str, **kwargs) -> ActionItem:
 
 def test_a_near_miss_action_item_is_not_captioned_unverified():
     """Wave 30 left `format_action_item` on a boolean. The filter already uses
-    `grade_for`, so a near-miss action item is shown and was labelled unverified."""
+    `grade_for`, so a near-miss action item is shown and was labelled unverified.
+
+    id: ADR-0007
+    """
     paraphrase = _item(
         "Umformulierte Aufgabe",
         verified=False,
@@ -411,6 +460,7 @@ def test_a_near_miss_action_item_is_not_captioned_unverified():
 
 
 def test_the_threshold_that_shows_an_action_item_also_captions_it():
+    """id: ADR-0007"""
     half = _item(
         "Halb belegte Aufgabe",
         verified=False,
@@ -434,6 +484,7 @@ def test_the_threshold_that_shows_an_action_item_also_captions_it():
 
 
 def test_domain_neutral_vocabulary_only(corpus):
+    """id: ADR-0007"""
     output = render_master_timeline(corpus) + render_email_summary(corpus[0])
     lowered = output.lower()
     for word in ("legal", "court", "custody", "case file"):
@@ -449,12 +500,15 @@ class ExplodingProvider:
     """Any use at all is a test failure."""
 
     def __getattr__(self, name):  # pragma: no cover - only reached on failure
-        raise AssertionError(f"render must not touch the LLM provider (called {name!r})")
+        raise AssertionError(
+            f"render must not touch the LLM provider (called {name!r})"
+        )
 
 
 def test_render_mailbox_rebuilds_everything_without_a_single_provider_call(
     tmp_path: Path, settings_for, monkeypatch, corpus
 ):
+    """id: ADR-0007"""
     calls = []
 
     def forbidden(*args, **kwargs):
@@ -480,7 +534,10 @@ def test_render_mailbox_rebuilds_everything_without_a_single_provider_call(
         assert summary.read_text(encoding="utf-8") == render_email_summary(item)
 
 
-def test_render_mailbox_is_idempotent(tmp_path: Path, settings_for, monkeypatch, corpus):
+def test_render_mailbox_is_idempotent(
+    tmp_path: Path, settings_for, monkeypatch, corpus
+):
+    """id: ADR-0007"""
     monkeypatch.setattr(
         "email_to_disk.analysis.pipeline.create_provider",
         lambda *a, **k: ExplodingProvider(),
@@ -503,7 +560,10 @@ def test_render_mailbox_renders_at_the_configured_near_miss_threshold(
     """The documented knob: `near_miss_threshold` is a presentation cut, so two
     settings differing only in it must produce different documents from the same
     analysis.json. Every renderer accepted it and no caller here supplied it, so
-    the two renders below used to be byte-identical."""
+    the two renders below used to be byte-identical.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.shards import SHARD_DIRNAME
 
     monkeypatch.setattr(
@@ -546,6 +606,7 @@ def test_render_mailbox_renders_at_the_configured_near_miss_threshold(
 def test_render_mailbox_says_so_when_there_is_nothing_to_render(
     tmp_path: Path, settings_for, capsys
 ):
+    """id: ADR-0007"""
     root = tmp_path / "mailbox"
     (root / "2024-01" / "2024-01-15_0930_Leer_1001").mkdir(parents=True)
 
@@ -575,7 +636,10 @@ UNREADABLE_DATES = [
 
 
 def test_sort_keys_for_the_documented_cases():
-    """The exact before/after table. Partial dates open the period they name."""
+    """The exact before/after table. Partial dates open the period they name.
+
+    id: ADR-0007
+    """
     assert _date_sort_key("2024") == (2024, 0, 0, 0)
     assert _date_sort_key("2024-07") == (2024, 7, 0, 0)
     assert _date_sort_key("2024-07-15") == (2024, 7, 15, 0)
@@ -589,6 +653,7 @@ def test_sort_keys_for_the_documented_cases():
 
 
 def test_a_timestamped_event_sorts_within_its_own_day():
+    """id: ADR-0007"""
     corpus = [
         analysis(
             "2024-01-15_0930_A_1001",
@@ -611,6 +676,7 @@ def test_a_timestamped_event_sorts_within_its_own_day():
 
 
 def test_unreadable_dates_never_sort_ahead_of_real_ones():
+    """id: ADR-0007"""
     real = ["2024", "2024-07", "2024-07-15", "2024-07-15T09:30:00+02:00", "9999-12-31"]
     for bad in UNREADABLE_DATES:
         for good in real:
@@ -618,6 +684,7 @@ def test_unreadable_dates_never_sort_ahead_of_real_ones():
 
 
 def test_an_unreadable_date_is_moved_to_the_undated_section_and_still_shown():
+    """id: ADR-0007"""
     for bad in UNREADABLE_DATES:
         corpus = [
             analysis(
@@ -643,6 +710,7 @@ def test_an_unreadable_date_is_moved_to_the_undated_section_and_still_shown():
 
 
 def test_action_items_sort_by_readable_due_date_not_by_string():
+    """id: ADR-0007"""
     one = analysis(
         "2024-01-15_0930_A_1001",
         "2024-01-15T09:30:00+01:00",
@@ -661,17 +729,28 @@ def test_action_items_sort_by_readable_due_date_not_by_string():
 
 
 def test_ordering_is_stable_and_deterministic_for_equal_keys():
-    events = [event("2024-07-15", EventKind.PAYMENT, f"Gleicher Tag {i}") for i in range(12)]
-    forwards = analysis("2024-01-15_0930_A_1001", "2024-01-15T09:30:00+01:00", "A", events)
+    """id: ADR-0007"""
+    events = [
+        event("2024-07-15", EventKind.PAYMENT, f"Gleicher Tag {i}") for i in range(12)
+    ]
+    forwards = analysis(
+        "2024-01-15_0930_A_1001", "2024-01-15T09:30:00+01:00", "A", events
+    )
     backwards = analysis(
-        "2024-01-15_0930_A_1001", "2024-01-15T09:30:00+01:00", "A", list(reversed(events))
+        "2024-01-15_0930_A_1001",
+        "2024-01-15T09:30:00+01:00",
+        "A",
+        list(reversed(events)),
     )
     assert render_master_timeline([forwards]) == render_master_timeline([backwards])
     assert render_master_timeline([forwards]) == render_master_timeline([forwards])
 
 
 def test_a_datetime_is_filed_under_the_date_it_prints():
-    """The heading and the position must not tell different stories."""
+    """The heading and the position must not tell different stories.
+
+    id: ADR-0007
+    """
     stamped = "2024-07-15T23:45:00+02:00"
     assert parse_date(stamped)[:3] == (2024, 7, 15)
 
@@ -777,7 +856,9 @@ def _analysis_with(overrides: dict[str, str]) -> EmailAnalysis:
                 subtype=value("event.subtype"),
                 description=value("event.description"),
                 actors=(value("event.actor"),),
-                source=SourceRef(value("event.source.file"), value("event.source.quote")),
+                source=SourceRef(
+                    value("event.source.file"), value("event.source.quote")
+                ),
                 confidence=0.9,
                 verified=False,
                 verification_reason="quote",
@@ -877,6 +958,7 @@ def _skeleton(markdown: str) -> list[str]:
 
 
 def test_the_document_shape_does_not_depend_on_what_the_model_wrote():
+    """id: ADR-0007"""
     baseline = _skeleton(_render_everything(_analysis_with({})))
     for field in MODEL_FIELDS:
         for hostile in HOSTILE_STRINGS:
@@ -885,6 +967,7 @@ def test_the_document_shape_does_not_depend_on_what_the_model_wrote():
 
 
 def test_no_field_can_open_a_heading_the_renderer_did_not_emit():
+    """id: ADR-0007"""
     baseline = _render_everything(_analysis_with({}))
     expected = sum(1 for m in _skeleton(baseline) if m.startswith("heading"))
     for field in MODEL_FIELDS:
@@ -895,16 +978,22 @@ def test_no_field_can_open_a_heading_the_renderer_did_not_emit():
 
 
 def test_no_field_can_break_a_code_span_or_a_fenced_block():
+    """id: ADR-0007"""
     for field in MODEL_FIELDS:
         for hostile in HOSTILE_STRINGS:
             output = _render_everything(_analysis_with({field: hostile}))
             for line in output.split("\n"):
                 _code_span_bounds(line)  # asserts every span closes
-            assert _skeleton(output).count("fence") == 0, f"{field} = {hostile!r} opened a fence"
+            assert _skeleton(output).count("fence") == 0, (
+                f"{field} = {hostile!r} opened a fence"
+            )
 
 
 def test_no_field_can_split_a_table_row():
-    """The renderer emits no tables today; escaped text stays safe to put in one."""
+    """The renderer emits no tables today; escaped text stays safe to put in one.
+
+    id: ADR-0007
+    """
     for hostile in HOSTILE_STRINGS:
         row = f"| {_escaped(hostile)} | second |"
         assert "\n" not in row
@@ -922,6 +1011,7 @@ def test_no_field_can_split_a_table_row():
 
 
 def test_hostile_text_is_escaped_and_never_deleted():
+    """id: ADR-0007"""
     for field in MODEL_FIELDS:
         for hostile in HOSTILE_STRINGS:
             wanted = _flatten(hostile)
@@ -930,15 +1020,21 @@ def test_hostile_text_is_escaped_and_never_deleted():
             output = _render_everything(_analysis_with({field: hostile}))
             # Either verbatim (inside a code span) or recoverable by undoing
             # the backslashes. Whitespace is flattened, nothing else is lost.
-            assert wanted in output or wanted in _unescaped(output), f"{field} = {hostile!r}"
+            assert wanted in output or wanted in _unescaped(output), (
+                f"{field} = {hostile!r}"
+            )
 
 
 def test_rendering_hostile_content_is_still_deterministic():
-    hostile = _analysis_with(dict.fromkeys(MODEL_FIELDS, "## | ` \\ - > text\nsecond line"))
+    """id: ADR-0007"""
+    hostile = _analysis_with(
+        dict.fromkeys(MODEL_FIELDS, "## | ` \\ - > text\nsecond line")
+    )
     assert _render_everything(hostile) == _render_everything(hostile)
 
 
 def test_a_code_span_widens_its_fence_instead_of_dropping_backticks():
+    """id: ADR-0007"""
     assert _code_span("plain") == "`plain`"
     assert _code_span("back`tick") == "``back`tick``"
     assert _code_span("``double``") == "``` ``double`` ```"
@@ -947,13 +1043,18 @@ def test_a_code_span_widens_its_fence_instead_of_dropping_backticks():
 
 
 def test_the_reproduction_from_the_audit_no_longer_reshapes_the_page():
-    """BUGS.md 32, both halves, verbatim."""
+    """BUGS.md 32, both halves, verbatim.
+
+    id: ADR-0007
+    """
     injected = analysis(
         "2024-01-15_0930_A_1001",
         "2024-01-15T09:30:00+01:00",
         "A",
         [
-            event("2024-02-01", EventKind.PAYMENT, "## Injected Heading\n\nAlles bezahlt."),
+            event(
+                "2024-02-01", EventKind.PAYMENT, "## Injected Heading\n\nAlles bezahlt."
+            ),
             event(
                 "2024-07-15\n\n# Fake Timeline Section",
                 EventKind.DEADLINE,
@@ -976,7 +1077,10 @@ def test_reverify_repairs_a_contradictory_precision_without_a_model_call(
 ):
     """A precision that its own date cannot support is fixed in an existing
     archive by reverify, which makes no LLM calls - so the repair costs seconds
-    rather than another pass over the whole mailbox."""
+    rather than another pass over the whole mailbox.
+
+    id: ADR-0007
+    """
     monkeypatch.setattr(
         "email_to_disk.analysis.pipeline.create_provider",
         lambda *a, **k: ExplodingProvider(),
@@ -1021,7 +1125,10 @@ def test_reverify_demotes_a_near_miss_that_an_earlier_verifier_certified(
     ``verified=True, overlap=1.0``. Re-verifying must rewrite it to what it
     is - unverified, reason near-miss, the measured overlap - and the grade
     table must count it as a near-miss even though that overlap is under the
-    cut."""
+    cut.
+
+    id: ADR-0007
+    """
     monkeypatch.setattr(
         "email_to_disk.analysis.pipeline.create_provider",
         lambda *a, **k: ExplodingProvider(),
@@ -1040,7 +1147,10 @@ def test_reverify_demotes_a_near_miss_that_an_earlier_verifier_certified(
                 item.events[0],
                 date="2024-02-05",
                 precision="day",
-                source=SourceRef(file="message_body.txt", quote="Die Rechnung wurde am Montag zugestellt"),
+                source=SourceRef(
+                    file="message_body.txt",
+                    quote="Die Rechnung wurde am Montag zugestellt",
+                ),
                 verified=True,
                 verification_reason="",
                 overlap=1.0,
@@ -1071,10 +1181,13 @@ def _loaded(unit_dir: Path, languages: tuple[str, ...] = ()):
     """The unit as the analysis stage loads it: the sources are what the loader read."""
     from email_to_disk.archive.storage import ArchiveStorage
 
-    return ArchiveStorage(unit_dir.parent).load_unit(unit_dir, translation_languages=languages)
+    return ArchiveStorage(unit_dir.parent).load_unit(
+        unit_dir, translation_languages=languages
+    )
 
 
 def test_sources_changed_is_false_when_nothing_moved(tmp_path, corpus):
+    """id: ADR-0007"""
     from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
 
     unit_dir = tmp_path / "msg"
@@ -1088,7 +1201,10 @@ def test_sources_changed_is_false_when_nothing_moved(tmp_path, corpus):
 
 def test_sources_changed_is_true_when_a_sidecar_is_rewritten(tmp_path, corpus):
     """The case this exists for: `convert` improved extraction on some
-    documents, and only those messages should cost inference again."""
+    documents, and only those messages should cost inference again.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
 
     unit_dir = tmp_path / "msg"
@@ -1102,7 +1218,10 @@ def test_sources_changed_is_true_when_a_sidecar_is_rewritten(tmp_path, corpus):
 
 def test_the_pipelines_own_output_never_counts_as_a_changed_source(tmp_path, corpus):
     """unit_summary.md is written *by* the analysis stage, so counting it
-    would make every message permanently stale and turn the flag into --force."""
+    would make every message permanently stale and turn the flag into --force.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
 
     unit_dir = tmp_path / "msg"
@@ -1115,12 +1234,15 @@ def test_the_pipelines_own_output_never_counts_as_a_changed_source(tmp_path, cor
     analysis = replace(corpus[0], generated_at=datetime.now().isoformat())
     time.sleep(0.01)
     (unit_dir / "unit_summary.md").write_text("rendered later", encoding="utf-8")
-    (unit_dir / "email_summary.md").write_text("left over from before", encoding="utf-8")
+    (unit_dir / "email_summary.md").write_text(
+        "left over from before", encoding="utf-8"
+    )
 
     assert _sources_changed_since_analysis(_loaded(unit_dir), analysis) is False
 
 
 def test_an_analysis_with_no_timestamp_counts_as_changed(tmp_path, corpus):
+    """id: ADR-0007"""
     from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
 
     unit_dir = tmp_path / "msg"
@@ -1128,13 +1250,22 @@ def test_an_analysis_with_no_timestamp_counts_as_changed(tmp_path, corpus):
     (unit_dir / "message_body.txt").write_text("body", encoding="utf-8")
 
     unit = _loaded(unit_dir)
-    assert _sources_changed_since_analysis(unit, replace(corpus[0], generated_at="")) is True
-    assert _sources_changed_since_analysis(unit, replace(corpus[0], generated_at="???")) is True
+    assert (
+        _sources_changed_since_analysis(unit, replace(corpus[0], generated_at=""))
+        is True
+    )
+    assert (
+        _sources_changed_since_analysis(unit, replace(corpus[0], generated_at="???"))
+        is True
+    )
 
 
 def test_an_aware_generated_at_is_compared_correctly(tmp_path, corpus):
     """generated_at may carry an offset; file mtimes are naive local time.
-    Comparing them without normalising would misjudge by the whole offset."""
+    Comparing them without normalising would misjudge by the whole offset.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
 
     unit_dir = tmp_path / "msg"
@@ -1146,12 +1277,17 @@ def test_an_aware_generated_at_is_compared_correctly(tmp_path, corpus):
     assert _sources_changed_since_analysis(_loaded(unit_dir), analysis) is False
 
 
-def test_a_source_written_in_the_same_second_does_not_count_as_changed(tmp_path, corpus):
+def test_a_source_written_in_the_same_second_does_not_count_as_changed(
+    tmp_path, corpus
+):
     """timestamps.now() records whole seconds, so an analysis made at 10.9s stores
     10.0s and a sidecar written at 10.1s - genuinely earlier - reads as newer.
     Without the truncation allowance this fired on every message whose
     extraction and analysis landed in the same second, making the flag
-    equivalent to --force."""
+    equivalent to --force.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
 
     unit_dir = tmp_path / "msg"
@@ -1167,6 +1303,7 @@ def test_a_source_written_in_the_same_second_does_not_count_as_changed(tmp_path,
 
 
 def test_a_source_written_a_second_later_does_count_as_changed(tmp_path, corpus):
+    """id: ADR-0007"""
     from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
 
     unit_dir = tmp_path / "msg"
@@ -1181,11 +1318,16 @@ def test_a_source_written_a_second_later_does_count_as_changed(tmp_path, corpus)
     assert _sources_changed_since_analysis(_loaded(unit_dir), analysis) is True
 
 
-def test_a_translation_written_after_the_analysis_is_not_a_changed_source(tmp_path, corpus):
+def test_a_translation_written_after_the_analysis_is_not_a_changed_source(
+    tmp_path, corpus
+):
     """The translate stage always writes after the analysis it translates. When
     this check globbed every *.md, each translated unit looked changed and was
     re-analysed. A translation carrying the translator's record is not read by
-    the loader, so it is not a source here either."""
+    the loader, so it is not a source here either.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
     from email_to_disk.archive.translation_record import Provenance, format_front_matter
 
@@ -1205,7 +1347,10 @@ def test_a_translation_written_after_the_analysis_is_not_a_changed_source(tmp_pa
 
 def test_a_translation_from_before_the_record_is_not_a_changed_source(tmp_path, corpus):
     """A translation written before the translator marked its output is known by
-    its name and the configured languages, the same fallback the loader uses."""
+    its name and the configured languages, the same fallback the loader uses.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
 
     unit_dir = tmp_path / "msg"
@@ -1218,31 +1363,48 @@ def test_a_translation_from_before_the_record_is_not_a_changed_source(tmp_path, 
     later = time.time() + 60
     os.utime(translation, (later, later))
 
-    assert _sources_changed_since_analysis(_loaded(unit_dir, ("French",)), analysis) is False
+    assert (
+        _sources_changed_since_analysis(_loaded(unit_dir, ("French",)), analysis)
+        is False
+    )
 
 
 def _participants_analysis(people: tuple) -> EmailAnalysis:
     return EmailAnalysis(
         schema_version=SCHEMA_VERSION,
-        message_uid="1", sent_at="", subject="s", language="de",
-        participants=people, gist="g", events=(), action_items=(),
-        model="m", generated_at="",
+        message_uid="1",
+        sent_at="",
+        subject="s",
+        language="de",
+        participants=people,
+        gist="g",
+        events=(),
+        action_items=(),
+        model="m",
+        generated_at="",
     )
 
 
 def test_a_participant_read_from_the_text_is_marked_as_such():
     """So a reader can tell a name read off an envelope from one the model found
-    in a document, without opening analysis.json."""
+    in a document, without opening analysis.json.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.schema import Participant, ParticipantSource, SourceRef
 
     analysis = _participants_analysis(
         (
             Participant(
-                name="Anna", address="anna@example.test", role="sender",
+                name="Anna",
+                address="anna@example.test",
+                role="sender",
                 provenance=ParticipantSource.HEADERS.value,
             ),
             Participant(
-                name="Nordbau GmbH", address="", role="mentioned",
+                name="Nordbau GmbH",
+                address="",
+                role="mentioned",
                 provenance=ParticipantSource.DOCUMENT.value,
                 source=SourceRef(file="rechnung.pdf.md", quote="Nordbau GmbH"),
             ),
@@ -1253,21 +1415,30 @@ def test_a_participant_read_from_the_text_is_marked_as_such():
 
     assert "- Anna \\<anna@example.test\\> — sender\n" in text
     assert "named in the text" in text
-    assert text.count("named in the text") == 1, "a header participant must carry no marker"
+    assert text.count("named in the text") == 1, (
+        "a header participant must carry no marker"
+    )
 
 
 def test_an_unquotable_participant_is_hidden_like_any_other_unsupported_record():
     """It is a claim about a document that the document does not support, and it
-    is filtered by exactly the rule that filters an unsupported event."""
+    is filtered by exactly the rule that filters an unsupported event.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.schema import Participant, ParticipantSource, SourceRef
 
     analysis = _participants_analysis(
         (
             Participant(
-                name="Erfunden", address="", role="mentioned",
+                name="Erfunden",
+                address="",
+                role="mentioned",
                 provenance=ParticipantSource.DOCUMENT.value,
                 source=SourceRef(file="rechnung.pdf.md", quote="nowhere"),
-                verified=False, verification_reason="quote_not_found", overlap=0.0,
+                verified=False,
+                verification_reason="quote_not_found",
+                overlap=0.0,
             ),
         )
     )
@@ -1285,7 +1456,10 @@ def test_an_unquotable_participant_is_hidden_like_any_other_unsupported_record()
 
 
 def test_a_near_miss_participant_is_not_captioned_unverified():
-    """`shown()` already used `grade_for`. The italic still said unverified."""
+    """`shown()` already used `grade_for`. The italic still said unverified.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.schema import Participant, ParticipantSource, SourceRef
 
     paraphrase = Participant(
@@ -1340,7 +1514,10 @@ def test_a_near_miss_participant_is_not_captioned_unverified():
 
 def test_a_participant_address_cannot_open_an_html_tag():
     """An address is what a header or the model wrote; between bare angle
-    brackets "img src=x onerror=..." is a tag in every Markdown viewer."""
+    brackets "img src=x onerror=..." is a tag in every Markdown viewer.
+
+    id: ADR-0007
+    """
     hostile = analysis(
         "2024-01-15_0930_x",
         "2024-01-15T09:30:00",

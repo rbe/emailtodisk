@@ -104,8 +104,10 @@ def passages_of(file: str, text: str, spans: Sequence[Span]) -> FileCut:
     """Every passage of one file, in file order, numbered from 1."""
     limit = FILE_LIMIT
     whole_other = (
-        len(spans) == 1 and spans[0].kind == SpanKind.OTHER.value
-        and spans[0].start == 0 and spans[0].end == len(text)
+        len(spans) == 1
+        and spans[0].kind == SpanKind.OTHER.value
+        and spans[0].start == 0
+        and spans[0].end == len(text)
     )
     pieces: list[tuple[int, int, str, str, Span, tuple[str, ...]]] = []
     for span in spans:
@@ -121,7 +123,9 @@ def passages_of(file: str, text: str, spans: Sequence[Span]) -> FileCut:
             pieces += _grouped(span, _span_lines(span, limit), structure=True)
     passages = tuple(
         Passage(file, ordinal, start, end, shown, indexed, span, paragraphs)
-        for ordinal, (start, end, shown, indexed, span, paragraphs) in enumerate(pieces, start=1)
+        for ordinal, (start, end, shown, indexed, span, paragraphs) in enumerate(
+            pieces, start=1
+        )
     )
     return FileCut(passages, len(text) > limit)
 
@@ -140,7 +144,9 @@ def indexed_text(shown: str, span_kind: str) -> str:
     return " ".join(_ATTACHMENT.sub(" ", shown).split())
 
 
-def _chat(span: Span, limit: int) -> tuple[int, int, str, str, Span, tuple[str, ...]] | None:
+def _chat(
+    span: Span, limit: int
+) -> tuple[int, int, str, str, Span, tuple[str, ...]] | None:
     """One chat message: its text after the cue, or None for a placeholder or nothing."""
     first, _, rest = span.text.partition("\n")
     match = CHAT_LINE.match(first.rstrip())
@@ -202,7 +208,9 @@ def _grouped(
     return found
 
 
-def _joined(span: Span, group: list[tuple[int, int, str]]) -> tuple[int, int, str, str, Span, tuple[str, ...]]:
+def _joined(
+    span: Span, group: list[tuple[int, int, str]]
+) -> tuple[int, int, str, str, Span, tuple[str, ...]]:
     """One passage of grouped pieces: the file's own slice, or, under markers, the plain pieces."""
     texts = tuple(piece[2] for piece in group)
     start, end = group[0][0], group[-1][1]
@@ -269,7 +277,9 @@ def _split(paragraph: list[_Line]) -> list[tuple[int, int, str]]:
         stop = len(joined)
         if stop - begin > SPLIT_CHARS:
             window = joined[begin : begin + SPLIT_CHARS]
-            ends = [m.start() + len(m.group()) - 1 for m in _SENTENCE_END.finditer(window)]
+            ends = [
+                m.start() + len(m.group()) - 1 for m in _SENTENCE_END.finditer(window)
+            ]
             spaces = [n for n, char in enumerate(window) if char.isspace()]
             cut = ends[-1] if ends else (spaces[-1] if spaces else SPLIT_CHARS)
             stop = begin + max(cut, 1)

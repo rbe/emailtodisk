@@ -58,7 +58,9 @@ class CountingProvider(FakeProvider):
     from it, as a real provider parses its response field.
     """
 
-    def __init__(self, *, tokens: int = 812, seconds: float = 41.0, thinking: str = "", **kwargs):
+    def __init__(
+        self, *, tokens: int = 812, seconds: float = 41.0, thinking: str = "", **kwargs
+    ):
         super().__init__(**kwargs)
         self.tokens = tokens
         self.seconds = seconds
@@ -68,7 +70,9 @@ class CountingProvider(FakeProvider):
         self.last_response_text = ""
         self.last_thinking_text = ""
 
-    def generate_structured(self, prompt: str, system_prompt: str = "", schema=None) -> dict:
+    def generate_structured(
+        self, prompt: str, system_prompt: str = "", schema=None
+    ) -> dict:
         payload = super().generate_structured(prompt, system_prompt, schema)
         self._record(json.dumps(payload, ensure_ascii=False))
         return payload
@@ -130,23 +134,29 @@ def lines(out: str) -> list[tuple[int, int, str | None, str | None, str]]:
 
 
 def test_the_line_names_counts_rate_and_wall_seconds():
+    """id: ADR-0007"""
     line = progress_line(2, 5, tokens=812, generation_seconds=41.0, wall_seconds=41.23)
     assert line == "   chunk 2/5 · 812 tokens · 19.8 tok/s · 41.2s"
 
 
 def test_no_rate_without_generation_seconds_from_the_backend():
-    """A rate off the wall clock charges a cold load to decoding, so none at all."""
+    """A rate off the wall clock charges a cold load to decoding, so none at all.
+
+    id: ADR-0007
+    """
     line = progress_line(1, 1, tokens=812, generation_seconds=0.0, wall_seconds=46.0)
     assert line == "   chunk 1/1 · 812 tokens · 46.0s"
     assert "tok/s" not in line
 
 
 def test_no_tokens_and_no_rate_when_the_backend_reported_no_tokens():
+    """id: ADR-0007"""
     line = progress_line(3, 4, tokens=0, generation_seconds=12.0, wall_seconds=1.5)
     assert line == "   chunk 3/4 · 1.5s"
 
 
 def test_a_provider_without_counters_still_gets_the_wall_seconds(capsys):
+    """id: ADR-0007"""
     progress = CallProgress(1)
     with progress.call(object()):
         pass
@@ -155,7 +165,10 @@ def test_a_provider_without_counters_still_gets_the_wall_seconds(capsys):
 
 
 def test_a_call_that_raises_prints_no_line(capsys):
-    """The unit's error line reports it; counters would describe an earlier call."""
+    """The unit's error line reports it; counters would describe an earlier call.
+
+    id: ADR-0007
+    """
     progress = CallProgress(2)
     try:
         with progress.call(CountingProvider()):
@@ -167,6 +180,7 @@ def test_a_call_that_raises_prints_no_line(capsys):
 
 
 def test_the_output_block_says_when_a_provider_keeps_no_copy():
+    """id: ADR-0007"""
     block = output_block(1, 1, response=None)
     assert "keeps no copy" in block
     assert "model response" not in block
@@ -180,6 +194,7 @@ def test_the_output_block_says_when_a_provider_keeps_no_copy():
 def test_one_line_per_call_numbered_across_every_source_file(
     synthetic_mailbox: Path, settings_for, capsys
 ):
+    """id: ADR-0007"""
     ctx, _ = large_document_context(synthetic_mailbox)
     settings = settings_for(synthetic_mailbox)
     provider = CountingProvider(structured=marker_echo)
@@ -190,19 +205,26 @@ def test_one_line_per_call_numbered_across_every_source_file(
 
     found = lines(capsys.readouterr().out)
     calls = len(provider.structured_prompts)
-    assert len(sources) > 1, "the fixture must spread its chunks over more than one file"
+    assert len(sources) > 1, (
+        "the fixture must spread its chunks over more than one file"
+    )
     assert calls > 1 and calls == planned
-    assert [i for i, *_ in found] == list(range(1, calls + 1)), "one line per call, in order"
+    assert [i for i, *_ in found] == list(range(1, calls + 1)), (
+        "one line per call, in order"
+    )
     assert {n for _, n, *_ in found} == {planned}
     assert all(tokens == "812" and rate == "19.8" for _, _, tokens, rate, _ in found)
 
 
 def test_the_prose_strategy_reports_its_one_call(tmp_path: Path, settings_for, capsys):
+    """id: ADR-0007"""
     root = small_mailbox(tmp_path)
     unit_dir = ArchiveStorage(root).list_unit_dirs()[0]
     ctx = ArchiveStorage(root).load_unit(unit_dir)
 
-    ProseAnalyzer().analyze(ctx, CountingProvider(text=PROSE_OUTPUT), settings_for(root))
+    ProseAnalyzer().analyze(
+        ctx, CountingProvider(text=PROSE_OUTPUT), settings_for(root)
+    )
 
     assert [(i, n) for i, n, *_ in lines(capsys.readouterr().out)] == [(1, 1)]
 
@@ -210,27 +232,35 @@ def test_the_prose_strategy_reports_its_one_call(tmp_path: Path, settings_for, c
 def test_the_rate_is_omitted_when_the_provider_reported_no_generation_seconds(
     tmp_path: Path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0007"""
     root = small_mailbox(tmp_path)
     patch_provider(monkeypatch, CountingProvider(tokens=812, seconds=0.0))
 
     process_mailbox_timeline(settings_for(root))
 
     found = lines(capsys.readouterr().out)
-    assert found and all(tokens == "812" and rate is None for _, _, tokens, rate, _ in found)
+    assert found and all(
+        tokens == "812" and rate is None for _, _, tokens, rate, _ in found
+    )
 
 
 def test_no_text_from_the_message_or_the_model_without_show_output(
     tmp_path: Path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0007"""
     root = tmp_path / "mailbox"
     sentinel_unit(root)
-    provider = CountingProvider(structured=quoting_the_body, thinking=f"I saw {BODY_SENTINEL}")
+    provider = CountingProvider(
+        structured=quoting_the_body, thinking=f"I saw {BODY_SENTINEL}"
+    )
     patch_provider(monkeypatch, provider)
 
     process_mailbox_timeline(settings_for(root))
 
     out = capsys.readouterr().out
-    assert provider.structured_prompts and BODY_SENTINEL in provider.structured_prompts[0]
+    assert (
+        provider.structured_prompts and BODY_SENTINEL in provider.structured_prompts[0]
+    )
     assert provider.last_response_text and BODY_SENTINEL in provider.last_response_text
     assert lines(out), "the progress line was not printed"
     assert BODY_SENTINEL not in out
@@ -241,8 +271,13 @@ def test_the_lines_change_nothing_sent_stored_or_hashed(
     tmp_path: Path, settings_for, monkeypatch, capsys
 ):
     """Same unit, same fake model, once quiet and once with --show-output: the
-    prompts, every file written and the prompt id must be byte-identical."""
-    monkeypatch.setattr("email_to_disk.archive.timestamps.now", lambda: "2026-10-04T12:00:00")
+    prompts, every file written and the prompt id must be byte-identical.
+
+    id: ADR-0007
+    """
+    monkeypatch.setattr(
+        "email_to_disk.archive.timestamps.now", lambda: "2026-10-04T12:00:00"
+    )
     root = tmp_path / "mailbox"
     sentinel_unit(root)
 
@@ -256,28 +291,37 @@ def test_the_lines_change_nothing_sent_stored_or_hashed(
             for path in sorted(root.rglob("*"))
             if path.is_file()
         }
-        return provider.structured_prompts, written, prompt_id(
-            system_prompt_for(settings), None, settings=settings
+        return (
+            provider.structured_prompts,
+            written,
+            prompt_id(system_prompt_for(settings), None, settings=settings),
         )
 
     quiet = run(False)
     capsys.readouterr()
     shown = run(True)
 
-    assert BODY_SENTINEL in capsys.readouterr().out, "the second run did not show output"
+    assert BODY_SENTINEL in capsys.readouterr().out, (
+        "the second run did not show output"
+    )
     assert quiet[0] == shown[0], "what is sent to the model changed"
     assert quiet[1] == shown[1], "what is written changed"
     assert quiet[2] == shown[2], "prompt_id changed"
-    stored = json.loads(quiet[1]["2024-02/2024-02-01_0930_Rueckfrage_1001/analysis.json"])
+    stored = json.loads(
+        quiet[1]["2024-02/2024-02-01_0930_Rueckfrage_1001/analysis.json"]
+    )
     assert stored["prompt_hash"] == quiet[2]
 
 
 def test_a_knowledge_unit_prints_no_progress_line(tmp_path: Path, settings_for, capsys):
+    """id: ADR-0007"""
     from email_to_disk.cli import build_parser, run_import
 
     source = tmp_path / "docs"
     source.mkdir()
-    (source / "hours.txt").write_text("Opening hours eight to sixteen.", encoding="utf-8")
+    (source / "hours.txt").write_text(
+        "Opening hours eight to sixteen.", encoding="utf-8"
+    )
     args = build_parser().parse_args(
         ["import-files", "--from", str(source), "--knowledge", "--process"]
     )
@@ -303,11 +347,13 @@ def _ok(payload: dict) -> MagicMock:
 
 
 def test_the_base_class_defaults_to_no_text():
+    """id: ADR-0007"""
     assert BaseLLMProvider.last_response_text == ""
     assert BaseLLMProvider.last_thinking_text == ""
 
 
 def test_ollama_records_the_response_it_parsed_and_its_thinking_field():
+    """id: ADR-0007"""
     provider = OllamaProvider(model="m", host="http://localhost:11434", timeout=5)
     raw = '{"language": "de",   "events": []}'
     with patch("email_to_disk.llm.ollama.urlopen") as urlopen:
@@ -320,7 +366,9 @@ def test_ollama_records_the_response_it_parsed_and_its_thinking_field():
                 "eval_duration": 20_000_000_000,
             }
         )
-        assert provider.generate_structured("u", schema={"type": "object"}) == json.loads(raw)
+        assert provider.generate_structured(
+            "u", schema={"type": "object"}
+        ) == json.loads(raw)
 
     assert provider.last_response_text == raw
     assert provider.last_thinking_text == "first the dates"
@@ -329,7 +377,10 @@ def test_ollama_records_the_response_it_parsed_and_its_thinking_field():
 
 
 def test_omlx_records_content_and_reasoning_content():
-    provider = OMLXProvider(model="m", host="http://localhost:8000/v1", timeout=5, api_key="k")
+    """id: ADR-0007"""
+    provider = OMLXProvider(
+        model="m", host="http://localhost:8000/v1", timeout=5, api_key="k"
+    )
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(
             {
@@ -351,12 +402,17 @@ def test_omlx_records_content_and_reasoning_content():
 
 
 def test_the_hosted_provider_inherits_the_recording_but_reports_no_seconds():
-    """api.openai.com sends completion_tokens but no total_time, so no rate."""
+    """api.openai.com sends completion_tokens but no total_time, so no rate.
+
+    id: ADR-0007
+    """
     provider = OpenAIProvider(model="gpt", api_key="k", timeout=5)
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(
             {
-                "choices": [{"message": {"content": "Ein Text."}, "finish_reason": "stop"}],
+                "choices": [
+                    {"message": {"content": "Ein Text."}, "finish_reason": "stop"}
+                ],
                 "usage": {"completion_tokens": 3},
             }
         )
@@ -372,7 +428,10 @@ def test_after_the_ladder_climbed_one_line_describes_the_last_attempt(
     tmp_path: Path, settings_for, capsys
 ):
     """Tier 1 answered unparseable text, tier 2 answered: one analyzer call, one
-    line, the second attempt's counters - and the ladder's own retry line."""
+    line, the second attempt's counters - and the ladder's own retry line.
+
+    id: ADR-0007
+    """
     root = small_mailbox(tmp_path)
     ctx = ArchiveStorage(root).load_unit(ArchiveStorage(root).list_unit_dirs()[0])
     settings = settings_for(root, show_output=True)
@@ -380,10 +439,22 @@ def test_after_the_ladder_climbed_one_line_describes_the_last_attempt(
     answer = json.dumps(EMPTY_EXTRACTION)
     with patch("email_to_disk.llm.ollama.urlopen") as urlopen:
         urlopen.side_effect = [
-            _ok({"response": "{not json", "done_reason": "stop", "eval_count": 50,
-                 "eval_duration": 5_000_000_000}),
-            _ok({"response": answer, "done_reason": "stop", "eval_count": 400,
-                 "eval_duration": 20_000_000_000}),
+            _ok(
+                {
+                    "response": "{not json",
+                    "done_reason": "stop",
+                    "eval_count": 50,
+                    "eval_duration": 5_000_000_000,
+                }
+            ),
+            _ok(
+                {
+                    "response": answer,
+                    "done_reason": "stop",
+                    "eval_count": 400,
+                    "eval_duration": 20_000_000_000,
+                }
+            ),
         ]
         StructuredAnalyzer().analyze(ctx, provider, settings)
 

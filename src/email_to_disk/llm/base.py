@@ -169,7 +169,10 @@ class BaseLLMProvider(ABC):
         is actively harmful on another, and nothing said which you had.
         """
         ignored: list[str] = []
-        if getattr(settings, "enable_thinking", False) and cls.thinking_channel != "in_content":
+        if (
+            getattr(settings, "enable_thinking", False)
+            and cls.thinking_channel != "in_content"
+        ):
             ignored.append(
                 f"llm.enable_thinking is set, but {cls.__name__} keeps deliberation "
                 f"in a {cls.thinking_channel!r} channel, so it is ignored"
@@ -212,7 +215,9 @@ class BaseLLMProvider(ABC):
         """Free-form text generation."""
 
     @abstractmethod
-    def generate_structured(self, prompt: str, system_prompt: str = "", schema: dict | None = None) -> dict:
+    def generate_structured(
+        self, prompt: str, system_prompt: str = "", schema: dict | None = None
+    ) -> dict:
         """Generation constrained to a JSON Schema, returned as a parsed dict.
 
         Implementations should make a best effort to honour ``schema`` and fall

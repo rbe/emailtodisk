@@ -47,10 +47,12 @@ def mark_verified(root: Path) -> None:
 
 
 def test_a_missing_analysis_is_a_repair_target():
+    """id: ADR-0007"""
     assert _is_repair_target(None) is True
 
 
 def test_duplicates_and_total_drop_are_repair_targets():
+    """id: ADR-0007"""
     same = event()
     duplicated = analysis(
         events=[same, same],
@@ -72,7 +74,10 @@ def test_duplicates_and_total_drop_are_repair_targets():
     assert _is_repair_target(empty) is False
 
 
-def test_missing_analyses_run_without_force(tmp_path, settings_for, monkeypatch, capsys):
+def test_missing_analyses_run_without_force(
+    tmp_path, settings_for, monkeypatch, capsys
+):
+    """id: ADR-0007"""
     root = mailbox(tmp_path)
     settings = settings_for(root, **{"analysis.strategy": "structured"})
     patch_provider(monkeypatch, FakeProvider(structured=structured("statement")))
@@ -87,13 +92,16 @@ def test_missing_analyses_run_without_force(tmp_path, settings_for, monkeypatch,
     patch_provider(monkeypatch, provider)
     process_mailbox_timeline(settings, only_repair=True)
 
-    assert provider.structured_prompts, "the missing unit must be analysed without --force"
+    assert provider.structured_prompts, (
+        "the missing unit must be analysed without --force"
+    )
     out = capsys.readouterr().out
     assert "left alone by --only-repair" in out
     assert len(analysed(root)) == len(stored)
 
 
 def test_duplicates_need_force(tmp_path, settings_for, monkeypatch, capsys):
+    """id: ADR-0007"""
     root = mailbox(tmp_path)
     settings = settings_for(root, **{"analysis.strategy": "structured"})
     patch_provider(monkeypatch, FakeProvider(structured=structured("statement")))
@@ -126,17 +134,14 @@ def test_duplicates_need_force(tmp_path, settings_for, monkeypatch, capsys):
     patch_provider(monkeypatch, provider)
     process_mailbox_timeline(forced, only_repair=True)
     assert provider.structured_prompts
-    kinds = {
-        record.kind
-        for item in analysed(root).values()
-        for record in item.events
-    }
+    kinds = {record.kind for item in analysed(root).values() for record in item.events}
     assert EventKind.PAYMENT in kinds
 
 
 def test_what_it_declines_to_touch_still_reaches_the_timeline(
     tmp_path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0007"""
     root = mailbox(tmp_path)
     settings = settings_for(root, **{"analysis.strategy": "structured"})
     patch_provider(monkeypatch, FakeProvider(structured=structured("statement")))
@@ -156,6 +161,7 @@ def test_what_it_declines_to_touch_still_reaches_the_timeline(
 
 
 def test_the_flag_is_wired_and_refuses_only_kind(tmp_path, settings_for, capsys):
+    """id: ADR-0007"""
     from email_to_disk.cli import build_parser, run_summarize
 
     parsed = build_parser().parse_args(["summarize", "--only-repair", "--force"])

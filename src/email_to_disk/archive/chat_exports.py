@@ -105,7 +105,9 @@ def scan_exports(
     and no ``message_body.txt`` is read (see the module docstring).
     """
     scan = ExportScan(
-        shown_root=shown_root, zones=tuple(dict.fromkeys(zones)), depth_limit=MAX_EXPORT_DEPTH
+        shown_root=shown_root,
+        zones=tuple(dict.fromkeys(zones)),
+        depth_limit=MAX_EXPORT_DEPTH,
     )
     queue: deque[tuple[Path, int]] = deque([(directory, 0)])
     listed = 0
@@ -113,14 +115,19 @@ def scan_exports(
         folder, depth = queue.popleft()
         if archive_root is not None and _same(folder, archive_root):
             scan.skipped.append(
-                (_shown(folder, directory), "is the archive itself, which nest never reads as an export.")
+                (
+                    _shown(folder, directory),
+                    "is the archive itself, which nest never reads as an export.",
+                )
             )
             continue
         try:
             with os.scandir(folder) as found:
                 entries = sorted(found, key=lambda entry: entry.name)
         except OSError as error:
-            scan.skipped.append((_shown(folder, directory), f"could not be listed ({error.strerror})."))
+            scan.skipped.append(
+                (_shown(folder, directory), f"could not be listed ({error.strerror}).")
+            )
             continue
         listed += len(entries)
         if listed > MAX_EXPORT_ENTRIES:
@@ -144,15 +151,22 @@ def scan_exports(
         if pages:
             if any(entry.is_symlink() for entry in pages):
                 scan.skipped.append(
-                    (_shown(folder, directory), "holds a symlinked page, and nest follows no symlink.")
+                    (
+                        _shown(folder, directory),
+                        "holds a symlinked page, and nest follows no symlink.",
+                    )
                 )
             else:
                 _read(scan, folder, directory, filing_zone, date_order)
             continue
         chats = [entry for entry in files if entry.name.endswith("_chat.txt")]
-        for entry in chats or [entry for entry in files if entry.name.lower().endswith(".txt")]:
+        for entry in chats or [
+            entry for entry in files if entry.name.lower().endswith(".txt")
+        ]:
             _read(scan, Path(entry.path), directory, filing_zone, date_order)
-        below = [Path(entry.path) for entry in visible if entry.is_dir(follow_symlinks=False)]
+        below = [
+            Path(entry.path) for entry in visible if entry.is_dir(follow_symlinks=False)
+        ]
         if depth < MAX_EXPORT_DEPTH:
             queue.extend((path, depth + 1) for path in below)
         else:
@@ -186,12 +200,19 @@ def _is_telegram_json(entry: os.DirEntry) -> bool:
 
 
 def _read(
-    scan: ExportScan, source: Path, directory: Path, filing_zone: tzinfo | str, date_order: str | None
+    scan: ExportScan,
+    source: Path,
+    directory: Path,
+    filing_zone: tzinfo | str,
+    date_order: str | None,
 ) -> None:
     """Parse one export in each zone and keep its fingerprints, or say why not."""
     # Imported here, not at the top: the chat importer imports the guard, and
     # the guard's plan imports this module.
-    from email_to_disk.acquire.chat.importer import conversation_fingerprint, read_conversation
+    from email_to_disk.acquire.chat.importer import (
+        conversation_fingerprint,
+        read_conversation,
+    )
     from email_to_disk.acquire.chat.whatsapp import DateOrderError
 
     shown = _shown(source, directory)
@@ -225,7 +246,10 @@ def read_export(
     """
     # Imported here, not at the top: the chat importer imports the guard, and
     # the guard's plan imports this module.
-    from email_to_disk.acquire.chat.importer import conversation_fingerprint, read_conversation
+    from email_to_disk.acquire.chat.importer import (
+        conversation_fingerprint,
+        read_conversation,
+    )
 
     try:
         conversation = read_conversation(source, date_order=date_order, zone=zone)
@@ -235,7 +259,9 @@ def read_export(
         return None
     if conversation is None or not conversation.messages:
         return None
-    return conversation.platform, conversation_fingerprint(conversation.messages, filing_zone)
+    return conversation.platform, conversation_fingerprint(
+        conversation.messages, filing_zone
+    )
 
 
 def _same(folder: Path, archive_root: Path) -> bool:

@@ -567,7 +567,9 @@ def show_hidden(conn: sqlite3.Connection) -> None:
     and a read-only connection can do it.
     """
     for view in ("events", "action_items", "participants"):
-        conn.execute(f"CREATE TEMP VIEW IF NOT EXISTS {view} AS SELECT * FROM main.all_{view}")
+        conn.execute(
+            f"CREATE TEMP VIEW IF NOT EXISTS {view} AS SELECT * FROM main.all_{view}"
+        )
 
 
 def create_schema(conn: sqlite3.Connection) -> bool:

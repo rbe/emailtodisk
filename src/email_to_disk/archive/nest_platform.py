@@ -78,13 +78,17 @@ def parse_choices(values: Iterable[str]) -> list[PlatformChoice]:
         name, separator, platform = str(value).rpartition("=")
         platform = platform.strip().casefold()
         if not separator or not name.strip():
-            problems.append(f'  --platform "{value}": write it "NAME=whatsapp" or "NAME=telegram".')
+            problems.append(
+                f'  --platform "{value}": write it "NAME=whatsapp" or "NAME=telegram".'
+            )
         elif platform not in CHAT_PLATFORMS:
             problems.append(
                 f'  --platform "{value}": {platform!r} is neither whatsapp nor telegram.'
             )
         else:
-            choices.append(PlatformChoice(given=str(value), name=name.strip(), platform=platform))
+            choices.append(
+                PlatformChoice(given=str(value), name=name.strip(), platform=platform)
+            )
     if problems:
         _refuse(problems)
     return choices
@@ -125,7 +129,9 @@ def resolve_choices(
 
 
 def _pick(
-    choice: PlatformChoice, candidates: list[Candidate], filed_under: Callable[[str], list[str]]
+    choice: PlatformChoice,
+    candidates: list[Candidate],
+    filed_under: Callable[[str], list[str]],
 ) -> tuple[list[Candidate], list[str]]:
     named = _named(choice.name, candidates)
     wanted_id = ""
@@ -148,7 +154,11 @@ def _pick(
             f"records conversation {bare!r}."
         ]
     if wanted_id:
-        chosen = [candidate for candidate in named if candidate.fingerprint.startswith(wanted_id)]
+        chosen = [
+            candidate
+            for candidate in named
+            if candidate.fingerprint.startswith(wanted_id)
+        ]
         if not chosen:
             return [], [
                 f'  --platform "{choice.given}": no conversation called '
@@ -178,7 +188,9 @@ def _pick(
 
 def _named(name: str, candidates: list[Candidate]) -> list[Candidate]:
     wanted = _same(name)
-    return [candidate for candidate in candidates if _same(candidate.conversation) == wanted]
+    return [
+        candidate for candidate in candidates if _same(candidate.conversation) == wanted
+    ]
 
 
 def _same(name: str) -> str:
@@ -188,21 +200,31 @@ def _same(name: str) -> str:
 
 def _listing(candidates: list[Candidate]) -> list[str]:
     lines = []
-    for candidate in sorted(candidates, key=lambda item: (item.first_day, item.fingerprint)):
-        ident = f"#{candidate.short_id}" if candidate.fingerprint else "(no fingerprint)"
+    for candidate in sorted(
+        candidates, key=lambda item: (item.first_day, item.fingerprint)
+    ):
+        ident = (
+            f"#{candidate.short_id}" if candidate.fingerprint else "(no fingerprint)"
+        )
         span = f"{candidate.first_day or '?'} to {candidate.last_day or '?'}"
         lines.append(
             f"    {candidate.conversation}{ident}  {span}  {candidate.units} unit(s)  "
             f"{candidate.where}; {candidate.evidence}"
         )
         if candidate.held:
-            lines.append("      No --platform can pick it: it has no fingerprint, so no id.")
+            lines.append(
+                "      No --platform can pick it: it has no fingerprint, so no id."
+            )
     return lines
 
 
 def _refuse(problems: list[str]) -> None:
     message = "\n".join(
-        ["ERROR: nest will not act on --platform as given.", *problems, "  Nothing was moved."]
+        [
+            "ERROR: nest will not act on --platform as given.",
+            *problems,
+            "  Nothing was moved.",
+        ]
     )
     print(message)
     raise PlatformRefused(message)

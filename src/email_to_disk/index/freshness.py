@@ -64,5 +64,7 @@ def index_freshness(archive_root: Path | str) -> dict:
     return {
         "has_index": True,
         "built_at": meta.get("built_at", ""),
-        "people_changed": None if recorded is None else recorded != people_digest(archive_root),
+        "people_changed": None
+        if recorded is None
+        else recorded != people_digest(archive_root),
     }

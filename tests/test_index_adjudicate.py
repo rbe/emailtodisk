@@ -74,7 +74,8 @@ def unit(base: Path, name: str, events, date) -> Path:
     d.mkdir(parents=True, exist_ok=True)
     (d / BODY).write_text("the quoted span", encoding="utf-8")
     (d / "unit_metadata.json").write_text(
-        json.dumps({"kind": "mail", "subject": "a subject", "date": date}), encoding="utf-8"
+        json.dumps({"kind": "mail", "subject": "a subject", "date": date}),
+        encoding="utf-8",
     )
     store.save(
         d,
@@ -98,8 +99,18 @@ def unit(base: Path, name: str, events, date) -> Path:
 
 def corpus(tmp_path: Path) -> Path:
     """One commitment and one later payment: a heuristic candidate, undecided."""
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, "2024-01-15", "wir zahlen")], "2024-01-15T09:30:00")
-    unit(tmp_path, "2024-02-01_0930_b_1002", [event(EventKind.PAYMENT, "2024-02-01", "Zahlung erfolgt")], "2024-02-01T09:30:00")
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.COMMITMENT, "2024-01-15", "wir zahlen")],
+        "2024-01-15T09:30:00",
+    )
+    unit(
+        tmp_path,
+        "2024-02-01_0930_b_1002",
+        [event(EventKind.PAYMENT, "2024-02-01", "Zahlung erfolgt")],
+        "2024-02-01T09:30:00",
+    )
     build_index(ArchiveStorage(tmp_path))
     return tmp_path
 
@@ -114,7 +125,9 @@ def derivations(root: Path) -> list[str]:
     build_index(ArchiveStorage(root))
     conn = opened(root)
     try:
-        return [r[0] for r in conn.execute("SELECT derivation FROM relations ORDER BY id")]
+        return [
+            r[0] for r in conn.execute("SELECT derivation FROM relations ORDER BY id")
+        ]
     finally:
         conn.close()
 
@@ -125,6 +138,7 @@ def derivations(root: Path) -> list[str]:
 
 
 def test_only_undecided_candidates_are_asked_about(tmp_path):
+    """id: ADR-0008"""
     corpus(tmp_path)
     conn = opened(tmp_path)
     llm = FakeLLM({"answers": True, "reason": "die Zahlung erfuellt die Zusage"})
@@ -142,7 +156,10 @@ def test_only_undecided_candidates_are_asked_about(tmp_path):
 
 
 def test_a_reply_edge_is_never_adjudicated(tmp_path):
-    """A header fact has nothing for a model to decide about."""
+    """A header fact has nothing for a model to decide about.
+
+    id: ADR-0008
+    """
     corpus(tmp_path)
     conn = opened(tmp_path)
     try:
@@ -155,6 +172,7 @@ def test_a_reply_edge_is_never_adjudicated(tmp_path):
 
 
 def test_the_prompt_carries_both_records_and_the_gap(tmp_path):
+    """id: ADR-0008"""
     corpus(tmp_path)
     conn = opened(tmp_path)
     try:
@@ -171,7 +189,10 @@ def test_the_prompt_carries_both_records_and_the_gap(tmp_path):
 
 
 def test_the_gap_is_never_negative_for_a_deadline(tmp_path):
-    """The bug the `answered_request` fixture exposed, pinned hermetically."""
+    """The bug the `answered_request` fixture exposed, pinned hermetically.
+
+    id: ADR-0008
+    """
     from email_to_disk.index.adjudicate import _gap_days
 
     # Stated on the 11th, due on the 20th, satisfied on the 14th.
@@ -184,7 +205,12 @@ def test_the_gap_is_never_negative_for_a_deadline(tmp_path):
 
 
 def test_anything_that_is_not_an_explicit_yes_is_a_no(tmp_path):
-    for answer in ({"answers": "yes", "reason": "r"}, {"reason": "r"}, {"answers": None, "reason": ""}):
+    """id: ADR-0008"""
+    for answer in (
+        {"answers": "yes", "reason": "r"},
+        {"reason": "r"},
+        {"answers": None, "reason": ""},
+    ):
         root = tmp_path / f"case{abs(hash(str(answer)))}"
         root.mkdir()
         corpus(root)
@@ -198,10 +224,13 @@ def test_anything_that_is_not_an_explicit_yes_is_a_no(tmp_path):
 
 
 def test_a_provider_failure_loses_nothing_already_decided(tmp_path):
+    """id: ADR-0008"""
     corpus(tmp_path)
     conn = opened(tmp_path)
     try:
-        stats = adjudicate(conn, FakeLLM(RuntimeError("server gone")), tmp_path, model="test")
+        stats = adjudicate(
+            conn, FakeLLM(RuntimeError("server gone")), tmp_path, model="test"
+        )
     finally:
         conn.close()
 
@@ -211,6 +240,7 @@ def test_a_provider_failure_loses_nothing_already_decided(tmp_path):
 
 
 def test_a_broken_relations_file_is_ignored_rather_than_fatal(tmp_path, capsys):
+    """id: ADR-0008"""
     corpus(tmp_path)
     (tmp_path / RELATIONS_FILENAME).write_text("{ not json", encoding="utf-8")
 
@@ -224,10 +254,16 @@ def test_a_broken_relations_file_is_ignored_rather_than_fatal(tmp_path, capsys):
 
 
 def test_a_confirmed_candidate_becomes_a_model_edge(tmp_path):
+    """id: ADR-0008"""
     corpus(tmp_path)
     conn = opened(tmp_path)
     try:
-        adjudicate(conn, FakeLLM({"answers": True, "reason": "erfuellt"}), tmp_path, model="test")
+        adjudicate(
+            conn,
+            FakeLLM({"answers": True, "reason": "erfuellt"}),
+            tmp_path,
+            model="test",
+        )
     finally:
         conn.close()
 
@@ -235,10 +271,16 @@ def test_a_confirmed_candidate_becomes_a_model_edge(tmp_path):
 
 
 def test_a_rejected_candidate_reopens_the_obligation(tmp_path):
+    """id: ADR-0008"""
     corpus(tmp_path)
     conn = opened(tmp_path)
     try:
-        adjudicate(conn, FakeLLM({"answers": False, "reason": "anderer Vorgang"}), tmp_path, model="test")
+        adjudicate(
+            conn,
+            FakeLLM({"answers": False, "reason": "anderer Vorgang"}),
+            tmp_path,
+            model="test",
+        )
     finally:
         conn.close()
 
@@ -260,10 +302,16 @@ def test_a_rejected_candidate_reopens_the_obligation(tmp_path):
 
 
 def test_a_verdict_survives_a_rebuild_that_renumbers_every_row(tmp_path):
+    """id: ADR-0008"""
     corpus(tmp_path)
     conn = opened(tmp_path)
     try:
-        adjudicate(conn, FakeLLM({"answers": True, "reason": "erfuellt"}), tmp_path, model="test")
+        adjudicate(
+            conn,
+            FakeLLM({"answers": True, "reason": "erfuellt"}),
+            tmp_path,
+            model="test",
+        )
     finally:
         conn.close()
 
@@ -273,12 +321,22 @@ def test_a_verdict_survives_a_rebuild_that_renumbers_every_row(tmp_path):
     assert derivations(tmp_path) == ["model"]
 
 
-def test_a_verdict_does_not_reattach_when_the_record_under_the_ordinal_changed(tmp_path):
-    """I1: a stored yes is about a quote, not a slot."""
+def test_a_verdict_does_not_reattach_when_the_record_under_the_ordinal_changed(
+    tmp_path,
+):
+    """I1: a stored yes is about a quote, not a slot.
+
+    id: ADR-0008
+    """
     corpus(tmp_path)
     conn = opened(tmp_path)
     try:
-        adjudicate(conn, FakeLLM({"answers": True, "reason": "erfuellt"}), tmp_path, model="test")
+        adjudicate(
+            conn,
+            FakeLLM({"answers": True, "reason": "erfuellt"}),
+            tmp_path,
+            model="test",
+        )
     finally:
         conn.close()
     assert any(v.has_descriptor() for v in read_verdicts(tmp_path).values())
@@ -311,6 +369,7 @@ def test_a_verdict_does_not_reattach_when_the_record_under_the_ordinal_changed(t
 
 
 def test_a_legacy_verdict_without_descriptors_still_applies(tmp_path):
+    """id: ADR-0008"""
     corpus(tmp_path)
     write_verdicts(
         tmp_path,
@@ -330,9 +389,12 @@ def test_a_legacy_verdict_without_descriptors_still_applies(tmp_path):
 
 
 def test_the_stored_file_is_sorted_and_round_trips(tmp_path):
+    """id: ADR-0008"""
     verdicts = {
         ("b#1", "c#0"): Verdict("b#1", "c#0", True, "ja", "m", "2024-01-01T00:00:00"),
-        ("a#0", "b#1"): Verdict("a#0", "b#1", False, "nein", "m", "2024-01-01T00:00:00"),
+        ("a#0", "b#1"): Verdict(
+            "a#0", "b#1", False, "nein", "m", "2024-01-01T00:00:00"
+        ),
     }
     write_verdicts(tmp_path, verdicts)
 
@@ -341,17 +403,24 @@ def test_the_stored_file_is_sorted_and_round_trips(tmp_path):
     assert read_verdicts(tmp_path) == verdicts
 
 
-def test_write_verdicts_leaves_the_old_file_intact_when_interrupted(tmp_path, monkeypatch):
+def test_write_verdicts_leaves_the_old_file_intact_when_interrupted(
+    tmp_path, monkeypatch
+):
     """Paid-for verdicts are not cheaper than analyses. A bare write_text cut
     halfway would leave a truncated relations.json; the next relate would then
-    refuse to parse it and start from nothing."""
+    refuse to parse it and start from nothing.
+
+    id: ADR-0008
+    """
     from pathlib import Path
 
     import pytest
 
     from email_to_disk.index.adjudicate import Verdict, write_verdicts
 
-    first = {("a#0", "b#1"): Verdict("a#0", "b#1", False, "nein", "m", "2024-01-01T00:00:00")}
+    first = {
+        ("a#0", "b#1"): Verdict("a#0", "b#1", False, "nein", "m", "2024-01-01T00:00:00")
+    }
     write_verdicts(tmp_path, first)
     intact = (tmp_path / RELATIONS_FILENAME).read_text(encoding="utf-8")
 
@@ -367,14 +436,22 @@ def test_write_verdicts_leaves_the_old_file_intact_when_interrupted(tmp_path, mo
     with pytest.raises(KeyboardInterrupt):
         write_verdicts(
             tmp_path,
-            {("c#0", "d#1"): Verdict("c#0", "d#1", True, "ja", "m", "2024-01-01T00:00:00")},
+            {
+                ("c#0", "d#1"): Verdict(
+                    "c#0", "d#1", True, "ja", "m", "2024-01-01T00:00:00"
+                )
+            },
         )
     monkeypatch.undo()
     assert (tmp_path / RELATIONS_FILENAME).read_text(encoding="utf-8") == intact
 
 
 def test_event_key_is_archive_relative():
-    assert event_key("2024-01/2024-01-15_0930_a_1001", 2) == "2024-01/2024-01-15_0930_a_1001#2"
+    """id: ADR-0008"""
+    assert (
+        event_key("2024-01/2024-01-15_0930_a_1001", 2)
+        == "2024-01/2024-01-15_0930_a_1001#2"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -383,7 +460,13 @@ def test_event_key_is_archive_relative():
 
 
 def test_relate_refuses_without_an_index(tmp_path, capsys, settings_for):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST, "2024-01-15", "bitte")], "2024-01-15T09:30:00")
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.REQUEST, "2024-01-15", "bitte")],
+        "2024-01-15T09:30:00",
+    )
 
     run_relate(settings_for(tmp_path), None)
 
@@ -395,6 +478,8 @@ def test_a_limited_run_samples_the_archive_rather_than_its_beginning(tmp_path):
     chat-to-chat pairs and nothing else, because path order put every chat unit
     first. The result read as "tier 2 produces noise" when what it measured was
     "tier 2 produces noise in chat", with the mail half untouched.
+
+    id: ADR-0008
     """
     for i in range(6):
         unit(

@@ -35,7 +35,9 @@ class _EchoProvider:
         self.prompts.append(prompt)
         return "UEBERSETZT::" + prompt.split("\n\n", 1)[1]
 
-    def generate_structured(self, prompt: str, system_prompt: str = "", schema=None) -> dict:
+    def generate_structured(
+        self, prompt: str, system_prompt: str = "", schema=None
+    ) -> dict:
         raise AssertionError("translation never asks for structured output")
 
 
@@ -69,7 +71,10 @@ def _archive_with_every_kind_of_markdown(root: Path) -> Path:
     return folder
 
 
-def test_markdown_in_any_case_is_found_and_the_lowercase_finds_keep_their_order(tmp_path):
+def test_markdown_in_any_case_is_found_and_the_lowercase_finds_keep_their_order(
+    tmp_path,
+):
+    """id: ADR-0007"""
     _archive_with_every_kind_of_markdown(tmp_path)
     storage = ArchiveStorage(tmp_path, zone="UTC")
     lowercase_as_before = sorted(
@@ -91,10 +96,13 @@ def test_markdown_in_any_case_is_found_and_the_lowercase_finds_keep_their_order(
 
 
 def test_patterns_still_match_a_capital_name(tmp_path):
+    """id: ADR-0007"""
     _archive_with_every_kind_of_markdown(tmp_path)
     storage = ArchiveStorage(tmp_path, zone="UTC")
 
-    assert [p.name for p in storage.find_markdown_files(patterns=["notes*"])] == ["NOTES.MD"]
+    assert [p.name for p in storage.find_markdown_files(patterns=["notes*"])] == [
+        "NOTES.MD"
+    ]
     assert "NOTES.MD" not in [
         p.name for p in storage.find_markdown_files(exclude_patterns=["*.md"])
     ]
@@ -103,6 +111,7 @@ def test_patterns_still_match_a_capital_name(tmp_path):
 def test_a_capital_document_is_translated_and_its_translation_is_not_read_back(
     tmp_path, provider, settings_for
 ):
+    """id: ADR-0007"""
     folder = _unit(tmp_path)
     (folder / "NOTES.MD").write_text("Termin am Dienstag.\n", encoding="utf-8")
 
@@ -112,7 +121,9 @@ def test_a_capital_document_is_translated_and_its_translation_is_not_read_back(
     output = folder / "NOTES_German.md"
     assert parse_front_matter(output.read_text(encoding="utf-8")) is not None
 
-    second = {r.source.name: r for r in translate_files(settings_for(tmp_path, force=True))}
+    second = {
+        r.source.name: r for r in translate_files(settings_for(tmp_path, force=True))
+    }
 
     assert second["NOTES_German.md"].status == SKIPPED
     assert not any("UEBERSETZT::" in p for p in provider.prompts[1:])
@@ -125,7 +136,10 @@ def test_a_capital_name_shaped_like_a_translation_is_a_document(
     tmp_path, provider, settings_for
 ):
     """This stage only ever wrote ``.md``, so ``Bericht_German.MD`` without a
-    record is somebody's document - a source here, an input to ``load_unit``."""
+    record is somebody's document - a source here, an input to ``load_unit``.
+
+    id: ADR-0007
+    """
     folder = _unit(tmp_path)
     (folder / "Bericht_German.MD").write_text("Ein Bericht.\n", encoding="utf-8")
 

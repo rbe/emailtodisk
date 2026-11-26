@@ -31,8 +31,12 @@ def place(root: Path, month: str, name: str, a) -> Path:
 
 
 def test_a_source_becomes_a_link_relative_to_the_shard(tmp_path):
-    a = analysis("2021-08-11_1258_Auftrag_11", "2021-08-11T12:58:00",
-                 [event("2021-08-11", EventKind.PAYMENT, "Betrag faellig")])
+    """id: ADR-0007"""
+    a = analysis(
+        "2021-08-11_1258_Auftrag_11",
+        "2021-08-11T12:58:00",
+        [event("2021-08-11", EventKind.PAYMENT, "Betrag faellig")],
+    )
     place(tmp_path, "2021-08", a.folder, a)
 
     write_timeline(ArchiveStorage(tmp_path), [a])
@@ -49,9 +53,14 @@ def test_a_source_becomes_a_link_relative_to_the_shard(tmp_path):
 
 
 def test_two_units_sharing_a_folder_name_get_no_link(tmp_path):
-    a = analysis("2021-08-11_1258_Auftrag_11", "2021-08-11T12:58:00", [event("2021-08-11")])
+    """id: ADR-0007"""
+    a = analysis(
+        "2021-08-11_1258_Auftrag_11", "2021-08-11T12:58:00", [event("2021-08-11")]
+    )
     place(tmp_path, "2021-08", a.folder, a)
-    twin = analysis("2021-08-11_1258_Auftrag_11", "2022-08-11T12:58:00", [event("2022-08-11")])
+    twin = analysis(
+        "2021-08-11_1258_Auftrag_11", "2022-08-11T12:58:00", [event("2022-08-11")]
+    )
     place(tmp_path, "2022-08", twin.folder, twin)
 
     write_timeline(ArchiveStorage(tmp_path), [a, twin])
@@ -64,19 +73,29 @@ def test_two_units_sharing_a_folder_name_get_no_link(tmp_path):
 
 
 def test_a_unit_missing_from_the_tree_is_printed_not_linked(tmp_path):
-    a = analysis("2021-08-11_1258_Auftrag_11", "2021-08-11T12:58:00", [event("2021-08-11")])
+    """id: ADR-0007"""
+    a = analysis(
+        "2021-08-11_1258_Auftrag_11", "2021-08-11T12:58:00", [event("2021-08-11")]
+    )
     place(tmp_path, "2021-08", a.folder, a)
-    orphan = analysis("2019-01-01_0000_gone_9999", "2019-01-01T00:00:00", [event("2019-01-01")])
+    orphan = analysis(
+        "2019-01-01_0000_gone_9999", "2019-01-01T00:00:00", [event("2019-01-01")]
+    )
 
     write_timeline(ArchiveStorage(tmp_path), [a, orphan])
 
     shard = (tmp_path / SHARD_DIRNAME / "2019-01.md").read_text(encoding="utf-8")
     assert "`2019-01-01_0000_gone_9999`" in shard
-    assert "](" not in shard.split("## Messages")[0].split("- source:")[1].split("\n")[0]
+    assert (
+        "](" not in shard.split("## Messages")[0].split("- source:")[1].split("\n")[0]
+    )
 
 
 def test_the_unit_summary_links_to_the_file_beside_it(tmp_path):
-    a = analysis("2021-08-11_1258_Auftrag_11", "2021-08-11T12:58:00", [event("2021-08-11")])
+    """id: ADR-0007"""
+    a = analysis(
+        "2021-08-11_1258_Auftrag_11", "2021-08-11T12:58:00", [event("2021-08-11")]
+    )
 
     rendered = render_email_summary(a)
 
@@ -86,6 +105,7 @@ def test_the_unit_summary_links_to_the_file_beside_it(tmp_path):
 
 
 def test_a_path_is_encoded_so_a_real_filename_does_not_break_the_link():
+    """id: ADR-0007"""
     assert encode_path("Rechnung_Übersicht_März.pdf.md") == (
         "Rechnung_%C3%9Cbersicht_M%C3%A4rz.pdf.md"
     )
@@ -96,6 +116,7 @@ def test_a_path_is_encoded_so_a_real_filename_does_not_break_the_link():
 
 
 def test_build_unit_paths_drops_a_duplicated_name(tmp_path):
+    """id: ADR-0007"""
     for month in ("2021-08", "2022-08"):
         (tmp_path / month / "same_name_1").mkdir(parents=True)
     (tmp_path / "2021-08" / "unique_name_2").mkdir(parents=True)
@@ -107,6 +128,7 @@ def test_build_unit_paths_drops_a_duplicated_name(tmp_path):
 
 
 def test_a_resolver_with_no_paths_links_nothing():
+    """id: ADR-0007"""
     links = UnitLinks({}, prefix="../")
 
     assert links.unit("anything") is None
@@ -115,6 +137,7 @@ def test_a_resolver_with_no_paths_links_nothing():
 
 
 def test_a_summary_link_is_the_unit_link_plus_the_canonical_name():
+    """id: ADR-0007"""
     links = UnitLinks({"Anfrage März 3": "2021-08/Anfrage März 3"}, prefix="../")
 
     # Whatever `unit` refuses, `summary` refuses for the same reason: there is
@@ -131,7 +154,10 @@ def test_a_summary_link_is_the_unit_link_plus_the_canonical_name():
 
 
 def test_a_leftover_legacy_summary_does_not_move_the_link(tmp_path):
-    a = analysis("2021-08-11_1258_Auftrag_11", "2021-08-11T12:58:00", [event("2021-08-11")])
+    """id: ADR-0007"""
+    a = analysis(
+        "2021-08-11_1258_Auftrag_11", "2021-08-11T12:58:00", [event("2021-08-11")]
+    )
     unit_dir = place(tmp_path, "2021-08", a.folder, a)
     # An archive summarised before the rename still holds the old file. Render
     # writes the new name; choosing by what is on disk would make the link

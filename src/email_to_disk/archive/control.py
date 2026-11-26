@@ -86,7 +86,9 @@ def read_state(output_dir) -> ControlState:
 def write_state(output_dir, state: str, note: str = "") -> ControlState:
     """Set the state. Raises ValueError for anything not in ``VALID_STATES``."""
     if state not in VALID_STATES:
-        raise ValueError(f"Unknown run state {state!r}. Use one of: {', '.join(VALID_STATES)}")
+        raise ValueError(
+            f"Unknown run state {state!r}. Use one of: {', '.join(VALID_STATES)}"
+        )
     path = control_path(output_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {"state": state, "note": note, "updated_at": timestamps.now()}
@@ -158,7 +160,9 @@ def wait_while_paused(
         return _wait_locked(output_dir, poll_seconds, model_backed)
 
 
-def _wait_locked(output_dir, poll_seconds: float, model_backed: bool = False) -> ControlState:
+def _wait_locked(
+    output_dir, poll_seconds: float, model_backed: bool = False
+) -> ControlState:
     state = read_state(output_dir)
     if not state.is_paused:
         return state
@@ -171,8 +175,7 @@ def _wait_locked(output_dir, poll_seconds: float, model_backed: bool = False) ->
         else ""
     )
     print(
-        f"\n⏸  Paused{suffix}.{caveat}\n"
-        f"   Resume with:  corpus control --resume\n",
+        f"\n⏸  Paused{suffix}.{caveat}\n   Resume with:  corpus control --resume\n",
         flush=True,
     )
     while state.is_paused:

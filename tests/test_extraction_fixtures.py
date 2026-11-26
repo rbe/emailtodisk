@@ -32,18 +32,23 @@ def _message_for(group: str):
 
 class TestCorpusStructure:
     def test_every_expectation_names_a_real_group(self):
+        """id: ADR-0002"""
         mail = {e.group for e in EXPECTATIONS if e.source == MAIL}
         other = {e.group for e in EXPECTATIONS if e.source != MAIL}
         assert mail <= set(ALL_GROUPS)
         assert other, "chat and directory groups belong in the fact corpus"
 
     def test_every_expectation_says_why_it_exists(self):
-        """An expectation without a reason becomes a rule nobody dares change."""
+        """An expectation without a reason becomes a rule nobody dares change.
+
+        id: ADR-0002
+        """
         for expectation in EXPECTATIONS:
             assert len(expectation.why) > 40, expectation.group
 
     @pytest.mark.parametrize("group", MAIL_FACT_GROUPS)
     def test_each_fact_group_builds(self, group):
+        """id: ADR-0002"""
         for message in _message_for(group):
             parsed = email.message_from_bytes(message.raw)
             assert parsed.get("Message-ID")
@@ -55,6 +60,8 @@ class TestCorpusStructure:
         Measured before: `request` and `other` were produced by zero fixtures,
         and so were month- and year-precision dates. Bug 39 is entirely about
         `other`, so that was the one signal no local test could see.
+
+        id: ADR-0002
         """
         from email_to_disk.analysis.schema import DatePrecision, EventKind
 
@@ -83,18 +90,26 @@ class TestForwardedMessages:
         return plain.strip() or html_to_text(html)
 
     def test_the_forwarded_body_reaches_the_extracted_text(self):
+        """id: ADR-0002"""
         body = self._body()
         assert "11.03.2024" in body
         assert "1.840,00 EUR" in body
 
     def test_the_forwarded_headers_travel_with_it(self):
-        """Otherwise the reader cannot tell who said the thing being quoted."""
+        """Otherwise the reader cannot tell who said the thing being quoted.
+
+        id: ADR-0002
+        """
         body = self._body()
         assert "Terminbestaetigung Gutachten" in body
         assert "gutachten@example.test" in body
 
     def test_the_boundary_is_marked(self):
-        from email_to_disk.acquire.mail_exporter import FORWARDED_CLOSING, FORWARDED_OPENING
+        """id: ADR-0002"""
+        from email_to_disk.acquire.mail_exporter import (
+            FORWARDED_CLOSING,
+            FORWARDED_OPENING,
+        )
 
         body = self._body()
         assert FORWARDED_OPENING in body
@@ -103,7 +118,10 @@ class TestForwardedMessages:
 
     def test_the_outer_body_alone_carries_neither_fact(self, tmp_path):
         """What makes this fixture a real test: dropping the forwarded part
-        must fail on the facts, not on a byte count."""
+        must fail on the facts, not on a byte count.
+
+        id: ADR-0002
+        """
         outer = email.message_from_bytes(_message_for("forwarded_message")[0].raw)
         text_parts = [
             p.get_payload(decode=True).decode("utf-8", "replace")
@@ -117,6 +135,7 @@ class TestForwardedMessages:
 
 class TestWholeCorpusStillBuilds:
     def test_the_full_mailbox_includes_the_new_groups(self, tmp_path: Path):
+        """id: ADR-0002"""
         root = build_mailbox(tmp_path / "mailbox", MailboxSpec())
         folders = {p.name for p in root.rglob("*") if p.is_dir()}
         joined = " ".join(folders)
@@ -184,6 +203,8 @@ class TestExtractedFacts:
         The two carried their own copies, and the bench's lacked
         ``precisions`` until feature 30 - a record could disagree with this
         test about the same analysis.
+
+        id: ADR-0002
         """
         from tests.fixtures.expectations import observe, problems
 
@@ -195,8 +216,10 @@ class TestExtractedFacts:
         """Replaces a test that asserted `report.total >= 0` against an empty
         source map - vacuously true, and it called verify_analysis wrongly.
         This checks the thing that actually matters: every record names a file
-        the message really has, so a quote can be checked against it at all."""
-        from email_to_disk.archive.storage import ArchiveStorage  # noqa: PLC0415
+        the message really has, so a quote can be checked against it at all.
+
+        id: ADR-0002
+        """
 
         for folder, analysis in analysed.items():
             for record in (*analysis.events, *analysis.action_items):

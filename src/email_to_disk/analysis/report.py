@@ -23,7 +23,6 @@ import argparse
 from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-import datetime
 import json
 from pathlib import Path
 import re
@@ -41,9 +40,18 @@ from email_to_disk.archive.body_outcome import (
     classify_body,
     parse_outcome,
 )
-from email_to_disk.analysis.schema import DATE_CHECK_CONTRADICTED, VerificationGrade, grade_for
+from email_to_disk.analysis.schema import (
+    DATE_CHECK_CONTRADICTED,
+    VerificationGrade,
+    grade_for,
+)
 from email_to_disk.settings import AnalysisSettings
-from email_to_disk.analysis.schema import EmailAnalysis, EventKind, ParticipantSource, parse_date
+from email_to_disk.analysis.schema import (
+    EmailAnalysis,
+    EventKind,
+    ParticipantSource,
+    parse_date,
+)
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.archive.email_tools import normalise_filename
 from email_to_disk.archive.provenance import sidecar_shows_ocr, written_sidecars
@@ -176,7 +184,7 @@ class ReportData:
 
 
 def _classify_date(date: str | None) -> str:
-    """"iso" | "unparseable" | "absent". Partial ISO ("2024-07", "2024") counts as iso.
+    """ "iso" | "unparseable" | "absent". Partial ISO ("2024-07", "2024") counts as iso.
 
     Delegates to ``parse_date`` rather than re-deriving the rules, which it used
     to do with three regexes and ``date.fromisoformat``. That duplicate was
@@ -237,7 +245,9 @@ def body_outcome_for(unit_dir: Path, metadata: dict | None) -> tuple[BodyOutcome
         body_chars = body_file.stat().st_size if body_file.exists() else 0
     except OSError:
         body_chars = 0
-    has_html = bool(metadata.get("has_html_body")) or (unit_dir / _HTML_BODY_FILENAME).exists()
+    has_html = (
+        bool(metadata.get("has_html_body")) or (unit_dir / _HTML_BODY_FILENAME).exists()
+    )
     attachments = metadata.get("attachments")
     return (
         classify_body(
@@ -268,9 +278,15 @@ def has_analysable_text(
     """
     metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root)
     try:
-        return next(
-            analysable_inputs(unit_dir, translation_languages, metadata, archive_root), None
-        ) is not None
+        return (
+            next(
+                analysable_inputs(
+                    unit_dir, translation_languages, metadata, archive_root
+                ),
+                None,
+            )
+            is not None
+        )
     except OSError:
         return False
 
@@ -296,8 +312,15 @@ def build_report(
     data = ReportData(messages_found=len(unit_dirs))
 
     for unit_dir in unit_dirs:
-        metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root)
-        scan_unit(unit_dir, metadata, archive_root if archive_root is not None else unit_dir.parent, data.leftovers)
+        metadata = ArchiveStorage.load_unit_metadata(
+            unit_dir, archive_root=archive_root
+        )
+        scan_unit(
+            unit_dir,
+            metadata,
+            archive_root if archive_root is not None else unit_dir.parent,
+            data.leftovers,
+        )
         if _read_unit_kind(metadata) is UnitKind.MAIL:
             outcome, recorded = body_outcome_for(unit_dir, metadata)
             data.body_outcomes[outcome.value] += 1
@@ -327,7 +350,9 @@ def build_report(
             _transcript_sources(unit_dir, analysis),
             _zip_heard_sources(unit_dir, analysis),
         )
-        _fold_review(data, unit_dir, analysis, tuple(translation_languages), archive_root)
+        _fold_review(
+            data, unit_dir, analysis, tuple(translation_languages), archive_root
+        )
 
     return data
 
@@ -349,9 +374,9 @@ def _fold_review(
     readings = None
     if any(item.active and item.action == corrections.ACTION_ADD for item in written):
         # zone=None: the handle only reads this unit's text, and files no date.
-        unit = ArchiveStorage(unit_dir.parent, zone=None, archive_root=archive_root).load_unit(
-            unit_dir, translation_languages
-        )
+        unit = ArchiveStorage(
+            unit_dir.parent, zone=None, archive_root=archive_root
+        ).load_unit(unit_dir, translation_languages)
         sources = unit.source_documents() if unit is not None else {}
         readings = marker_free_readings(unit)
     result = review.apply(analysis, written, sources=sources, readings=readings)
@@ -363,9 +388,6 @@ def _fold_review(
             data.review_records[record.review] += 1
     if shown.gist_review:
         data.review_records[shown.gist_review] += 1
-
-
-
 
 
 def _ocr_derived_sources(unit_dir: Path) -> set[str]:
@@ -498,8 +520,10 @@ def _fold_analysis(
         data.source_kinds[_source_kind(item.source.file)] += 1
 
     duplicated = (
-        len(analysis.events) - len({event_key(e) for e in analysis.events})
-        + len(analysis.action_items) - len({action_key(a) for a in analysis.action_items})
+        len(analysis.events)
+        - len({event_key(e) for e in analysis.events})
+        + len(analysis.action_items)
+        - len({action_key(a) for a in analysis.action_items})
     )
     if duplicated:
         data.records_duplicated += duplicated
@@ -507,7 +531,10 @@ def _fold_analysis(
 
     for participant in analysis.participants:
         data.participant_provenance[participant.provenance] += 1
-        if participant.provenance == ParticipantSource.DOCUMENT.value and not participant.verified:
+        if (
+            participant.provenance == ParticipantSource.DOCUMENT.value
+            and not participant.verified
+        ):
             data.participants_unverified += 1
 
     data.schema_versions[analysis.schema_version] += 1
@@ -529,7 +556,9 @@ def _locality_bucket(local: bool | None) -> str:
     return "unknown" if local is None else ("local" if local else "remote")
 
 
-def fold_other_inference(data: ReportData, verdicts: Iterable, markdown_files: Iterable[Path]) -> None:
+def fold_other_inference(
+    data: ReportData, verdicts: Iterable, markdown_files: Iterable[Path]
+) -> None:
     """Count where relation verdicts and translations were computed (bug 94).
 
     ``relate --remote`` and ``translate --remote`` send quotes and whole
@@ -542,7 +571,9 @@ def fold_other_inference(data: ReportData, verdicts: Iterable, markdown_files: I
     for path in markdown_files:
         provenance = read_provenance(path)
         if provenance is not None:
-            data.translation_inference[_locality_bucket(provenance.inference_local)] += 1
+            data.translation_inference[
+                _locality_bucket(provenance.inference_local)
+            ] += 1
 
 
 def drop_rate_histogram(drop_rates: list[float]) -> Counter:
@@ -666,7 +697,9 @@ def render_text(data: ReportData) -> str:
             f"{_pct(dropped, data.records_total):.1f}% aggregate drop rate)"
         )
         if not data.drop_rates:
-            lines.append("No message had any records to compute a per-message rate from.")
+            lines.append(
+                "No message had any records to compute a per-message rate from."
+            )
         else:
             mean_rate = statistics.mean(data.drop_rates) * 100
             median_rate = statistics.median(data.drop_rates) * 100
@@ -689,8 +722,12 @@ def render_text(data: ReportData) -> str:
         lines.append("Grades (a failing record is not one thing):")
         for grade in VerificationGrade:
             n = data.grade_counts.get(grade.value, 0)
-            lines.append(f"  {grade.value:<14}{n:>6}  ({100 * n / total_graded:>5.1f}%)")
-        lines.append("  (an unmeasured overlap grades unsupported until 'reverify' runs)")
+            lines.append(
+                f"  {grade.value:<14}{n:>6}  ({100 * n / total_graded:>5.1f}%)"
+            )
+        lines.append(
+            "  (an unmeasured overlap grades unsupported until 'reverify' runs)"
+        )
 
     lines += ["", "Event kinds", "-" * 60]
     total_events = sum(data.kind_counts.values())
@@ -699,7 +736,9 @@ def render_text(data: ReportData) -> str:
     else:
         for kind in EventKind:
             count = data.kind_counts.get(kind.value, 0)
-            lines.append(f"  {kind.value:<12}{count:>6}  ({_pct(count, total_events):5.1f}%)")
+            lines.append(
+                f"  {kind.value:<12}{count:>6}  ({_pct(count, total_events):5.1f}%)"
+            )
         other = data.kind_counts.get(EventKind.OTHER.value, 0)
         lines.append(f"'other' share: {_pct(other, total_events):.1f}%")
         if data.other_subtypes:
@@ -741,7 +780,9 @@ def render_text(data: ReportData) -> str:
         for kind, count in data.source_kinds.most_common():
             lines.append(f"  {kind:<24}{count:>6}")
         attributed = (
-            data.records_from_ocr + data.records_from_transcript + data.records_from_text_layer
+            data.records_from_ocr
+            + data.records_from_transcript
+            + data.records_from_text_layer
         )
         if attributed:
             lines.append(
@@ -807,7 +848,9 @@ def render_text(data: ReportData) -> str:
 
     lines.append("Inference:")
     lines.append(f"  {'on this machine':<24}{data.inference_local:>6}")
-    lines.append(f"  {'unrecorded':<24}{data.inference_unknown:>6}  (written before schema 6)")
+    lines.append(
+        f"  {'unrecorded':<24}{data.inference_unknown:>6}  (written before schema 6)"
+    )
     if data.inference_remote:
         lines.append(
             f"  {'OFF THIS MACHINE':<24}{data.inference_remote:>6}  "
@@ -831,7 +874,11 @@ def render_text(data: ReportData) -> str:
 
     corrections_total = sum(data.review_states.values())
     if corrections_total or data.corrections_withdrawn:
-        lines += ["", "Review (human corrections, counted apart from the figures above)", "-" * 60]
+        lines += [
+            "",
+            "Review (human corrections, counted apart from the figures above)",
+            "-" * 60,
+        ]
         lines.append(f"  {'corrections':<24}{corrections_total:>6}")
         for state in review.STATES:
             count = data.review_states.get(state, 0)
@@ -840,7 +887,9 @@ def render_text(data: ReportData) -> str:
         if data.corrections_withdrawn:
             lines.append(f"  {'withdrawn':<24}{data.corrections_withdrawn:>6}")
         for mark in (review.REVIEW_AMENDED, review.REVIEW_HIDDEN, review.REVIEW_ADDED):
-            lines.append(f"  {'records ' + mark:<24}{data.review_records.get(mark, 0):>6}")
+            lines.append(
+                f"  {'records ' + mark:<24}{data.review_records.get(mark, 0):>6}"
+            )
 
     lines += _leftover_lines(data.leftovers)
     return "\n".join(lines)
@@ -850,7 +899,11 @@ def _leftover_lines(found: Leftovers) -> list[str]:
     """The section on what older imports left. Empty when there is nothing to say."""
     if not found.found:
         return []
-    lines = ["", "Left by imports before wave 102 (nothing is changed or deleted)", "-" * 60]
+    lines = [
+        "",
+        "Left by imports before wave 102 (nothing is changed or deleted)",
+        "-" * 60,
+    ]
     if found.reexport_copies:
         lines.append(
             f"{len(found.reexport_copies)} attachment(s) are copies of an earlier file in the "
@@ -859,7 +912,10 @@ def _leftover_lines(found: Leftovers) -> list[str]:
         lines.append(
             "  convert and summarize still read them; deleting them is your call."
         )
-        lines += [f"  {copy}  (same bytes as {first})" for copy, first in found.reexport_copies]
+        lines += [
+            f"  {copy}  (same bytes as {first})"
+            for copy, first in found.reexport_copies
+        ]
     if found.chat_outside:
         lines.append(
             f"{len(found.chat_outside)} chat file(s) were copied from outside their export:"
@@ -894,7 +950,9 @@ def _first_few(units: list[str]) -> list[str]:
     """An archive whose sources moved can hold thousands of these; the text names a few."""
     lines = [f"  {unit}" for unit in units[:CANNOT_TELL_SHOWN]]
     if len(units) > CANNOT_TELL_SHOWN:
-        lines.append(f"  … and {len(units) - CANNOT_TELL_SHOWN} more (all of them in report --json)")
+        lines.append(
+            f"  … and {len(units) - CANNOT_TELL_SHOWN} more (all of them in report --json)"
+        )
     return lines
 
 
@@ -917,21 +975,36 @@ def render_json(data: ReportData) -> dict[str, Any]:
             "records_total": data.records_total,
             "records_verified": data.records_verified,
             "records_dropped": dropped,
-            "aggregate_drop_rate": (dropped / data.records_total) if data.records_total else 0.0,
+            "aggregate_drop_rate": (dropped / data.records_total)
+            if data.records_total
+            else 0.0,
             "messages_with_records": len(data.drop_rates),
-            "mean_drop_rate": statistics.mean(data.drop_rates) if data.drop_rates else 0.0,
-            "median_drop_rate": statistics.median(data.drop_rates) if data.drop_rates else 0.0,
-            "drop_rate_histogram": {label: hist[label] for label, _pred in DROP_RATE_BUCKETS},
-            "grades": {grade.value: data.grade_counts.get(grade.value, 0) for grade in VerificationGrade},
+            "mean_drop_rate": statistics.mean(data.drop_rates)
+            if data.drop_rates
+            else 0.0,
+            "median_drop_rate": statistics.median(data.drop_rates)
+            if data.drop_rates
+            else 0.0,
+            "drop_rate_histogram": {
+                label: hist[label] for label, _pred in DROP_RATE_BUCKETS
+            },
+            "grades": {
+                grade.value: data.grade_counts.get(grade.value, 0)
+                for grade in VerificationGrade
+            },
             "records_from_ocr": data.records_from_ocr,
             "records_from_transcript": data.records_from_transcript,
             "records_from_text_layer": data.records_from_text_layer,
             "records_from_zip_with_audio": data.records_from_zip_with_audio,
         },
         "event_kinds": {
-            "counts": {kind.value: data.kind_counts.get(kind.value, 0) for kind in EventKind},
+            "counts": {
+                kind.value: data.kind_counts.get(kind.value, 0) for kind in EventKind
+            },
             "total": total_events,
-            "other_share": _pct(data.kind_counts.get(EventKind.OTHER.value, 0), total_events)
+            "other_share": _pct(
+                data.kind_counts.get(EventKind.OTHER.value, 0), total_events
+            )
             / 100,
         },
         "other_subtypes": {
@@ -967,7 +1040,10 @@ def render_json(data: ReportData) -> dict[str, Any]:
                 "messages": data.messages_with_duplicates,
             },
             "participants": {
-                **{s.value: data.participant_provenance.get(s.value, 0) for s in ParticipantSource},
+                **{
+                    s.value: data.participant_provenance.get(s.value, 0)
+                    for s in ParticipantSource
+                },
                 "unverified_document": data.participants_unverified,
             },
             "inference": {
@@ -975,25 +1051,36 @@ def render_json(data: ReportData) -> dict[str, Any]:
                 "remote": data.inference_remote,
                 "unknown": data.inference_unknown,
                 "hosts": dict(data.inference_hosts),
-                "verdicts": {b: data.verdict_inference[b] for b in ("local", "remote", "unknown")},
+                "verdicts": {
+                    b: data.verdict_inference[b] for b in ("local", "remote", "unknown")
+                },
                 "translations": {
-                    b: data.translation_inference[b] for b in ("local", "remote", "unknown")
+                    b: data.translation_inference[b]
+                    for b in ("local", "remote", "unknown")
                 },
             },
         },
         "review": {
-            "corrections": {state: data.review_states.get(state, 0) for state in review.STATES},
+            "corrections": {
+                state: data.review_states.get(state, 0) for state in review.STATES
+            },
             "withdrawn": data.corrections_withdrawn,
             "records": {
                 mark: data.review_records.get(mark, 0)
-                for mark in (review.REVIEW_AMENDED, review.REVIEW_HIDDEN, review.REVIEW_ADDED)
+                for mark in (
+                    review.REVIEW_AMENDED,
+                    review.REVIEW_HIDDEN,
+                    review.REVIEW_ADDED,
+                )
             },
         },
         "leftovers": data.leftovers.as_json(),
     }
 
 
-def run_report(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_report(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     """``corpus report``. Reads stored analyses, no LLM calls, writes nothing.
 
     ``--dir`` already scopes this to any subdirectory of the mailbox - e.g. one

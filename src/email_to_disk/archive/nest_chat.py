@@ -46,7 +46,12 @@ from email_to_disk.archive.chat_evidence import (
     unit_evidence,
 )
 from email_to_disk.archive.chat_exports import ExportScan, read_export, scan_exports
-from email_to_disk.archive.layout import CHAT, CHAT_PLATFORMS, chat_tree, unsettled_chat_tree
+from email_to_disk.archive.layout import (
+    CHAT,
+    CHAT_PLATFORMS,
+    chat_tree,
+    unsettled_chat_tree,
+)
 from email_to_disk.archive.nest_plan import (
     ARCHIVE_ROOT,
     NamedUnits,
@@ -131,7 +136,9 @@ def plan_chats(
     archive = plan.archive_root
     in_chat: list[tuple[Path, dict]] = []
     for unit_dir in chat_dir_units(archive):
-        metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive) or {}
+        metadata = (
+            ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive) or {}
+        )
         if str(metadata.get("kind") or "").strip() == UnitKind.CHAT.value:
             in_chat.append((unit_dir, metadata))
     groups: list[ChatGroup] = []
@@ -139,10 +146,17 @@ def plan_chats(
         if group.conversation.strip():
             groups.append(group)
             continue
-        at_root = [unit_dir for unit_dir, _metadata in group.units if _at_root(unit_dir, archive)]
+        at_root = [
+            unit_dir
+            for unit_dir, _metadata in group.units
+            if _at_root(unit_dir, archive)
+        ]
         if at_root:
             plan.named.append(
-                NamedUnits(tuple(relative(unit, archive) for unit in at_root), WHY_NO_CONVERSATION)
+                NamedUnits(
+                    tuple(relative(unit, archive) for unit in at_root),
+                    WHY_NO_CONVERSATION,
+                )
             )
 
     # Rejoined before the guard's cut, so the guard decides on the groups nest
@@ -231,10 +245,16 @@ def computed_fingerprint(units: list[tuple[Path, dict]], zone: tzinfo | str) -> 
     return conversation_fingerprint(opening, zone) if opening else ""
 
 
-def _chosen(plan: SourcePlan, group: ChatGroup, choice: PlatformChoice) -> tuple[str, str]:
+def _chosen(
+    plan: SourcePlan, group: ChatGroup, choice: PlatformChoice
+) -> tuple[str, str]:
     """The operator's platform, and what of the evidence it overrode."""
     why = f'{platform_name(choice.platform)}, by --platform "{choice.given}"'
-    others = {platform: kinds for platform, kinds in group.evidence.items() if platform != choice.platform}
+    others = {
+        platform: kinds
+        for platform, kinds in group.evidence.items()
+        if platform != choice.platform
+    }
     if others:
         overridden = claims(others)
         why = f"{why}, overriding {overridden}"
@@ -286,19 +306,25 @@ def _match_exports(
     for group in groups:
         for export in scan.matching(group.effective):
             merge(group.evidence, {export.platform: {EXPORTS}})
-            scan.matched[export.shown] = f"{group.conversation}#{group.effective[:SHORT_ID]}"
+            scan.matched[export.shown] = (
+                f"{group.conversation}#{group.effective[:SHORT_ID]}"
+            )
     return scan
 
 
 def _candidate(group: ChatGroup, archive: Path, zone: tzinfo | str) -> Candidate:
-    starts = [time_frame.day_of(metadata.get("date"), zone) for _unit, metadata in group.units]
+    starts = [
+        time_frame.day_of(metadata.get("date"), zone) for _unit, metadata in group.units
+    ]
     ends = [
         time_frame.day_of(metadata.get("ended_at") or metadata.get("date"), zone)
         for _unit, metadata in group.units
     ]
     places = sorted(
         {
-            ARCHIVE_ROOT if _at_root(unit_dir, archive) else relative(unit_dir.parent.parent, archive)
+            ARCHIVE_ROOT
+            if _at_root(unit_dir, archive)
+            else relative(unit_dir.parent.parent, archive)
             for unit_dir, _metadata in group.units
         }
     )
@@ -338,7 +364,9 @@ def _rejoined(
         same = stamped.get(group.conversation, [])
         if not group.fingerprint and len(same) == 1:
             (into,) = same
-            if (wanted is None or wanted(group) or wanted(into)) and computed_fingerprint(
+            if (
+                wanted is None or wanted(group) or wanted(into)
+            ) and computed_fingerprint(
                 group.units + into.units, zone
             ) == into.fingerprint:
                 into.units.extend(group.units)
@@ -435,7 +463,8 @@ def _grouped(units: list[tuple[Path, dict]]) -> list[ChatGroup]:
         conversation = str(metadata.get("conversation") or "")
         fingerprint = str(metadata.get("conversation_fingerprint") or "")
         group = groups.setdefault(
-            (conversation, fingerprint), ChatGroup(conversation=conversation, fingerprint=fingerprint)
+            (conversation, fingerprint),
+            ChatGroup(conversation=conversation, fingerprint=fingerprint),
         )
         group.units.append((unit_dir, metadata))
     return list(groups.values())
@@ -454,4 +483,6 @@ def _subdirs(directory: Path) -> list[Path]:
         entries = sorted(directory.iterdir())
     except OSError:
         return []
-    return [entry for entry in entries if entry.is_dir() and not entry.name.startswith(".")]
+    return [
+        entry for entry in entries if entry.is_dir() and not entry.name.startswith(".")
+    ]

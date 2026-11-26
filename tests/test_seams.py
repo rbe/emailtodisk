@@ -36,7 +36,12 @@ from email_to_disk.index.build import build_index
 from email_to_disk.index.query import QuerySpec, search
 from email_to_disk.index.schema import index_path
 from email_to_disk.settings import PipelineSettings
-from tests.fixtures.chat import ChatExportSpec, ChatLine, ios_one_to_one, write_chat_export
+from tests.fixtures.chat import (
+    ChatExportSpec,
+    ChatLine,
+    ios_one_to_one,
+    write_chat_export,
+)
 from tests.fixtures.directory import with_generated_looking_markdown, write_directory
 from tests.test_analyzers import FakeProvider, patch_provider
 
@@ -183,7 +188,9 @@ def indexed_hits(root: Path, spec: QuerySpec):
         conn.close()
 
 
-def assert_marker_survived(unit_dir: Path, root: Path, marker: str, *, kind: UnitKind) -> None:
+def assert_marker_survived(
+    unit_dir: Path, root: Path, marker: str, *, kind: UnitKind
+) -> None:
     """The recorded fact is still a fact after convert → summarize → render → index → query."""
     storage = ArchiveStorage(root)
     unit = storage.load_unit(unit_dir)
@@ -211,6 +218,7 @@ def assert_marker_survived(unit_dir: Path, root: Path, marker: str, *, kind: Uni
 def test_mail_export_survives_convert_summarize_render_index_query(
     tmp_path, monkeypatch, settings_for
 ):
+    """id: ADR-0002"""
     FakeIMAP.instances = []
     FakeIMAP.messages = {10: mail_bytes()}
     monkeypatch.setattr(imaplib, "IMAP4_SSL", FakeIMAP)
@@ -244,7 +252,10 @@ def test_mail_export_survives_convert_summarize_render_index_query(
 def test_directory_import_survives_convert_summarize_render_index_query(
     tmp_path, monkeypatch, settings_for
 ):
-    """EXT-2: an imported summary_*.md is a document, not pipeline output."""
+    """EXT-2: an imported summary_*.md is a document, not pipeline output.
+
+    id: ADR-0002
+    """
     install_stub(monkeypatch)
     archive = tmp_path / "archive"
     source = write_directory(tmp_path / "documents", with_generated_looking_markdown())
@@ -254,7 +265,9 @@ def test_directory_import_survives_convert_summarize_render_index_query(
     run_pipeline(settings)
 
     unit_dir = first_unit(archive)
-    metadata = json.loads((unit_dir / UNIT_METADATA_FILENAME).read_text(encoding="utf-8"))
+    metadata = json.loads(
+        (unit_dir / UNIT_METADATA_FILENAME).read_text(encoding="utf-8")
+    )
     assert "summary_2021.md" in metadata["documents"]
 
     unit = ArchiveStorage(archive).load_unit(unit_dir)
@@ -269,6 +282,7 @@ def test_directory_import_survives_convert_summarize_render_index_query(
 def test_chat_import_survives_convert_summarize_render_index_query(
     tmp_path, monkeypatch, settings_for
 ):
+    """id: ADR-0002"""
     install_stub(monkeypatch)
     spec = ios_one_to_one()
     # Distinctive marker the stub can quote; the coverage spec's text is ordinary.
@@ -289,7 +303,9 @@ def test_chat_import_survives_convert_summarize_render_index_query(
     run_pipeline(settings)
 
     unit_dir = first_unit(archive)
-    metadata = json.loads((unit_dir / UNIT_METADATA_FILENAME).read_text(encoding="utf-8"))
+    metadata = json.loads(
+        (unit_dir / UNIT_METADATA_FILENAME).read_text(encoding="utf-8")
+    )
     assert metadata["participants"] == ["Anna", "Ralf"]
     assert BODY_FILENAME in metadata["documents"]
 
@@ -301,5 +317,7 @@ def test_chat_import_survives_convert_summarize_render_index_query(
     assert [p.name for p in analysis.participants] == ["Anna", "Ralf"]
     assert {p.provenance for p in analysis.participants} == {"headers"}
 
-    hits = indexed_hits(archive, QuerySpec(sender=("Anna",), source_kinds=(UnitKind.CHAT.value,)))
+    hits = indexed_hits(
+        archive, QuerySpec(sender=("Anna",), source_kinds=(UnitKind.CHAT.value,))
+    )
     assert hits.units, "query --from did not find the chat speaker"

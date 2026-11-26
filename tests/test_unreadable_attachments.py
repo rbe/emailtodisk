@@ -49,6 +49,7 @@ BARE_PDF = (
 
 
 def test_a_part_with_no_name_and_no_disposition_is_kept(tmp_path):
+    """id: ADR-0006"""
     target, result = exported(tmp_path, BARE_PDF)
 
     assert result.attachments == ["attachment_1.pdf"]
@@ -57,6 +58,7 @@ def test_a_part_with_no_name_and_no_disposition_is_kept(tmp_path):
 
 
 def test_a_message_that_is_only_such_a_part_is_not_reported_empty(tmp_path):
+    """id: ADR-0006"""
     raw = (
         HEAD
         + "Content-Type: application/pdf\nContent-Transfer-Encoding: base64\n\nJVBERi0xLjQK\n"
@@ -75,7 +77,10 @@ def test_a_message_that_is_only_such_a_part_is_not_reported_empty(tmp_path):
 
 
 def test_an_invite_beside_the_body_is_kept_as_a_file(tmp_path):
-    """Outlook's shape: the invite is a third alternative with no disposition."""
+    """Outlook's shape: the invite is a third alternative with no disposition.
+
+    id: ADR-0006
+    """
     raw = (
         HEAD
         + 'Content-Type: multipart/alternative; boundary="b"\n\n'
@@ -89,10 +94,13 @@ def test_an_invite_beside_the_body_is_kept_as_a_file(tmp_path):
     target, result = exported(tmp_path, raw)
 
     assert result.attachments == ["attachment_1.ics"]
-    assert (target / "message_body.txt").read_text(encoding="utf-8") == "Termin am Freitag."
+    assert (target / "message_body.txt").read_text(
+        encoding="utf-8"
+    ) == "Termin am Freitag."
 
 
 def test_an_image_in_multipart_related_is_kept(tmp_path):
+    """id: ADR-0006"""
     raw = (
         HEAD
         + 'Content-Type: multipart/related; boundary="b"\n\n'
@@ -107,7 +115,10 @@ def test_an_image_in_multipart_related_is_kept(tmp_path):
     assert result.attachments == ["attachment_1.png"]
 
 
-def test_a_forwarded_message_is_still_read_into_the_body_and_not_written_twice(tmp_path):
+def test_a_forwarded_message_is_still_read_into_the_body_and_not_written_twice(
+    tmp_path,
+):
+    """id: ADR-0006"""
     raw = (
         HEAD
         + 'Content-Type: multipart/mixed; boundary="b"\n\n'
@@ -121,14 +132,22 @@ def test_a_forwarded_message_is_still_read_into_the_body_and_not_written_twice(t
     target, result = exported(tmp_path, raw)
 
     assert result.attachments == []
-    assert "Die alte Nachricht." in (target / "message_body.txt").read_text(encoding="utf-8")
+    assert "Die alte Nachricht." in (target / "message_body.txt").read_text(
+        encoding="utf-8"
+    )
 
 
 # ---------------------------------------------------------------------------
 # Conversion counts what it cannot read
 # ---------------------------------------------------------------------------
 
-UNREADABLE = ("Tabelle.xls", "IMG_0001.heic", "Videonachricht.mkv", "archiv.7z", "winmail.dat")
+UNREADABLE = (
+    "Tabelle.xls",
+    "IMG_0001.heic",
+    "Videonachricht.mkv",
+    "archiv.7z",
+    "winmail.dat",
+)
 
 
 def unit_with_formats(root: Path) -> Path:
@@ -141,7 +160,10 @@ def unit_with_formats(root: Path) -> Path:
     return folder
 
 
-def test_convert_counts_every_attachment_no_extractor_reads(tmp_path, settings_for, capsys):
+def test_convert_counts_every_attachment_no_extractor_reads(
+    tmp_path, settings_for, capsys
+):
+    """id: ADR-0006"""
     unit_with_formats(tmp_path)
 
     history = run_extraction(settings_for(tmp_path))
@@ -155,6 +177,7 @@ def test_convert_counts_every_attachment_no_extractor_reads(tmp_path, settings_f
 
 
 def test_and_lists_them_when_asked(tmp_path, settings_for, capsys):
+    """id: ADR-0006"""
     unit_with_formats(tmp_path)
 
     run_extraction(settings_for(tmp_path, verbose=True))
@@ -166,7 +189,10 @@ def test_and_lists_them_when_asked(tmp_path, settings_for, capsys):
 
 def test_only_narrows_what_is_converted_not_what_is_unreadable(tmp_path, settings_for):
     """``--only pdf`` does not make a text file unreadable: an extractor for it
-    exists, this run just was not asked to use it."""
+    exists, this run just was not asked to use it.
+
+    id: ADR-0006
+    """
     unit_with_formats(tmp_path)
 
     history = run_extraction(settings_for(tmp_path), only=["pdf"])
@@ -175,17 +201,25 @@ def test_only_narrows_what_is_converted_not_what_is_unreadable(tmp_path, setting
 
 
 def test_stats_reads_the_same_count_from_the_archive(tmp_path):
+    """id: ADR-0006"""
     unit_with_formats(tmp_path)
 
     history = ArchiveStorage(tmp_path).load_history()
 
     assert sorted(Path(name).name for name in history.unreadable) == sorted(UNREADABLE)
-    assert history.unreadable_by_suffix() == {".7z": 1, ".dat": 1, ".heic": 1, ".mkv": 1, ".xls": 1}
+    assert history.unreadable_by_suffix() == {
+        ".7z": 1,
+        ".dat": 1,
+        ".heic": 1,
+        ".mkv": 1,
+        ".xls": 1,
+    }
 
 
 def test_a_signature_and_an_icon_are_counted_as_not_documents_not_as_gaps(
     tmp_path, settings_for, capsys
 ):
+    """id: ADR-0006"""
     folder = unit_with_formats(tmp_path)
     (folder / "smime.p7s").write_bytes(b"\x30\x82")
     (folder / "Logo.ICO").write_bytes(b"\x00\x00\x01\x00")
@@ -194,14 +228,23 @@ def test_a_signature_and_an_icon_are_counted_as_not_documents_not_as_gaps(
 
     history = run_extraction(settings_for(tmp_path))
 
-    assert sorted(Path(n).name for n in history.unreadable) == sorted([*UNREADABLE, "smime.p7m"])
-    assert sorted(Path(n).name for n in history.not_documents) == ["Logo.ICO", "smime.p7s"]
+    assert sorted(Path(n).name for n in history.unreadable) == sorted(
+        [*UNREADABLE, "smime.p7m"]
+    )
+    assert sorted(Path(n).name for n in history.not_documents) == [
+        "Logo.ICO",
+        "smime.p7s",
+    ]
     out = capsys.readouterr().out
-    assert " No Extractor For Format  : 6 (.7z 1, .dat 1, .heic 1, .mkv 1, .p7m 1, .xls 1)" in out
+    assert (
+        " No Extractor For Format  : 6 (.7z 1, .dat 1, .heic 1, .mkv 1, .p7m 1, .xls 1)"
+        in out
+    )
     assert " Not A Document           : 2 (.ico 1, .p7s 1)" in out
 
 
 def test_stats_reads_the_same_split_from_the_archive(tmp_path):
+    """id: ADR-0006"""
     folder = unit_with_formats(tmp_path)
     (folder / "smime.p7s").write_bytes(b"\x30\x82")
 
@@ -212,15 +255,19 @@ def test_stats_reads_the_same_split_from_the_archive(tmp_path):
 
 
 def test_a_suffix_with_a_registered_reader_is_that_readers_not_a_non_document(tmp_path):
+    """id: ADR-0006"""
     folder = unit_with_formats(tmp_path)
     (folder / "Logo.ico").write_bytes(b"\x00\x00\x01\x00")
     storage = ArchiveStorage(tmp_path)
 
     assert [p.name for p in storage.find_non_documents({".txt", ".ico"})] == []
-    assert "Logo.ico" in [p.name for p in storage.find_convertible_attachments({".txt", ".ico"})]
+    assert "Logo.ico" in [
+        p.name for p in storage.find_convertible_attachments({".txt", ".ico"})
+    ]
 
 
 def test_pipeline_output_is_not_counted_as_unreadable(tmp_path):
+    """id: ADR-0006"""
     folder = unit_with_formats(tmp_path)
     (folder / "analysis.json").write_text("{}", encoding="utf-8")
     (folder / "email.eml").write_text("x", encoding="utf-8")

@@ -38,7 +38,12 @@ from email_to_disk.archive.nest_mail import (
     rebuild_derived,
 )
 from email_to_disk.archive.nest_platform import parse_choices
-from email_to_disk.archive.nest_report import chat_lines, exports_lines, hint_lines, recording_lines
+from email_to_disk.archive.nest_report import (
+    chat_lines,
+    exports_lines,
+    hint_lines,
+    recording_lines,
+)
 from email_to_disk.archive.nest_sources import (
     ChatRequest,
     SourceMove,
@@ -113,9 +118,13 @@ def nest_archive(
             print(line)
     else:
         finished = move_journal.finish_pending(settings.output_dir)
-    sources = plan_sources(settings.output_dir, zone=settings.time_zone, request=request)
+    sources = plan_sources(
+        settings.output_dir, zone=settings.time_zone, request=request
+    )
     mail = nest_mail_archive(settings, dry_run=dry_run, rederive=False)
-    run = NestRun(mail=mail, sources=sources, exports_asked=exports is not None, journal=finished)
+    run = NestRun(
+        mail=mail, sources=sources, exports_asked=exports is not None, journal=finished
+    )
     if dry_run:
         return run
 
@@ -127,14 +136,20 @@ def nest_archive(
         # moves this run did complete are recorded and rewritten even when it
         # stops part-way; nothing else would ever repoint them. Power loss
         # skips the finally; the journal is what the next run finishes from.
-        journal = move_journal.begin(storage.base_path, "nest", plan.moves, platforms=wanted)
+        journal = move_journal.begin(
+            storage.base_path, "nest", plan.moves, platforms=wanted
+        )
         try:
             apply_moves(storage, plan, moved=run.moved, collisions=run.collisions)
         finally:
             run.recorded = record_platforms(storage.base_path, wanted, run.moved)
             _prune_chat(storage.base_path, run.moved)
-            run.relations_rewritten = rewrite_relation_keys(storage.base_path, run.moved)
-            run.reanalyze_rewritten = rewrite_reanalyze_paths(storage.base_path, run.moved)
+            run.relations_rewritten = rewrite_relation_keys(
+                storage.base_path, run.moved
+            )
+            run.reanalyze_rewritten = rewrite_reanalyze_paths(
+                storage.base_path, run.moved
+            )
         move_journal.close(journal, run.moved)
 
     if mail.moved or run.moved or (finished is not None and finished.repointed):
@@ -143,7 +158,9 @@ def nest_archive(
     return run
 
 
-def record_platforms(archive: Path, wanted: Mapping[str, str], moved: list[Move]) -> list[str]:
+def record_platforms(
+    archive: Path, wanted: Mapping[str, str], moved: list[Move]
+) -> list[str]:
     """Write ``platform`` into each moved unit the plan said to record it for.
 
     ``wanted`` maps a planned move's old path to the platform decided for it.
@@ -161,15 +178,22 @@ def record_platforms(archive: Path, wanted: Mapping[str, str], moved: list[Move]
         unit_dir = archive / move.new
         metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive)
         if metadata is None:
-            print(f"⚠️  Could not record the platform of {shown_place(unit_dir, archive)}: no readable metadata.")
+            print(
+                f"⚠️  Could not record the platform of {shown_place(unit_dir, archive)}: no readable metadata."
+            )
             continue
         if metadata.get("platform") == platform:
             continue
         metadata["platform"] = platform
         try:
-            atomic_write_text(ArchiveStorage.unit_metadata_path(unit_dir), json.dumps(metadata, indent=2))
+            atomic_write_text(
+                ArchiveStorage.unit_metadata_path(unit_dir),
+                json.dumps(metadata, indent=2),
+            )
         except OSError as error:
-            print(f"⚠️  Could not record the platform of {shown_place(unit_dir, archive)}: {error}")
+            print(
+                f"⚠️  Could not record the platform of {shown_place(unit_dir, archive)}: {error}"
+            )
             continue
         recorded.append(move.new)
     return recorded
@@ -217,7 +241,9 @@ def format_run(run: NestRun, *, dry_run: bool) -> str:
     if filing:
         lines.extend(_source_lines(run, filing, dry_run=dry_run))
     elif mail_plan.relocations and not sources.named and not sources.unsettled:
-        lines.append("No chat, file or web unit is left in a dated folder at the archive root.")
+        lines.append(
+            "No chat, file or web unit is left in a dated folder at the archive root."
+        )
     lines.extend(sources.overrides)
     lines.extend(recording_lines(sources, run.recorded, dry_run=dry_run))
     lines.extend(chat_lines(run, dry_run=dry_run, shown_moves=_SHOWN_MOVES))
@@ -244,14 +270,18 @@ def format_run(run: NestRun, *, dry_run: bool) -> str:
     return "\n".join(lines)
 
 
-def _source_lines(run: NestRun, filing: list[SourceMove], *, dry_run: bool) -> list[str]:
+def _source_lines(
+    run: NestRun, filing: list[SourceMove], *, dry_run: bool
+) -> list[str]:
     """The moves into ``whatsapp/``, ``telegram/``, ``files/`` and ``web/``, per tree."""
     by_tree: dict[str, list[SourceMove]] = {}
     for item in sorted(filing, key=lambda item: (item.tree, item.move.old)):
         by_tree.setdefault(item.tree, []).append(item)
     lines: list[str] = []
     if dry_run:
-        lines.append(f"Would move {len(filing)} chat, file and web unit(s) into their trees:")
+        lines.append(
+            f"Would move {len(filing)} chat, file and web unit(s) into their trees:"
+        )
         shown = 0
         for tree, items in by_tree.items():
             lines.append(f"  {tree}/  {len(items)} unit(s)")

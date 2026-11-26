@@ -92,7 +92,9 @@ def restamp(settings: PipelineSettings, apply: bool = False) -> Report:
     old = legacy_prompt_id(prompt)
     new = prompt_id(prompt, settings=settings)
 
-    report = Report(restamped=[], already_current=0, other_prompt=[], no_hash=0, unreadable=[])
+    report = Report(
+        restamped=[], already_current=0, other_prompt=[], no_hash=0, unreadable=[]
+    )
     storage = ArchiveStorage(settings.output_dir)
 
     for unit_dir in storage.list_unit_dirs():
@@ -114,7 +116,9 @@ def restamp(settings: PipelineSettings, apply: bool = False) -> Report:
             report.restamped.append(path)
             if apply:
                 record["prompt_hash"] = new
-                atomic_write_text(path, json.dumps(record, indent=2, ensure_ascii=False) + "\n")
+                atomic_write_text(
+                    path, json.dumps(record, indent=2, ensure_ascii=False) + "\n"
+                )
         elif not stored:
             report.no_hash += 1
         else:
@@ -135,11 +139,17 @@ def _print_report(
     )
     print(f"Analyses    {report.total} found\n")
 
-    print(f"  {verb:<15} {len(report.restamped):>4}  written under the prompt now in force")
+    print(
+        f"  {verb:<15} {len(report.restamped):>4}  written under the prompt now in force"
+    )
     print(f"  {'already current':<15} {report.already_current:>4}  nothing to do")
-    print(f"  {'other prompt':<15} {len(report.other_prompt):>4}  genuinely stale, left alone")
-    print(f"  {'no hash':<15} {report.no_hash:>4}  pre-schema-{FIRST_SCHEMA_WITH_PROMPT_HASH}, "
-          f"counts as stale")
+    print(
+        f"  {'other prompt':<15} {len(report.other_prompt):>4}  genuinely stale, left alone"
+    )
+    print(
+        f"  {'no hash':<15} {report.no_hash:>4}  pre-schema-{FIRST_SCHEMA_WITH_PROMPT_HASH}, "
+        f"counts as stale"
+    )
     print(f"  {'unreadable':<15} {len(report.unreadable):>4}  left untouched")
 
     for path, reason in report.unreadable:
@@ -152,12 +162,16 @@ def _print_report(
         )
     elif apply and report.restamped:
         stale = len(report.other_prompt) + report.no_hash
-        print(f"\nWritten. `summarize --redo-changed-prompt` will now redo {stale}, not "
-              f"{stale + len(report.restamped)}.")
+        print(
+            f"\nWritten. `summarize --redo-changed-prompt` will now redo {stale}, not "
+            f"{stale + len(report.restamped)}."
+        )
     elif apply:
         stale = len(report.other_prompt) + report.no_hash
-        print(f"\nNothing to restamp - every hash here is already current. "
-              f"`summarize --redo-changed-prompt` would redo {stale}.")
+        print(
+            f"\nNothing to restamp - every hash here is already current. "
+            f"`summarize --redo-changed-prompt` would redo {stale}."
+        )
     elif report.restamped:
         print(
             "\nDRY RUN - nothing was written. Re-run with --apply if, and only if, "

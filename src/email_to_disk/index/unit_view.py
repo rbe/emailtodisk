@@ -119,7 +119,10 @@ def content_disposition(name: str) -> str:
     """
     clean = _CONTROL_CHARACTERS.sub("_", name)
     fallback = (
-        clean.encode("ascii", "replace").decode("ascii").replace('"', "'").replace("\\", "_")
+        clean.encode("ascii", "replace")
+        .decode("ascii")
+        .replace('"', "'")
+        .replace("\\", "_")
     )
     return f"inline; filename=\"{fallback}\"; filename*=UTF-8''{quote(clean, safe='')}"
 
@@ -148,7 +151,9 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
     # Whether a file is a machine transcript is read from the folder too, by
     # the rule attribution uses (a manifest row that says so, or an audio source).
     heard = {
-        item["filename"] for item in payload["files"] if source_of(unit_dir, item["filename"])[1]
+        item["filename"]
+        for item in payload["files"]
+        if source_of(unit_dir, item["filename"])[1]
     }
     # A ZIP's sidecar that mixes machine-heard members with written text: not a
     # transcript, but possibly one (`heard_inside`).
@@ -307,7 +312,9 @@ def _unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dic
         indexed = _files_from_index(conn, int(row["id"]), canonical)
         if indexed:
             payload["files"] = indexed
-        payload["roles_note"] = _attach_statements(conn, int(row["id"]), payload["events"])
+        payload["roles_note"] = _attach_statements(
+            conn, int(row["id"]), payload["events"]
+        )
     finally:
         conn.close()
     return payload
@@ -320,7 +327,9 @@ ROLES_STALE_NOTE = (
 )
 
 
-def _attach_statements(conn: sqlite3.Connection, unit_id: int, events: list[dict]) -> str:
+def _attach_statements(
+    conn: sqlite3.Connection, unit_id: int, events: list[dict]
+) -> str:
     """Fill each event from ``analysis.json`` with its roles, joined on its ordinal.
 
     An event is joined only to the indexed row at its ordinal that cites the
@@ -343,7 +352,11 @@ def _attach_statements(conn: sqlite3.Connection, unit_id: int, events: list[dict
     joined: dict[int, dict] = {}
     for event in events:
         source = event.get("source") or {}
-        cites = (str(event["kind"]), str(source.get("file") or ""), str(source.get("quote") or ""))
+        cites = (
+            str(event["kind"]),
+            str(source.get("file") or ""),
+            str(source.get("quote") or ""),
+        )
         found = indexed.get(int(event["ordinal"]))
         if found is not None and found[1] == cites:
             joined[found[0]] = event
@@ -569,7 +582,9 @@ def _unit_files(unit_dir: Path, canonical: str, metadata: dict | None) -> list[d
     return files
 
 
-def _files_from_index(conn: sqlite3.Connection, unit_id: int, canonical: str) -> list[dict]:
+def _files_from_index(
+    conn: sqlite3.Connection, unit_id: int, canonical: str
+) -> list[dict]:
     rows = conn.execute(
         "SELECT filename, role FROM documents WHERE unit_id = ? ORDER BY filename",
         (unit_id,),
@@ -631,7 +646,9 @@ def _load_reviewed(unit_dir: Path) -> review.Review | None:
     return review.review_unit(unit_dir, analysis) if analysis is not None else None
 
 
-def _corrections_payload(unit_dir: Path, outcomes: tuple[review.Outcome, ...]) -> list[dict]:
+def _corrections_payload(
+    unit_dir: Path, outcomes: tuple[review.Outcome, ...]
+) -> list[dict]:
     """Every entry in ``corrections.json`` with its state now, and the record it landed on.
 
     ``index`` is the record's ordinal in ``events`` / ``action_items`` (None
@@ -654,7 +671,9 @@ def _corrections_payload(unit_dir: Path, outcomes: tuple[review.Outcome, ...]) -
                 "reason": item.reason,
                 "created_at": item.created_at,
                 "withdrawn_at": item.withdrawn_at,
-                "state": "withdrawn" if not item.active else (outcome.state if outcome else "dangling"),
+                "state": "withdrawn"
+                if not item.active
+                else (outcome.state if outcome else "dangling"),
                 "index": outcome.index if outcome is not None else None,
             }
         )

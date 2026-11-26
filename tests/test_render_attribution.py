@@ -37,11 +37,21 @@ from email_to_disk.analysis.render import (
     render_email_summary,
     render_master_timeline,
 )
-from email_to_disk.analysis.schema import ActionItem, Event, EventKind, Participant, SourceRef
+from email_to_disk.analysis.schema import (
+    ActionItem,
+    Event,
+    EventKind,
+    Participant,
+    SourceRef,
+)
 from email_to_disk.analysis.shards import SHARD_DIRNAME, write_timeline
 from email_to_disk.archive import time_frame
 from email_to_disk.archive.envelope import Envelope, Moment, Party
-from email_to_disk.archive.provenance import SIDECAR_MANIFEST_NAME, SidecarRecord, render_manifest
+from email_to_disk.archive.provenance import (
+    SIDECAR_MANIFEST_NAME,
+    SidecarRecord,
+    render_manifest,
+)
 from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 from email_to_disk.index.build import build_index
 from email_to_disk.index.schema import index_path
@@ -106,7 +116,8 @@ def attach_letter(unit: Path) -> None:
     (unit / "mahnung.pdf").write_bytes(b"%PDF-1.4 placeholder")
     (unit / "mahnung.pdf.md").write_text(LETTER, encoding="utf-8")
     (unit / SIDECAR_MANIFEST_NAME).write_text(
-        render_manifest({"mahnung.pdf.md": SidecarRecord(source_file="mahnung.pdf")}), encoding="utf-8"
+        render_manifest({"mahnung.pdf.md": SidecarRecord(source_file="mahnung.pdf")}),
+        encoding="utf-8",
     )
 
 
@@ -116,6 +127,7 @@ def attach_letter(unit: Path) -> None:
 
 
 def test_a_reply_s_quoted_history_is_its_author_s_and_says_so(tmp_path, settings_for):
+    """id: ADR-0007"""
     original = mail(
         tmp_path,
         "2018-06-07_1000_orig_0001",
@@ -126,10 +138,15 @@ def test_a_reply_s_quoted_history_is_its_author_s_and_says_so(tmp_path, settings
         message_id="original",
     )
     save(original, events=[event("Die Miete ist seit März offen.")])
-    reply = mail(tmp_path, "2018-06-08_0900_reply_0002", body=REPLY_BODY, replies_to="original")
+    reply = mail(
+        tmp_path, "2018-06-08_0900_reply_0002", body=REPLY_BODY, replies_to="original"
+    )
     save(
         reply,
-        events=[event("ich habe die Rechnung am Montag bezahlt"), event("Die Miete ist seit März offen")],
+        events=[
+            event("ich habe die Rechnung am Montag bezahlt"),
+            event("Die Miete ist seit März offen"),
+        ],
         items=[item("Bitte zahlen Sie bis Freitag")],
         participants=mail_participants(),
     )
@@ -143,13 +160,17 @@ def test_a_reply_s_quoted_history_is_its_author_s_and_says_so(tmp_path, settings
     )
     # In the reply, the replier's own text is his, and the sentence he quotes is
     # still hers - never the person quoting it - and is marked as quoted history.
-    assert said_for(summary(reply), "ich habe die Rechnung am Montag bezahlt") == RALF_TO_ANNA
+    assert (
+        said_for(summary(reply), "ich habe die Rechnung am Montag bezahlt")
+        == RALF_TO_ANNA
+    )
     assert said_for(summary(reply), "Die Miete ist seit März offen") == ANNA_QUOTED
     # An action item gets the same line as an event.
     assert said_for(summary(reply), "Bitte zahlen Sie bis Freitag") == ANNA_QUOTED
 
 
 def test_every_addressee_of_the_mail_is_named(tmp_path, settings_for):
+    """id: ADR-0007"""
     unit = mail(tmp_path, "2018-06-08_0900_reply_0001", body=REPLY_BODY, cc=BERND)
     save(unit, events=[event("ich habe die Rechnung am Montag bezahlt")])
 
@@ -165,6 +186,7 @@ def test_every_addressee_of_the_mail_is_named(tmp_path, settings_for):
 def test_a_time_is_the_declared_zone_s_clock_with_the_source_s_own_where_it_differs(
     tmp_path, settings_for
 ):
+    """id: ADR-0007"""
     stamp = datetime(2018, 6, 8, 7, 0, tzinfo=timezone.utc)
     body = "Gut so.\n\nAm 7. Juni schrieb Anna Schmidt <anna@example.test>:\n> Die Heizung ist kalt.\n"
     unit = mail(tmp_path, "2018-06-08_0900_reply_0001", body=body, sent=stamp)
@@ -180,12 +202,15 @@ def test_a_time_is_the_declared_zone_s_clock_with_the_source_s_own_where_it_diff
     # A time the attribution line states and this archive cannot read: unknown,
     # as written - escaped like any stranger's text, so "7." opens no list.
     assert said_for(text, "Die Heizung ist kalt") == (
-        r'by Anna Schmidt \<anna@example.test\> (quoted-header) to unknown'
+        r"by Anna Schmidt \<anna@example.test\> (quoted-header) to unknown"
         r' · when unknown ("7\. Juni") · from quoted history'
     )
 
 
-def test_a_forwarded_message_is_its_author_s_passed_on_by_the_forwarder(tmp_path, settings_for):
+def test_a_forwarded_message_is_its_author_s_passed_on_by_the_forwarder(
+    tmp_path, settings_for
+):
+    """id: ADR-0007"""
     inner = build_eml(
         sender="Hausverwaltung Nord <info@hv-nord.test>",
         to=RALF,
@@ -208,10 +233,22 @@ def test_a_forwarded_message_is_its_author_s_passed_on_by_the_forwarder(tmp_path
     extract_body_and_attachments(message_from_bytes(outer, policy=policy.default), unit)
     (unit / "email.eml").write_bytes(outer)
     (unit / UNIT_METADATA_FILENAME).write_text(
-        json.dumps({"kind": "mail", "subject": "Fwd: Mahnung", "date": "2018-06-08T09:00:00+02:00"}),
+        json.dumps(
+            {
+                "kind": "mail",
+                "subject": "Fwd: Mahnung",
+                "date": "2018-06-08T09:00:00+02:00",
+            }
+        ),
         encoding="utf-8",
     )
-    save(unit, events=[event("Die Miete für März ist weiterhin offen"), event("Zur Info, siehe unten")])
+    save(
+        unit,
+        events=[
+            event("Die Miete für März ist weiterhin offen"),
+            event("Zur Info, siehe unten"),
+        ],
+    )
 
     render_mailbox(settings_for(tmp_path))
     text = summary(unit)
@@ -231,11 +268,17 @@ def test_a_forwarded_message_is_its_author_s_passed_on_by_the_forwarder(tmp_path
 def test_a_letter_is_its_writer_s_signed_by_its_signer_and_passed_on_by_the_mail_s_sender(
     tmp_path, settings_for
 ):
-    unit = mail(tmp_path, "2018-06-08_0900_letter_0001", body="Anbei die Mahnung.\n", to=BERND)
+    """id: ADR-0007"""
+    unit = mail(
+        tmp_path, "2018-06-08_0900_letter_0001", body="Anbei die Mahnung.\n", to=BERND
+    )
     attach_letter(unit)
     save(
         unit,
-        events=[event("die Miete für März ist offen", file="mahnung.pdf.md"), event("Anbei die Mahnung")],
+        events=[
+            event("die Miete für März ist offen", file="mahnung.pdf.md"),
+            event("Anbei die Mahnung"),
+        ],
         participants=mail_participants(to=(BERND,)),
     )
 
@@ -256,11 +299,20 @@ def test_a_letter_is_its_writer_s_signed_by_its_signer_and_passed_on_by_the_mail
     )
 
 
-def test_where_the_letter_and_the_model_disagree_both_are_shown_and_marked(tmp_path, settings_for):
-    unit = mail(tmp_path, "2018-06-08_0900_letter_0001", body="Anbei die Mahnung.\n", to=BERND)
+def test_where_the_letter_and_the_model_disagree_both_are_shown_and_marked(
+    tmp_path, settings_for
+):
+    """id: ADR-0007"""
+    unit = mail(
+        tmp_path, "2018-06-08_0900_letter_0001", body="Anbei die Mahnung.\n", to=BERND
+    )
     attach_letter(unit)
     named = Participant(
-        "Bernd Krause", "", "recipient", provenance="document", source=SourceRef("mahnung.pdf.md", "Herr Krause")
+        "Bernd Krause",
+        "",
+        "recipient",
+        provenance="document",
+        source=SourceRef("mahnung.pdf.md", "Herr Krause"),
     )
     save(
         unit,
@@ -270,12 +322,14 @@ def test_where_the_letter_and_the_model_disagree_both_are_shown_and_marked(tmp_p
 
     render_mailbox(settings_for(tmp_path))
 
-    assert " to Frau Schmidt (letter, disputed), Bernd Krause (named-in-text, disputed) · " in said_for(
-        summary(unit), "die Miete für März ist offen"
+    assert (
+        " to Frau Schmidt (letter, disputed), Bernd Krause (named-in-text, disputed) · "
+        in said_for(summary(unit), "die Miete für März ist offen")
     )
 
 
 def test_an_imported_web_page_is_its_author_s_to_the_public(tmp_path, settings_for):
+    """id: ADR-0007"""
     html = (
         '<html><head><meta name="author" content="Maria Weber">'
         '<meta property="article:published_time" content="2024-03-01T10:00:00+01:00">'
@@ -284,13 +338,20 @@ def test_an_imported_web_page_is_its_author_s_to_the_public(tmp_path, settings_f
     unit = document_unit(
         tmp_path,
         "2024-05-01_1200_hinweis_0001",
-        {"hinweis.html": html, "hinweis.html.md": "Die Sprechstunde entfällt am Freitag.\n"},
+        {
+            "hinweis.html": html,
+            "hinweis.html.md": "Die Sprechstunde entfällt am Freitag.\n",
+        },
         source_url="https://example.test/hinweis",
     )
     (unit / SIDECAR_MANIFEST_NAME).write_text(
-        render_manifest({"hinweis.html.md": SidecarRecord(source_file="hinweis.html")}), encoding="utf-8"
+        render_manifest({"hinweis.html.md": SidecarRecord(source_file="hinweis.html")}),
+        encoding="utf-8",
     )
-    save(unit, events=[event("Die Sprechstunde entfällt am Freitag", file="hinweis.html.md")])
+    save(
+        unit,
+        events=[event("Die Sprechstunde entfällt am Freitag", file="hinweis.html.md")],
+    )
 
     render_mailbox(settings_for(tmp_path))
 
@@ -304,16 +365,31 @@ def test_an_imported_web_page_is_its_author_s_to_the_public(tmp_path, settings_f
 # ---------------------------------------------------------------------------
 
 
-def test_a_chat_record_is_its_speaker_s_to_the_reply_target_or_the_conversation(tmp_path, settings_for):
+def test_a_chat_record_is_its_speaker_s_to_the_reply_target_or_the_conversation(
+    tmp_path, settings_for
+):
+    """id: ADR-0007"""
     root, (first, second) = chat_archive(tmp_path, settings_for)
-    save(first, events=[event("Danke dir"), event("Ich zahle ab Mai"), event("Die Miete ist überwiesen")])
-    save(second, events=[event("Wer zahlt die Nebenkosten?")], items=[item("Danke dir")])
+    save(
+        first,
+        events=[
+            event("Danke dir"),
+            event("Ich zahle ab Mai"),
+            event("Die Miete ist überwiesen"),
+        ],
+    )
+    save(
+        second, events=[event("Wer zahlt die Nebenkosten?")], items=[item("Danke dir")]
+    )
 
     render_mailbox(settings_for(root))
     one, two = summary(first), summary(second)
 
     # A reply names its target, at the line's minute.
-    assert said_for(one, "Danke dir") == "by Bob (headers) to Anna (headers) · 2024-03-01 10:02:00 (headers)"
+    assert (
+        said_for(one, "Danke dir")
+        == "by Bob (headers) to Anna (headers) · 2024-03-01 10:02:00 (headers)"
+    )
     # No target: everyone else who spoke in the conversation, in either burst.
     assert said_for(one, "Die Miete ist überwiesen") == (
         "by Anna (headers) to Bob (conversation), Dora (conversation) · 2024-03-01 10:01:00 (headers)"
@@ -337,6 +413,7 @@ def test_a_chat_record_is_its_speaker_s_to_the_reply_target_or_the_conversation(
 
 
 def test_a_record_nobody_can_be_named_for_says_unknown_and_why(tmp_path, settings_for):
+    """id: ADR-0007"""
     body = (
         "Die Miete ist seit März offen.\n"
         "\n"
@@ -362,12 +439,16 @@ def test_a_record_nobody_can_be_named_for_says_unknown_and_why(tmp_path, setting
     assert said_for(text, "Die Heizung ist kalt") == (
         "unknown (unlocated: the quote is not found in any one author's text)"
     )
-    assert said_for(text, "nirgends") == "unknown (no-source: the cited file is missing or empty)"
+    assert (
+        said_for(text, "nirgends")
+        == "unknown (no-source: the cited file is missing or empty)"
+    )
 
 
 def test_a_quote_not_in_one_passage_of_a_one_author_file_is_that_author_s_and_says_why(
     tmp_path, settings_for
 ):
+    """id: ADR-0007"""
     unit = mail(tmp_path, "2018-06-08_0900_mail_0001", body="Alles bezahlt.\n")
     save(unit, events=[event("Alles ist bezahlt")])
 
@@ -401,7 +482,9 @@ def stated_by(value: str) -> Attribution:
         authors=(party,),
         addressees=(party, Party(name=value, evidence="conversation")),
         passed_on_by=party,
-        passed_on_at=Moment(stamp="2024-01-10T08:00:00+01:00", precision="second", evidence="headers"),
+        passed_on_at=Moment(
+            stamp="2024-01-10T08:00:00+01:00", precision="second", evidence="headers"
+        ),
         signed_by=party,
         said_at=Moment(stamp="", evidence="quoted-header", text=value),
     )
@@ -410,6 +493,7 @@ def stated_by(value: str) -> Attribution:
 
 @pytest.mark.parametrize("hostile", HOSTILE_STRINGS)
 def test_a_hostile_name_is_escaped_and_cannot_reshape_the_page(hostile):
+    """id: ADR-0007"""
     baseline = format_event(RECORD, said=stated_by("benign text"))
     output = format_event(RECORD, said=stated_by(hostile))
 
@@ -423,8 +507,14 @@ def test_a_hostile_name_is_escaped_and_cannot_reshape_the_page(hostile):
 
 
 def test_a_hostile_display_name_in_a_mail_header_is_escaped(tmp_path, settings_for):
+    """id: ADR-0007"""
     hostile = '"<img src=x onerror=alert(1)> **Boss** | `tick` [link](http://evil.test) # _x_" <boss@example.test>'
-    unit = mail(tmp_path, "2018-06-08_0900_mail_0001", body="Zahlen Sie bis Freitag.\n", sender=hostile)
+    unit = mail(
+        tmp_path,
+        "2018-06-08_0900_mail_0001",
+        body="Zahlen Sie bis Freitag.\n",
+        sender=hostile,
+    )
     save(unit, events=[event("Zahlen Sie bis Freitag")])
 
     render_mailbox(settings_for(tmp_path))
@@ -438,8 +528,16 @@ def test_a_hostile_display_name_in_a_mail_header_is_escaped(tmp_path, settings_f
 
 
 def test_a_crowd_of_addressees_is_counted_past_the_first_few():
-    crowd = tuple(Party(name=f"Person {n}", evidence="conversation") for n in range(SAID_PARTIES_SHOWN + 3))
-    said = Attribution(LOCATION_QUOTE, Envelope(authors=(Party(name="Anna", evidence="headers"),), addressees=crowd), None)
+    """id: ADR-0007"""
+    crowd = tuple(
+        Party(name=f"Person {n}", evidence="conversation")
+        for n in range(SAID_PARTIES_SHOWN + 3)
+    )
+    said = Attribution(
+        LOCATION_QUOTE,
+        Envelope(authors=(Party(name="Anna", evidence="headers"),), addressees=crowd),
+        None,
+    )
 
     line = format_event(RECORD, said=said).split("\n")[-1]
 
@@ -454,15 +552,25 @@ def test_a_crowd_of_addressees_is_counted_past_the_first_few():
 
 
 def test_without_attributions_every_renderer_is_what_it_was(tmp_path):
-    item_record = ActionItem("Rechnung pruefen", "Ralf", "2024-01-31", SourceRef("message_body.txt", "Bitte pruefen"))
-    unit = mail(tmp_path, "2024-01-10_0800_mail_0001", body="Zahlung eingegangen. Bitte pruefen.\n")
+    """id: ADR-0007"""
+    item_record = ActionItem(
+        "Rechnung pruefen",
+        "Ralf",
+        "2024-01-31",
+        SourceRef("message_body.txt", "Bitte pruefen"),
+    )
+    unit = mail(
+        tmp_path,
+        "2024-01-10_0800_mail_0001",
+        body="Zahlung eingegangen. Bitte pruefen.\n",
+    )
     save(unit, events=[RECORD], items=[item_record])
     analysis = store.load(unit)
     other = store.load(unit)  # equal, and not the same object
 
     # The bullet exactly as it was before the line existed.
     assert format_event(RECORD) == (
-        '- **2024-01-10** `payment` Zahlung eingegangen — Anna\n'
+        "- **2024-01-10** `payment` Zahlung eingegangen — Anna\n"
         '  - source: `message_body.txt` — "Zahlung eingegangen"'
     )
     assert format_event(RECORD, said=None) == format_event(RECORD)
@@ -487,14 +595,21 @@ def test_without_attributions_every_renderer_is_what_it_was(tmp_path):
 
 
 def test_the_line_is_added_and_nothing_else_moves(tmp_path, settings_for):
+    """id: ADR-0007"""
     unit = mail(tmp_path, "2018-06-08_0900_reply_0001", body=REPLY_BODY)
-    save(unit, events=[event("Die Miete ist seit März offen", actors=("Anna",))], items=[item("Bitte zahlen Sie bis Freitag")])
+    save(
+        unit,
+        events=[event("Die Miete ist seit März offen", actors=("Anna",))],
+        items=[item("Bitte zahlen Sie bis Freitag")],
+    )
 
     render_mailbox(settings_for(tmp_path))
 
     without = render_email_summary(store.load(unit), zone=ZONE)
     with_lines = summary(unit)
-    assert [line for line in with_lines.split("\n") if not line.startswith("  - said: ")] == without.split("\n")
+    assert [
+        line for line in with_lines.split("\n") if not line.startswith("  - said: ")
+    ] == without.split("\n")
     # The model's own `actors` suffix stays on the bullet, beside the derived line.
     assert "`statement` something was stated — Anna\n" in with_lines
 
@@ -504,28 +619,51 @@ def test_the_line_is_added_and_nothing_else_moves(tmp_path, settings_for):
 # ---------------------------------------------------------------------------
 
 
-def test_a_timeline_shard_carries_the_line_between_the_source_and_the_message(tmp_path, settings_for):
+def test_a_timeline_shard_carries_the_line_between_the_source_and_the_message(
+    tmp_path, settings_for
+):
+    """id: ADR-0007"""
     unit = mail(tmp_path, "2018-06-08_0900_reply_0001", body=REPLY_BODY)
     save(unit, events=[event("Die Miete ist seit März offen")])
 
     render_mailbox(settings_for(tmp_path))
 
-    lines = (tmp_path / SHARD_DIRNAME / "2018-06.md").read_text(encoding="utf-8").split("\n")
-    [at] = [i for i, line in enumerate(lines) if line.endswith('— "Die Miete ist seit März offen"')]
+    lines = (
+        (tmp_path / SHARD_DIRNAME / "2018-06.md")
+        .read_text(encoding="utf-8")
+        .split("\n")
+    )
+    [at] = [
+        i
+        for i, line in enumerate(lines)
+        if line.endswith('— "Die Miete ist seit März offen"')
+    ]
     assert lines[at + 1] == f"  - said: {ANNA_QUOTED}"
     assert lines[at + 2].startswith("  - message: ")
 
 
 def test_two_units_under_one_folder_name_keep_their_own_speakers():
-    anna = Attribution(LOCATION_QUOTE, Envelope(authors=(Party(name="Anna", evidence="headers"),)), None)
-    bob = Attribution(LOCATION_QUOTE, Envelope(authors=(Party(name="Bob", evidence="headers"),)), None)
+    """id: ADR-0007"""
+    anna = Attribution(
+        LOCATION_QUOTE,
+        Envelope(authors=(Party(name="Anna", evidence="headers"),)),
+        None,
+    )
+    bob = Attribution(
+        LOCATION_QUOTE, Envelope(authors=(Party(name="Bob", evidence="headers"),)), None
+    )
     # Same folder name, same record: equal analyses of two different units.
-    one = folder_analysis("2024-01-10_0800_same_0001", "2024-01-10T08:00:00+01:00", [RECORD])
-    twin = folder_analysis("2024-01-10_0800_same_0001", "2024-01-10T08:00:00+01:00", [RECORD])
+    one = folder_analysis(
+        "2024-01-10_0800_same_0001", "2024-01-10T08:00:00+01:00", [RECORD]
+    )
+    twin = folder_analysis(
+        "2024-01-10_0800_same_0001", "2024-01-10T08:00:00+01:00", [RECORD]
+    )
     assert one == twin and one is not twin
 
     text = render_master_timeline(
-        [one, twin], said=WhoSaid([(one, {RECORD.source: anna}), (twin, {RECORD.source: bob})])
+        [one, twin],
+        said=WhoSaid([(one, {RECORD.source: anna}), (twin, {RECORD.source: bob})]),
     )
 
     assert text.index("said: by Anna (headers)") < text.index("said: by Bob (headers)")
@@ -534,6 +672,7 @@ def test_two_units_under_one_folder_name_keep_their_own_speakers():
 def test_a_unit_whose_files_cannot_be_read_or_cut_renders_as_before_and_is_counted(
     tmp_path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0007"""
     real = attribution.mail_spans
 
     def breaks_on(text, own, **kwargs):
@@ -554,11 +693,16 @@ def test_a_unit_whose_files_cannot_be_read_or_cut_renders_as_before_and_is_count
 
     for unit in (broken, gone):
         assert summary(unit) == render_email_summary(store.load(unit), zone=ZONE)
-    assert said_for(summary(fine), "Alles bezahlt").startswith(r"by Ralf Bensmann \<ralf@example.test\> (headers)")
+    assert said_for(summary(fine), "Alles bezahlt").startswith(
+        r"by Ralf Bensmann \<ralf@example.test\> (headers)"
+    )
     assert "2 unit(s) are shown without who said each record" in capsys.readouterr().out
 
 
-def test_render_reads_the_conversation_once_per_run(tmp_path, settings_for, monkeypatch):
+def test_render_reads_the_conversation_once_per_run(
+    tmp_path, settings_for, monkeypatch
+):
+    """id: ADR-0007"""
     root, (first, second) = chat_archive(tmp_path, settings_for)
     save(first, events=[event("Die Miete ist überwiesen")])
     save(second, events=[event("Wer zahlt die Nebenkosten?")])
@@ -586,13 +730,20 @@ def counting(monkeypatch) -> list:
 # ---------------------------------------------------------------------------
 
 
-def test_summarize_writes_the_line_and_reads_the_conversation_once(tmp_path, settings_for, monkeypatch):
+def test_summarize_writes_the_line_and_reads_the_conversation_once(
+    tmp_path, settings_for, monkeypatch
+):
+    """id: ADR-0007"""
     root, (first, second) = chat_archive(tmp_path, settings_for)
     calls = counting(monkeypatch)
 
     def respond(prompt: str) -> dict:
         # Burst two shows burst one's last messages as context, so its own line decides.
-        quote = "Wer zahlt die Nebenkosten?" if "Wer zahlt die Nebenkosten?" in prompt else "Die Miete ist überwiesen"
+        quote = (
+            "Wer zahlt die Nebenkosten?"
+            if "Wer zahlt die Nebenkosten?" in prompt
+            else "Die Miete ist überwiesen"
+        )
         return {
             "language": "German",
             "gist": "a gist",
@@ -630,6 +781,7 @@ def test_summarize_writes_the_line_and_reads_the_conversation_once(tmp_path, set
 
 
 def test_the_line_and_the_index_agree(tmp_path, settings_for):
+    """id: ADR-0007"""
     unit = mail(tmp_path, "2018-06-08_0900_reply_0001", body=REPLY_BODY, cc=BERND)
     attach_letter(unit)
     quotes = [
@@ -639,7 +791,10 @@ def test_the_line_and_the_index_agree(tmp_path, settings_for):
     ]
     save(
         unit,
-        events=[*(event(quote) for quote in quotes), event("die Miete für März ist offen", file="mahnung.pdf.md")],
+        events=[
+            *(event(quote) for quote in quotes),
+            event("die Miete für März ist offen", file="mahnung.pdf.md"),
+        ],
         participants=mail_participants(to=(ANNA, BERND)),
     )
 

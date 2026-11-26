@@ -45,7 +45,15 @@ class KeychainSecretProvider:
             return None
         try:
             result = subprocess.run(
-                ["security", "find-generic-password", "-s", service, "-a", account, "-w"],
+                [
+                    "security",
+                    "find-generic-password",
+                    "-s",
+                    service,
+                    "-a",
+                    account,
+                    "-w",
+                ],
                 capture_output=True,
                 text=True,
             )
@@ -68,7 +76,16 @@ class KeychainSecretProvider:
             # appears in ``ps`` (audit L8). ``input=`` is enough; the old
             # comment that this was impractical was wrong.
             result = subprocess.run(
-                ["security", "add-generic-password", "-U", "-s", service, "-a", account, "-w"],
+                [
+                    "security",
+                    "add-generic-password",
+                    "-U",
+                    "-s",
+                    service,
+                    "-a",
+                    account,
+                    "-w",
+                ],
                 input=password,
                 capture_output=True,
                 text=True,
@@ -110,7 +127,10 @@ class EnvSecretProvider:
     """
 
     def __init__(
-        self, env: dict | None = None, var_name: str = "IMAP_PASS", account_count: int = 1
+        self,
+        env: dict | None = None,
+        var_name: str = "IMAP_PASS",
+        account_count: int = 1,
     ) -> None:
         self._env = env if env is not None else os.environ
         self._var_name = var_name
@@ -156,7 +176,9 @@ class ChainedSecretProvider:
         value, _ = self.get_with_source(service, account)
         return value
 
-    def get_with_source(self, service: str, account: str) -> tuple[str | None, SecretProvider | None]:
+    def get_with_source(
+        self, service: str, account: str
+    ) -> tuple[str | None, SecretProvider | None]:
         for provider in self.providers:
             value = provider.get(service, account)
             if value:
@@ -224,11 +246,16 @@ def get_imap_password(
         raise RuntimeError(f"No IMAP password available for account '{username}'.")
 
     if isinstance(source, PromptSecretProvider) and keychain.is_available():
-        if _prompt_yes_no("Save this password in the macOS Keychain so you are not asked again?", default=True):
+        if _prompt_yes_no(
+            "Save this password in the macOS Keychain so you are not asked again?",
+            default=True,
+        ):
             if keychain.set(SERVICE_NAME, username, password):
                 print("Password saved to Keychain.")
             else:
-                print("Could not save password to Keychain; you will be prompted again next time.")
+                print(
+                    "Could not save password to Keychain; you will be prompted again next time."
+                )
 
     return password
 
@@ -307,7 +334,11 @@ def _clear_slot(data: dict, slot: str) -> None:
     except ValueError:
         return
     accounts = imap.get("accounts")
-    if isinstance(accounts, list) and 0 <= index < len(accounts) and isinstance(accounts[index], dict):
+    if (
+        isinstance(accounts, list)
+        and 0 <= index < len(accounts)
+        and isinstance(accounts[index], dict)
+    ):
         accounts[index].pop("password", None)
 
 
@@ -320,7 +351,9 @@ def _passwords_by_username(slots: list[tuple[str, str, str]]) -> dict[str, set[s
     return grouped
 
 
-def migrate_plaintext_password(config_file: Path, keychain: KeychainSecretProvider | None = None) -> bool:
+def migrate_plaintext_password(
+    config_file: Path, keychain: KeychainSecretProvider | None = None
+) -> bool:
     """Move plaintext IMAP passwords out of config.json into the macOS Keychain.
 
     Reads the legacy top-level ``PASSWORD``, nested ``imap.password``, and
@@ -358,7 +391,9 @@ def migrate_plaintext_password(config_file: Path, keychain: KeychainSecretProvid
         return False
 
     grouped = _passwords_by_username(slots)
-    conflicts = {username for username, passwords in grouped.items() if len(passwords) > 1}
+    conflicts = {
+        username for username, passwords in grouped.items() if len(passwords) > 1
+    }
     unnamed = [slot for username, _password, slot in slots if not username]
     migratable = [
         (username, password, slot)
@@ -389,7 +424,9 @@ def migrate_plaintext_password(config_file: Path, keychain: KeychainSecretProvid
         print(_NO_TERMINAL)
         return False
 
-    names = ", ".join(repr(name) for name in sorted({username for username, _pw, _slot in migratable}))
+    names = ", ".join(
+        repr(name) for name in sorted({username for username, _pw, _slot in migratable})
+    )
     try:
         accepted = _prompt_yes_no(
             f"Move the password for {names} into the Keychain and remove it from {path.name}?",
@@ -403,7 +440,9 @@ def migrate_plaintext_password(config_file: Path, keychain: KeychainSecretProvid
 
     keychain = keychain or KeychainSecretProvider()
     if not keychain.is_available():
-        print("Keychain is not available on this system; leaving config.json unchanged.")
+        print(
+            "Keychain is not available on this system; leaving config.json unchanged."
+        )
         return False
 
     moved: list[str] = []
@@ -413,7 +452,9 @@ def migrate_plaintext_password(config_file: Path, keychain: KeychainSecretProvid
             _clear_slot(data, slot)
             continue
         if not keychain.set(SERVICE_NAME, username, password):
-            print(f"Failed to write to Keychain for '{username}'; leaving that copy in config.json.")
+            print(
+                f"Failed to write to Keychain for '{username}'; leaving that copy in config.json."
+            )
             continue
         seen_users.add(username)
         moved.append(username)

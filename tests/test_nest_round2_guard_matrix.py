@@ -28,12 +28,21 @@ import pytest
 from email_to_disk.archive.nest_mail import RelocationRefused, refuse_until_nested
 from email_to_disk.archive.nest_sources import plan_sources
 from email_to_disk.archive.units import BODY_FILENAME, UNIT_METADATA_FILENAME
-from tests.test_nest_review_chat_planning import UNSTAMPED, aged, daily, imported, metadata_of, trees
+from tests.test_nest_review_chat_planning import (
+    UNSTAMPED,
+    aged,
+    daily,
+    imported,
+    metadata_of,
+    trees,
+)
 
 STAMPS = ["stamped", "blank"]
 RECORDS = [None, "whatsapp", "telegram"]
 MEDIA = [None, "photo_1@12-03-2024_09-00-00.jpg", "IMG-20240312-WA0001.jpg"]
-CASES = list(itertools.product(STAMPS, STAMPS, RECORDS, MEDIA, [False, True], ["chat/Anna", ""]))
+CASES = list(
+    itertools.product(STAMPS, STAMPS, RECORDS, MEDIA, [False, True], ["chat/Anna", ""])
+)
 
 
 def refuses(settings) -> bool:
@@ -48,21 +57,31 @@ def refuses(settings) -> bool:
 def test_the_guard_waits_for_exactly_the_moves_nest_makes(
     tmp_path, settings_for, stamp1, stamp3, record3, media1, keep_source, under3
 ):
+    """id: ADR-0012"""
     archive = tmp_path / "archive"
     units = imported(
-        settings_for, daily("Anna", "whatsapp", datetime(2024, 3, 12, 9), 3), tmp_path / "x" / "Anna", tmp_path / "s"
+        settings_for,
+        daily("Anna", "whatsapp", datetime(2024, 3, 12, 9), 3),
+        tmp_path / "x" / "Anna",
+        tmp_path / "s",
     )
     shutil.rmtree(archive, ignore_errors=True)
     drop1 = UNSTAMPED if stamp1 == "blank" else ("platform",)
     drop3 = UNSTAMPED if stamp3 == "blank" else ("platform",)
-    first = aged(units[0], archive, drop=drop1, under="chat/Anna", keep_source=keep_source)
+    first = aged(
+        units[0], archive, drop=drop1, under="chat/Anna", keep_source=keep_source
+    )
     aged(units[1], archive, drop=drop1, under="chat/Anna", keep_source=keep_source)
     recorded = {"platform": record3} if record3 else {}
-    aged(units[2], archive, drop=drop3, under=under3, keep_source=keep_source, **recorded)
+    aged(
+        units[2], archive, drop=drop3, under=under3, keep_source=keep_source, **recorded
+    )
     if media1:
         metadata = metadata_of(first)
         metadata["documents"] = [BODY_FILENAME, media1]
-        (first / UNIT_METADATA_FILENAME).write_text(json.dumps(metadata), encoding="utf-8")
+        (first / UNIT_METADATA_FILENAME).write_text(
+            json.dumps(metadata), encoding="utf-8"
+        )
 
     nest = trees(plan_sources(archive))
     guard = trees(plan_sources(archive, guard=True))

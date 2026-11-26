@@ -22,7 +22,9 @@ def mailbox(tmp_path: Path) -> Path:
 
 
 def _folders(root: Path) -> list[Path]:
-    return sorted(p for p in root.rglob("*") if p.is_dir() and (p / "email.eml").is_file())
+    return sorted(
+        p for p in root.rglob("*") if p.is_dir() and (p / "email.eml").is_file()
+    )
 
 
 def _clone(folder: Path, new_uid: str) -> Path:
@@ -34,11 +36,13 @@ def _clone(folder: Path, new_uid: str) -> Path:
 
 
 def test_a_clean_mailbox_reports_nothing(mailbox, settings_for, capsys):
+    """id: ADR-0005"""
     assert dedupe_mailbox(settings_for(mailbox)) == 0
     assert "No Message-ID was exported more than once" in capsys.readouterr().out
 
 
 def test_finds_a_message_exported_under_two_uids(mailbox, settings_for):
+    """id: ADR-0005"""
     original = _folders(mailbox)[0]
     _clone(original, "9001")
 
@@ -51,7 +55,10 @@ def test_finds_a_message_exported_under_two_uids(mailbox, settings_for):
 
 
 def test_keeps_the_lowest_uid(mailbox, settings_for):
-    """The earliest arrival is what existing analyses and timelines point at."""
+    """The earliest arrival is what existing analyses and timelines point at.
+
+    id: ADR-0005
+    """
     original = _folders(mailbox)[0]
     clone = _clone(original, "9001")
 
@@ -64,7 +71,10 @@ def test_keeps_the_lowest_uid(mailbox, settings_for):
 
 
 def test_bracketed_and_bare_ids_are_the_same_message(tmp_path, settings_for):
-    """Audit ACQ-5: metadata kept brackets; the .eml parser used Compat32."""
+    """Audit ACQ-5: metadata kept brackets; the .eml parser used Compat32.
+
+    id: ADR-0005
+    """
     import json
 
     month = tmp_path / "2024-01"
@@ -100,6 +110,7 @@ def test_bracketed_and_bare_ids_are_the_same_message(tmp_path, settings_for):
 
 
 def test_dry_run_moves_nothing(mailbox, settings_for, capsys):
+    """id: ADR-0005"""
     original = _folders(mailbox)[0]
     clone = _clone(original, "9001")
     before = {p for p in mailbox.rglob("*")}
@@ -112,6 +123,7 @@ def test_dry_run_moves_nothing(mailbox, settings_for, capsys):
 
 
 def test_apply_moves_the_extra_aside_without_deleting_it(mailbox, settings_for):
+    """id: ADR-0005"""
     original = _folders(mailbox)[0]
     clone = _clone(original, "9001")
 
@@ -123,9 +135,14 @@ def test_apply_moves_the_extra_aside_without_deleting_it(mailbox, settings_for):
     assert moved, "nothing was deleted - it must be findable under .superseded-"
 
 
-def test_a_shared_message_id_with_different_bodies_is_never_touched(mailbox, settings_for, capsys):
+def test_a_shared_message_id_with_different_bodies_is_never_touched(
+    mailbox, settings_for, capsys
+):
     """A Message-ID is forgeable and some mailers reuse them. Acting on the
-    header alone would destroy a real message on the strength of a string."""
+    header alone would destroy a real message on the strength of a string.
+
+    id: ADR-0005
+    """
     original = _folders(mailbox)[0]
     clone = _clone(original, "9001")
     (clone / "message_body.txt").write_text("entirely different text", encoding="utf-8")
@@ -142,6 +159,7 @@ def test_a_shared_message_id_with_different_bodies_is_never_touched(mailbox, set
 
 
 def test_applying_twice_is_a_no_op(mailbox, settings_for):
+    """id: ADR-0005"""
     original = _folders(mailbox)[0]
     _clone(original, "9001")
 
@@ -154,7 +172,10 @@ def test_applying_twice_is_a_no_op(mailbox, settings_for):
 
 def test_superseded_folders_leave_the_pipeline(mailbox, settings_for):
     """Hidden directories are skipped by list_unit_dirs, so the moved copy
-    stops being analysed and stops being counted twice in the timeline."""
+    stops being analysed and stops being counted twice in the timeline.
+
+    id: ADR-0005
+    """
     from email_to_disk.archive.storage import ArchiveStorage
 
     original = _folders(mailbox)[0]
@@ -169,7 +190,10 @@ def test_superseded_folders_leave_the_pipeline(mailbox, settings_for):
 def test_a_relative_output_dir_works(mailbox, settings_for, monkeypatch):
     """list_unit_dirs returns absolute paths; the reported names are relative
     to the mailbox root. Getting that pairing wrong broke every real run while
-    the unit tests stayed green."""
+    the unit tests stayed green.
+
+    id: ADR-0005
+    """
     monkeypatch.chdir(mailbox.parent)
     original = _folders(mailbox)[0]
     _clone(original, "9001")
@@ -210,9 +234,14 @@ def _export(root: Path, uid: int, eml: bytes, metadata: dict | None = None) -> P
     return folder
 
 
-def test_old_exports_whose_attachments_differ_are_a_conflict(tmp_path, settings_for, capsys):
+def test_old_exports_whose_attachments_differ_are_a_conflict(
+    tmp_path, settings_for, capsys
+):
     """Neither folder recorded an attachments digest (every export before the
-    field existed), so it is read from each ``email.eml``."""
+    field existed), so it is read from each ``email.eml``.
+
+    id: ADR-0005
+    """
     first = _export(tmp_path, 1, _invoice_eml(b"%PDF invoice 0001"))
     second = _export(tmp_path, 2, _invoice_eml(b"%PDF invoice 0002"))
 
@@ -224,7 +253,9 @@ def test_old_exports_whose_attachments_differ_are_a_conflict(tmp_path, settings_
 
     dedupe_mailbox(settings_for(tmp_path), apply=True)
 
-    assert first.is_dir() and second.is_dir(), "an attachment conflict must survive --apply"
+    assert first.is_dir() and second.is_dir(), (
+        "an attachment conflict must survive --apply"
+    )
     assert not list(tmp_path.glob(".superseded-*"))
     out = capsys.readouterr().out
     assert "attachments DIFFER" in out and "Left untouched" in out
@@ -232,7 +263,10 @@ def test_old_exports_whose_attachments_differ_are_a_conflict(tmp_path, settings_
 
 
 def test_recorded_attachment_digests_that_differ_are_a_conflict(tmp_path, settings_for):
-    """The recorded field is trusted over the .eml when it is there."""
+    """The recorded field is trusted over the .eml when it is there.
+
+    id: ADR-0005
+    """
     eml = _invoice_eml(b"%PDF invoice 0001")
     _export(tmp_path, 1, eml, {"attachments_digest": "aaa"})
     second = _export(tmp_path, 2, eml, {"attachments_digest": "bbb"})
@@ -244,7 +278,10 @@ def test_recorded_attachment_digests_that_differ_are_a_conflict(tmp_path, settin
 
 def test_a_recorded_digest_and_one_read_from_the_eml_compare(tmp_path, settings_for):
     """A folder re-exported since the field existed sits beside one that never
-    was; the two sources must give one value for one message."""
+    was; the two sources must give one value for one message.
+
+    id: ADR-0005
+    """
     import email
 
     from email_to_disk.acquire.imap import attachments_digest
@@ -263,6 +300,7 @@ def test_a_recorded_digest_and_one_read_from_the_eml_compare(tmp_path, settings_
 
 
 def test_a_body_and_attachment_conflict_names_both(tmp_path, settings_for, capsys):
+    """id: ADR-0005"""
     _export(tmp_path, 1, _invoice_eml(b"%PDF invoice 0001"))
     second = _export(tmp_path, 2, _invoice_eml(b"%PDF invoice 0002"))
     (second / "message_body.txt").write_text("Anbei die Mahnung.", encoding="utf-8")

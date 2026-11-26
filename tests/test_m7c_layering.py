@@ -34,6 +34,7 @@ _PROBE = (
     ],
 )
 def test_reading_mail_on_disk_does_not_load_imaplib(module, tmp_path):
+    """id: ADR-0003"""
     result = subprocess.run(
         [sys.executable, "-c", _PROBE.format(module=module)],
         cwd=tmp_path,
@@ -46,10 +47,18 @@ def test_reading_mail_on_disk_does_not_load_imaplib(module, tmp_path):
 
 
 def test_the_moved_names_are_still_importable_from_the_facade_and_imap():
-    """Other callers import these through ``mail_exporter`` or ``imap``; both keep working."""
+    """Other callers import these through ``mail_exporter`` or ``imap``; both keep working.
+
+    id: ADR-0003
+    """
     from email_to_disk.acquire import imap, mail_exporter, mime
 
-    for name in ("MESSAGE_POLICY", "extract_threading_headers", "collect_body", "html_to_text"):
+    for name in (
+        "MESSAGE_POLICY",
+        "extract_threading_headers",
+        "collect_body",
+        "html_to_text",
+    ):
         assert getattr(mail_exporter, name) is getattr(mime, name)
     for name in ("attachments_digest", "folder_attachments_digest"):
         assert getattr(imap, name) is getattr(mime, name)
@@ -57,6 +66,7 @@ def test_the_moved_names_are_still_importable_from_the_facade_and_imap():
 
 
 def test_folder_attachments_digest_reads_the_eml_when_nothing_is_recorded(tmp_path):
+    """id: ADR-0003"""
     import email
 
     from email_to_disk.acquire.mime import (
@@ -78,5 +88,8 @@ def test_folder_attachments_digest_reads_the_eml_when_nothing_is_recorded(tmp_pa
 
     assert expected
     assert folder_attachments_digest(folder, {}) == expected
-    assert folder_attachments_digest(folder, {"attachments_digest": "recorded"}) == "recorded"
+    assert (
+        folder_attachments_digest(folder, {"attachments_digest": "recorded"})
+        == "recorded"
+    )
     assert folder_attachments_digest(tmp_path / "missing", {}) == ""

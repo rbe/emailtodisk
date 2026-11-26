@@ -48,8 +48,6 @@ from email_to_disk.analysis.prompts import (
 from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
 from email_to_disk.analysis.schema import (
     ADDED_FROM_ACTION_ITEM,
-    MAX_ACTION_ITEMS,
-    MAX_EVENTS,
     SCHEMA_VERSION,
     UNSPECIFIED_SUBTYPE,
     ActionItem,
@@ -59,7 +57,6 @@ from email_to_disk.analysis.schema import (
     Participant,
     ParticipantSource,
     SourceRef,
-    event_kind_vocabulary_lines,
     precision_for,
 )
 from email_to_disk.analysis.serde import (
@@ -70,7 +67,13 @@ from email_to_disk.analysis.serde import (
 from email_to_disk.analysis.verify import normalise_for_matching
 from email_to_disk.analysis.context_block import split_context
 from email_to_disk.analysis.progress import CallProgress
-from email_to_disk.llm import compute_chunk_budget, estimate_tokens, map_reduce, reduce_all, split_text
+from email_to_disk.llm import (
+    compute_chunk_budget,
+    estimate_tokens,
+    map_reduce,
+    reduce_all,
+    split_text,
+)
 
 if TYPE_CHECKING:
     from email_to_disk.llm import BaseLLMProvider
@@ -184,7 +187,9 @@ def chunk_prompts(
             response_reserve_tokens=analysis_settings.response_reserve_tokens,
             extra_input_tokens=context_overhead_tokens(context),
         )
-        overlap = min(analysis_settings.chunk_overlap_tokens, max(0, budget_tokens // 4))
+        overlap = min(
+            analysis_settings.chunk_overlap_tokens, max(0, budget_tokens // 4)
+        )
         chunks = split_text(text, budget_tokens, overlap_tokens=overlap)
         if not chunks:
             continue
@@ -280,7 +285,9 @@ def parse_extraction(payload: dict, filename: str) -> ChunkRecords:
     )
     action_items = tuple(
         replace(item, source=replace(item.source, file=filename))
-        for item in (action_item_from_dict(dated(sourced(a))) for a in listed("action_items"))
+        for item in (
+            action_item_from_dict(dated(sourced(a))) for a in listed("action_items")
+        )
     )
     return ChunkRecords(
         language=str(payload.get("language", "") or "").strip(),
@@ -383,7 +390,9 @@ def requests_for_action_items(
 def count_unspecified_other(events: tuple[Event, ...]) -> int:
     """How many events took the ``other`` escape hatch without naming a subtype."""
     return sum(
-        1 for e in events if e.kind is EventKind.OTHER and e.subtype == UNSPECIFIED_SUBTYPE
+        1
+        for e in events
+        if e.kind is EventKind.OTHER and e.subtype == UNSPECIFIED_SUBTYPE
     )
 
 
@@ -604,7 +613,9 @@ class StructuredAnalyzer:
             def extract(prompt: str, _file: str = filename) -> ChunkRecords:
                 with progress.call(llm):
                     payload = llm.generate_structured(
-                        prompt, system_prompt=system_prompt, schema=EXTRACTION_JSON_SCHEMA
+                        prompt,
+                        system_prompt=system_prompt,
+                        schema=EXTRACTION_JSON_SCHEMA,
                     )
                 return parse_extraction(payload, _file)
 
@@ -618,7 +629,9 @@ class StructuredAnalyzer:
                 )
             )
 
-        merged = reduce_all(per_source, merge_results, budget=budget_tokens, size_fn=_result_size)
+        merged = reduce_all(
+            per_source, merge_results, budget=budget_tokens, size_fn=_result_size
+        )
 
         # Deduped unconditionally, and this line is load-bearing. `reduce_all`
         # returns a lone item untouched - a correct shortcut for *merging*,

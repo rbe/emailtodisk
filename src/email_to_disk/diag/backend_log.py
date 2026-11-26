@@ -26,7 +26,9 @@ from dataclasses import dataclass, field
 _PAIR = re.compile(
     r"\b([a-z][\w.]{1,23})\s*=\s*(-?\d+(?:\.\d+)?)\s*(t/s|ms|s|MiB|GiB|%)?(?:/(\d+))?"
 )
-_SEVERE = re.compile(r"\b(error|failed|failure|traceback|out of memory|oom|timed? ?out)\b", re.I)
+_SEVERE = re.compile(
+    r"\b(error|failed|failure|traceback|out of memory|oom|timed? ?out)\b", re.I
+)
 _WARN = re.compile(r"\b(warn|warning|deprecat|retry|retrying|slow)\b", re.I)
 _IDLE = re.compile(r"all slots are idle|no tasks|waiting for", re.I)
 
@@ -123,7 +125,9 @@ def _percentile(values: list[float], fraction: float) -> float:
     return values[index]
 
 
-def _summarise(name: str, values: list[float], unit: str = "", operations: int = 0) -> Series:
+def _summarise(
+    name: str, values: list[float], unit: str = "", operations: int = 0
+) -> Series:
     ordered = sorted(values)
     return Series(
         name=name,
@@ -138,7 +142,7 @@ def _summarise(name: str, values: list[float], unit: str = "", operations: int =
 
 
 def _severity(line: str) -> str:
-    """"error", "warning" or "" - from the log's own level field where it has one.
+    """ "error", "warning" or "" - from the log's own level field where it has one.
 
     A Python-logging line states its level, and that beats reading the message:
     oMLX logs `Chat completion: ... finish_reason=error_length` at INFO on a run
@@ -159,7 +163,9 @@ def _severity(line: str) -> str:
     return ""
 
 
-def digest_text(text: str, source: str = "<text>", truncated: bool = False) -> LogDigest:
+def digest_text(
+    text: str, source: str = "<text>", truncated: bool = False
+) -> LogDigest:
     """Digest already-read log text. Split out so the parser is testable."""
     digest = LogDigest(source=source, truncated=truncated)
     harvested: dict[str, list[float]] = {}

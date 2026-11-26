@@ -35,11 +35,15 @@ class Evidence(str, Enum):
     REVIEW = "review"
     HEADERS = "headers"  # a mail envelope or a chat export: ground truth
     FORWARDED = "forwarded"  # the exporter's forward markers and the headers they carry
-    QUOTED_HEADER = "quoted-header"  # an attribution line or header block a mail client wrote
+    QUOTED_HEADER = (
+        "quoted-header"  # an attribution line or header block a mail client wrote
+    )
     LETTER = "letter"  # a document's salutation, closing or date line
     PAGE = "page"  # a web page's own metadata, or the site it was fetched from
     NAMED_IN_TEXT = "named-in-text"  # the model named them in this role, quote verified
-    CONVERSATION = "conversation"  # a chat's other members, when no reply target narrows it
+    CONVERSATION = (
+        "conversation"  # a chat's other members, when no reply target narrows it
+    )
     UNKNOWN = "unknown"
 
 

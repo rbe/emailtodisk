@@ -176,7 +176,10 @@ def plan_settlement(
     or its metadata saying the wrong thing.
     """
     settlement = Settlement(
-        platform=platform, tree=tree, fingerprint=fingerprint, stamped=list(stamped or [])
+        platform=platform,
+        tree=tree,
+        fingerprint=fingerprint,
+        stamped=list(stamped or []),
     )
     by_refresh = {id(burst) for burst in settlement.stamped}
     for burst in [*own, *settlement.stamped]:
@@ -219,7 +222,10 @@ def nest_holds(platform: str, bursts: list[StoredBurst]) -> str:
 
 
 def note_remedies(
-    settlement: Settlement, storage: ArchiveStorage, bursts: list[StoredBurst], backfill: str
+    settlement: Settlement,
+    storage: ArchiveStorage,
+    bursts: list[StoredBurst],
+    backfill: str,
 ) -> None:
     """Fill ``backfill`` and ``unproven_id``, read from the archive as the run leaves it.
 
@@ -240,7 +246,9 @@ def note_remedies(
         and id(burst) not in stamped
         and place_of(burst.unit_dir, base, tree) in _WHERE_NEST_MOVES_FROM
     ]
-    settlement.unproven_id = computed_fingerprint(group, storage.zone)[:SHORT_ID] if group else ""
+    settlement.unproven_id = (
+        computed_fingerprint(group, storage.zone)[:SHORT_ID] if group else ""
+    )
 
 
 def unproven_away(settlement: Settlement, storage: ArchiveStorage) -> list[StoredBurst]:
@@ -293,7 +301,9 @@ def listed(units: list[tuple[Path, str]], archive_root: Path) -> list[str]:
     return lines
 
 
-def contradiction_lines(settlement: Settlement, name: str, storage: ArchiveStorage) -> list[str]:
+def contradiction_lines(
+    settlement: Settlement, name: str, storage: ArchiveStorage
+) -> list[str]:
     """Why the import was refused because a stored burst says the other messenger."""
     count = len(settlement.contradicting)
     return [
@@ -329,7 +339,10 @@ def relocation_lines(
                 f"{settlement.platform}, but 'corpus nest' will not move them on that alone: "
                 f"{settlement.held}"
             ),
-            *listed([(burst.unit_dir, "") for burst in settlement.unnested], storage.archive_root),
+            *listed(
+                [(burst.unit_dir, "") for burst in settlement.unnested],
+                storage.archive_root,
+            ),
             (
                 f"  This export is {settlement.platform}. If these bursts are its "
                 f"conversation, '{platform_choices(settlement, name)}' moves them to "
@@ -343,7 +356,10 @@ def relocation_lines(
                 f"{settlement.platform}; run 'corpus nest' to move them to {tree}/, then "
                 f"re-run this import."
             ),
-            *listed([(burst.unit_dir, "") for burst in settlement.unnested], storage.archive_root),
+            *listed(
+                [(burst.unit_dir, "") for burst in settlement.unnested],
+                storage.archive_root,
+            ),
         ]
     if recorded:
         lines.append(
@@ -394,7 +410,10 @@ def unproven_lines(
             f"nor a fingerprint, and could not be shown to be this conversation, so they "
             f"were left as they are:"
         ),
-        *listed([(burst.unit_dir, "") for burst in settlement.unproven], storage.archive_root),
+        *listed(
+            [(burst.unit_dir, "") for burst in settlement.unproven],
+            storage.archive_root,
+        ),
     ]
     away = len(unproven_away(settlement, storage))
     tree = shown_tree(storage, settlement.tree)
@@ -462,7 +481,9 @@ def remedy_lines(
     return lines
 
 
-def preview_lines(settlement: Settlement, name: str, storage: ArchiveStorage) -> list[str]:
+def preview_lines(
+    settlement: Settlement, name: str, storage: ArchiveStorage
+) -> list[str]:
     """A dry run's account of the settling: what it would record, and whether it would stop."""
     if settlement.contradicting:
         return contradiction_lines(settlement, name, storage)
@@ -489,7 +510,10 @@ def preview_lines(settlement: Settlement, name: str, storage: ArchiveStorage) ->
                 f"move them to {tree}/ first, then this import is re-run."
             )
         lines.extend(
-            listed([(burst.unit_dir, "") for burst in settlement.unnested], storage.archive_root)
+            listed(
+                [(burst.unit_dir, "") for burst in settlement.unnested],
+                storage.archive_root,
+            )
         )
         if settlement.refresh_first:
             lines.append(f"  {stamping(settlement, 'would rewrite')}")

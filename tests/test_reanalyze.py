@@ -18,7 +18,10 @@ from email_to_disk.index.reanalyze import (
 
 
 def test_add_remove_and_dedupe():
-    document = add_unit({"units": []}, "2024-01/2024-01-15_0930_a_1001", reason="ocr junk")
+    """id: ADR-0008"""
+    document = add_unit(
+        {"units": []}, "2024-01/2024-01-15_0930_a_1001", reason="ocr junk"
+    )
     document = add_unit(document, "./2024-01/2024-01-15_0930_a_1001/", reason="ignored")
     document = add_unit(document, "2024-02-15_0930_b_1002")
 
@@ -32,6 +35,7 @@ def test_add_remove_and_dedupe():
 
 
 def test_add_refuses_dotdot_and_absolute_paths():
+    """id: ADR-0008"""
     empty = {"units": []}
     with pytest.raises(ValueError, match=r"\.\."):
         add_unit(empty, "../outside")
@@ -42,6 +46,7 @@ def test_add_refuses_dotdot_and_absolute_paths():
 
 
 def test_write_then_load_round_trips(tmp_path):
+    """id: ADR-0008"""
     path = tmp_path / REANALYZE_FILENAME
     document = add_unit({"units": []}, "nested/unit_dir", reason="scrambled")
     write_document(path, document)
@@ -53,6 +58,7 @@ def test_write_then_load_round_trips(tmp_path):
 
 
 def test_missing_file_is_empty_corrupt_is_none(tmp_path):
+    """id: ADR-0008"""
     missing = tmp_path / REANALYZE_FILENAME
     assert load_document(missing) == {"units": []}
 
@@ -64,7 +70,10 @@ def test_missing_file_is_empty_corrupt_is_none(tmp_path):
 
 
 def test_rewrite_unit_paths_follows_a_move_and_keeps_everything_else(tmp_path):
-    """nest and reorganize move units; a queued redo must follow its unit."""
+    """nest and reorganize move units; a queued redo must follow its unit.
+
+    id: ADR-0008
+    """
     path = tmp_path / REANALYZE_FILENAME
     path.write_text(
         json.dumps(
@@ -101,6 +110,7 @@ def test_rewrite_unit_paths_follows_a_move_and_keeps_everything_else(tmp_path):
 
 
 def test_rewrite_unit_paths_writes_nothing_it_does_not_have_to(tmp_path, capsys):
+    """id: ADR-0008"""
     path = tmp_path / REANALYZE_FILENAME
     assert rewrite_unit_paths(tmp_path, {"a/b_1": "c/a/b_1"}) == 0
     assert not path.exists(), "no file is created"

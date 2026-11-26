@@ -174,7 +174,9 @@ class ConversionResult:
         )
 
     @classmethod
-    def failure(cls, extractor: str, message: str, *, used_ocr: bool = False) -> "ConversionResult":
+    def failure(
+        cls, extractor: str, message: str, *, used_ocr: bool = False
+    ) -> "ConversionResult":
         return cls(
             text="",
             extractor=extractor,
@@ -185,7 +187,9 @@ class ConversionResult:
 
     @classmethod
     def skipped(cls, extractor: str, message: str) -> "ConversionResult":
-        return cls(text="", extractor=extractor, status=STATUS_SKIPPED, error_message=message)
+        return cls(
+            text="", extractor=extractor, status=STATUS_SKIPPED, error_message=message
+        )
 
 
 class Converter(ABC):

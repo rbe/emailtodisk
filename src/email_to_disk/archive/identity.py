@@ -99,7 +99,9 @@ def identity_for(
     normalised = normalise_message_id(message_id)
     if normalised:
         return f"mid:{normalised}"
-    material = "\n".join((subject or "", date_header or "", sender or "", body_text or ""))
+    material = "\n".join(
+        (subject or "", date_header or "", sender or "", body_text or "")
+    )
     return f"sha256:{digest_text(material)}"
 
 

@@ -94,7 +94,9 @@ def confidence(image: Image.Image, lang: str) -> float:
     return mean(scores) if scores else 0.0
 
 
-def read_page(image: Image.Image, lang: str, *, auto_rotate: bool = True) -> tuple[str, int]:
+def read_page(
+    image: Image.Image, lang: str, *, auto_rotate: bool = True
+) -> tuple[str, int]:
     """``(text, degrees_rotated)`` for one page image.
 
     ``degrees_rotated`` is 0 whenever the page was read as it came, including

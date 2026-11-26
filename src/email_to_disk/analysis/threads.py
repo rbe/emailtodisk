@@ -115,7 +115,9 @@ class ThreadGraph:
 
     def unanswered(self) -> list[str]:
         """Messages nobody replied to - the "who went quiet" query, deterministic."""
-        with_children = {link.parent_key for link in self.parents.values() if link.parent_key}
+        with_children = {
+            link.parent_key for link in self.parents.values() if link.parent_key
+        }
         return sorted(key for key in self.messages if key not in with_children)
 
     def reply_latencies(self) -> list[tuple[str, str, float]]:
@@ -173,9 +175,17 @@ def _read_threading_from_metadata(metadata: dict | None) -> tuple[str, tuple, tu
     message_id = metadata.get("message_id")
     message_id = message_id if isinstance(message_id, str) else ""
     in_reply_to = metadata.get("in_reply_to")
-    in_reply_to = tuple(i for i in in_reply_to if isinstance(i, str)) if isinstance(in_reply_to, list) else ()
+    in_reply_to = (
+        tuple(i for i in in_reply_to if isinstance(i, str))
+        if isinstance(in_reply_to, list)
+        else ()
+    )
     references = metadata.get("references")
-    references = tuple(r for r in references if isinstance(r, str)) if isinstance(references, list) else ()
+    references = (
+        tuple(r for r in references if isinstance(r, str))
+        if isinstance(references, list)
+        else ()
+    )
     return message_id, in_reply_to, references
 
 
@@ -195,15 +205,21 @@ def load_thread_messages(storage: ArchiveStorage) -> list[ThreadMessage]:
     """
     messages = []
     for unit_dir in storage.list_unit_dirs():
-        metadata = storage.load_unit_metadata(unit_dir, archive_root=storage.archive_root)
+        metadata = storage.load_unit_metadata(
+            unit_dir, archive_root=storage.archive_root
+        )
         message_id, in_reply_to, references = _read_threading_from_metadata(metadata)
         subject = str((metadata or {}).get("subject") or "")
         sent_at = str((metadata or {}).get("date") or "")
 
         # One parse, and only when something is actually missing.
-        needs_headers = not (message_id or in_reply_to or references) or not subject or not sent_at
+        needs_headers = (
+            not (message_id or in_reply_to or references) or not subject or not sent_at
+        )
         msg = (
-            _parse_headers(unit_dir / "email.eml", storage.archive_root) if needs_headers else None
+            _parse_headers(unit_dir / "email.eml", storage.archive_root)
+            if needs_headers
+            else None
         )
         sender = ""
         if msg is not None:
@@ -216,7 +232,9 @@ def load_thread_messages(storage: ArchiveStorage) -> list[ThreadMessage]:
                 subject = EmailTools.decode_header_str(msg.get("Subject"))
             if not sent_at:
                 parsed = EmailTools.parse_header_date(msg, storage.zone)
-                sent_at = parsed.isoformat(timespec="seconds") if parsed is not None else ""
+                sent_at = (
+                    parsed.isoformat(timespec="seconds") if parsed is not None else ""
+                )
             sender = EmailTools.decode_header_str(msg.get("From"))
 
         messages.append(
@@ -239,7 +257,9 @@ def load_thread_messages(storage: ArchiveStorage) -> list[ThreadMessage]:
 # ---------------------------------------------------------------------------
 
 
-def _index_by_message_id(messages: list[ThreadMessage]) -> tuple[dict[str, str], dict[str, list[str]]]:
+def _index_by_message_id(
+    messages: list[ThreadMessage],
+) -> tuple[dict[str, str], dict[str, list[str]]]:
     """``message_id -> key``, plus every id claimed by more than one message.
 
     Duplicate ids are real: gateways and mailing lists reissue them, and a
@@ -334,7 +354,9 @@ def _break_cycles(parents: dict[str, ParentLink]) -> dict[str, ParentLink]:
     return resolved
 
 
-def _group(messages: list[ThreadMessage], parents: dict[str, ParentLink]) -> list[Thread]:
+def _group(
+    messages: list[ThreadMessage], parents: dict[str, ParentLink]
+) -> list[Thread]:
     """Union every message with each identifier it names, present or not.
 
     Unioning on the *named* ids rather than only on resolved edges is what
@@ -361,7 +383,11 @@ def _group(messages: list[ThreadMessage], parents: dict[str, ParentLink]) -> lis
 
     for message in messages:
         find(message.key)
-        for identifier in (message.message_id, *message.in_reply_to, *message.references):
+        for identifier in (
+            message.message_id,
+            *message.in_reply_to,
+            *message.references,
+        ):
             if identifier:
                 union(message.key, f"id:{identifier}")
 
@@ -479,7 +505,9 @@ def format_report(graph: ThreadGraph, *, limit: int = 10) -> str:
     data = summarise(graph)
     lines = ["", "Conversations", "=" * 45]
     lines.append(f" Messages scanned        : {data['messages']['scanned']}")
-    lines.append(f" With threading headers  : {data['messages']['with_threading_headers']}")
+    lines.append(
+        f" With threading headers  : {data['messages']['with_threading_headers']}"
+    )
     if data["messages"]["without_message_id"]:
         lines.append(
             f" Without a Message-ID    : {data['messages']['without_message_id']}"
@@ -487,7 +515,9 @@ def format_report(graph: ThreadGraph, *, limit: int = 10) -> str:
         )
     lines.append(f" Conversations           : {data['conversations']['total']}")
     lines.append(f" Multi-message threads   : {data['conversations']['multi_message']}")
-    lines.append(f" Largest thread          : {data['conversations']['largest']} message(s)")
+    lines.append(
+        f" Largest thread          : {data['conversations']['largest']} message(s)"
+    )
 
     edges = data["edges"]
     lines += ["", " Reply edges, by evidence"]
@@ -515,7 +545,10 @@ def format_report(graph: ThreadGraph, *, limit: int = 10) -> str:
 
     duplicates = data["gaps"]["duplicate_message_ids"]
     if duplicates:
-        lines += ["", f" ⚠️  Message-IDs claimed by more than one message: {len(duplicates)}"]
+        lines += [
+            "",
+            f" ⚠️  Message-IDs claimed by more than one message: {len(duplicates)}",
+        ]
         for identifier, keys in list(duplicates.items())[:limit]:
             winner, *rest = keys
             also = f"; also {', '.join(rest)}" if rest else ""
@@ -526,7 +559,9 @@ def format_report(graph: ThreadGraph, *, limit: int = 10) -> str:
         lines += ["", f" Threads with more than one message ({len(multi)})"]
         for thread in multi[:limit]:
             first = graph.messages[thread.message_keys[0]]
-            lines.append(f"   {thread.thread_id}  {thread.size()} messages  {first.subject[:48]}")
+            lines.append(
+                f"   {thread.thread_id}  {thread.size()} messages  {first.subject[:48]}"
+            )
         if len(multi) > limit:
             lines.append(f"   ... and {len(multi) - limit} more")
 

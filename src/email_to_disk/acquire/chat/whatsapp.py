@@ -134,7 +134,9 @@ SYSTEM_NOTE_PHRASES: tuple[str, ...] = (
     r"\b(?:are|is) now an admin\b",
 )
 
-_SYSTEM_NOTE = re.compile("|".join(f"(?:{p})" for p in SYSTEM_NOTE_PHRASES), re.IGNORECASE)
+_SYSTEM_NOTE = re.compile(
+    "|".join(f"(?:{p})" for p in SYSTEM_NOTE_PHRASES), re.IGNORECASE
+)
 
 
 def is_system_clause(clause: str) -> bool:
@@ -169,11 +171,14 @@ def _note_under_a_name(raw_line: str, sender: str, text: str) -> bool:
     stays the sender.
     """
     mark = _EXPORT_MARK.search(raw_line)
-    if mark is None or not raw_line[: mark.start()].translate(_INVISIBLE).rstrip().endswith(sender):
+    if mark is None or not raw_line[: mark.start()].translate(
+        _INVISIBLE
+    ).rstrip().endswith(sender):
         return False
     if _ATTACHMENT.search(text) or _STILL_THEIRS.search(text):
         return False
     return is_system_clause(text)
+
 
 _ATTACHMENT = re.compile(
     r"<(?:angehängt|attached):\s*(?P<name>[^>]+)>"
@@ -256,7 +261,9 @@ def _parse_stamp(
         clock = f"{clock} {meridiem.replace('.', '').upper()}"
     for date_format in _date_formats(date_text, order):
         try:
-            return datetime.strptime(f"{date_text} {clock}", f"{date_format} {time_format}")
+            return datetime.strptime(
+                f"{date_text} {clock}", f"{date_format} {time_format}"
+            )
         except ValueError:
             continue
     return None
@@ -270,7 +277,9 @@ def decide_date_order(headers: list[_Header], stated: str | None = None) -> str 
     slash dates, since then there is nothing for an order to decide.
     """
     if stated is not None and stated not in DATE_ORDERS:
-        raise ValueError(f"date order must be one of {', '.join(DATE_ORDERS)}, not {stated!r}")
+        raise ValueError(
+            f"date order must be one of {', '.join(DATE_ORDERS)}, not {stated!r}"
+        )
     # The first line of each kind, kept to be named in a refusal.
     day_first = month_first = undecided = ""
     undecided_fields = ("", "")
@@ -373,7 +382,11 @@ def parse_chat(
         )
 
     for raw_line, line, header in zip(marked, lines, headers):
-        parsed = _parse_stamp(header.date, header.time, header.meridiem, order) if header else None
+        parsed = (
+            _parse_stamp(header.date, header.time, header.meridiem, order)
+            if header
+            else None
+        )
         if parsed is None:
             if stamp is not None:
                 pending.append(line.rstrip())
@@ -421,7 +434,9 @@ def _second_pass(messages: list[ChatMessage]) -> list[ChatMessage]:
         wall = moment.replace(tzinfo=None, fold=0)
         second = second or (latest is not None and wall < latest)
         latest = wall if latest is None else max(latest, wall)
-        settled.append(replace(message, sent_at=moment.replace(fold=1)) if second else message)
+        settled.append(
+            replace(message, sent_at=moment.replace(fold=1)) if second else message
+        )
     return settled
 
 
@@ -432,4 +447,6 @@ def _in_time_order(messages: list[ChatMessage]) -> list[ChatMessage]:
     their wall clocks, which is wrong in the repeated hour. Python's sort is
     stable, so an export already in order is returned exactly as it was.
     """
-    return sorted(_second_pass(messages), key=lambda m: m.sent_at.astimezone(timezone.utc))
+    return sorted(
+        _second_pass(messages), key=lambda m: m.sent_at.astimezone(timezone.utc)
+    )

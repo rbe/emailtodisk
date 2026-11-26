@@ -68,7 +68,8 @@ _MAILTO = re.compile(r"^mailto:", re.IGNORECASE)
 #: Tags Google Calendar and others put into DESCRIPTION. Narrow on purpose, so
 #: a plain-text "3 < 4" is never mistaken for markup.
 _HTML_TAG = re.compile(
-    r"<(?:a\s[^>]*|/a|br\s*/?|/?(?:b|i|u|p|div|span|ul|ol|li|strong|em))>", re.IGNORECASE
+    r"<(?:a\s[^>]*|/a|br\s*/?|/?(?:b|i|u|p|div|span|ul|ol|li|strong|em))>",
+    re.IGNORECASE,
 )
 _DATE_TIME = re.compile(
     r"([0-9]{4})([0-9]{2})([0-9]{2})(?:T([0-9]{2})([0-9]{2})([0-9]{2})?(Z)?)?",
@@ -304,7 +305,9 @@ def _duration(text: str) -> tuple[timedelta, timedelta] | None:
     if match is None or not any(match.groups()[1:]):
         return None
     sign = -1 if match.group(1) == "-" else 1
-    weeks, days, hours, minutes, seconds = (int(part or 0) for part in match.groups()[1:])
+    weeks, days, hours, minutes, seconds = (
+        int(part or 0) for part in match.groups()[1:]
+    )
     return (
         sign * timedelta(weeks=weeks, days=days),
         sign * timedelta(hours=hours, minutes=minutes, seconds=seconds),
@@ -342,7 +345,9 @@ def _text(line: _Property | None) -> str:
     """A TEXT value, unescaped (RFC 5545 3.3.11)."""
     if line is None:
         return ""
-    value = _ESCAPE.sub(lambda m: "\n" if m.group(1) in "nN" else m.group(1), line.value)
+    value = _ESCAPE.sub(
+        lambda m: "\n" if m.group(1) in "nN" else m.group(1), line.value
+    )
     return value.replace("\r", "\n").strip()
 
 
@@ -412,12 +417,17 @@ def _range(start: _Moment, end: _Moment | None, zone: ZoneInfo) -> str:
         return f"{_span(start.value, end.value)} ({start.label or _FLOATING})"
     first, last = start.value.astimezone(zone), end.value.astimezone(zone)
     text = _span(first, last)
-    if first.utcoffset() == start.value.utcoffset() and last.utcoffset() == end.value.utcoffset():
+    if (
+        first.utcoffset() == start.value.utcoffset()
+        and last.utcoffset() == end.value.utcoffset()
+    ):
         return text
     if start.label == end.label:
         written = f"{_span(start.value, end.value)} {start.label}"
     else:
-        written = f"{_clock(start.value)} {start.label} – {_clock(end.value)} {end.label}"
+        written = (
+            f"{_clock(start.value)} {start.label} – {_clock(end.value)} {end.label}"
+        )
     return f"{text} (as written: {written})"
 
 
@@ -440,18 +450,28 @@ def _period(item: _Component, zone: ZoneInfo) -> str:
     end_line = item.first("DTEND") or item.first("DURATION")
     try:
         start = _moment(start_line)
-        end = _end(start, end_line) if start is not None and end_line is not None else None
+        end = (
+            _end(start, end_line)
+            if start is not None and end_line is not None
+            else None
+        )
         if start is not None and (end_line is None or end is not None):
             return _range(start, end, zone)
     except (OverflowError, ValueError):
         pass
     # An unreadable value costs this line its formatting, never the file.
-    return " – ".join(_at(line, zone) for line in (start_line, end_line) if line is not None)
+    return " – ".join(
+        _at(line, zone) for line in (start_line, end_line) if line is not None
+    )
 
 
 def _due(item: _Component, zone: ZoneInfo) -> str:
     """A task's ``DUE``, or its ``DTSTART`` plus ``DURATION``."""
-    due, start_line, duration = item.first("DUE"), item.first("DTSTART"), item.first("DURATION")
+    due, start_line, duration = (
+        item.first("DUE"),
+        item.first("DTSTART"),
+        item.first("DURATION"),
+    )
     if due is not None or start_line is None or duration is None:
         return _at(due, zone)
     try:
@@ -512,7 +532,10 @@ def _item(item: _Component, method: str, zone: ZoneInfo) -> str:
     if item.name == "VEVENT":
         timing = [("When", _period(item, zone))]
     elif item.name == "VTODO":
-        timing = [("Starts", _at(item.first("DTSTART"), zone)), ("Due", _due(item, zone))]
+        timing = [
+            ("Starts", _at(item.first("DTSTART"), zone)),
+            ("Due", _due(item, zone)),
+        ]
     else:
         timing = [("Date", _at(item.first("DTSTART"), zone))]
     attendees = (_attendee(line) for line in item.every("ATTENDEE"))
@@ -569,14 +592,18 @@ class CalendarConverter(Converter):
         except OSError as e:
             return ConversionResult.failure(self.name, f"Could not read the file: {e}")
         if not data.strip():
-            return ConversionResult.failure(self.name, "Not an iCalendar file (the file is empty)")
+            return ConversionResult.failure(
+                self.name, "Not an iCalendar file (the file is empty)"
+            )
         try:
             calendars = _calendars(_content_lines(data))
             if not calendars:
                 return ConversionResult.failure(self.name, "Not an iCalendar file")
             text = _render(calendars, zone)
         except Exception as e:  # a parser bug costs this file, never the batch
-            return ConversionResult.failure(self.name, f"Calendar could not be read: {e}")
+            return ConversionResult.failure(
+                self.name, f"Calendar could not be read: {e}"
+            )
         if not text:
             return ConversionResult.failure(
                 self.name, "Calendar file contains no events, tasks or notes"

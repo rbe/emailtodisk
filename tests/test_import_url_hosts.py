@@ -50,8 +50,14 @@ PUBLIC_IP = "93.184.216.34"
 NAMES = {"intranet.example": "10.20.30.40", "files.example": PUBLIC_IP}
 ROUTED_TO_LOOPBACK = {"files.example", PUBLIC_IP}
 PROXY_VARIABLES = (
-    "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy",
-    "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+    "NO_PROXY",
+    "no_proxy",
 )
 SECRET = "secret"
 SECRET_HEADER = "Basic " + base64.b64encode(b"user:secret").decode("ascii")
@@ -69,10 +75,24 @@ class Network:
     connections: list[tuple[str, int]] = field(default_factory=list)
 
 
-def _addrinfo(address: ipaddress.IPv4Address | ipaddress.IPv6Address, port: int) -> tuple:
+def _addrinfo(
+    address: ipaddress.IPv4Address | ipaddress.IPv6Address, port: int
+) -> tuple:
     if address.version == 6:
-        return (socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (str(address), port, 0, 0))
-    return (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (str(address), port))
+        return (
+            socket.AF_INET6,
+            socket.SOCK_STREAM,
+            socket.IPPROTO_TCP,
+            "",
+            (str(address), port, 0, 0),
+        )
+    return (
+        socket.AF_INET,
+        socket.SOCK_STREAM,
+        socket.IPPROTO_TCP,
+        "",
+        (str(address), port),
+    )
 
 
 @pytest.fixture
@@ -86,7 +106,9 @@ def network(monkeypatch) -> Network:
         try:
             address = ipaddress.ip_address(NAMES.get(name, name))
         except ValueError:
-            raise socket.gaierror(socket.EAI_NONAME, f"test resolver knows no {name}") from None
+            raise socket.gaierror(
+                socket.EAI_NONAME, f"test resolver knows no {name}"
+            ) from None
         return [_addrinfo(address, int(port or 0))]
 
     def create_connection(address, timeout=10.0, source_address=None, **kwargs):
@@ -114,8 +136,15 @@ class Tls:
 
 def _key_usage(x509, **granted: bool):
     names = (
-        "digital_signature", "content_commitment", "key_encipherment", "data_encipherment",
-        "key_agreement", "key_cert_sign", "crl_sign", "encipher_only", "decipher_only",
+        "digital_signature",
+        "content_commitment",
+        "key_encipherment",
+        "data_encipherment",
+        "key_agreement",
+        "key_cert_sign",
+        "crl_sign",
+        "encipher_only",
+        "decipher_only",
     )
     return x509.KeyUsage(**{name: granted.get(name, False) for name in names})
 
@@ -140,8 +169,13 @@ def tls(tmp_path_factory) -> Tls:
         .not_valid_before(now - timedelta(hours=1))
         .not_valid_after(now + timedelta(days=1))
         .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
-        .add_extension(_key_usage(x509, key_cert_sign=True, crl_sign=True), critical=True)
-        .add_extension(x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), critical=False)
+        .add_extension(
+            _key_usage(x509, key_cert_sign=True, crl_sign=True), critical=True
+        )
+        .add_extension(
+            x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()),
+            critical=False,
+        )
         .sign(ca_key, hashes.SHA256())
     )
     key = ec.generate_private_key(ec.SECP256R1())
@@ -157,16 +191,23 @@ def tls(tmp_path_factory) -> Tls:
         .not_valid_after(now + timedelta(days=1))
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
         .add_extension(_key_usage(x509, digital_signature=True), critical=True)
-        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
-        .add_extension(x509.SubjectAlternativeName(names), critical=False)
-        .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
         .add_extension(
-            x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False
+            x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False
+        )
+        .add_extension(x509.SubjectAlternativeName(names), critical=False)
+        .add_extension(
+            x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False
+        )
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()),
+            critical=False,
         )
         .sign(ca_key, hashes.SHA256())
     )
     directory = tmp_path_factory.mktemp("tls")
-    paths = Tls(ca=directory / "ca.pem", cert=directory / "cert.pem", key=directory / "key.pem")
+    paths = Tls(
+        ca=directory / "ca.pem", cert=directory / "cert.pem", key=directory / "key.pem"
+    )
     paths.ca.write_bytes(ca.public_bytes(serialization.Encoding.PEM))
     paths.cert.write_bytes(leaf.public_bytes(serialization.Encoding.PEM))
     paths.key.write_bytes(
@@ -245,7 +286,9 @@ class Site:
 def sites(tls, network, monkeypatch) -> Iterator[Callable[[], Site]]:
     """Loopback HTTPS sites the real fetcher trusts, on the test network."""
     monkeypatch.setattr(
-        ssl, "_create_default_https_context", lambda: ssl.create_default_context(cafile=str(tls.ca))
+        ssl,
+        "_create_default_https_context",
+        lambda: ssl.create_default_context(cafile=str(tls.ca)),
     )
     opened: list[Site] = []
 
@@ -265,7 +308,9 @@ def sites(tls, network, monkeypatch) -> Iterator[Callable[[], Site]]:
 
 
 def html_page(title: str, *links: str) -> bytes:
-    anchors = "".join(f'<a href="{link}">{title} {n}</a>\n' for n, link in enumerate(links))
+    anchors = "".join(
+        f'<a href="{link}">{title} {n}</a>\n' for n, link in enumerate(links)
+    )
     return (
         f"<!doctype html><html><head><title>{title}</title></head><body>\n{anchors}</body></html>"
     ).encode("utf-8")
@@ -292,7 +337,9 @@ def assert_nowhere_on_disk(root: Path, *needles: str) -> None:
         for needle in needles:
             assert needle not in path.as_posix(), f"{needle!r} in the path {path}"
             if path.is_file():
-                assert needle.encode("utf-8") not in path.read_bytes(), f"{needle!r} in {path}"
+                assert needle.encode("utf-8") not in path.read_bytes(), (
+                    f"{needle!r} in {path}"
+                )
 
 
 # ---------------------------------------------------------------------------
@@ -326,20 +373,29 @@ def assert_nowhere_on_disk(root: Path, *needles: str) -> None:
     ],
 )
 def test_what_counts_as_public(literal, kind):
+    """id: ADR-0005"""
     assert non_public_kind(literal) == kind
 
 
-def test_one_non_public_answer_refuses_a_name_and_an_unknown_name_is_refused(network, monkeypatch):
+def test_one_non_public_answer_refuses_a_name_and_an_unknown_name_is_refused(
+    network, monkeypatch
+):
+    """id: ADR-0005"""
     fake = socket.getaddrinfo
 
     def two_answers(host, port, *args, **kwargs):
         if host == "split.example":
-            return [_addrinfo(ipaddress.ip_address(PUBLIC_IP), port), _addrinfo(ipaddress.ip_address("10.0.0.1"), port)]
+            return [
+                _addrinfo(ipaddress.ip_address(PUBLIC_IP), port),
+                _addrinfo(ipaddress.ip_address("10.0.0.1"), port),
+            ]
         return fake(host, port, *args, **kwargs)
 
     monkeypatch.setattr(socket, "getaddrinfo", two_answers)
 
-    with pytest.raises(RefusedHost, match=r"split\.example resolves to 10\.0\.0\.1, a private address"):
+    with pytest.raises(
+        RefusedHost, match=r"split\.example resolves to 10\.0\.0\.1, a private address"
+    ):
         public_addresses("split.example", 443)
     with pytest.raises(RefusedHost, match="nowhere.example does not resolve"):
         public_addresses("nowhere.example", 443)
@@ -347,6 +403,7 @@ def test_one_non_public_answer_refuses_a_name_and_an_unknown_name_is_refused(net
 
 
 def test_the_typed_origin_is_scheme_host_and_port():
+    """id: ADR-0005"""
     policy = HostPolicy.for_url("https://user:secret@Intranet.Example:8443/start")
 
     assert policy.origin == "https://intranet.example:8443"
@@ -362,13 +419,23 @@ def test_no_redirect_hop_carries_credentials(network):
 
     Login is the options' (``--cookies``, ``--user``, ``--header``), tested in
     ``tests/test_m7a_url_login.py``.
+
+    id: ADR-0005
     """
-    handler = HttpsOnlyRedirectHandler(HostPolicy.for_url("https://user:secret@127.0.0.1:8443/"))
+    handler = HttpsOnlyRedirectHandler(
+        HostPolicy.for_url("https://user:secret@127.0.0.1:8443/")
+    )
     request = urllib.request.Request("https://127.0.0.1:8443/")
 
-    home = handler.redirect_request(request, None, 302, "Found", {}, "https://127.0.0.1:8443/moved")
-    away = handler.redirect_request(request, None, 302, "Found", {}, "https://files.example/moved")
-    named = handler.redirect_request(request, None, 302, "Found", {}, "https://them:pw@files.example/x")
+    home = handler.redirect_request(
+        request, None, 302, "Found", {}, "https://127.0.0.1:8443/moved"
+    )
+    away = handler.redirect_request(
+        request, None, 302, "Found", {}, "https://files.example/moved"
+    )
+    named = handler.redirect_request(
+        request, None, 302, "Found", {}, "https://them:pw@files.example/x"
+    )
 
     assert home.get_header("Authorization") is None
     assert away.get_header("Authorization") is None
@@ -377,16 +444,26 @@ def test_no_redirect_hop_carries_credentials(network):
 
 
 def test_a_redirect_handler_without_a_policy_lets_only_public_hosts_through(network):
+    """id: ADR-0005"""
     handler = HttpsOnlyRedirectHandler()
     request = urllib.request.Request("https://files.example/")
 
     with pytest.raises(RefusedHost, match="127.0.0.1 is a loopback address"):
-        handler.redirect_request(request, None, 302, "Found", {}, "https://127.0.0.1/admin")
-    assert handler.redirect_request(request, None, 302, "Found", {}, "https://files.example/b")
+        handler.redirect_request(
+            request, None, 302, "Found", {}, "https://127.0.0.1/admin"
+        )
+    assert handler.redirect_request(
+        request, None, 302, "Found", {}, "https://files.example/b"
+    )
 
 
-def test_a_vetted_connection_goes_to_the_address_it_checked_not_a_second_answer(network, monkeypatch):
-    """DNS rebinding: public for the check, loopback for whoever asks next."""
+def test_a_vetted_connection_goes_to_the_address_it_checked_not_a_second_answer(
+    network, monkeypatch
+):
+    """DNS rebinding: public for the check, loopback for whoever asks next.
+
+    id: ADR-0005
+    """
     fake = socket.getaddrinfo
     answers = iter(["93.184.216.35", "127.0.0.1"])
 
@@ -396,7 +473,9 @@ def test_a_vetted_connection_goes_to_the_address_it_checked_not_a_second_answer(
         return fake(host, port, *args, **kwargs)
 
     monkeypatch.setattr(socket, "getaddrinfo", rebinding)
-    connection = VettedHTTPSConnection("rebind.example", 443, policy=HostPolicy(host="", port=0))
+    connection = VettedHTTPSConnection(
+        "rebind.example", 443, policy=HostPolicy(host="", port=0)
+    )
 
     with pytest.raises(ConnectionRefusedError, match="no route to 93.184.216.35"):
         connection.connect()
@@ -404,6 +483,7 @@ def test_a_vetted_connection_goes_to_the_address_it_checked_not_a_second_answer(
 
 
 def test_through_a_proxy_the_target_is_still_checked_by_name(network):
+    """id: ADR-0005"""
     connection = VettedHTTPSConnection(
         "proxy.internal", 3128, policy=HostPolicy.for_url("https://files.example/")
     )
@@ -434,6 +514,7 @@ REFUSED_LINKS = (
 def test_links_off_the_typed_host_to_non_public_addresses_are_not_fetched_and_are_counted(
     tmp_path, settings_for, network, capsys
 ):
+    """id: ADR-0005"""
     asked: list[str] = []
 
     def fetcher(url: str) -> Fetched:
@@ -441,21 +522,33 @@ def test_links_off_the_typed_host_to_non_public_addresses_are_not_fetched_and_ar
         if url == START:
             body = html_page("Rules", "/files/own.pdf", PUBLIC, *REFUSED_LINKS)
             return Fetched(url=url, body=body, content_type="text/html")
-        return Fetched(url=url, body=f"%PDF-1.4 {url}".encode(), content_type="application/pdf")
+        return Fetched(
+            url=url, body=f"%PDF-1.4 {url}".encode(), content_type="application/pdf"
+        )
 
-    unit_dir = run_url_import(settings_for(tmp_path / "archive"), START, fetcher=fetcher)
+    unit_dir = run_url_import(
+        settings_for(tmp_path / "archive"), START, fetcher=fetcher
+    )
 
     assert asked == [START, OWN, PUBLIC]
     out = capsys.readouterr().out
     for link in REFUSED_LINKS:
         assert f"Skipping attachment {link}: " in out
-    assert f"⚠️  6 document link(s) refused: a link may leave https://127.0.0.1:8443 only for a public address." in out
-    assert set(metadata_of(unit_dir)["documents"]) == {"page.html", "own.pdf", "public.pdf"}
+    assert (
+        "⚠️  6 document link(s) refused: a link may leave https://127.0.0.1:8443 only for a public address."
+        in out
+    )
+    assert set(metadata_of(unit_dir)["documents"]) == {
+        "page.html",
+        "own.pdf",
+        "public.pdf",
+    }
 
 
 def test_credentials_in_the_typed_url_are_never_written_or_printed(
     tmp_path, settings_for, network, capsys
 ):
+    """id: ADR-0005"""
     typed = "https://user:secret@example.com/rules"
     asked: list[str] = []
 
@@ -463,9 +556,15 @@ def test_credentials_in_the_typed_url_are_never_written_or_printed(
         asked.append(url)
         if url.endswith("/rules"):
             # A fetcher that reports the address with the credentials still on it.
-            body = html_page("Rules", "/files/a.pdf", "https://other:pagepw@example.com/files/b.pdf")
+            body = html_page(
+                "Rules", "/files/a.pdf", "https://other:pagepw@example.com/files/b.pdf"
+            )
             return Fetched(url=typed, body=body, content_type="text/html")
-        return Fetched(url=url, body=b"%PDF-1.4 " + url.rsplit("/", 1)[1].encode(), content_type="application/pdf")
+        return Fetched(
+            url=url,
+            body=b"%PDF-1.4 " + url.rsplit("/", 1)[1].encode(),
+            content_type="application/pdf",
+        )
 
     archive = tmp_path / "archive"
     run_url_import(settings_for(archive), typed, dry_run=True, fetcher=fetcher)
@@ -493,6 +592,7 @@ def test_credentials_in_the_typed_url_are_never_written_or_printed(
 def test_over_the_wire_a_link_to_another_loopback_or_private_host_is_never_connected_to(
     tmp_path, settings_for, network, sites, capsys
 ):
+    """id: ADR-0005"""
     start, trap = sites(), sites()
     port = start.port
     start.routes["/"] = page(
@@ -513,13 +613,17 @@ def test_over_the_wire_a_link_to_another_loopback_or_private_host_is_never_conne
     assert trap.requests == []
     assert set(network.connections) == {("127.0.0.1", port)}
     assert set(metadata_of(unit_dir)["documents"]) == {"page.html", "own.pdf"}
-    assert f"⚠️  6 document link(s) refused: a link may leave {start.url} only for a public address." in capsys.readouterr().out
+    assert (
+        f"⚠️  6 document link(s) refused: a link may leave {start.url} only for a public address."
+        in capsys.readouterr().out
+    )
 
 
 @pytest.mark.parametrize("elsewhere", ["another-loopback-port", "a-private-name"])
 def test_a_redirect_from_the_typed_url_to_another_non_public_host_is_refused(
     tmp_path, settings_for, network, sites, elsewhere
 ):
+    """id: ADR-0005"""
     start, other = sites(), sites()
     target = {
         "another-loopback-port": f"https://127.0.0.1:{other.port}/landing",
@@ -539,9 +643,12 @@ def test_a_redirect_from_the_typed_url_to_another_non_public_host_is_refused(
 def test_a_link_that_redirects_to_another_non_public_host_is_refused_and_counted(
     tmp_path, settings_for, network, sites, capsys
 ):
+    """id: ADR-0005"""
     start, other = sites(), sites()
     start.routes["/"] = page("Rules", "/files/moved.pdf")
-    start.routes["/files/moved.pdf"] = redirect(f"https://127.0.0.1:{other.port}/elsewhere.pdf")
+    start.routes["/files/moved.pdf"] = redirect(
+        f"https://127.0.0.1:{other.port}/elsewhere.pdf"
+    )
     other.routes["/elsewhere.pdf"] = pdf("elsewhere")
 
     unit_dir = run_url_import(settings_for(tmp_path / "archive"), f"{start.url}/")
@@ -553,12 +660,16 @@ def test_a_link_that_redirects_to_another_non_public_host_is_refused_and_counted
         f"Skipping attachment {start.url}/files/moved.pdf: redirect to "
         f"https://127.0.0.1:{other.port}/elsewhere.pdf not followed: 127.0.0.1 is a loopback address"
     ) in out
-    assert f"⚠️  1 document link(s) refused: a link may leave {start.url} only for a public address." in out
+    assert (
+        f"⚠️  1 document link(s) refused: a link may leave {start.url} only for a public address."
+        in out
+    )
 
 
 def test_a_link_and_a_redirect_on_the_typed_host_are_still_followed(
     tmp_path, settings_for, network, sites
 ):
+    """id: ADR-0005"""
     start = sites()
     start.routes["/"] = page("Rules", "/files/a.pdf", "/files/c.pdf")
     start.routes["/files/a.pdf"] = redirect("/files/b.pdf")
@@ -574,19 +685,28 @@ def test_a_link_and_a_redirect_on_the_typed_host_are_still_followed(
 def test_credentials_in_the_typed_url_are_never_sent_or_written(
     tmp_path, settings_for, network, sites, capsys
 ):
+    """id: ADR-0005"""
     start, public = sites(), sites()
     public_base = f"https://files.example:{public.port}"
-    start.routes["/"] = page("Members", "/files/own.pdf", f"{public_base}/public.pdf", "/files/away.pdf")
+    start.routes["/"] = page(
+        "Members", "/files/own.pdf", f"{public_base}/public.pdf", "/files/away.pdf"
+    )
     start.routes["/files/own.pdf"] = pdf("own")
     start.routes["/files/away.pdf"] = redirect(f"{public_base}/away.pdf")
     public.routes["/public.pdf"] = pdf("public")
     public.routes["/away.pdf"] = pdf("away")
 
     unit_dir = run_url_import(
-        settings_for(tmp_path / "archive"), f"https://user:{SECRET}@127.0.0.1:{start.port}/"
+        settings_for(tmp_path / "archive"),
+        f"https://user:{SECRET}@127.0.0.1:{start.port}/",
     )
 
-    assert set(metadata_of(unit_dir)["documents"]) == {"page.html", "own.pdf", "public.pdf", "away.pdf"}
+    assert set(metadata_of(unit_dir)["documents"]) == {
+        "page.html",
+        "own.pdf",
+        "public.pdf",
+        "away.pdf",
+    }
     assert [auth for _path, auth in start.requests] == [None] * 3
     assert sorted(public.requests) == [("/away.pdf", None), ("/public.pdf", None)]
     assert all(SECRET not in host for host, _port in network.connections)

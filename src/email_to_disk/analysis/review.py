@@ -180,12 +180,15 @@ def with_said(attribution, record: object):
     disputed = set(envelope.disputed)
     changes: dict[str, Any] = {}
     if found.get("said_by"):
-        changes["authors"] = (Party(name=str(found["said_by"]), evidence=Evidence.REVIEW.value),)
+        changes["authors"] = (
+            Party(name=str(found["said_by"]), evidence=Evidence.REVIEW.value),
+        )
         changes["signed_by"] = None
         disputed.discard("author")
     if "said_to" in found:
         changes["addressees"] = tuple(
-            Party(name=str(name), evidence=Evidence.REVIEW.value) for name in found["said_to"] or ()
+            Party(name=str(name), evidence=Evidence.REVIEW.value)
+            for name in found["said_to"] or ()
         )
         disputed.discard("addressees")
     return replace(
@@ -243,7 +246,11 @@ def field_values(record_type: str, record: object) -> dict[str, Any]:
         }
     if record_type == RECORD_ACTION_ITEM:
         assert isinstance(record, ActionItem)
-        return {"description": record.description, "owner": record.owner, "due": record.due}
+        return {
+            "description": record.description,
+            "owner": record.owner,
+            "due": record.due,
+        }
     if record_type == RECORD_PARTICIPANT:
         assert isinstance(record, Participant)
         return {"name": record.name, "address": record.address, "role": record.role}
@@ -296,7 +303,9 @@ def locate(analysis: EmailAnalysis, correction: Correction) -> tuple[str, int | 
     values_of = {i: field_values(record_type, records[i]) for i in found}
     targets = _amended_fields(correction)
     if len(found) > 1:
-        narrowed = [i for i in found if correction.was and holds(values_of[i], correction.was)]
+        narrowed = [
+            i for i in found if correction.was and holds(values_of[i], correction.was)
+        ]
         if not narrowed and targets:
             # The model may now say what the human said for exactly one of them.
             narrowed = [i for i in found if holds(values_of[i], targets)]
@@ -358,7 +367,9 @@ def apply(
             hidden.add(key)
         else:
             changes.setdefault(key, {}).update(_amended_fields(item))
-            overrides = {name: item.values[name] for name in OVERRIDES if name in item.values}
+            overrides = {
+                name: item.values[name] for name in OVERRIDES if name in item.values
+            }
             if overrides:
                 said.setdefault((item.source_file, item.quote), {}).update(overrides)
 
@@ -376,7 +387,11 @@ def apply(
         fields = changes.get(key, {})
         if record_type == RECORD_GIST:
             if "gist" in fields:
-                gist_was, gist, gist_review = analysis.gist, str(fields["gist"]), REVIEW_AMENDED
+                gist_was, gist, gist_review = (
+                    analysis.gist,
+                    str(fields["gist"]),
+                    REVIEW_AMENDED,
+                )
             continue
         target = lists[record_type]
         original = field_values(record_type, target[position])
@@ -394,7 +409,9 @@ def apply(
         target[position] = replace(
             updated,
             review=REVIEW_HIDDEN if key in hidden else REVIEW_AMENDED,
-            review_was=json.dumps(was, ensure_ascii=False, sort_keys=True) if was else "",
+            review_was=json.dumps(was, ensure_ascii=False, sort_keys=True)
+            if was
+            else "",
         )
     if said:
         for target in (events, items):
@@ -404,7 +421,9 @@ def apply(
                     target[position] = replace(
                         record,
                         review=record.review or REVIEW_AMENDED,
-                        review_said=json.dumps(found, ensure_ascii=False, sort_keys=True),
+                        review_said=json.dumps(
+                            found, ensure_ascii=False, sort_keys=True
+                        ),
                     )
 
     for number, item in additions:
@@ -414,7 +433,10 @@ def apply(
             continue
         existing = candidates(analysis, item.record, item.source_file, item.quote)
         records = records_of(analysis, item.record)
-        if any(holds(field_values(item.record, records[i]), _amended_fields(item)) for i in existing):
+        if any(
+            holds(field_values(item.record, records[i]), _amended_fields(item))
+            for i in existing
+        ):
             outcomes.append(Outcome(number, item, STATE_AGREES, existing[0]))
             continue
         target = lists[item.record]
@@ -457,7 +479,9 @@ def normalise_values(
             "A participant can only be hidden. A misspelt or merged name is people.json's."
         )
     if action == ACTION_ADD and record_type not in _REQUIRED_TO_ADD:
-        raise CorrectionError(f"Only an event or an action item can be added, not a {record_type}.")
+        raise CorrectionError(
+            f"Only an event or an action item can be added, not a {record_type}."
+        )
     unknown = sorted(set(values) - allowed)
     if unknown:
         raise CorrectionError(
@@ -475,7 +499,9 @@ def normalise_values(
     if record_type == RECORD_EVENT and "kind" in clean:
         check_stated_kind(clean, clean["kind"])
     if action == ACTION_ADD:
-        missing = [name for name in _REQUIRED_TO_ADD[record_type] if not clean.get(name)]
+        missing = [
+            name for name in _REQUIRED_TO_ADD[record_type] if not clean.get(name)
+        ]
         if missing:
             raise CorrectionError(f"An added {record_type} needs {', '.join(missing)}.")
     return clean
@@ -505,7 +531,9 @@ def _clean_value(name: str, value: Any) -> Any:
         allowed = STATED_FIELDS[name][0]
         cleaned = str(text).strip().lower()
         if cleaned not in allowed:
-            raise CorrectionError(f"{name} {cleaned!r} is not one of {', '.join(allowed)}.")
+            raise CorrectionError(
+                f"{name} {cleaned!r} is not one of {', '.join(allowed)}."
+            )
         return cleaned
     if name in ("date", "due"):
         text = str(text).strip()
@@ -652,7 +680,9 @@ def _same(first: Any, second: Any) -> bool:
     if _is_number(first) and _is_number(second):
         return float(first) == float(second)
     if isinstance(first, (list, tuple)) or isinstance(second, (list, tuple)):
-        if not isinstance(first, (list, tuple)) or not isinstance(second, (list, tuple)):
+        if not isinstance(first, (list, tuple)) or not isinstance(
+            second, (list, tuple)
+        ):
             return False
         return [str(part) for part in first] == [str(part) for part in second]
     return first == second

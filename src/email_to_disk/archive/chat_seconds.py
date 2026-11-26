@@ -30,10 +30,14 @@ def with_seconds(spans: Sequence[Span], metadata: Mapping | None) -> tuple[Span,
         seconds = line_seconds(metadata, spans)
         if not seconds:
             return spans
-        own = [s for s in spans if s.kind == SpanKind.CHAT.value and not s.reference_only]
+        own = [
+            s for s in spans if s.kind == SpanKind.CHAT.value and not s.reference_only
+        ]
         by_id = {id(own[ordinal - 1]): moment for ordinal, moment in seconds.items()}
         return tuple(
-            replace(span, envelope=_at(span.envelope, by_id[id(span)])) if id(span) in by_id else span
+            replace(span, envelope=_at(span.envelope, by_id[id(span)]))
+            if id(span) in by_id
+            else span
             for span in spans
         )
     except Exception:  # an odd list is no seconds; the minute is still the line's time

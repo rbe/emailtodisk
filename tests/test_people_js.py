@@ -160,7 +160,14 @@ def _run(scenario: dict) -> dict:
     if node is None:
         pytest.skip("node is not installed; people.js is checked in a browser instead")
     done = subprocess.run(
-        [node, "--input-type=module", "-e", _HARNESS, STATIC_DIR.as_uri(), json.dumps(scenario)],
+        [
+            node,
+            "--input-type=module",
+            "-e",
+            _HARNESS,
+            STATIC_DIR.as_uri(),
+            json.dumps(scenario),
+        ],
         capture_output=True,
         text=True,
         timeout=60,
@@ -171,6 +178,7 @@ def _run(scenario: dict) -> dict:
 
 
 def test_a_slow_card_answer_does_not_land_on_the_card_showing():
+    """id: ADR-0009"""
     out = _run({"name": "out-of-order"})
     assert out["current"] == "Chris"
     assert out["cardFor"] == "Chris"
@@ -178,16 +186,20 @@ def test_a_slow_card_answer_does_not_land_on_the_card_showing():
 
 
 def test_held_keys_fire_nothing():
+    """id: ADR-0009"""
     out = _run({"name": "repeat"})
     assert out["posts"] == []
     assert out["cursor"] == 0
 
 
 def test_a_write_offers_an_undo_that_posts_the_snapshot_back_without_asking():
+    """id: ADR-0009"""
     out = _run({"name": "undo"})
     offered = out["offered"]
     assert offered and "Anna" in offered["label"]
-    assert offered["undo"] == {"keys": {"ignore": {"kind": "list", "removed": [], "added": ["x"]}}}
+    assert offered["undo"] == {
+        "keys": {"ignore": {"kind": "list", "removed": [], "added": ["x"]}}
+    }
     assert out["afterRepeat"] == 0
     assert out["restore"] == [{"undo": offered["undo"]}]
     assert out["after"] is None
@@ -195,6 +207,7 @@ def test_a_write_offers_an_undo_that_posts_the_snapshot_back_without_asking():
 
 
 def test_a_refused_undo_says_nothing_was_undone_and_is_withdrawn():
+    """id: ADR-0009"""
     out = _run({"name": "undo", "staleUndo": True})
     assert len(out["restore"]) == 1
     assert "nothing was undone" in out["error"].lower()

@@ -52,7 +52,9 @@ GENERIC_NAMES = frozenset(
 # Spaces are inside the segment, not outside it: real unit names read like
 # "Kuendigung Mietvertrag <name>.pdf". Anchored after a separator and lazy, so
 # the match starts at the segment boundary and stops at the first extension.
-_SEGMENT = re.compile(r"(?<=/)([^/\n]{8,}?\.(?:eml|pdf|docx?|xlsx?|md|json|txt|html?))\b", re.I)
+_SEGMENT = re.compile(
+    r"(?<=/)([^/\n]{8,}?\.(?:eml|pdf|docx?|xlsx?|md|json|txt|html?))\b", re.I
+)
 
 
 def _mask_segments(text: str) -> str:

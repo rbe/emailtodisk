@@ -29,7 +29,11 @@ def run_command(
 ) -> "subprocess.CompletedProcess[bytes]":
     """Run one command to its end, with no terminal and its output captured."""
     return subprocess.run(
-        argv, stdin=subprocess.DEVNULL, capture_output=True, check=False, timeout=timeout
+        argv,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        check=False,
+        timeout=timeout,
     )
 
 

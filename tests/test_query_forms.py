@@ -89,17 +89,23 @@ def names(payload: dict) -> list[str]:
 
 
 def listed(payload: dict, unit_key: str) -> list[dict]:
-    return next(u["passages"] for u in payload["units"] if u["path"].split("_")[2] == unit_key)
+    return next(
+        u["passages"] for u in payload["units"] if u["path"].split("_")[2] == unit_key
+    )
 
 
 def named(passage: dict) -> list[tuple[str, tuple[str, ...], bool]]:
-    return [(f["form"], tuple(f["lemmas"]), f["is_lemma"]) for f in passage.get("forms", [])]
+    return [
+        (f["form"], tuple(f["lemmas"]), f["is_lemma"]) for f in passage.get("forms", [])
+    ]
 
 
 def by_form(payload: dict) -> set[str]:
     """The units that hold a passage found only by another form."""
     return {
-        u["path"].split("_")[2] for u in payload["units"] if any(p.get("forms") for p in u["passages"])
+        u["path"].split("_")[2]
+        for u in payload["units"]
+        if any(p.get("forms") for p in u["passages"])
     }
 
 
@@ -109,6 +115,7 @@ def by_form(payload: dict) -> set[str]:
 
 
 def test_a_pair_is_the_first_two_tab_columns_and_further_columns_are_ignored():
+    """id: ADR-0008"""
     loaded = word_forms.parse("zahlen\tzahlte\tV;IND;PST\textra\tmore\n")
 
     family = loaded.family("zahlen")
@@ -116,6 +123,7 @@ def test_a_pair_is_the_first_two_tab_columns_and_further_columns_are_ignored():
 
 
 def test_a_bom_and_crlf_line_ends_are_read(tmp_path):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
     path.write_bytes("﻿zahlen\tzahlte\r\nzahlen\tgezahlt\r\n".encode())
 
@@ -125,17 +133,27 @@ def test_a_bom_and_crlf_line_ends_are_read(tmp_path):
     assert [m.written for m in loaded.family("zahlen")] == ["zahlte", "gezahlt"]
 
 
-def test_a_line_without_a_tab_an_empty_field_or_a_space_is_skipped_and_counted_when_nothing_is_usable(tmp_path):
+def test_a_line_without_a_tab_an_empty_field_or_a_space_is_skipped_and_counted_when_nothing_is_usable(
+    tmp_path,
+):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
-    path.write_text("zahlen zahlte\n\tzahlte\nzahlen\t\nauf Rechnung\tx\nzahlen\tzahlte x\n", encoding="utf-8")
+    path.write_text(
+        "zahlen zahlte\n\tzahlte\nzahlen\t\nauf Rechnung\tx\nzahlen\tzahlte x\n",
+        encoding="utf-8",
+    )
 
     loaded = word_forms.load(str(path))
 
     assert not loaded.usable
-    assert "no usable lemma and form" in loaded.reason and "5 line(s) skipped" in loaded.reason
+    assert (
+        "no usable lemma and form" in loaded.reason
+        and "5 line(s) skipped" in loaded.reason
+    )
 
 
 def test_skipped_lines_are_not_mentioned_where_something_is_usable(tmp_path):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
     path.write_text("junk without a tab\nzahlen\tzahlte\n", encoding="utf-8")
 
@@ -145,6 +163,7 @@ def test_skipped_lines_are_not_mentioned_where_something_is_usable(tmp_path):
 
 
 def test_a_multi_word_or_hyphenated_entry_is_not_a_lemma_or_a_form():
+    """id: ADR-0008"""
     loaded = word_forms.parse("auf Rechnung\tx\nNord-Süd\tNord-Süden\nzahlen\tzahlte\n")
 
     assert loaded.family("rechnung") == [] and loaded.family("nord") == []
@@ -152,12 +171,14 @@ def test_a_multi_word_or_hyphenated_entry_is_not_a_lemma_or_a_form():
 
 
 def test_a_value_with_a_scheme_is_refused_unread(tmp_path):
+    """id: ADR-0008"""
     loaded = word_forms.load("https://example.invalid/forms.tsv")
 
     assert loaded.configured and not loaded.usable and loaded.is_url
 
 
 def test_a_file_that_is_not_utf8_is_a_note(tmp_path):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
     path.write_bytes("zählen\tzählte\n".encode("latin-1"))
 
@@ -167,12 +188,16 @@ def test_a_file_that_is_not_utf8_is_a_note(tmp_path):
 
 
 def test_a_missing_file_is_a_note():
+    """id: ADR-0008"""
     loaded = word_forms.load("/nonexistent/forms.tsv")
 
     assert not loaded.usable and "is not a readable file" in loaded.reason
 
 
-def test_the_cap_is_sixty_four_mebibytes_and_a_larger_file_is_refused_with_the_cap_named(tmp_path, monkeypatch):
+def test_the_cap_is_sixty_four_mebibytes_and_a_larger_file_is_refused_with_the_cap_named(
+    tmp_path, monkeypatch
+):
+    """id: ADR-0008"""
     assert word_forms.MAXIMUM_BYTES == 64 * 1024 * 1024
     big = tmp_path / "big.tsv"
     big.write_bytes(b"zahlen\tzahlte\n" * 100_000)  # 1.4 MB
@@ -185,6 +210,7 @@ def test_the_cap_is_sixty_four_mebibytes_and_a_larger_file_is_refused_with_the_c
 
 
 def test_a_form_with_two_lemmas_names_both():
+    """id: ADR-0008"""
     loaded = word_forms.parse(FORMS)
 
     members = {m.written: m for m in loaded.family("leiten")}
@@ -197,7 +223,10 @@ def test_a_form_with_two_lemmas_names_both():
 # ---------------------------------------------------------------------------
 
 
-def test_zahlen_finds_a_passage_with_only_zahlte_and_one_with_only_gezahlt_in_a_list_of_its_own(tmp_path, forms_file):
+def test_zahlen_finds_a_passage_with_only_zahlte_and_one_with_only_gezahlt_in_a_list_of_its_own(
+    tmp_path, forms_file
+):
+    """id: ADR-0008"""
     corpus(tmp_path)
 
     text, payload = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True)
@@ -212,7 +241,10 @@ def test_zahlen_finds_a_passage_with_only_zahlte_and_one_with_only_gezahlt_in_a_
     assert "found only by another form: zahlte (zahlen)" in text
 
 
-def test_the_forms_are_never_in_the_first_list_and_never_counted_as_a_hit_for_the_typed_word(tmp_path, forms_file):
+def test_the_forms_are_never_in_the_first_list_and_never_counted_as_a_hit_for_the_typed_word(
+    tmp_path, forms_file
+):
+    """id: ADR-0008"""
     corpus(tmp_path)
 
     _, without = answer(tmp_path, text="zahlen")
@@ -222,10 +254,15 @@ def test_the_forms_are_never_in_the_first_list_and_never_counted_as_a_hit_for_th
     assert {"c", "f"} <= set(names(payload))
     # f holds zahlen as well as zahlte: the first list has it, so the forms list does not repeat it.
     assert [named(p) for p in listed(payload, "f")] == [[]]
-    assert payload["matched_passages_by_form"] == 3  # zahlte (a), gezahlt (b), zahlt (d)
+    assert (
+        payload["matched_passages_by_form"] == 3
+    )  # zahlte (a), gezahlt (b), zahlt (d)
 
 
-def test_a_form_is_searched_as_a_whole_word_never_inside_a_longer_one(tmp_path, forms_file):
+def test_a_form_is_searched_as_a_whole_word_never_inside_a_longer_one(
+    tmp_path, forms_file
+):
+    """id: ADR-0008"""
     corpus(tmp_path)
 
     _, payload = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True)
@@ -233,7 +270,10 @@ def test_a_form_is_searched_as_a_whole_word_never_inside_a_longer_one(tmp_path, 
     assert "g" not in by_form(payload)  # bezahlte holds zahlte inside it
 
 
-def test_typed_gezahlt_finds_zahlen_and_zahlte_and_names_the_lemma(tmp_path, forms_file):
+def test_typed_gezahlt_finds_zahlen_and_zahlte_and_names_the_lemma(
+    tmp_path, forms_file
+):
+    """id: ADR-0008"""
     corpus(tmp_path)
 
     text, payload = answer(tmp_path, text="gezahlt", word_forms=forms_file, forms=True)
@@ -244,10 +284,13 @@ def test_typed_gezahlt_finds_zahlen_and_zahlte_and_names_the_lemma(tmp_path, for
     assert "by another form: zahlte (zahlen):" in text
     # b holds gezahlt itself: the first list.
     assert named(listed(payload, "b")[0]) == []
-    assert "by other forms: zahlen (the lemma), zahlte (zahlen):" in text  # f holds both
+    assert (
+        "by other forms: zahlen (the lemma), zahlte (zahlen):" in text
+    )  # f holds both
 
 
 def test_a_typed_word_is_looked_up_folded_so_case_does_not_matter(tmp_path, forms_file):
+    """id: ADR-0008"""
     corpus(tmp_path)
 
     _, payload = answer(tmp_path, text="ZAHLEN", word_forms=forms_file, forms=True)
@@ -256,6 +299,7 @@ def test_a_typed_word_is_looked_up_folded_so_case_does_not_matter(tmp_path, form
 
 
 def test_the_forms_are_highlighted_where_they_stand(tmp_path, forms_file):
+    """id: ADR-0008"""
     corpus(tmp_path)
 
     _, payload = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True)
@@ -266,9 +310,16 @@ def test_the_forms_are_highlighted_where_they_stand(tmp_path, forms_file):
 
 
 def test_a_form_with_two_lemmas_expands_to_all_of_them_each_named(tmp_path, forms_file):
+    """id: ADR-0008"""
     corpus(
         tmp_path,
-        {"a": "Er leitete es.\n", "b": "Er geleitete sie.\n", "c": "Es ist geleitet.\n", "d": "Er geleiten sie.\n", "e": "Sie geleitete."},
+        {
+            "a": "Er leitete es.\n",
+            "b": "Er geleitete sie.\n",
+            "c": "Es ist geleitet.\n",
+            "d": "Er geleiten sie.\n",
+            "e": "Sie geleitete.",
+        },
     )
 
     _, payload = answer(tmp_path, text="geleitet", word_forms=forms_file, forms=True)
@@ -281,10 +332,13 @@ def test_a_form_with_two_lemmas_expands_to_all_of_them_each_named(tmp_path, form
     assert named(listed(payload, "d")[0]) == [("geleiten", (), True)]
     word = payload["forms"]["words"][0]
     assert word["lemmas"] == ["leiten", "geleiten"]
-    assert "geleitet is a form of 2 lemmas (leiten, geleiten)" in " ".join(payload["notes"])
+    assert "geleitet is a form of 2 lemmas (leiten, geleiten)" in " ".join(
+        payload["notes"]
+    )
 
 
 def test_a_form_shared_by_two_lemmas_is_named_with_both(tmp_path, forms_file):
+    """id: ADR-0008"""
     corpus(tmp_path, {"a": "Er leitet es.\n"})
 
     text, payload = answer(tmp_path, text="geleitet", word_forms=forms_file, forms=True)
@@ -298,7 +352,10 @@ def test_a_form_shared_by_two_lemmas_is_named_with_both(tmp_path, forms_file):
 # ---------------------------------------------------------------------------
 
 
-def test_an_accented_form_the_file_also_spells_plain_is_left_out_and_named(tmp_path, forms_file):
+def test_an_accented_form_the_file_also_spells_plain_is_left_out_and_named(
+    tmp_path, forms_file
+):
+    """id: ADR-0008"""
     corpus(tmp_path, {"a": "Er zahlte laut.\n", "c": "Wir zahlen.\n"})
 
     _, payload = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True)
@@ -306,7 +363,10 @@ def test_an_accented_form_the_file_also_spells_plain_is_left_out_and_named(tmp_p
     word = payload["forms"]["words"][0]
     # zählte folds to zahlte, which the file also spells plain (a form of zahlen): not searched under another name.
     assert word["ambiguous"] == ["zählte", "gezählt"]
-    assert word["ambiguous_why"] == ["the file also spells zahlte", "the file also spells gezahlt"]
+    assert word["ambiguous_why"] == [
+        "the file also spells zahlte",
+        "the file also spells gezahlt",
+    ]
     note = next(n for n in payload["notes"] if n.startswith("--forms: zahlen"))
     assert "2 forms left out" in note
     assert "zählte (searched as zahlte; the file also spells zahlte)" in note
@@ -314,21 +374,33 @@ def test_an_accented_form_the_file_also_spells_plain_is_left_out_and_named(tmp_p
     assert named(listed(payload, "a")[0]) == [("zahlte", ("zahlen",), False)]
 
 
-def test_a_plain_form_whose_twin_the_archive_holds_is_left_out_and_named(tmp_path, forms_file):
+def test_a_plain_form_whose_twin_the_archive_holds_is_left_out_and_named(
+    tmp_path, forms_file
+):
     # The file spells zählte and zahlte; this archive holds both, which the index cannot tell apart.
-    corpus(tmp_path, {"a": "Er zählte laut.\n", "b": "Er zahlte laut.\n", "c": "Wir zahlen.\n"})
+    """id: ADR-0008"""
+    corpus(
+        tmp_path,
+        {"a": "Er zählte laut.\n", "b": "Er zahlte laut.\n", "c": "Wir zahlen.\n"},
+    )
 
     _, payload = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True)
 
     assert names(payload) == ["c"]
     word = payload["forms"]["words"][0]
     assert "zahlte" in word["ambiguous"]
-    assert word["ambiguous_why"][word["ambiguous"].index("zahlte")] == "this archive holds zählte"
+    assert (
+        word["ambiguous_why"][word["ambiguous"].index("zahlte")]
+        == "this archive holds zählte"
+    )
     note = next(n for n in payload["notes"] if n.startswith("--forms: zahlen"))
     assert "zahlte (searched as zahlte; this archive holds zählte)" in note
 
 
-def test_a_plain_form_whose_twin_the_archive_does_not_hold_is_kept(tmp_path, forms_file):
+def test_a_plain_form_whose_twin_the_archive_does_not_hold_is_kept(
+    tmp_path, forms_file
+):
+    """id: ADR-0008"""
     corpus(tmp_path, {"b": "Er zahlte laut.\n", "c": "Wir zahlen.\n"})
 
     _, payload = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True)
@@ -337,9 +409,15 @@ def test_a_plain_form_whose_twin_the_archive_does_not_hold_is_kept(tmp_path, for
     assert "zahlte" not in payload["forms"]["words"][0]["ambiguous"]
 
 
-def test_an_accented_form_the_archive_holds_another_word_under_is_left_out_and_named(tmp_path, forms_file):
+def test_an_accented_form_the_archive_holds_another_word_under_is_left_out_and_named(
+    tmp_path, forms_file
+):
     # The file says trägt; the archive also holds "tragt" (ihr tragt): searching tragt would find both.
-    corpus(tmp_path, {"a": "Ihr tragt es.\n", "b": "Er trägt es.\n", "c": "Wir tragen es.\n"})
+    """id: ADR-0008"""
+    corpus(
+        tmp_path,
+        {"a": "Ihr tragt es.\n", "b": "Er trägt es.\n", "c": "Wir tragen es.\n"},
+    )
 
     _, payload = answer(tmp_path, text="tragen", word_forms=forms_file, forms=True)
 
@@ -347,10 +425,15 @@ def test_an_accented_form_the_archive_holds_another_word_under_is_left_out_and_n
     note = next(n for n in payload["notes"] if n.startswith("--forms: tragen"))
     assert "trägt (searched as tragt; this archive holds tragt)" in note
     word = payload["forms"]["words"][0]
-    assert word["ambiguous"] == ["trägt"] and word["ambiguous_why"] == ["this archive holds tragt"]
+    assert word["ambiguous"] == ["trägt"] and word["ambiguous_why"] == [
+        "this archive holds tragt"
+    ]
 
 
-def test_an_accented_form_the_archive_holds_only_in_its_own_spelling_is_kept(tmp_path, forms_file):
+def test_an_accented_form_the_archive_holds_only_in_its_own_spelling_is_kept(
+    tmp_path, forms_file
+):
+    """id: ADR-0008"""
     corpus(tmp_path, {"a": "Er TRÄGT es und trägt es.\n", "b": "Wir tragen es.\n"})
 
     _, payload = answer(tmp_path, text="tragen", word_forms=forms_file, forms=True)
@@ -359,16 +442,25 @@ def test_an_accented_form_the_archive_holds_only_in_its_own_spelling_is_kept(tmp
     assert named(listed(payload, "a")[0]) == [("trägt", ("tragen",), False)]
 
 
-def test_a_form_whose_spelling_cannot_be_read_to_the_bound_is_left_out_and_says_so(tmp_path, forms_file, monkeypatch):
+def test_a_form_whose_spelling_cannot_be_read_to_the_bound_is_left_out_and_says_so(
+    tmp_path, forms_file, monkeypatch
+):
+    """id: ADR-0008"""
     monkeypatch.setattr(synonym_hits, "SPELLING_SCAN", 1)
-    corpus(tmp_path, {"a": "Er trägt es.\n", "b": "Sie trägt es.\n", "c": "Wir tragen es.\n"})
+    corpus(
+        tmp_path,
+        {"a": "Er trägt es.\n", "b": "Sie trägt es.\n", "c": "Wir tragen es.\n"},
+    )
 
     _, payload = answer(tmp_path, text="tragen", word_forms=forms_file, forms=True)
 
     assert names(payload) == ["c"]
     note = next(n for n in payload["notes"] if n.startswith("--forms: tragen"))
     # R2: the reason is its own group with the true reason, not the umlaut heading.
-    assert "trägt (held in more than 1 passages)" in note and "could not be read to the end" in note
+    assert (
+        "trägt (held in more than 1 passages)" in note
+        and "could not be read to the end" in note
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -376,7 +468,10 @@ def test_a_form_whose_spelling_cannot_be_read_to_the_bound_is_left_out_and_says_
 # ---------------------------------------------------------------------------
 
 
-def test_the_family_is_bounded_and_the_output_says_what_the_bound_cut(tmp_path, forms_file, monkeypatch):
+def test_the_family_is_bounded_and_the_output_says_what_the_bound_cut(
+    tmp_path, forms_file, monkeypatch
+):
+    """id: ADR-0008"""
     monkeypatch.setattr(form_hits, "MAXIMUM_FORMS", 1)
     corpus(tmp_path)
 
@@ -390,6 +485,7 @@ def test_the_family_is_bounded_and_the_output_says_what_the_bound_cut(tmp_path, 
 
 
 def test_no_bound_is_mentioned_where_it_cut_nothing(tmp_path, forms_file):
+    """id: ADR-0008"""
     corpus(tmp_path)
 
     _, payload = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True)
@@ -397,7 +493,10 @@ def test_no_bound_is_mentioned_where_it_cut_nothing(tmp_path, forms_file):
     assert not any("the bound of" in n for n in payload["notes"])
 
 
-def test_only_the_forms_the_archive_holds_are_searched_and_the_rest_are_counted(tmp_path, forms_file):
+def test_only_the_forms_the_archive_holds_are_searched_and_the_rest_are_counted(
+    tmp_path, forms_file
+):
+    """id: ADR-0008"""
     corpus(tmp_path, {"a": "Er zahlte.\n"})
 
     _, payload = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True)
@@ -408,12 +507,17 @@ def test_only_the_forms_the_archive_holds_are_searched_and_the_rest_are_counted(
     assert [s["form"] for s in word["used"]] == ["zahlte"]
 
 
-def test_a_function_word_a_short_word_and_a_phrase_get_no_forms_and_the_note_says_why(tmp_path):
+def test_a_function_word_a_short_word_and_a_phrase_get_no_forms_and_the_note_says_why(
+    tmp_path,
+):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
     path.write_text("sein\tist\nsein\tbin\nsein\twar\nHaus\tHauses\n", encoding="utf-8")
     corpus(tmp_path, {"a": "Es ist da.\n"})
 
-    _, payload = answer(tmp_path, text='ist "das haus" 4711', word_forms=str(path), forms=True)
+    _, payload = answer(
+        tmp_path, text='ist "das haus" 4711', word_forms=str(path), forms=True
+    )
 
     words = {w["word"]: w for w in payload["forms"]["words"]}
     assert "function word" in words["ist"]["reason"]
@@ -421,7 +525,10 @@ def test_a_function_word_a_short_word_and_a_phrase_get_no_forms_and_the_note_say
     assert payload["matched_passages_by_form"] == 0
 
 
-def test_a_word_in_no_lemma_or_form_of_the_file_is_named_with_the_reason(tmp_path, forms_file):
+def test_a_word_in_no_lemma_or_form_of_the_file_is_named_with_the_reason(
+    tmp_path, forms_file
+):
+    """id: ADR-0008"""
     corpus(tmp_path)
 
     _, payload = answer(tmp_path, text="gilt", word_forms=forms_file, forms=True)
@@ -430,7 +537,10 @@ def test_a_word_in_no_lemma_or_form_of_the_file_is_named_with_the_reason(tmp_pat
     assert payload["matched_passages_by_form"] == 0
 
 
-def test_a_form_the_typed_word_already_finds_as_a_prefix_is_not_searched_again(tmp_path):
+def test_a_form_the_typed_word_already_finds_as_a_prefix_is_not_searched_again(
+    tmp_path,
+):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
     path.write_text("zahlen\tzahlend\nzahlen\tzahlte\n", encoding="utf-8")
     corpus(tmp_path, {"a": "Er zahlte.\n", "b": "Die zahlende Seite.\n"})
@@ -447,40 +557,57 @@ def test_a_form_the_typed_word_already_finds_as_a_prefix_is_not_searched_again(t
 
 
 @pytest.mark.parametrize("text", ["zahlen", "gezahlt", "haus", "zahlen miete", "ist"])
-def test_without_the_flag_the_output_is_byte_identical_whatever_the_setting(tmp_path, forms_file, text):
+def test_without_the_flag_the_output_is_byte_identical_whatever_the_setting(
+    tmp_path, forms_file, text
+):
+    """id: ADR-0008"""
     corpus(tmp_path)
 
-    assert answer(tmp_path, text=text) == answer(tmp_path, text=text, word_forms=forms_file)
+    assert answer(tmp_path, text=text) == answer(
+        tmp_path, text=text, word_forms=forms_file
+    )
     assert answer(tmp_path, text=text, letters_only=True) == answer(
         tmp_path, text=text, letters_only=True, word_forms=forms_file
     )
 
 
 def test_without_the_flag_no_form_key_and_no_form_word_appears(tmp_path, forms_file):
+    """id: ADR-0008"""
     corpus(tmp_path)
 
     text, payload = answer(tmp_path, text="zahlen", word_forms=forms_file)
 
     assert not any("form" in key for key in payload)
     assert not any("form" in key for u in payload["units"] for key in u)
-    assert not any("form" in key for u in payload["units"] for p in u["passages"] for key in p)
+    assert not any(
+        "form" in key for u in payload["units"] for p in u["passages"] for key in p
+    )
     assert "another form" not in text
     assert names(payload) == ["c", "f"]
 
 
 @pytest.mark.parametrize("text", ["zahlen", "haus", "zahlen miete"])
-def test_the_existing_lists_and_counts_do_not_change_with_the_flag(tmp_path, forms_file, text):
+def test_the_existing_lists_and_counts_do_not_change_with_the_flag(
+    tmp_path, forms_file, text
+):
+    """id: ADR-0008"""
     corpus(tmp_path)
 
     _, without = answer(tmp_path, text=text, limit=100, passages=100)
-    _, with_flag = answer(tmp_path, text=text, limit=100, passages=100, word_forms=forms_file, forms=True)
+    _, with_flag = answer(
+        tmp_path, text=text, limit=100, passages=100, word_forms=forms_file, forms=True
+    )
 
     for key in ("matched_passages", "matched_passages_inside_a_longer_word"):
         assert with_flag.get(key) == without.get(key), (text, key)
 
     def old(payload):
         return {
-            u["path"]: [(p["snippet"], p.get("inside_kind", "")) for p in u["passages"] if not p.get("forms")]
+            u["path"]: [
+                (p["snippet"], p.get("inside_kind", ""))
+                for p in u["passages"]
+                if not p.get("forms")
+            ]
             for u in payload["units"]
         }
 
@@ -489,21 +616,38 @@ def test_the_existing_lists_and_counts_do_not_change_with_the_flag(tmp_path, for
 
 
 def test_passages_caps_all_the_lists_together(tmp_path, forms_file):
-    body = "Er zahlte.\n\n" + "x " * 700 + "\n\nSie zahlen es.\n\n" + "x " * 700 + "\n\nEs ist gezahlt.\n"
+    """id: ADR-0008"""
+    body = (
+        "Er zahlte.\n\n"
+        + "x " * 700
+        + "\n\nSie zahlen es.\n\n"
+        + "x " * 700
+        + "\n\nEs ist gezahlt.\n"
+    )
     corpus(tmp_path, {"a": body})
 
-    _, one = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True, passages=1)
-    _, six = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True, passages=6)
+    _, one = answer(
+        tmp_path, text="zahlen", word_forms=forms_file, forms=True, passages=1
+    )
+    _, six = answer(
+        tmp_path, text="zahlen", word_forms=forms_file, forms=True, passages=6
+    )
 
     assert [len(listed(p, "a")) for p in (one, six)] == [1, 3]
     assert [bool(named(x)) for x in listed(six, "a")] == [False, True, True]
     assert one["matched_passages"] == 1 and one["matched_passages_by_form"] == 2
 
 
-def test_a_second_pass_passage_that_holds_a_form_is_counted_as_listed_above_not_repeated(tmp_path):
+def test_a_second_pass_passage_that_holds_a_form_is_counted_as_listed_above_not_repeated(
+    tmp_path,
+):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
     path.write_text("Rechnung\tAbrechnung\nRechnung\tRechnungen\n", encoding="utf-8")
-    corpus(tmp_path, {"a": "Die Abrechnung liegt bei.\n", "b": "Die Rechnungen liegen bei.\n"})
+    corpus(
+        tmp_path,
+        {"a": "Die Abrechnung liegt bei.\n", "b": "Die Rechnungen liegen bei.\n"},
+    )
 
     text, payload = answer(tmp_path, text="rechnung", word_forms=str(path), forms=True)
 
@@ -514,47 +658,78 @@ def test_a_second_pass_passage_that_holds_a_form_is_counted_as_listed_above_not_
     assert "1 passage(s) holding another form are already listed above" in text
 
 
-def test_counts_are_exact_and_each_form_is_counted_by_the_passages_that_hold_it(tmp_path, forms_file):
+def test_counts_are_exact_and_each_form_is_counted_by_the_passages_that_hold_it(
+    tmp_path, forms_file
+):
+    """id: ADR-0008"""
     corpus(tmp_path)
 
-    text, payload = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True, limit=100)
+    text, payload = answer(
+        tmp_path, text="zahlen", word_forms=forms_file, forms=True, limit=100
+    )
 
-    by_word = {(p["of"], p["form"]): p["passages"] for p in payload["forms"]["passages"]}
-    assert by_word == {("zahlen", "zahlte"): 1, ("zahlen", "gezahlt"): 1, ("zahlen", "zahlt"): 1}
-    assert sum(1 for u in payload["units"] for p in u["passages"] if p.get("forms")) == 3
+    by_word = {
+        (p["of"], p["form"]): p["passages"] for p in payload["forms"]["passages"]
+    }
+    assert by_word == {
+        ("zahlen", "zahlte"): 1,
+        ("zahlen", "gezahlt"): 1,
+        ("zahlen", "zahlt"): 1,
+    }
+    assert (
+        sum(1 for u in payload["units"] for p in u["passages"] if p.get("forms")) == 3
+    )
     assert "+ 3 by another form" in text
-    assert "By another form, 3 passage(s): zahlte (zahlen) 1, gezahlt (zahlen) 1, zahlt (zahlen) 1." in text
+    assert (
+        "By another form, 3 passage(s): zahlte (zahlen) 1, gezahlt (zahlen) 1, zahlt (zahlen) 1."
+        in text
+    )
 
 
 def test_the_json_says_where_the_file_is_and_what_was_searched(tmp_path, forms_file):
+    """id: ADR-0008"""
     corpus(tmp_path)
 
     _, payload = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True)
 
     report = payload["forms"]
     assert report["searched"] is True
-    assert report["word_forms"]["path"] == forms_file or report["word_forms"]["path"].endswith("forms.tsv")
+    assert report["word_forms"]["path"] == forms_file or report["word_forms"][
+        "path"
+    ].endswith("forms.tsv")
     assert len(report["word_forms"]["digest"]) == 64
     assert report["word_forms"]["lemmas"] == 6 and report["word_forms"]["pairs"] > 0
     assert report["bound"] == form_hits.MAXIMUM_FORMS
     unit = next(u for u in payload["units"] if u["path"].split("_")[2] == "a")
-    assert unit["found_only_by_form"] == [{"form": "zahlte", "lemmas": ["zahlen"], "is_lemma": False}]
+    assert unit["found_only_by_form"] == [
+        {"form": "zahlte", "lemmas": ["zahlen"], "is_lemma": False}
+    ]
     first = next(u for u in payload["units"] if u["path"].split("_")[2] == "c")
     assert first["found_only_by_form"] == []
 
 
-def test_the_text_output_of_a_run_with_the_flag_is_the_json_s_story(tmp_path, forms_file):
+def test_the_text_output_of_a_run_with_the_flag_is_the_json_s_story(
+    tmp_path, forms_file
+):
+    """id: ADR-0008"""
     corpus(tmp_path)
     kwargs = {"text": "zahlen", "word_forms": forms_file, "forms": True}
 
     result = ask(tmp_path, **kwargs)
     spec = QuerySpec(**kwargs)
 
-    assert result.matched_passages_by_form == render_json(result, spec)["matched_passages_by_form"] == 3
+    assert (
+        result.matched_passages_by_form
+        == render_json(result, spec)["matched_passages_by_form"]
+        == 3
+    )
     assert "3 by another form" in render_text(result, spec)
 
 
-def test_units_found_only_by_a_form_follow_every_unit_the_word_itself_found(tmp_path, forms_file):
+def test_units_found_only_by_a_form_follow_every_unit_the_word_itself_found(
+    tmp_path, forms_file
+):
+    """id: ADR-0008"""
     corpus(tmp_path)
 
     result = ask(tmp_path, text="zahlen", word_forms=forms_file, forms=True, limit=100)
@@ -564,6 +739,7 @@ def test_units_found_only_by_a_form_follow_every_unit_the_word_itself_found(tmp_
 
 
 def test_a_quoted_copy_that_holds_a_form_is_hidden_and_counted(tmp_path, forms_file):
+    """id: ADR-0008"""
     from datetime import datetime
 
     from tests.test_passages import ANNA, RALF, SUMMER
@@ -599,10 +775,17 @@ def test_a_quoted_copy_that_holds_a_form_is_hidden_and_counted(tmp_path, forms_f
 SYNONYMS = "Haus;Gebäude\nZahlen;Entrichten\n"
 
 
-def test_with_synonyms_and_letters_only_neither_list_changes_the_other(tmp_path, forms_file):
+def test_with_synonyms_and_letters_only_neither_list_changes_the_other(
+    tmp_path, forms_file
+):
+    """id: ADR-0008"""
     words = tmp_path / "syn.txt"
     words.write_text(SYNONYMS, encoding="utf-8")
-    bodies = {**BODIES, "j": "Das Gebäude steht.\n", "k": "Er will entrichten und hat gezahlt.\n"}
+    bodies = {
+        **BODIES,
+        "j": "Das Gebäude steht.\n",
+        "k": "Er will entrichten und hat gezahlt.\n",
+    }
     corpus(tmp_path, bodies)
     common = {"text": "zahlen", "word_list": str(words), "limit": 100, "passages": 100}
 
@@ -610,19 +793,32 @@ def test_with_synonyms_and_letters_only_neither_list_changes_the_other(tmp_path,
     _, syn_only = answer(tmp_path, **common, synonyms=True)
     _, letters_only = answer(tmp_path, **common, letters_only=True)
     _, both = answer(
-        tmp_path, **common, word_forms=forms_file, forms=True, synonyms=True, letters_only=True
+        tmp_path,
+        **common,
+        word_forms=forms_file,
+        forms=True,
+        synonyms=True,
+        letters_only=True,
     )
 
     def lists(payload, key):
         return sorted(
-            (u["path"], p["snippet"]) for u in payload["units"] for p in u["passages"] if p.get(key)
+            (u["path"], p["snippet"])
+            for u in payload["units"]
+            for p in u["passages"]
+            if p.get(key)
         )
 
     assert lists(both, "forms") == lists(forms_only, "forms") != []
     assert lists(both, "synonyms") == lists(syn_only, "synonyms") != []
     assert both["matched_passages_by_form"] == forms_only["matched_passages_by_form"]
-    assert both["matched_passages_by_synonym"] == syn_only["matched_passages_by_synonym"]
-    assert both["matched_passages_inside_a_longer_word"] == letters_only["matched_passages_inside_a_longer_word"]
+    assert (
+        both["matched_passages_by_synonym"] == syn_only["matched_passages_by_synonym"]
+    )
+    assert (
+        both["matched_passages_inside_a_longer_word"]
+        == letters_only["matched_passages_inside_a_longer_word"]
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -638,7 +834,10 @@ def test_with_synonyms_and_letters_only_neither_list_changes_the_other(tmp_path,
         ("https://example.invalid/forms.tsv", "never a URL"),
     ],
 )
-def test_without_a_usable_file_the_flag_adds_one_note_and_nothing_else(tmp_path, value, phrase):
+def test_without_a_usable_file_the_flag_adds_one_note_and_nothing_else(
+    tmp_path, value, phrase
+):
+    """id: ADR-0008"""
     corpus(tmp_path)
     value = str(tmp_path / "missing.tsv") if value == "MISSING" else value
 
@@ -653,6 +852,7 @@ def test_without_a_usable_file_the_flag_adds_one_note_and_nothing_else(tmp_path,
 
 
 def test_a_file_the_size_cap_refuses_says_the_cap_in_the_note(tmp_path, monkeypatch):
+    """id: ADR-0008"""
     big = tmp_path / "big.tsv"
     big.write_bytes(b"zahlen\tzahlte\n" * 100_000)
     monkeypatch.setattr(word_forms, "MAXIMUM_BYTES", 1024 * 1024)
@@ -665,6 +865,7 @@ def test_a_file_the_size_cap_refuses_says_the_cap_in_the_note(tmp_path, monkeypa
 
 
 def test_the_flag_without_text_says_it_was_ignored(tmp_path, forms_file):
+    """id: ADR-0008"""
     corpus(tmp_path)
 
     result = ask(tmp_path, kinds=("deadline",), forms=True, word_forms=forms_file)
@@ -672,10 +873,19 @@ def test_the_flag_without_text_says_it_was_ignored(tmp_path, forms_file):
     assert any("--forms" in n and "without --text" in n for n in result.notes)
 
 
-def test_a_query_with_roles_keeps_the_form_passages_to_the_same_filters(tmp_path, forms_file):
+def test_a_query_with_roles_keeps_the_form_passages_to_the_same_filters(
+    tmp_path, forms_file
+):
+    """id: ADR-0008"""
     corpus(tmp_path)
 
-    _, payload = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True, said_by=("Nobody Atall",))
+    _, payload = answer(
+        tmp_path,
+        text="zahlen",
+        word_forms=forms_file,
+        forms=True,
+        said_by=("Nobody Atall",),
+    )
 
     assert payload["matched_passages_by_form"] == 0
 
@@ -685,7 +895,10 @@ def test_a_query_with_roles_keeps_the_form_passages_to_the_same_filters(tmp_path
 # ---------------------------------------------------------------------------
 
 
-def test_the_flag_is_read_from_the_command_and_not_saved(tmp_path, settings_for, forms_file, capsys):
+def test_the_flag_is_read_from_the_command_and_not_saved(
+    tmp_path, settings_for, forms_file, capsys
+):
+    """id: ADR-0008"""
     assert spec_from_args(args(text="zahlen", forms=True)).forms is True
     assert spec_from_args(args(text="zahlen")).forms is False
 
@@ -704,7 +917,10 @@ def test_the_flag_is_read_from_the_command_and_not_saved(tmp_path, settings_for,
     assert again["matched_passages_by_form"] == 3
 
 
-def test_the_file_is_the_operator_s_setting_never_a_question_s(tmp_path, settings_for, forms_file, capsys):
+def test_the_file_is_the_operator_s_setting_never_a_question_s(
+    tmp_path, settings_for, forms_file, capsys
+):
+    """id: ADR-0008"""
     corpus(tmp_path)
 
     run_query(settings_for(tmp_path), args(text="zahlen", json=True, forms=True))
@@ -714,6 +930,7 @@ def test_the_file_is_the_operator_s_setting_never_a_question_s(tmp_path, setting
 
 
 def test_the_command_has_the_flag_and_its_help_names_the_setting():
+    """id: ADR-0008"""
     from email_to_disk.cli import build_parser
 
     parsed = build_parser().parse_args(["query", "--text", "zahlen", "--forms"])
@@ -723,17 +940,33 @@ def test_the_command_has_the_flag_and_its_help_names_the_setting():
     help_text = build_parser().format_help()
     assert "query" in help_text
     query_help = next(
-        action for action in build_parser()._subparsers._group_actions[0].choices["query"]._actions if action.dest == "forms"
+        action
+        for action in build_parser()
+        ._subparsers._group_actions[0]
+        .choices["query"]
+        ._actions
+        if action.dest == "forms"
     ).help
     assert "search.word_forms" in query_help
 
 
-def test_the_setting_is_read_from_config_json_and_defaults_to_none(tmp_path, settings_for):
+def test_the_setting_is_read_from_config_json_and_defaults_to_none(
+    tmp_path, settings_for
+):
+    """id: ADR-0008"""
     assert settings_for(tmp_path).search.word_forms == ""
-    assert settings_for(tmp_path, **{"search.word_forms": "/lists/forms.tsv"}).search.word_forms == "/lists/forms.tsv"
+    assert (
+        settings_for(
+            tmp_path, **{"search.word_forms": "/lists/forms.tsv"}
+        ).search.word_forms
+        == "/lists/forms.tsv"
+    )
 
 
-def test_the_workshop_cannot_be_asked_for_forms_and_a_request_names_no_file(tmp_path, settings_for, forms_file):
+def test_the_workshop_cannot_be_asked_for_forms_and_a_request_names_no_file(
+    tmp_path, settings_for, forms_file
+):
+    """id: ADR-0008"""
     from email_to_disk.serve.http import dispatch
     from tests.test_serve import _req
 
@@ -743,7 +976,11 @@ def test_the_workshop_cannot_be_asked_for_forms_and_a_request_names_no_file(tmp_
     body = json.loads(
         dispatch(
             tmp_path,
-            _req("POST", "/api/query", {"text": "zahlen", "forms": True, "word_forms": "/etc/passwd"}),
+            _req(
+                "POST",
+                "/api/query",
+                {"text": "zahlen", "forms": True, "word_forms": "/etc/passwd"},
+            ),
             settings=settings,
         ).body
     )
@@ -751,7 +988,10 @@ def test_the_workshop_cannot_be_asked_for_forms_and_a_request_names_no_file(tmp_
     assert "forms" not in body and "matched_passages_by_form" not in body
 
 
-def test_the_index_is_version_nineteen_and_an_index_at_eighteen_is_asked_to_be_rebuilt(tmp_path, capsys):
+def test_the_index_is_version_nineteen_and_an_index_at_eighteen_is_asked_to_be_rebuilt(
+    tmp_path, capsys
+):
+    """id: ADR-0008"""
     from email_to_disk.index.query import open_index
     from email_to_disk.index.schema import INDEX_VERSION, index_path
 
@@ -765,7 +1005,11 @@ def test_the_index_is_version_nineteen_and_an_index_at_eighteen_is_asked_to_be_r
 
     assert open_index(tmp_path) is None
     out = capsys.readouterr().out
-    assert "index version 18" in out and "this is version 19" in out and "Rebuild it:  corpus index" in out
+    assert (
+        "index version 18" in out
+        and "this is version 19" in out
+        and "Rebuild it:  corpus index" in out
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -773,23 +1017,47 @@ def test_the_index_is_version_nineteen_and_an_index_at_eighteen_is_asked_to_be_r
 # ---------------------------------------------------------------------------
 
 
-def test_f1_a_form_with_no_twin_in_the_file_is_left_out_where_this_archive_holds_its_umlaut_twin(tmp_path):
+def test_f1_a_form_with_no_twin_in_the_file_is_left_out_where_this_archive_holds_its_umlaut_twin(
+    tmp_path,
+):
     # UniMorph deu has no zählen: zahlte has no twin in the file, yet this archive holds zählte.
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
     path.write_text("zahlen\tzahlte\nzahlen\tgezahlt\n", encoding="utf-8")
-    corpus(tmp_path, {"c": "Wir zahlen.\n", "d": "Sie zählte die Stimmen.\n", "b": "Es ist gezahlt.\n"})
+    corpus(
+        tmp_path,
+        {
+            "c": "Wir zahlen.\n",
+            "d": "Sie zählte die Stimmen.\n",
+            "b": "Es ist gezahlt.\n",
+        },
+    )
 
     _, payload = answer(tmp_path, text="zahlen", word_forms=str(path), forms=True)
 
     word = payload["forms"]["words"][0]
     assert "zahlte" in word["ambiguous"]
-    assert word["ambiguous_why"][word["ambiguous"].index("zahlte")] == "this archive holds zählte"
+    assert (
+        word["ambiguous_why"][word["ambiguous"].index("zahlte")]
+        == "this archive holds zählte"
+    )
     assert "d" not in names(payload)
     assert "b" in names(payload)
 
 
-def test_f2_an_accented_typed_word_gets_its_own_lemma_and_a_plain_one_does_not_get_the_umlaut_lemma(tmp_path, forms_file):
-    corpus(tmp_path, {"c": "Wir zahlen.\n", "d": "Er zählte.\n", "e": "Es ist gezahlt.\n", "f": "Man zahlt.\n"})
+def test_f2_an_accented_typed_word_gets_its_own_lemma_and_a_plain_one_does_not_get_the_umlaut_lemma(
+    tmp_path, forms_file
+):
+    """id: ADR-0008"""
+    corpus(
+        tmp_path,
+        {
+            "c": "Wir zahlen.\n",
+            "d": "Er zählte.\n",
+            "e": "Es ist gezahlt.\n",
+            "f": "Man zahlt.\n",
+        },
+    )
 
     _, accented = answer(tmp_path, text="zählte", word_forms=forms_file, forms=True)
     _, plain = answer(tmp_path, text="zahlte", word_forms=forms_file, forms=True)
@@ -804,53 +1072,86 @@ def test_f2_an_accented_typed_word_gets_its_own_lemma_and_a_plain_one_does_not_g
 
 
 def test_f2_a_plain_typed_word_the_file_only_spells_with_an_umlaut_is_still_looked_up_by_its_fold():
+    """id: ADR-0008"""
     loaded = word_forms.parse("zählen\tzählte\n")
 
     assert [w for _, w in loaded.lookup("zahlte").lemmas] == ["zählen"]
     assert loaded.lookup("zahlte", exact="zahlte").lemmas
     assert loaded.lookup("zählte", exact="zählte").lemmas
-    assert not word_forms.parse("zahlen\tzahlte\n").lookup("zahlte", exact="zählte").lemmas
+    assert (
+        not word_forms.parse("zahlen\tzahlte\n").lookup("zahlte", exact="zählte").lemmas
+    )
 
 
-def test_f3_a_passage_in_the_synonym_list_and_the_forms_list_is_said_to_be_in_both_and_counted_once_in_the_honesty_counts(tmp_path, forms_file):
+def test_f3_a_passage_in_the_synonym_list_and_the_forms_list_is_said_to_be_in_both_and_counted_once_in_the_honesty_counts(
+    tmp_path, forms_file
+):
+    """id: ADR-0008"""
     from tests.test_passages import sidecar
 
     words = tmp_path / "syn.txt"
     words.write_text("Zahlen;Begleichen\n", encoding="utf-8")
     corpus(tmp_path, {"c": "Wir wollen zahlen.\n", "b": "Es ist gezahlt.\n"})
     # A passage with no known speaker (a document's sentence) that holds a synonym and a form.
-    unit = mail(tmp_path, "2018-06-08_0990_m_0099", body="Anbei.\n", attachments=("brief.pdf",))
+    unit = mail(
+        tmp_path, "2018-06-08_0990_m_0099", body="Anbei.\n", attachments=("brief.pdf",)
+    )
     (unit / "brief.pdf").write_bytes(b"%PDF")
     sidecar(unit, "brief.pdf", "Wir begleichen, was gezahlt ist.\n")
     fts(tmp_path)
-    common = {"text": "zahlen", "word_list": str(words), "word_forms": forms_file, "limit": 100, "passages": 100}
+    common = {
+        "text": "zahlen",
+        "word_list": str(words),
+        "word_forms": forms_file,
+        "limit": 100,
+        "passages": 100,
+    }
 
     text, both = answer(tmp_path, **common, forms=True, synonyms=True)
     _, forms_only = answer(tmp_path, **common, forms=True)
     _, syn_only = answer(tmp_path, **common, synonyms=True)
 
-    assert both["matched_passages_by_synonym"] == syn_only["matched_passages_by_synonym"] == 1
-    assert both["matched_passages_by_form"] == forms_only["matched_passages_by_form"] == 2
+    assert (
+        both["matched_passages_by_synonym"]
+        == syn_only["matched_passages_by_synonym"]
+        == 1
+    )
+    assert (
+        both["matched_passages_by_form"] == forms_only["matched_passages_by_form"] == 2
+    )
     assert both["matched_passages_in_synonym_and_form_lists"] == 1
     assert "1 of them in both the synonym list and the forms list" in text
     assert "matched_passages_in_synonym_and_form_lists" not in forms_only
-    assert forms_only["passages_speaker_unknown"] == syn_only["passages_speaker_unknown"] == 1
+    assert (
+        forms_only["passages_speaker_unknown"]
+        == syn_only["passages_speaker_unknown"]
+        == 1
+    )
     assert both["passages_speaker_unknown"] == 1
 
 
 def test_f6_the_help_names_the_bound_from_the_code_not_a_second_copy(monkeypatch):
+    """id: ADR-0008"""
     from email_to_disk.cli import build_parser
 
     monkeypatch.setattr(form_hits, "MAXIMUM_FORMS", 7)
     help_text = next(
-        action for action in build_parser()._subparsers._group_actions[0].choices["query"]._actions if action.dest == "forms"
+        action
+        for action in build_parser()
+        ._subparsers._group_actions[0]
+        .choices["query"]
+        ._actions
+        if action.dest == "forms"
     ).help
 
     assert "at most 7 per word" in help_text
 
 
 def test_f4_a_lemma_is_named_as_the_file_spells_it_as_a_lemma_not_as_a_plural_noun_form():
-    loaded = word_forms.parse("Zahl\tZahlen\tN;NOM;PL\nzahlen\tzahlte\nzahlen\tgezahlt\n")
+    """id: ADR-0008"""
+    loaded = word_forms.parse(
+        "Zahl\tZahlen\tN;NOM;PL\nzahlen\tzahlte\nzahlen\tgezahlt\n"
+    )
 
     members = {m.written: m for m in loaded.family("zahlen")}
     assert members["zahlte"].lemmas == ("zahlen",)
@@ -867,6 +1168,7 @@ UNIMORPH_SHAPE = "Zahlen\tZahlens\nZahl\tZahlen\nzahlen\tgezahlt\n"
 
 
 def test_r1_each_form_names_the_lemma_spelling_written_on_its_own_line():
+    """id: ADR-0008"""
     loaded = word_forms.parse(UNIMORPH_SHAPE)
 
     members = {m.written: m for m in loaded.family("zahlen")}
@@ -875,9 +1177,14 @@ def test_r1_each_form_names_the_lemma_spelling_written_on_its_own_line():
 
 
 def test_r1_lemmas_that_differ_only_by_case_are_two_names_but_one_lookup():
+    """id: ADR-0008"""
     loaded = word_forms.parse(UNIMORPH_SHAPE)
 
-    assert [w for _, w in loaded.lookup("zahlen").lemmas] == ["Zahlen", "zahlen", "Zahl"]
+    assert [w for _, w in loaded.lookup("zahlen").lemmas] == [
+        "Zahlen",
+        "zahlen",
+        "Zahl",
+    ]
     assert [w for _, w in loaded.lookup("gezahlt").lemmas] == ["zahlen"]
     assert label_of(loaded, "zahlen", "gezahlt") == "gezahlt (zahlen)"
 
@@ -888,9 +1195,17 @@ def label_of(loaded, typed, form):
 
 
 def test_r1_the_output_names_gezahlt_with_the_verb_and_zahlens_with_the_noun(tmp_path):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
     path.write_text(UNIMORPH_SHAPE + "Zahlen\tZahlern\n", encoding="utf-8")
-    corpus(tmp_path, {"c": "Wir wollen zahlen.\n", "b": "Es ist gezahlt.\n", "d": "Den Zahlern wegen.\n"})
+    corpus(
+        tmp_path,
+        {
+            "c": "Wir wollen zahlen.\n",
+            "b": "Es ist gezahlt.\n",
+            "d": "Den Zahlern wegen.\n",
+        },
+    )
 
     _, payload = answer(tmp_path, text="zahlen", word_forms=str(path), forms=True)
 
@@ -901,19 +1216,37 @@ def test_r1_the_output_names_gezahlt_with_the_verb_and_zahlens_with_the_noun(tmp
 
 def forms_for_gehen() -> tuple[str, list[str]]:
     # No a, o, u or ss in any of them: no other spelling can fold onto them.
-    forms = ["gehe", "gehst", "geht", "gehen", "ging", "gingst", "gingen", "gingt", "gehet", "gehest", "ginge", "gingest"]
+    forms = [
+        "gehe",
+        "gehst",
+        "geht",
+        "gehen",
+        "ging",
+        "gingst",
+        "gingen",
+        "gingt",
+        "gehet",
+        "gehest",
+        "ginge",
+        "gingest",
+    ]
     return "".join(f"gehen\t{f}\n" for f in forms), forms
 
 
-def test_r2_forms_that_cannot_have_an_umlaut_twin_are_searched_without_a_scan_and_spend_no_budget(tmp_path):
+def test_r2_forms_that_cannot_have_an_umlaut_twin_are_searched_without_a_scan_and_spend_no_budget(
+    tmp_path,
+):
     # 1900 units each holding 12 forms of gehen: scanning each form would spend the 20000-passage budget.
+    """id: ADR-0008"""
     text, forms = forms_for_gehen()
     path = tmp_path / "forms.tsv"
     path.write_text(text, encoding="utf-8")
     body = "Wir wollen gehen. " + " ".join(forms) + "\n"
     corpus(tmp_path, {f"u{n}": body for n in range(1900)})
 
-    _, payload = answer(tmp_path, text="gehen", word_forms=str(path), forms=True, limit=5)
+    _, payload = answer(
+        tmp_path, text="gehen", word_forms=str(path), forms=True, limit=5
+    )
 
     word = payload["forms"]["words"][0]
     assert word["ambiguous"] == [] and word["unchecked"] == []
@@ -921,27 +1254,45 @@ def test_r2_forms_that_cannot_have_an_umlaut_twin_are_searched_without_a_scan_an
 
 
 def test_r2_the_letters_that_make_a_scan_needed_come_from_the_fold():
+    """id: ADR-0008"""
     assert set(form_hits.TWIN_LETTERS) == {"a", "o", "u", "ss"}
-    assert form_hits.may_have_twin("zahlte", "zahlte") and form_hits.may_have_twin("strasse", "straße")
+    assert form_hits.may_have_twin("zahlte", "zahlte") and form_hits.may_have_twin(
+        "strasse", "straße"
+    )
     assert not form_hits.may_have_twin("gingen", "gingen")
     assert form_hits.may_have_twin("bebe", "bébé")
 
 
-def test_r2_a_scan_that_cannot_finish_leaves_the_form_out_under_its_true_reason_in_a_group_of_its_own(tmp_path, forms_file, monkeypatch):
+def test_r2_a_scan_that_cannot_finish_leaves_the_form_out_under_its_true_reason_in_a_group_of_its_own(
+    tmp_path, forms_file, monkeypatch
+):
+    """id: ADR-0008"""
     monkeypatch.setattr(synonym_hits, "SPELLING_SCAN", 1)
-    corpus(tmp_path, {"a": "Er zahlte es.\n", "b": "Sie zahlte es.\n", "c": "Wir zahlen es.\n"})
+    corpus(
+        tmp_path,
+        {"a": "Er zahlte es.\n", "b": "Sie zahlte es.\n", "c": "Wir zahlen es.\n"},
+    )
 
     _, payload = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True)
 
     word = payload["forms"]["words"][0]
     assert "zahlte" in word["unchecked"] and "zahlte" not in word["ambiguous"]
-    assert word["unchecked_why"][word["unchecked"].index("zahlte")] == "held in more than 1 passages"
+    assert (
+        word["unchecked_why"][word["unchecked"].index("zahlte")]
+        == "held in more than 1 passages"
+    )
     note = next(n for n in payload["notes"] if n.startswith("--forms: zahlen"))
-    assert "could not be read to the end" in note and "zahlte (held in more than 1 passages)" in note
-    assert "folds accents and umlauts" not in note.split("could not be read to the end")[1]
+    assert (
+        "could not be read to the end" in note
+        and "zahlte (held in more than 1 passages)" in note
+    )
+    assert (
+        "folds accents and umlauts" not in note.split("could not be read to the end")[1]
+    )
 
 
 def test_r2_a_spent_reading_budget_is_named_as_that(tmp_path, forms_file, monkeypatch):
+    """id: ADR-0008"""
     monkeypatch.setattr(synonym_hits, "SPELLING_BUDGET", 0)
     corpus(tmp_path, {"a": "Er zahlte es.\n", "c": "Wir zahlen es.\n"})
 
@@ -952,9 +1303,15 @@ def test_r2_a_spent_reading_budget_is_named_as_that(tmp_path, forms_file, monkey
     assert "reading budget" in word["unchecked_why"][word["unchecked"].index("zahlte")]
 
 
-def test_r3_a_plain_typed_word_is_not_said_to_be_a_form_of_a_lemma_the_file_does_not_list_it_under(tmp_path):
+def test_r3_a_plain_typed_word_is_not_said_to_be_a_form_of_a_lemma_the_file_does_not_list_it_under(
+    tmp_path,
+):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
-    path.write_text("Zahlen\tZahlens\nZahl\tZahlen\nzahlen\tgezahlt\nzählen\tgezählt\n", encoding="utf-8")
+    path.write_text(
+        "Zahlen\tZahlens\nZahl\tZahlen\nzahlen\tgezahlt\nzählen\tgezählt\n",
+        encoding="utf-8",
+    )
     corpus(tmp_path, {"c": "Wir wollen zahlen.\n"})
 
     _, payload = answer(tmp_path, text="zahlen", word_forms=str(path), forms=True)
@@ -975,6 +1332,7 @@ STAND = "Stand\tStandes\nStand\tStände\nstehen\tstand\nstehen\tstehe\n"
 
 
 def test_f1_a_form_is_named_by_the_spelling_its_own_line_writes_and_the_case_twin_is_named():
+    """id: ADR-0008"""
     loaded = word_forms.parse(STAND)
 
     members = {m.written: m for m in loaded.family("stehen")}
@@ -985,6 +1343,7 @@ def test_f1_a_form_is_named_by_the_spelling_its_own_line_writes_and_the_case_twi
 
 
 def test_f1_a_lemma_is_not_given_the_lemma_of_a_form_the_file_spells_with_another_case():
+    """id: ADR-0008"""
     loaded = word_forms.parse("Zahl\tZahlen\nzahlen\tzahl\nzahlen\tzahlte\n")
 
     members = {m.written: m for m in loaded.family("zahlte")}
@@ -994,33 +1353,66 @@ def test_f1_a_lemma_is_not_given_the_lemma_of_a_form_the_file_spells_with_anothe
     assert loaded.case_twins(members["zahlen"]) == ("Zahlen",)
 
 
-def test_f1_a_form_the_file_also_spells_with_another_case_is_left_out_and_named(tmp_path):
+def test_f1_a_form_the_file_also_spells_with_another_case_is_left_out_and_named(
+    tmp_path,
+):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
     path.write_text(STAND, encoding="utf-8")
-    corpus(tmp_path, {"a": "Der Stand der Dinge ist unklar.\n", "b": "Ich stehe hier.\n", "c": "Wir wollen stehen.\n"})
+    corpus(
+        tmp_path,
+        {
+            "a": "Der Stand der Dinge ist unklar.\n",
+            "b": "Ich stehe hier.\n",
+            "c": "Wir wollen stehen.\n",
+        },
+    )
 
     _, payload = answer(tmp_path, text="stehen", word_forms=str(path), forms=True)
 
     assert by_form(payload) == {"b"}
     word = payload["forms"]["words"][0]
-    assert word["ambiguous"] == ["stand"] and word["ambiguous_why"] == ["the file also spells Stand"]
+    assert word["ambiguous"] == ["stand"] and word["ambiguous_why"] == [
+        "the file also spells Stand"
+    ]
     assert [f["form"] for f in word["used"]] == ["stehe"]
     note = next(n for n in payload["notes"] if n.startswith("--forms: stehen"))
     assert "stand (searched as stand; the file also spells Stand)" in note
     assert "case" in note.split("left out")[1].split(":")[0]
 
 
-def test_f2_a_unit_found_by_a_synonym_and_by_another_form_is_not_said_to_be_found_only_by_either(tmp_path):
+def test_f2_a_unit_found_by_a_synonym_and_by_another_form_is_not_said_to_be_found_only_by_either(
+    tmp_path,
+):
+    """id: ADR-0008"""
     words = tmp_path / "syn.txt"
     words.write_text("zahlen;begleichen\n", encoding="utf-8")
     path = tmp_path / "forms.tsv"
     path.write_text("begleichen\tbeglich\n", encoding="utf-8")
-    corpus(tmp_path, {"a": "Er beglich alles, wir zahlen morgen.\n", "b": "Er beglich alles.\n", "c": "Wir wollen begleichen.\n"})
+    corpus(
+        tmp_path,
+        {
+            "a": "Er beglich alles, wir zahlen morgen.\n",
+            "b": "Er beglich alles.\n",
+            "c": "Wir wollen begleichen.\n",
+        },
+    )
 
-    text, payload = answer(tmp_path, text="begleichen", word_list=str(words), word_forms=str(path), synonyms=True, forms=True)
+    text, payload = answer(
+        tmp_path,
+        text="begleichen",
+        word_list=str(words),
+        word_forms=str(path),
+        synonyms=True,
+        forms=True,
+    )
 
     assert "found only by a synonym:" not in text.split("_a_")[1].split("_b_")[0]
-    both = next(line for line in text.splitlines() if "found only by a synonym and by another form" in line)
+    both = next(
+        line
+        for line in text.splitlines()
+        if "found only by a synonym and by another form" in line
+    )
     assert "zahlen for begleichen" in both and "beglich (begleichen)" in both
     # A unit found by one of them alone keeps the plain line.
     assert "found only by another form: beglich (begleichen)" in text
@@ -1028,7 +1420,10 @@ def test_f2_a_unit_found_by_a_synonym_and_by_another_form_is_not_said_to_be_foun
     assert unit["found_only_by_synonym"] and unit["found_only_by_form"]
 
 
-def test_f3_a_word_with_one_lemma_of_its_own_is_not_said_to_search_the_family_of_each_lemma(tmp_path):
+def test_f3_a_word_with_one_lemma_of_its_own_is_not_said_to_search_the_family_of_each_lemma(
+    tmp_path,
+):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
     path.write_text("fahren\tfuhr\nFähre\tFähren\n", encoding="utf-8")
     corpus(tmp_path, {"c": "Wir wollen fahren.\n"})
@@ -1046,33 +1441,48 @@ def test_f3_a_word_with_one_lemma_of_its_own_is_not_said_to_search_the_family_of
 
 
 def test_n1_a_sz_collision_only_the_archive_holds_is_left_out_and_named(tmp_path):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
     path.write_text("Strass\tStrasse\nStrass\tStrasses\n", encoding="utf-8")
     corpus(
         tmp_path,
-        {"a": "Die Straße ist gesperrt.\n", "b": "Der Strass glitzert.\n", "c": "Die Strasse glitzern, sagt er.\n"},
+        {
+            "a": "Die Straße ist gesperrt.\n",
+            "b": "Der Strass glitzert.\n",
+            "c": "Die Strasse glitzern, sagt er.\n",
+        },
     )
 
     text, payload = answer(tmp_path, text="Strasses", word_forms=str(path), forms=True)
 
     word = payload["forms"]["words"][0]
     assert "Strasse" in word["ambiguous"]
-    assert word["ambiguous_why"][word["ambiguous"].index("Strasse")] == "this archive holds Straße"
+    assert (
+        word["ambiguous_why"][word["ambiguous"].index("Strasse")]
+        == "this archive holds Straße"
+    )
     assert "a" not in by_form(payload)
     assert "by another form: Strasse" not in text
 
 
 def test_n1_the_synonym_path_still_treats_sz_and_ss_as_one_word():
     # The shared helper keeps wave 140's reading unless the caller asks for the strict one.
+    """id: ADR-0008"""
     import inspect
 
     parameter = inspect.signature(synonym_hits._archive_other).parameters["keep_eszett"]
     assert parameter.default is False
 
 
-def test_n2_forms_the_archive_holds_but_the_run_left_out_are_counted_as_held(tmp_path, forms_file):
+def test_n2_forms_the_archive_holds_but_the_run_left_out_are_counted_as_held(
+    tmp_path, forms_file
+):
     # zahlte is held with its twin zählte, and the file spells zählte: both held, none searched.
-    corpus(tmp_path, {"a": "Er zählte laut.\n", "b": "Er zahlte laut.\n", "c": "Wir zahlen.\n"})
+    """id: ADR-0008"""
+    corpus(
+        tmp_path,
+        {"a": "Er zählte laut.\n", "b": "Er zahlte laut.\n", "c": "Wir zahlen.\n"},
+    )
 
     _, payload = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True)
 
@@ -1083,7 +1493,10 @@ def test_n2_forms_the_archive_holds_but_the_run_left_out_are_counted_as_held(tmp
     assert "2 of them in this archive, 0 searched" in note
 
 
-def test_n2_in_archive_is_held_and_searched_is_the_forms_actually_searched(tmp_path, forms_file):
+def test_n2_in_archive_is_held_and_searched_is_the_forms_actually_searched(
+    tmp_path, forms_file
+):
+    """id: ADR-0008"""
     corpus(tmp_path, {"a": "Er zahlte.\n"})
 
     _, payload = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True)
@@ -1095,8 +1508,11 @@ def test_n2_in_archive_is_held_and_searched_is_the_forms_actually_searched(tmp_p
 
 
 def test_n3_a_lemma_listed_under_the_sz_twin_is_not_the_typed_words_own(tmp_path):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
-    path.write_text("misshandeln\tmisshandelte\nmißhandeln\tmißhandelte\n", encoding="utf-8")
+    path.write_text(
+        "misshandeln\tmisshandelte\nmißhandeln\tmißhandelte\n", encoding="utf-8"
+    )
     corpus(tmp_path, {"c": "Wir wollen misshandeln.\n"})
 
     _, payload = answer(tmp_path, text="misshandelte", word_forms=str(path), forms=True)
@@ -1105,10 +1521,14 @@ def test_n3_a_lemma_listed_under_the_sz_twin_is_not_the_typed_words_own(tmp_path
     note = next(n for n in payload["notes"] if n.startswith("--forms: misshandelte"))
     assert "a form of 1 lemma (misshandeln)" in note
     assert word["lemmas_by_fold"] == ["mißhandeln"]
-    assert "reaches the lemma mißhandeln" in note or "also reaches the lemma mißhandeln" in note
+    assert (
+        "reaches the lemma mißhandeln" in note
+        or "also reaches the lemma mißhandeln" in note
+    )
 
 
 def test_n3_a_word_spelled_with_the_sz_only_by_the_fold_is_not_a_lemma_of_it(tmp_path):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
     path.write_text("Straße\tStraßen\nStrass\tStrasse\n", encoding="utf-8")
     corpus(tmp_path, {"c": "Die Straßen sind leer.\n"})
@@ -1125,10 +1545,22 @@ def test_n3_a_word_spelled_with_the_sz_only_by_the_fold_is_not_a_lemma_of_it(tmp
 # ---------------------------------------------------------------------------
 
 
-def test_v1_a_typed_sz_is_held_to_its_own_spelling_and_said_to_be_searched_as_its_fold(tmp_path):
+def test_v1_a_typed_sz_is_held_to_its_own_spelling_and_said_to_be_searched_as_its_fold(
+    tmp_path,
+):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
-    path.write_text("Straße\tStraßen\nStrass\tStrasse\nStrass\tStrasses\n", encoding="utf-8")
-    corpus(tmp_path, {"a": "Der Strass glitzert.\n", "b": "Die Straßen sind nass.\n", "c": "Die Straße ist gesperrt.\n"})
+    path.write_text(
+        "Straße\tStraßen\nStrass\tStrasse\nStrass\tStrasses\n", encoding="utf-8"
+    )
+    corpus(
+        tmp_path,
+        {
+            "a": "Der Strass glitzert.\n",
+            "b": "Die Straßen sind nass.\n",
+            "c": "Die Straße ist gesperrt.\n",
+        },
+    )
 
     text, payload = answer(tmp_path, text="Straße", word_forms=str(path), forms=True)
 
@@ -1137,7 +1569,9 @@ def test_v1_a_typed_sz_is_held_to_its_own_spelling_and_said_to_be_searched_as_it
     assert "Strass" not in [form["form"] for form in word["used"]]
     assert "by another form: Strass" not in text and "Strass (the lemma)" not in text
     assert word["searched_as"] == "strasse" and "Strasse" in word["same_fold_as"]
-    assert any(n.startswith("--forms: Straße is searched as strasse") for n in payload["notes"])
+    assert any(
+        n.startswith("--forms: Straße is searched as strasse") for n in payload["notes"]
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1147,12 +1581,19 @@ def test_v1_a_typed_sz_is_held_to_its_own_spelling_and_said_to_be_searched_as_it
 
 def _sz_pair_file(tmp_path):
     path = tmp_path / "forms.tsv"
-    path.write_text("misshandeln\tmisshandelte\nmißhandeln\tmißhandelt\n", encoding="utf-8")
-    corpus(tmp_path, {"a": "Er misshandelte niemanden.\n", "b": "Sie wurde mißhandelt.\n"})
+    path.write_text(
+        "misshandeln\tmisshandelte\nmißhandeln\tmißhandelt\n", encoding="utf-8"
+    )
+    corpus(
+        tmp_path, {"a": "Er misshandelte niemanden.\n", "b": "Sie wurde mißhandelt.\n"}
+    )
     return str(path)
 
 
-def test_w1_a_typed_sz_takes_forms_only_from_the_lines_of_its_own_lemma_spelling(tmp_path):
+def test_w1_a_typed_sz_takes_forms_only_from_the_lines_of_its_own_lemma_spelling(
+    tmp_path,
+):
+    """id: ADR-0008"""
     path = _sz_pair_file(tmp_path)
 
     _, payload = answer(tmp_path, text="mißhandeln", word_forms=path, forms=True)
@@ -1164,20 +1605,31 @@ def test_w1_a_typed_sz_takes_forms_only_from_the_lines_of_its_own_lemma_spelling
 
 
 def test_w1_a_plain_typed_word_still_stands_for_its_fold(tmp_path):
+    """id: ADR-0008"""
     path = _sz_pair_file(tmp_path)
 
     _, payload = answer(tmp_path, text="misshandeln", word_forms=path, forms=True)
 
     word = payload["forms"]["words"][0]
-    assert sorted(form["form"] for form in word["used"]) == ["misshandelte", "mißhandelt"]
+    assert sorted(form["form"] for form in word["used"]) == [
+        "misshandelte",
+        "mißhandelt",
+    ]
 
 
-def test_w3_the_note_for_a_typed_sz_says_the_index_folds_sz_and_synonyms_say_what_they_did(tmp_path):
+def test_w3_the_note_for_a_typed_sz_says_the_index_folds_sz_and_synonyms_say_what_they_did(
+    tmp_path,
+):
+    """id: ADR-0008"""
     path = _sz_pair_file(tmp_path)
 
     _, payload = answer(tmp_path, text="mißhandeln", word_forms=path, forms=True)
 
-    note = next(n for n in payload["notes"] if n.startswith("--forms: mißhandeln is searched as"))
+    note = next(
+        n
+        for n in payload["notes"]
+        if n.startswith("--forms: mißhandeln is searched as")
+    )
     assert "(the index folds accents, umlauts and ß)" in note
     assert "(the index folds accents and umlauts)" not in note
 
@@ -1188,6 +1640,7 @@ def test_w3_the_note_for_a_typed_sz_says_the_index_folds_sz_and_synonyms_say_wha
 
 
 def test_w1_a_typed_sz_with_an_umlaut_is_held_to_its_own_lemma_spelling_too(tmp_path):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
     path.write_text("grüßen\tgrüßte\ngrüssen\tgegrüsst\n", encoding="utf-8")
     corpus(tmp_path, {"a": "Er hat gegrüsst.\n", "b": "Sie grüßte.\n"})
@@ -1202,17 +1655,23 @@ def test_w1_a_typed_sz_with_an_umlaut_is_held_to_its_own_lemma_spelling_too(tmp_
 
 
 def test_w3_a_capital_sz_is_a_sz_word_in_the_note_too(tmp_path):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
     path.write_text("Straße\tStraßen\nStrass\tStrasse\n", encoding="utf-8")
     corpus(tmp_path, {"c": "Die Straßen sind leer.\n"})
 
     _, payload = answer(tmp_path, text="STRAẞE", word_forms=str(path), forms=True)
 
-    note = next(n for n in payload["notes"] if n.startswith("--forms: STRAẞE is searched as"))
+    note = next(
+        n for n in payload["notes"] if n.startswith("--forms: STRAẞE is searched as")
+    )
     assert "(the index folds accents, umlauts and ß)" in note
 
 
-def test_a_form_of_a_typed_sz_word_is_named_by_the_spelling_its_own_line_writes(tmp_path):
+def test_a_form_of_a_typed_sz_word_is_named_by_the_spelling_its_own_line_writes(
+    tmp_path,
+):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
     path.write_text("abbeissen\tabzubeissen\nabbeißen\tabzubeißen\n", encoding="utf-8")
     corpus(tmp_path, {"a": "Er will abzubeißen.\n"})
@@ -1227,10 +1686,17 @@ def test_a_form_of_a_typed_sz_word_is_named_by_the_spelling_its_own_line_writes(
     assert "the index folds case, accents, umlauts and ß" in note
 
 
-def test_a_plain_typed_word_whose_form_collides_only_through_sz_is_given_that_reason(tmp_path):
+def test_a_plain_typed_word_whose_form_collides_only_through_sz_is_given_that_reason(
+    tmp_path,
+):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
-    path.write_text("misshandeln\tmisshandelte\nmißhandeln\tmißhandelt\n", encoding="utf-8")
-    corpus(tmp_path, {"a": "Er misshandelte niemanden.\n", "b": "Sie wurde mißhandelt.\n"})
+    path.write_text(
+        "misshandeln\tmisshandelte\nmißhandeln\tmißhandelt\n", encoding="utf-8"
+    )
+    corpus(
+        tmp_path, {"a": "Er misshandelte niemanden.\n", "b": "Sie wurde mißhandelt.\n"}
+    )
 
     _, payload = answer(tmp_path, text="misshandelte", word_forms=str(path), forms=True)
 
@@ -1249,9 +1715,13 @@ def _left_out_note(payload: dict, typed: str) -> str:
 
 
 def test_a1_an_upper_case_eszett_in_the_archive_is_named_as_the_sz_fold(tmp_path):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
     path.write_text("misshandeln\tmisshandelte\n", encoding="utf-8")
-    corpus(tmp_path, {"a": "Er misshandelte niemanden.\n", "b": "ER MIẞHANDELTE NIEMANDEN.\n"})
+    corpus(
+        tmp_path,
+        {"a": "Er misshandelte niemanden.\n", "b": "ER MIẞHANDELTE NIEMANDEN.\n"},
+    )
 
     _, payload = answer(tmp_path, text="misshandeln", word_forms=str(path), forms=True)
 
@@ -1260,8 +1730,11 @@ def test_a1_an_upper_case_eszett_in_the_archive_is_named_as_the_sz_fold(tmp_path
 
 
 def test_a1_an_upper_case_eszett_in_the_file_is_named_as_the_sz_fold(tmp_path):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
-    path.write_text("misshandeln\tmisshandelte\nMIẞHANDELN\tMIẞHANDELTE\n", encoding="utf-8")
+    path.write_text(
+        "misshandeln\tmisshandelte\nMIẞHANDELN\tMIẞHANDELTE\n", encoding="utf-8"
+    )
     corpus(tmp_path, {"a": "Er misshandelte niemanden.\n"})
 
     _, payload = answer(tmp_path, text="misshandeln", word_forms=str(path), forms=True)
@@ -1271,8 +1744,11 @@ def test_a1_an_upper_case_eszett_in_the_file_is_named_as_the_sz_fold(tmp_path):
 
 
 def test_a2_the_fold_wording_names_sz_when_a_later_colliding_spelling_has_one(tmp_path):
+    """id: ADR-0008"""
     path = tmp_path / "forms.tsv"
-    path.write_text("grüssen\tgrüsse\ngrussen\tgrusse\ngrüßen\tgrüße\n", encoding="utf-8")
+    path.write_text(
+        "grüssen\tgrüsse\ngrussen\tgrusse\ngrüßen\tgrüße\n", encoding="utf-8"
+    )
     corpus(tmp_path, {"a": "Viele grüsse.\n"})
 
     _, payload = answer(tmp_path, text="grüssen", word_forms=str(path), forms=True)
@@ -1284,6 +1760,7 @@ def test_a2_the_fold_wording_names_sz_when_a_later_colliding_spelling_has_one(tm
 
 
 def test_a2_a_collision_without_sz_keeps_the_wording_without_it(tmp_path, forms_file):
+    """id: ADR-0008"""
     corpus(tmp_path, {"a": "Er zahlte laut.\n", "c": "Wir zahlen.\n"})
 
     _, payload = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True)

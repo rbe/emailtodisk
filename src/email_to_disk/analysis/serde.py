@@ -128,7 +128,9 @@ def participant_to_dict(participant: Participant) -> dict[str, Any]:
         "address": participant.address,
         "role": participant.role,
         "provenance": participant.provenance,
-        "source": source_ref_to_dict(participant.source) if participant.source else None,
+        "source": source_ref_to_dict(participant.source)
+        if participant.source
+        else None,
         "verified": bool(participant.verified),
         "verification_reason": participant.verification_reason,
         "overlap": participant.overlap,
@@ -149,13 +151,19 @@ def participant_from_dict(data: Any) -> Participant:
     raw_source = data.get("source")
     if not isinstance(raw_source, dict):
         quote = data.get("quote")
-        raw_source = {"file": "", "quote": str(quote)} if isinstance(quote, str) and quote else None
+        raw_source = (
+            {"file": "", "quote": str(quote)}
+            if isinstance(quote, str) and quote
+            else None
+        )
     return Participant(
         name=str(data.get("name", "") or ""),
         address=str(data.get("address", "") or ""),
         role=ParticipantRole.coerce(data.get("role")),
         provenance=ParticipantSource.coerce(data.get("provenance")),
-        source=source_ref_from_dict(raw_source) if isinstance(raw_source, dict) else None,
+        source=source_ref_from_dict(raw_source)
+        if isinstance(raw_source, dict)
+        else None,
         verified=bool(data.get("verified", True)),
         verification_reason=str(data.get("verification_reason", "") or ""),
         overlap=float(data.get("overlap", UNMEASURED_OVERLAP)),
@@ -207,7 +215,9 @@ def verification_from_dict(data: Any) -> VerificationSummary:
         verified=int(data.get("verified", 0) or 0),
         unverified=int(data.get("unverified", 0) or 0),
         low_confidence=int(data.get("low_confidence", 0) or 0),
-        missing_sources=tuple(str(x) for x in sources) if isinstance(sources, list) else (),
+        missing_sources=tuple(str(x) for x in sources)
+        if isinstance(sources, list)
+        else (),
         legacy=bool(data.get("legacy", False)),
     )
 
@@ -250,7 +260,9 @@ def analysis_from_dict(data: Any) -> EmailAnalysis:
         if isinstance(participants, list)
         else (),
         gist=str(data.get("gist", "") or ""),
-        events=tuple(event_from_dict(e) for e in events) if isinstance(events, list) else (),
+        events=tuple(event_from_dict(e) for e in events)
+        if isinstance(events, list)
+        else (),
         action_items=tuple(action_item_from_dict(a) for a in action_items)
         if isinstance(action_items, list)
         else (),
@@ -263,7 +275,9 @@ def analysis_from_dict(data: Any) -> EmailAnalysis:
         # Not coerced with bool(): a missing value must stay None ("nobody
         # recorded this") rather than becoming False ("this left the machine").
         inference_local=(
-            None if data.get("inference_local") is None else bool(data["inference_local"])
+            None
+            if data.get("inference_local") is None
+            else bool(data["inference_local"])
         ),
         folder=str(data.get("folder", "") or ""),
         verification=verification_from_dict(data.get("verification")),

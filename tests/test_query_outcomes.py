@@ -47,13 +47,23 @@ def archive(root: Path) -> Path:
         root,
         OBLIGATION,
         [ANNA],
-        [event(kind=EventKind.REQUEST, description="bitte um Frist", date="2024-01-15")],
+        [
+            event(
+                kind=EventKind.REQUEST, description="bitte um Frist", date="2024-01-15"
+            )
+        ],
     )
     unit(
         root,
         OTHER_OBLIGATION,
         [DORA],
-        [event(kind=EventKind.COMMITMENT, description="wir zahlen bis Ende Januar", date="2024-01-20")],
+        [
+            event(
+                kind=EventKind.COMMITMENT,
+                description="wir zahlen bis Ende Januar",
+                date="2024-01-20",
+            )
+        ],
         date="2024-01-20T09:30:00",
     )
     unit(
@@ -61,10 +71,22 @@ def archive(root: Path) -> Path:
         ANSWERS,
         [CARL],
         [
-            event(kind=EventKind.DECISION, description="Frist abgelehnt", date="2024-02-01"),
+            event(
+                kind=EventKind.DECISION,
+                description="Frist abgelehnt",
+                date="2024-02-01",
+            ),
             # Not obligations themselves: the answering unit adds nothing to the list.
-            event(kind=EventKind.APPOINTMENT, description="Termin vereinbart", date="2024-02-01"),
-            event(kind=EventKind.STATEMENT, description="wir melden uns", date="2024-02-01"),
+            event(
+                kind=EventKind.APPOINTMENT,
+                description="Termin vereinbart",
+                date="2024-02-01",
+            ),
+            event(
+                kind=EventKind.STATEMENT,
+                description="wir melden uns",
+                date="2024-02-01",
+            ),
         ],
         date="2024-02-01T09:30:00",
     )
@@ -108,7 +130,9 @@ def relate(
         )
 
 
-def note(root: Path, text: str, outcome: str = "", *, obligation: str = OBLIGATION) -> None:
+def note(
+    root: Path, text: str, outcome: str = "", *, obligation: str = OBLIGATION
+) -> None:
     """A note on the obligation's quote, written to `annotations.json` the way
     `annotate` writes one, and indexed. The rebuild's own relations are cleared."""
     add(
@@ -141,13 +165,16 @@ def unanswered(root: Path, **kwargs):
 
 
 def test_a_candidate_alone_leaves_the_obligation_listed_as_possibly_answered(tmp_path):
+    """id: ADR-0008"""
     root = archive(tmp_path)
     relate(root, 0, "heuristic", detail="shared person, 17d later")
 
     result, printed, payload = unanswered(root)
 
     assert "bitte um Frist" in listed(result)
-    hit = next(e for u in result.units for e in u.events if e.description == "bitte um Frist")
+    hit = next(
+        e for u in result.units for e in u.events if e.description == "bitte um Frist"
+    )
     assert hit.possibly_answered
     assert [(c.path, c.kind, c.description, c.detail) for c in hit.candidates] == [
         (ANSWERS, "decision", "Frist abgelehnt", "shared person, 17d later")
@@ -157,7 +184,10 @@ def test_a_candidate_alone_leaves_the_obligation_listed_as_possibly_answered(tmp
     assert "shared person, 17d later" in printed
     assert "`corpus relate`" in printed
     record = next(
-        r for u in payload["units"] for r in u["records"] if r["description"] == "bitte um Frist"
+        r
+        for u in payload["units"]
+        for r in u["records"]
+        if r["description"] == "bitte um Frist"
     )
     assert record["possibly_answered"] is True
     assert record["candidates"][0]["record"] == f"{ANSWERS}#0"
@@ -167,18 +197,31 @@ def test_a_candidate_alone_leaves_the_obligation_listed_as_possibly_answered(tmp
 
 def test_a_candidate_the_index_derives_is_shown_not_counted_as_an_answer(tmp_path):
     """End to end: tier 2 pairs two of Anna's mails by person and date, and
-    `query` lists the request with that candidate rather than hiding it (bug 115)."""
+    `query` lists the request with that candidate rather than hiding it (bug 115).
+
+    id: ADR-0008
+    """
     unit(
         tmp_path,
         OBLIGATION,
         [ANNA],
-        [event(kind=EventKind.REQUEST, description="bitte um Frist", date="2024-01-15")],
+        [
+            event(
+                kind=EventKind.REQUEST, description="bitte um Frist", date="2024-01-15"
+            )
+        ],
     )
     unit(
         tmp_path,
         "2024-01-20_0930_d_1004",
         [ANNA],
-        [event(kind=EventKind.DECISION, description="ein anderer Vorgang", date="2024-01-20")],
+        [
+            event(
+                kind=EventKind.DECISION,
+                description="ein anderer Vorgang",
+                date="2024-01-20",
+            )
+        ],
         date="2024-01-20T09:30:00",
     )
     build_index(ArchiveStorage(tmp_path))
@@ -197,6 +240,7 @@ def test_a_candidate_the_index_derives_is_shown_not_counted_as_an_answer(tmp_pat
 
 
 def test_a_reply_edge_and_a_confirmed_candidate_still_close(tmp_path):
+    """id: ADR-0008"""
     root = archive(tmp_path)
     relate(root, 2, "reply-edge", outcome="responded", detail="reply depth 1")
     relate(root, 1, "model", outcome="fulfilled", obligation=OTHER_OBLIGATION)
@@ -215,8 +259,11 @@ def test_a_reply_edge_and_a_confirmed_candidate_still_close(tmp_path):
 
 
 def test_a_refusal_by_relate_is_reported_as_refused_not_answered(tmp_path):
+    """id: ADR-0008"""
     root = archive(tmp_path)
-    relate(root, 0, "model", outcome="refused", detail="the reply turns the request down")
+    relate(
+        root, 0, "model", outcome="refused", detail="the reply turns the request down"
+    )
 
     result, printed, payload = unanswered(root)
 
@@ -242,7 +289,10 @@ def test_a_refusal_by_relate_is_reported_as_refused_not_answered(tmp_path):
 
 
 def test_a_refusal_shows_even_when_nothing_is_left_unanswered(tmp_path):
-    """The empty answer keeps its own sentence, and its people line (bug 113)."""
+    """The empty answer keeps its own sentence, and its people line (bug 113).
+
+    id: ADR-0008
+    """
     root = archive(tmp_path)
     relate(root, 0, "model", outcome="refused")
     relate(root, 2, "reply-edge", outcome="responded", obligation=OTHER_OBLIGATION)
@@ -257,6 +307,7 @@ def test_a_refusal_shows_even_when_nothing_is_left_unanswered(tmp_path):
 
 
 def test_a_note_that_refuses_outranks_a_relation_that_answers(tmp_path):
+    """id: ADR-0008"""
     root = archive(tmp_path)
     note(root, "Sie haben am Telefon abgelehnt.", "refused")
     relate(root, 2, "reply-edge", outcome="responded")
@@ -265,14 +316,20 @@ def test_a_note_that_refuses_outranks_a_relation_that_answers(tmp_path):
 
     assert [r.hit.description for r in result.refused] == ["bitte um Frist"]
     closed = result.refused[0].hit.closed_by
-    assert (closed.source, closed.note.note) == ("note", "Sie haben am Telefon abgelehnt.")
+    assert (closed.source, closed.note.note) == (
+        "note",
+        "Sie haben am Telefon abgelehnt.",
+    )
     assert result.answered == 0
     assert result.off_channel == 0
     assert "Sie haben am Telefon abgelehnt." in printed
-    assert payload["refused"]["obligations"][0]["record"]["closed_by"]["source"] == "note"
+    assert (
+        payload["refused"]["obligations"][0]["record"]["closed_by"]["source"] == "note"
+    )
 
 
 def test_a_note_that_answers_outranks_a_relation_that_refuses(tmp_path):
+    """id: ADR-0008"""
     root = archive(tmp_path)
     note(root, "Später doch telefonisch erledigt.", "fulfilled")
     relate(root, 0, "model", outcome="refused")
@@ -290,14 +347,19 @@ def test_a_note_that_answers_outranks_a_relation_that_refuses(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_a_note_without_an_outcome_closes_nothing_and_stands_beside_the_obligation(tmp_path):
+def test_a_note_without_an_outcome_closes_nothing_and_stands_beside_the_obligation(
+    tmp_path,
+):
+    """id: ADR-0008"""
     root = archive(tmp_path)
     note(root, "Resolved by telephone.")
 
     result, printed, payload = unanswered(root)
 
     assert "bitte um Frist" in listed(result)
-    hit = next(e for u in result.units for e in u.events if e.description == "bitte um Frist")
+    hit = next(
+        e for u in result.units for e in u.events if e.description == "bitte um Frist"
+    )
     assert [(n.note, n.outcome) for n in hit.notes] == [("Resolved by telephone.", "")]
     assert result.off_channel == 0
     assert result.outcome_not_stated == 1
@@ -305,7 +367,10 @@ def test_a_note_without_an_outcome_closes_nothing_and_stands_beside_the_obligati
     assert "outcome not stated" in printed
     assert "corpus annotate --outcome responded|fulfilled|refused" in printed
     record = next(
-        r for u in payload["units"] for r in u["records"] if r["description"] == "bitte um Frist"
+        r
+        for u in payload["units"]
+        for r in u["records"]
+        if r["description"] == "bitte um Frist"
     )
     assert record["notes"][0]["note"] == "Resolved by telephone."
     assert record["notes"][0]["outcome"] == ""
@@ -314,6 +379,7 @@ def test_a_note_without_an_outcome_closes_nothing_and_stands_beside_the_obligati
 
 
 def test_a_note_that_states_an_answer_closes_and_is_counted_off_channel(tmp_path):
+    """id: ADR-0008"""
     root = archive(tmp_path)
     note(root, "Done by phone.", "responded")
 
@@ -325,12 +391,22 @@ def test_a_note_that_states_an_answer_closes_and_is_counted_off_channel(tmp_path
 
 
 def test_a_refused_or_closed_obligation_below_the_grade_floor_is_not_counted(tmp_path):
-    """The floor that keeps an unconfirmed quote off the list keeps it out of the counts."""
+    """The floor that keeps an unconfirmed quote off the list keeps it out of the counts.
+
+    id: ADR-0008
+    """
     unit(
         tmp_path,
         OBLIGATION,
         [ANNA],
-        [event(kind=EventKind.REQUEST, description="unbestätigt", verified=False, overlap=0.1)],
+        [
+            event(
+                kind=EventKind.REQUEST,
+                description="unbestätigt",
+                verified=False,
+                overlap=0.1,
+            )
+        ],
     )
     note(tmp_path, "Abgelehnt.", "refused")
 
@@ -347,22 +423,37 @@ def test_a_refused_or_closed_obligation_below_the_grade_floor_is_not_counted(tmp
 
 
 def test_three_candidates_on_one_obligation_are_one_obligation(tmp_path):
+    """id: ADR-0008"""
     root = archive(tmp_path)
     for ordinal in (0, 1, 2):
-        relate(root, ordinal, "heuristic", detail=f"shared person, {17 + ordinal}d later")
+        relate(
+            root, ordinal, "heuristic", detail=f"shared person, {17 + ordinal}d later"
+        )
 
     result, _, _ = unanswered(root)
 
     assert result.possibly_answered == 1
-    assert any(note.startswith("1 obligation(s)") and "possibly answered" in note for note in result.notes)
-    hit = next(e for u in result.units for e in u.events if e.description == "bitte um Frist")
+    assert any(
+        note.startswith("1 obligation(s)") and "possibly answered" in note
+        for note in result.notes
+    )
+    hit = next(
+        e for u in result.units for e in u.events if e.description == "bitte um Frist"
+    )
     assert len(hit.candidates) == 3
 
 
 def test_the_notes_count_only_obligations_the_query_selects(tmp_path):
+    """id: ADR-0008"""
     root = archive(tmp_path)
     relate(root, 0, "heuristic", detail="shared person, 17d later")
-    relate(root, 1, "heuristic", detail="shared person, 12d later", obligation=OTHER_OBLIGATION)
+    relate(
+        root,
+        1,
+        "heuristic",
+        detail="shared person, 12d later",
+        obligation=OTHER_OBLIGATION,
+    )
     relate(root, 0, "rejected", detail="no", obligation=OTHER_OBLIGATION)
 
     result, _, _ = unanswered(root, kinds=("request",))
@@ -373,7 +464,10 @@ def test_the_notes_count_only_obligations_the_query_selects(tmp_path):
     assert not any("rejected" in note for note in result.notes)
 
 
-def test_a_rejected_candidate_is_counted_by_obligation_and_never_said_to_be_listed_when_closed(tmp_path):
+def test_a_rejected_candidate_is_counted_by_obligation_and_never_said_to_be_listed_when_closed(
+    tmp_path,
+):
+    """id: ADR-0008"""
     root = archive(tmp_path)
     relate(root, 0, "rejected", detail="no")
     relate(root, 1, "rejected", detail="no")

@@ -47,8 +47,17 @@ from email_to_disk.acquire.chat.messages import ChatMessage
 from email_to_disk.acquire.chat.segmentation import Segment
 from email_to_disk.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END
 from email_to_disk.archive.chat_spans import CHAT_LINE
-from email_to_disk.archive.storage import BODY_FILENAME, UNIT_METADATA_FILENAME, ArchiveStorage
-from tests.fixtures.chat import COVERAGE_SPECS, ChatExportSpec, ChatLine, write_chat_export
+from email_to_disk.archive.storage import (
+    BODY_FILENAME,
+    UNIT_METADATA_FILENAME,
+    ArchiveStorage,
+)
+from tests.fixtures.chat import (
+    COVERAGE_SPECS,
+    ChatExportSpec,
+    ChatLine,
+    write_chat_export,
+)
 
 BERLIN = "Europe/Berlin"
 
@@ -62,7 +71,9 @@ def chat_units(root: Path) -> list[dict]:
     storage = ArchiveStorage(root)
     found = []
     for unit in sorted(storage.list_unit_dirs()):
-        metadata = json.loads((unit / UNIT_METADATA_FILENAME).read_text(encoding="utf-8"))
+        metadata = json.loads(
+            (unit / UNIT_METADATA_FILENAME).read_text(encoding="utf-8")
+        )
         if metadata.get("kind") == "chat":
             found.append({**metadata, "_dir": unit})
     return sorted(found, key=lambda m: m["segment"])
@@ -131,9 +142,19 @@ def multi_line_umlauts() -> ChatExportSpec:
         kind="whatsapp",
         clock="ios",
         lines=(
-            ChatLine(start, "Anna", "Grüße aus Köln\nzweite Zeile mit „Anführung“ und 5 €"),
-            ChatLine(start + timedelta(minutes=2), "", "Nachrichten sind Ende-zu-Ende-verschluesselt."),
-            ChatLine(start + timedelta(minutes=3), "Ralf", "ok\n# keine Überschrift\n- [ ] Liste"),
+            ChatLine(
+                start, "Anna", "Grüße aus Köln\nzweite Zeile mit „Anführung“ und 5 €"
+            ),
+            ChatLine(
+                start + timedelta(minutes=2),
+                "",
+                "Nachrichten sind Ende-zu-Ende-verschluesselt.",
+            ),
+            ChatLine(
+                start + timedelta(minutes=3),
+                "Ralf",
+                "ok\n# keine Überschrift\n- [ ] Liste",
+            ),
             ChatLine(start + timedelta(hours=9), "Anna", "später"),
         ),
     )
@@ -142,7 +163,10 @@ def multi_line_umlauts() -> ChatExportSpec:
 @pytest.mark.parametrize(
     "spec", [*COVERAGE_SPECS, multi_line_umlauts()], ids=lambda spec: spec.name
 )
-def test_an_ordinary_export_fingerprints_and_renders_exactly_as_before(tmp_path, settings, spec):
+def test_an_ordinary_export_fingerprints_and_renders_exactly_as_before(
+    tmp_path, settings, spec
+):
+    """id: ADR-0005"""
     export = write_chat_export(tmp_path / "export" / spec.name, spec)
     fingerprint, identities = PINNED[spec.name]
 
@@ -156,12 +180,20 @@ def test_an_ordinary_export_fingerprints_and_renders_exactly_as_before(tmp_path,
 
 
 def test_a_pasted_impossible_date_keeps_the_fingerprint_it_had(tmp_path):
-    """The body of such a burst changes (its line is now escaped), its fingerprint does not."""
+    """The body of such a burst changes (its line is now escaped), its fingerprint does not.
+
+    id: ADR-0005
+    """
     spec = multi_line_umlauts()
     lines = list(spec.lines)
-    lines[2] = ChatLine(lines[2].sent_at, "Ralf", "ok\n# keine Überschrift\n[2024-02-30 10:00] Bob: aus dem Log")
+    lines[2] = ChatLine(
+        lines[2].sent_at,
+        "Ralf",
+        "ok\n# keine Überschrift\n[2024-02-30 10:00] Bob: aus dem Log",
+    )
     export = write_chat_export(
-        tmp_path / "Grüße Gruppe", ChatExportSpec("Grüße Gruppe", "whatsapp", tuple(lines))
+        tmp_path / "Grüße Gruppe",
+        ChatExportSpec("Grüße Gruppe", "whatsapp", tuple(lines)),
     )
 
     conversation = read_conversation(export)
@@ -183,8 +215,13 @@ def write_bytes_export(directory: Path, data: bytes, name: str = "_chat.txt") ->
 
 
 class TestDecoding:
-    def test_a_cp1252_export_keeps_the_euro_and_the_quotes_and_says_so(self, tmp_path, capsys):
-        raw = "[12.03.2024, 14:00:00] Anna: Preis 5 € „gut“ für Müller\n".encode("cp1252")
+    def test_a_cp1252_export_keeps_the_euro_and_the_quotes_and_says_so(
+        self, tmp_path, capsys
+    ):
+        """id: ADR-0005"""
+        raw = "[12.03.2024, 14:00:00] Anna: Preis 5 € „gut“ für Müller\n".encode(
+            "cp1252"
+        )
         export = write_bytes_export(tmp_path / "Anna", raw)
 
         [message] = read_conversation(export).messages
@@ -195,7 +232,10 @@ class TestDecoding:
         assert str(export / "_chat.txt") in out
         assert "Windows-1252" in out
 
-    def test_a_stray_byte_in_a_utf8_export_is_kept_and_the_rest_stays_utf8(self, tmp_path, capsys):
+    def test_a_stray_byte_in_a_utf8_export_is_kept_and_the_rest_stays_utf8(
+        self, tmp_path, capsys
+    ):
+        """id: ADR-0005"""
         raw = (
             "[12.03.2024, 14:00:00] Anna: Grüße\n".encode()
             + b"[12.03.2024, 14:01:00] Ralf: kostet 5 \x80\n"
@@ -210,24 +250,31 @@ class TestDecoding:
         assert "1 byte" in out and "line 2" in out
 
     def test_a_byte_cp1252_leaves_undefined_stays_visible(self):
+        """id: ADR-0005"""
         text, problem = export_text.decode_export(b"a \x81 b")
 
         assert text == "a \\x81 b"
         assert problem
 
     def test_every_byte_survives_as_something_visible(self):
+        """id: ADR-0005"""
         data = bytes(range(0x80, 0x100))
 
         text, problem = export_text.decode_export(data)
 
         assert problem
-        assert not any(0x80 <= ord(ch) <= 0x9F for ch in text), "a C1 control is invisible"
+        assert not any(0x80 <= ord(ch) <= 0x9F for ch in text), (
+            "a C1 control is invisible"
+        )
         assert len(text) >= len(data)
 
     @pytest.mark.parametrize("encoding", ["utf-16", "utf-16-le", "utf-16-be"])
     def test_utf16_with_a_byte_order_mark_is_read(self, tmp_path, capsys, encoding):
+        """id: ADR-0005"""
         text = "[12.03.2024, 14:00:00] Anna: Grüße\n"
-        bom = {"utf-16": b"", "utf-16-le": b"\xff\xfe", "utf-16-be": b"\xfe\xff"}[encoding]
+        bom = {"utf-16": b"", "utf-16-le": b"\xff\xfe", "utf-16-be": b"\xfe\xff"}[
+            encoding
+        ]
         export = write_bytes_export(tmp_path / "Anna", bom + text.encode(encoding))
 
         [message] = read_conversation(export).messages
@@ -236,11 +283,15 @@ class TestDecoding:
         assert "Warning" not in capsys.readouterr().out
 
     def test_a_utf8_byte_order_mark_is_dropped(self):
+        """id: ADR-0005"""
         text, problem = export_text.decode_export(b"\xef\xbb\xbf[x] y")
 
         assert (text, problem) == ("[x] y", "")
 
-    def test_valid_utf8_reads_exactly_as_it_did_and_says_nothing(self, tmp_path, capsys):
+    def test_valid_utf8_reads_exactly_as_it_did_and_says_nothing(
+        self, tmp_path, capsys
+    ):
+        """id: ADR-0005"""
         raw = "[12.03.2024, 14:00:00] Anna: Grüße „gut“ 5 €\n"
         export = write_bytes_export(tmp_path / "Anna", raw.encode("utf-8"))
 
@@ -249,7 +300,10 @@ class TestDecoding:
         assert message.text == "Grüße „gut“ 5 €"
         assert capsys.readouterr().out == ""
 
-    def test_a_telegram_page_that_is_not_utf8_keeps_its_bytes_and_says_so(self, tmp_path, capsys):
+    def test_a_telegram_page_that_is_not_utf8_keeps_its_bytes_and_says_so(
+        self, tmp_path, capsys
+    ):
+        """id: ADR-0005"""
         directory = tmp_path / "tg"
         directory.mkdir()
         page = (
@@ -283,6 +337,7 @@ def two_exports(directory: Path) -> Path:
 
 class TestSeveralExportsInOneFolder:
     def test_reading_the_folder_is_refused_naming_every_export(self, tmp_path):
+        """id: ADR-0005"""
         with pytest.raises(SeveralExportsError) as refused:
             read_conversation(two_exports(tmp_path / "Exporte"))
 
@@ -294,6 +349,7 @@ class TestSeveralExportsInOneFolder:
     def test_importing_the_folder_writes_nothing_and_says_how_to_import_one(
         self, tmp_path, settings, capsys
     ):
+        """id: ADR-0005"""
         export = two_exports(tmp_path / "Exporte")
 
         report = run_chat_import(settings, export)
@@ -304,20 +360,26 @@ class TestSeveralExportsInOneFolder:
             "WhatsApp Chat mit Bob.txt",
         ]
         assert not report.created
-        assert "WhatsApp Chat mit Anna.txt" in out and "WhatsApp Chat mit Bob.txt" in out
+        assert (
+            "WhatsApp Chat mit Anna.txt" in out and "WhatsApp Chat mit Bob.txt" in out
+        )
         assert "--from" in out and "Nothing was written." in out
         assert chat_units(tmp_path / "box") == []
 
     def test_two_chat_txt_files_are_refused_too(self, tmp_path):
+        """id: ADR-0005"""
         directory = tmp_path / "Anna"
         directory.mkdir()
         for name in ("_chat.txt", "alt_chat.txt"):
-            (directory / name).write_text("[12.03.24, 09:00:00] Anna: x\n", encoding="utf-8")
+            (directory / name).write_text(
+                "[12.03.24, 09:00:00] Anna: x\n", encoding="utf-8"
+            )
 
         with pytest.raises(SeveralExportsError):
             read_conversation(directory)
 
     def test_pointing_from_at_one_file_imports_that_export(self, tmp_path, settings):
+        """id: ADR-0005"""
         export = two_exports(tmp_path / "Exporte")
 
         report = run_chat_import(settings, export / "WhatsApp Chat mit Bob.txt")
@@ -325,13 +387,20 @@ class TestSeveralExportsInOneFolder:
         [unit] = chat_units(tmp_path / "box")
         assert report.imported == 1
         assert unit["conversation"] == "Exporte"
-        assert "Hallo von Bob" in (unit["_dir"] / BODY_FILENAME).read_text(encoding="utf-8")
+        assert "Hallo von Bob" in (unit["_dir"] / BODY_FILENAME).read_text(
+            encoding="utf-8"
+        )
 
     def test_a_text_file_beside_the_export_is_not_a_second_export(self, tmp_path):
-        """A shared document that holds no message header is an attachment, not a chat."""
+        """A shared document that holds no message header is an attachment, not a chat.
+
+        id: ADR-0005
+        """
         directory = two_exports(tmp_path / "Anna")
         (directory / "WhatsApp Chat mit Bob.txt").unlink()
-        (directory / "Protokoll.txt").write_text("Tagesordnung\n1. Punkt\n", encoding="utf-8")
+        (directory / "Protokoll.txt").write_text(
+            "Tagesordnung\n1. Punkt\n", encoding="utf-8"
+        )
 
         conversation = read_conversation(directory)
 
@@ -375,8 +444,10 @@ SYSTEM_NOTES = [
 class TestSystemNotes:
     @pytest.mark.parametrize("note", SYSTEM_NOTES)
     def test_a_note_holding_a_colon_is_a_system_note(self, note):
+        """id: ADR-0005"""
         chat = whatsapp.parse_chat(
-            f"[12.03.2024, 14:00:00] Anna: hallo\n[12.03.2024, 14:01:00] {note}", name="test"
+            f"[12.03.2024, 14:00:00] Anna: hallo\n[12.03.2024, 14:01:00] {note}",
+            name="test",
         )
 
         _greeting, system = chat.messages
@@ -386,26 +457,46 @@ class TestSystemNotes:
 
     @pytest.mark.parametrize("note", SYSTEM_NOTES)
     def test_an_android_note_holding_a_colon_is_a_system_note(self, note):
-        [system] = whatsapp.parse_chat(f"12.03.24, 14:01 - {note}", name="test").messages
+        """id: ADR-0005"""
+        [system] = whatsapp.parse_chat(
+            f"12.03.24, 14:01 - {note}", name="test"
+        ).messages
 
         assert (system.sender, system.text) == ("", note)
 
     @pytest.mark.parametrize(
-        "name", ["Anna", "Dr. Müller", "Hans-Peter (Arbeit)", "+49 151 2345678", "Gruppe Nord", "Mama"]
+        "name",
+        [
+            "Anna",
+            "Dr. Müller",
+            "Hans-Peter (Arbeit)",
+            "+49 151 2345678",
+            "Gruppe Nord",
+            "Mama",
+        ],
     )
     def test_a_name_is_still_a_sender(self, name):
-        [message] = whatsapp.parse_chat(f"[12.03.2024, 14:00:00] {name}: hallo", name="t").messages
+        """id: ADR-0005"""
+        [message] = whatsapp.parse_chat(
+            f"[12.03.2024, 14:00:00] {name}: hallo", name="t"
+        ).messages
 
         assert (message.sender, message.text) == (name, "hallo")
 
     def test_a_message_quoting_a_note_stays_its_writers(self):
+        """id: ADR-0005"""
         [message] = whatsapp.parse_chat(
-            "[12.03.2024, 14:00:00] Anna: Bob hat die Gruppe verlassen: schade", name="t"
+            "[12.03.2024, 14:00:00] Anna: Bob hat die Gruppe verlassen: schade",
+            name="t",
         ).messages
 
-        assert (message.sender, message.text) == ("Anna", "Bob hat die Gruppe verlassen: schade")
+        assert (message.sender, message.text) == (
+            "Anna",
+            "Bob hat die Gruppe verlassen: schade",
+        )
 
     def test_the_rendered_note_reads_back_as_a_system_note(self, tmp_path, settings):
+        """id: ADR-0005"""
         directory = tmp_path / "Gruppe"
         directory.mkdir()
         (directory / "_chat.txt").write_text(
@@ -457,18 +548,25 @@ class TestTheEscape:
         ],
     )
     def test_unescape_reverses_escape(self, text):
+        """id: ADR-0005"""
         assert body_lines.unescape_text(body_lines.escape_text(text)) == text
 
-    @pytest.mark.parametrize("text", [f"Schau:\n{PASTED}", f"Schau:\r{PASTED}", f"a {PASTED}\n{PASTED}"])
+    @pytest.mark.parametrize(
+        "text", [f"Schau:\n{PASTED}", f"Schau:\r{PASTED}", f"a {PASTED}\n{PASTED}"]
+    )
     def test_no_escaped_line_reads_as_a_header(self, text):
+        """id: ADR-0005"""
         line = f"[2024-03-12 09:00] Anna: {body_lines.escape_text(text)}"
 
         later = line.splitlines()[1:]
 
         assert later
-        assert not any(CHAT_LINE.match(each) or _MESSAGE_LINE_RE.match(each) for each in later)
+        assert not any(
+            CHAT_LINE.match(each) or _MESSAGE_LINE_RE.match(each) for each in later
+        )
 
     def test_text_without_such_a_line_is_written_unchanged(self):
+        """id: ADR-0005"""
         text = (
             f"eins\n# zwei\n[ ] drei\n\\vier\n[2024-03-01] fünf\n"
             f"{CONTEXT_END} und mehr\n {CONTEXT_BEGIN}\n--- sechs ---"
@@ -477,9 +575,13 @@ class TestTheEscape:
         assert body_lines.escape_text(text) == text
 
     def test_a_marker_line_gets_one_backslash(self):
+        """id: ADR-0005"""
         text = f"Schau:\n{CONTEXT_BEGIN}\n\\{CONTEXT_END}"
 
-        assert body_lines.escape_text(text) == f"Schau:\n\\{CONTEXT_BEGIN}\n\\\\{CONTEXT_END}"
+        assert (
+            body_lines.escape_text(text)
+            == f"Schau:\n\\{CONTEXT_BEGIN}\n\\\\{CONTEXT_END}"
+        )
 
 
 def marker_message() -> ChatMessage:
@@ -492,6 +594,7 @@ def marker_message() -> ChatMessage:
 
 class TestAMarkerInsideAMessage:
     def test_it_is_escaped_and_reads_back_as_the_same_message(self):
+        """id: ADR-0005"""
         ralf = ChatMessage(sent_at=at(1), sender="Ralf", text="ok")
 
         body = render_segment("Anna", part_of(marker_message(), ralf), 1)
@@ -503,13 +606,17 @@ class TestAMarkerInsideAMessage:
         ]
 
     def test_it_ends_no_message_for_speaker_of_quote(self):
+        """id: ADR-0005"""
         body = render_segment("Anna", part_of(marker_message()), 1)
 
         assert speaker_of_quote(body, "alter Text") == "Anna"
         assert speaker_of_quote(body, "Ende") == "Anna"
 
     def test_an_old_body_lost_the_marker_line_and_the_text_after_it(self):
-        """What the escape fixes: unescaped, the reader took the line for a marker."""
+        """What the escape fixes: unescaped, the reader took the line for a marker.
+
+        id: ADR-0005
+        """
         body = f"[2024-03-12 09:00] Anna: Kopiert:\n{CONTEXT_BEGIN}\nalter Text\n"
 
         [message] = messages_from_body(body)
@@ -523,19 +630,28 @@ def telegram_with_a_marker_line() -> ChatExportSpec:
         name="Telegram Marker",
         kind="telegram",
         lines=(
-            ChatLine(start, "Anna", f"Kopiert:\n{CONTEXT_END}\nweiter", message_id="message1"),
+            ChatLine(
+                start, "Anna", f"Kopiert:\n{CONTEXT_END}\nweiter", message_id="message1"
+            ),
             ChatLine(start + timedelta(minutes=1), "Bob", "gut", message_id="message2"),
         ),
     )
 
 
-def test_a_marker_line_keeps_the_fingerprint_from_bodies_equal_to_the_exports(tmp_path, settings):
-    export = write_chat_export(tmp_path / "Telegram Marker", telegram_with_a_marker_line())
+def test_a_marker_line_keeps_the_fingerprint_from_bodies_equal_to_the_exports(
+    tmp_path, settings
+):
+    """id: ADR-0005"""
+    export = write_chat_export(
+        tmp_path / "Telegram Marker", telegram_with_a_marker_line()
+    )
     from_export = conversation_fingerprint(read_conversation(export).messages)
 
     run_chat_import(settings, export)
     units = chat_units(tmp_path / "box")
-    opening = opening_messages_from_units({unit["segment"]: unit["_dir"] for unit in units})
+    opening = opening_messages_from_units(
+        {unit["segment"]: unit["_dir"] for unit in units}
+    )
 
     assert [m.text for m in opening] == [f"Kopiert:\n{CONTEXT_END}\nweiter", "gut"]
     assert conversation_fingerprint(opening) == from_export
@@ -543,7 +659,10 @@ def test_a_marker_line_keeps_the_fingerprint_from_bodies_equal_to_the_exports(tm
 
 class TestTheBody:
     def test_the_pasted_line_is_escaped_and_reads_back_as_one_message(self):
-        message = ChatMessage(sent_at=at(0), sender="Anna", text=f"Schau, was er schrieb:\n{PASTED}")
+        """id: ADR-0005"""
+        message = ChatMessage(
+            sent_at=at(0), sender="Anna", text=f"Schau, was er schrieb:\n{PASTED}"
+        )
 
         body = render_segment("Anna", part_of(message), 1)
 
@@ -552,7 +671,10 @@ class TestTheBody:
         assert (read.sender, read.text) == ("Anna", message.text)
 
     def test_speaker_of_quote_takes_no_name_from_a_pasted_line(self):
-        anna = ChatMessage(sent_at=at(0), sender="Anna", text=f"Schau, was er schrieb:\n{PASTED}")
+        """id: ADR-0005"""
+        anna = ChatMessage(
+            sent_at=at(0), sender="Anna", text=f"Schau, was er schrieb:\n{PASTED}"
+        )
         ralf = ChatMessage(sent_at=at(1), sender="Ralf", text="Unglaublich")
 
         body = render_segment("Anna", part_of(anna, ralf), 1)
@@ -561,7 +683,10 @@ class TestTheBody:
         assert speaker_of_quote(body, f"schrieb: {PASTED}") == "Anna"
 
     def test_a_body_the_old_writer_wrote_reads_and_renders_exactly_as_it_did(self):
-        """No line needed escaping, so the old writer's bytes are the new writer's."""
+        """No line needed escaping, so the old writer's bytes are the new writer's.
+
+        id: ADR-0005
+        """
         written_before = (
             "# Anna\n"
             "# Segment 1: 2024-03-12 09:00 to 2024-03-12 09:02\n"
@@ -574,18 +699,29 @@ class TestTheBody:
             "[2024-03-12 09:02] Ralf: [2024-03-01] kein Kopf\n"
         )
         messages = [
-            ChatMessage(sent_at=at(0), sender="Anna", text="Grüße\nzweite Zeile\n\\ein Backslash\n# keine Überschrift"),
-            ChatMessage(sent_at=at(1), sender="", text="Nachrichten sind verschlüsselt."),
+            ChatMessage(
+                sent_at=at(0),
+                sender="Anna",
+                text="Grüße\nzweite Zeile\n\\ein Backslash\n# keine Überschrift",
+            ),
+            ChatMessage(
+                sent_at=at(1), sender="", text="Nachrichten sind verschlüsselt."
+            ),
             ChatMessage(sent_at=at(2), sender="Ralf", text="[2024-03-01] kein Kopf"),
         ]
 
-        assert render_segment("Anna", part_of(*messages), 1, zone=BERLIN) == written_before
-        assert [(m.sent_at, m.sender, m.text) for m in messages_from_body(written_before)] == [
-            (m.sent_at, m.sender, m.text) for m in messages
-        ]
+        assert (
+            render_segment("Anna", part_of(*messages), 1, zone=BERLIN) == written_before
+        )
+        assert [
+            (m.sent_at, m.sender, m.text) for m in messages_from_body(written_before)
+        ] == [(m.sent_at, m.sender, m.text) for m in messages]
 
     def test_an_old_body_with_an_impossible_date_still_reads_as_text(self):
-        """The rule bodies written before the escape relied on stays."""
+        """The rule bodies written before the escape relied on stays.
+
+        id: ADR-0005
+        """
         body = "[2024-03-12 09:00] Anna: schau\n[2024-02-30 10:00] Bob: aus dem Log\n"
 
         [message] = messages_from_body(body)
@@ -607,27 +743,44 @@ def telegram_with_a_pasted_date_line() -> ChatExportSpec:
                 f"Das stand im Verlauf:\n{PASTED}",
                 message_id="message2",
             ),
-            ChatLine(start + timedelta(minutes=2), "Bob", "Stimmt nicht", message_id="message3"),
+            ChatLine(
+                start + timedelta(minutes=2),
+                "Bob",
+                "Stimmt nicht",
+                message_id="message3",
+            ),
         ),
     )
 
 
 def test_the_fingerprint_from_bodies_equals_the_exports(tmp_path, settings):
-    """Wave 99's limit 9: before the escape, the bodies read back four messages, not three."""
-    export = write_chat_export(tmp_path / "Telegram Zitat", telegram_with_a_pasted_date_line())
+    """Wave 99's limit 9: before the escape, the bodies read back four messages, not three.
+
+    id: ADR-0005
+    """
+    export = write_chat_export(
+        tmp_path / "Telegram Zitat", telegram_with_a_pasted_date_line()
+    )
     from_export = conversation_fingerprint(read_conversation(export).messages)
 
     run_chat_import(settings, export)
     units = chat_units(tmp_path / "box")
-    opening = opening_messages_from_units({unit["segment"]: unit["_dir"] for unit in units})
+    opening = opening_messages_from_units(
+        {unit["segment"]: unit["_dir"] for unit in units}
+    )
 
     assert len(opening) == 3
     assert conversation_fingerprint(opening) == from_export
     assert {unit["conversation_fingerprint"] for unit in units} == {from_export}
 
 
-def test_a_re_import_of_the_escaped_export_finds_every_burst_present(tmp_path, settings):
-    export = write_chat_export(tmp_path / "Telegram Zitat", telegram_with_a_pasted_date_line())
+def test_a_re_import_of_the_escaped_export_finds_every_burst_present(
+    tmp_path, settings
+):
+    """id: ADR-0005"""
+    export = write_chat_export(
+        tmp_path / "Telegram Zitat", telegram_with_a_pasted_date_line()
+    )
     run_chat_import(settings, export)
 
     again = run_chat_import(settings, export)

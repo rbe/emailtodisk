@@ -55,7 +55,9 @@ def build(root: Path, **kwargs):
     return stats, conn
 
 
-def payment(*, state: str = "unstated", direction: str = "unstated", description: str = "Miete"):
+def payment(
+    *, state: str = "unstated", direction: str = "unstated", description: str = "Miete"
+):
     return replace(
         event(EventKind.PAYMENT, description=description),
         payment_state=state,
@@ -99,20 +101,42 @@ def index_version_14_shape(conn) -> list[tuple]:
 
 
 def test_the_fields_are_read_by_kind_and_anything_else_is_unstated():
-    assert stated_columns({"kind": "payment", "payment_direction": "sender_receives", "payment_state": "PAID"}) == (
-        "sender_receives", "paid", "",
+    """id: ADR-0008"""
+    assert stated_columns(
+        {
+            "kind": "payment",
+            "payment_direction": "sender_receives",
+            "payment_state": "PAID",
+        }
+    ) == (
+        "sender_receives",
+        "paid",
+        "",
     )
     # Missing, unknown and off-kind alike: never a guess.
     assert stated_columns({"kind": "payment"}) == ("unstated", "unstated", "")
-    assert stated_columns({"kind": "payment", "payment_state": "settled"}) == ("unstated", "unstated", "")
-    assert stated_columns({"kind": "decision", "decision_outcome": "refused", "payment_state": "paid"}) == (
-        "", "", "refused",
+    assert stated_columns({"kind": "payment", "payment_state": "settled"}) == (
+        "unstated",
+        "unstated",
+        "",
+    )
+    assert stated_columns(
+        {"kind": "decision", "decision_outcome": "refused", "payment_state": "paid"}
+    ) == (
+        "",
+        "",
+        "refused",
     )
     assert stated_columns({"kind": "request", "payment_state": "paid"}) == ("", "", "")
-    assert stated_columns(SimpleNamespace(kind=EventKind.PAYMENT)) == ("unstated", "unstated", "")
+    assert stated_columns(SimpleNamespace(kind=EventKind.PAYMENT)) == (
+        "unstated",
+        "unstated",
+        "",
+    )
 
 
 def test_the_index_is_version_nineteen():
+    """id: ADR-0008"""
     assert INDEX_VERSION == 19
 
 
@@ -122,13 +146,23 @@ def test_the_index_is_version_nineteen():
 
 
 def _payments(root: Path) -> None:
-    unit(root, "2024-01-15_0930_a_1001", [payment(state="paid", description="Gebuehr erhalten")],
-         participants=headers(BOB, ANNA))
-    unit(root, "2024-01-20_0930_b_1002", [payment(state="due", description="Miete faellig")],
-         participants=headers(ZOE, ANNA), date="2024-01-20T09:30:00")
+    unit(
+        root,
+        "2024-01-15_0930_a_1001",
+        [payment(state="paid", description="Gebuehr erhalten")],
+        participants=headers(BOB, ANNA),
+    )
+    unit(
+        root,
+        "2024-01-20_0930_b_1002",
+        [payment(state="due", description="Miete faellig")],
+        participants=headers(ZOE, ANNA),
+        date="2024-01-20T09:30:00",
+    )
 
 
 def test_a_paid_payment_is_closed_by_itself_and_leaves_unanswered(tmp_path):
+    """id: ADR-0008"""
     _payments(tmp_path)
 
     stats, conn = build(tmp_path)
@@ -150,12 +184,26 @@ def test_a_paid_payment_is_closed_by_itself_and_leaves_unanswered(tmp_path):
 
 
 def test_a_paid_payment_is_never_paired_nor_put_to_relate(tmp_path):
-    """Closed by itself, so neither tier looks for its answer."""
-    unit(tmp_path, "2024-01-15_0930_a_1001", [payment(state="paid")],
-         participants=headers(BOB, ANNA), message_id="<one@x>")
-    unit(tmp_path, "2024-01-16_0930_b_1002", [decision("accepted")],
-         participants=headers(ANNA, BOB), message_id="<two@x>", in_reply_to=["<one@x>"],
-         date="2024-01-16T09:30:00")
+    """Closed by itself, so neither tier looks for its answer.
+
+    id: ADR-0008
+    """
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [payment(state="paid")],
+        participants=headers(BOB, ANNA),
+        message_id="<one@x>",
+    )
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [decision("accepted")],
+        participants=headers(ANNA, BOB),
+        message_id="<two@x>",
+        in_reply_to=["<one@x>"],
+        date="2024-01-16T09:30:00",
+    )
 
     stats, conn = build(tmp_path)
 
@@ -164,10 +212,20 @@ def test_a_paid_payment_is_never_paired_nor_put_to_relate(tmp_path):
 
 
 def test_a_note_outranks_the_payment_saying_it_is_paid(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [payment(state="paid", description="Gebuehr")],
-         participants=headers(BOB, ANNA))
-    add(tmp_path / "2024-01-15_0930_a_1001", source_file=BODY, quote="the quoted span",
-        note="Zahlung kam zurueck", outcome="refused")
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [payment(state="paid", description="Gebuehr")],
+        participants=headers(BOB, ANNA),
+    )
+    add(
+        tmp_path / "2024-01-15_0930_a_1001",
+        source_file=BODY,
+        quote="the quoted span",
+        note="Zahlung kam zurueck",
+        outcome="refused",
+    )
 
     _, conn = build(tmp_path)
     result, text, payload = unanswered(tmp_path)
@@ -178,16 +236,28 @@ def test_a_note_outranks_the_payment_saying_it_is_paid(tmp_path):
 
 
 def test_the_closure_is_named_reported_paid_in_the_json(tmp_path):
-    """Not listed, but `_obligations_in_scope` says how it closed, with its own derivation."""
+    """Not listed, but `_obligations_in_scope` says how it closed, with its own derivation.
+
+    id: ADR-0008
+    """
     from email_to_disk.index.query import _obligations_in_scope, open_index
 
-    unit(tmp_path, "2024-01-15_0930_a_1001", [payment(state="paid")], participants=headers(BOB, ANNA))
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [payment(state="paid")],
+        participants=headers(BOB, ANNA),
+    )
     build(tmp_path)
     conn = open_index(tmp_path)
     conn.row_factory = sqlite3.Row
     found = _obligations_in_scope(conn, QuerySpec(unanswered=True), {}, None)
     (closed,) = [o.closed_by for o in found.values()]
-    assert (closed.source, closed.outcome, closed.derivation) == ("itself", OUTCOME_FULFILLED, DERIVATION_PAID)
+    assert (closed.source, closed.outcome, closed.derivation) == (
+        "itself",
+        OUTCOME_FULFILLED,
+        DERIVATION_PAID,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -197,25 +267,73 @@ def test_the_closure_is_named_reported_paid_in_the_json(tmp_path):
 
 def _directions(root: Path) -> None:
     rows = [
-        ("2024-01-15_0930_a_1001", ANNA, BOB, "sender_pays", "Anna zahlt"),       # owner pays
-        ("2024-01-16_0930_b_1002", ANNA, BOB, "sender_receives", "an Anna zu zahlen"),  # owner is paid
-        ("2024-01-17_0930_c_1003", BOB, ANNA, "sender_receives", "an Bob zu zahlen"),   # owner pays
-        ("2024-01-18_0930_d_1004", BOB, ANNA, "sender_pays", "Bob zahlt Anna"),   # owner is paid
-        ("2024-01-19_0930_e_1005", BOB, ANNA, "unstated", "irgendeine Zahlung"),  # unstated
-        ("2024-01-21_0930_f_1006", BOB, ZOE, "sender_receives", "Zoe zahlt Bob"),       # owner not in it
+        (
+            "2024-01-15_0930_a_1001",
+            ANNA,
+            BOB,
+            "sender_pays",
+            "Anna zahlt",
+        ),  # owner pays
+        (
+            "2024-01-16_0930_b_1002",
+            ANNA,
+            BOB,
+            "sender_receives",
+            "an Anna zu zahlen",
+        ),  # owner is paid
+        (
+            "2024-01-17_0930_c_1003",
+            BOB,
+            ANNA,
+            "sender_receives",
+            "an Bob zu zahlen",
+        ),  # owner pays
+        (
+            "2024-01-18_0930_d_1004",
+            BOB,
+            ANNA,
+            "sender_pays",
+            "Bob zahlt Anna",
+        ),  # owner is paid
+        (
+            "2024-01-19_0930_e_1005",
+            BOB,
+            ANNA,
+            "unstated",
+            "irgendeine Zahlung",
+        ),  # unstated
+        (
+            "2024-01-21_0930_f_1006",
+            BOB,
+            ZOE,
+            "sender_receives",
+            "Zoe zahlt Bob",
+        ),  # owner not in it
     ]
-    for day, (name, sender, recipient, direction, description) in enumerate(rows, start=15):
-        unit(root, name, [payment(state="due", direction=direction, description=description)],
-             participants=headers(sender, recipient), date=f"2024-01-{day}T09:30:00")
+    for day, (name, sender, recipient, direction, description) in enumerate(
+        rows, start=15
+    ):
+        unit(
+            root,
+            name,
+            [payment(state="due", direction=direction, description=description)],
+            participants=headers(sender, recipient),
+            date=f"2024-01-{day}T09:30:00",
+        )
 
 
 def test_an_open_payment_says_whether_the_owner_owes_or_is_owed(tmp_path):
+    """id: ADR-0008"""
     _directions(tmp_path)
 
     stats, _ = build(tmp_path, owner_addresses=OWNER)
     result, text, payload = unanswered(tmp_path)
 
-    sides = {r["description"]: r["owner_side"] for u in payload["units"] for r in u["records"]}
+    sides = {
+        r["description"]: r["owner_side"]
+        for u in payload["units"]
+        for r in u["records"]
+    }
     assert sides == {
         "Anna zahlt": "payer",
         "an Anna zu zahlen": "payee",
@@ -232,13 +350,20 @@ def test_an_open_payment_says_whether_the_owner_owes_or_is_owed(tmp_path):
     assert by_description["an Anna zu zahlen"].count("· owed to you") == 1
     assert by_description["an Bob zu zahlen"].count("· you owe") == 1
     assert by_description["Bob zahlt Anna"].count("· owed to you") == 1
-    assert "you owe" not in by_description["irgendeine Zahlung"] + by_description["Zoe zahlt Bob"]
-    assert "owed to you" not in by_description["irgendeine Zahlung"] + by_description["Zoe zahlt Bob"]
+    assert (
+        "you owe"
+        not in by_description["irgendeine Zahlung"] + by_description["Zoe zahlt Bob"]
+    )
+    assert (
+        "owed to you"
+        not in by_description["irgendeine Zahlung"] + by_description["Zoe zahlt Bob"]
+    )
     assert (stats.relations.owner_payer, stats.relations.owner_payee) == (2, 2)
     assert "payments: 2 you owe, 2 owed to you" in format_stats(stats, "index")
 
 
 def test_without_an_owner_address_no_payment_names_a_side(tmp_path):
+    """id: ADR-0008"""
     _directions(tmp_path)
 
     build(tmp_path)
@@ -249,6 +374,7 @@ def test_without_an_owner_address_no_payment_names_a_side(tmp_path):
 
 
 def test_the_query_page_says_what_the_text_says(tmp_path):
+    """id: ADR-0008"""
     _directions(tmp_path)
     build(tmp_path, owner_addresses=OWNER)
     _, text, payload = unanswered(tmp_path)
@@ -268,11 +394,22 @@ def test_the_query_page_says_what_the_text_says(tmp_path):
 
 
 def _request_answered_by(root: Path, answer) -> None:
-    unit(root, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST, description="bitte um Frist")],
-         participants=headers(ANNA, BOB), message_id="<one@x>")
-    unit(root, "2024-01-16_0930_b_1002", [answer],
-         participants=headers(BOB, ANNA), message_id="<two@x>", in_reply_to=["<one@x>"],
-         date="2024-01-16T09:30:00")
+    unit(
+        root,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.REQUEST, description="bitte um Frist")],
+        participants=headers(ANNA, BOB),
+        message_id="<one@x>",
+    )
+    unit(
+        root,
+        "2024-01-16_0930_b_1002",
+        [answer],
+        participants=headers(BOB, ANNA),
+        message_id="<two@x>",
+        in_reply_to=["<one@x>"],
+        date="2024-01-16T09:30:00",
+    )
 
 
 def _edge(conn) -> tuple[str, str]:
@@ -281,6 +418,7 @@ def _edge(conn) -> tuple[str, str]:
 
 
 def test_a_refusing_decision_in_a_reply_reports_its_obligation_refused(tmp_path):
+    """id: ADR-0008"""
     _request_answered_by(tmp_path, decision("refused"))
 
     _, conn = build(tmp_path)
@@ -293,6 +431,7 @@ def test_a_refusing_decision_in_a_reply_reports_its_obligation_refused(tmp_path)
 
 
 def test_an_accepting_or_silent_decision_still_responds(tmp_path):
+    """id: ADR-0008"""
     for outcome, root in (("accepted", tmp_path / "a"), ("unstated", tmp_path / "u")):
         _request_answered_by(root, decision(outcome))
         _, conn = build(root)
@@ -300,9 +439,15 @@ def test_an_accepting_or_silent_decision_still_responds(tmp_path):
 
 
 def test_a_note_beats_the_decision_saying_no(tmp_path):
+    """id: ADR-0008"""
     _request_answered_by(tmp_path, decision("refused"))
-    add(tmp_path / "2024-01-15_0930_a_1001", source_file=BODY, quote="the quoted span",
-        note="am Telefon doch zugesagt", outcome="responded")
+    add(
+        tmp_path / "2024-01-15_0930_a_1001",
+        source_file=BODY,
+        quote="the quoted span",
+        note="am Telefon doch zugesagt",
+        outcome="responded",
+    )
 
     build(tmp_path)
     result, text, payload = unanswered(tmp_path)
@@ -312,16 +457,28 @@ def test_a_note_beats_the_decision_saying_no(tmp_path):
 
 
 def test_relates_verdict_beats_the_field_and_the_field_beats_the_kind():
+    """id: ADR-0008"""
     refused_decision = dict(answer_kind="decision", decision_outcome="refused")
-    assert relation_outcome(derivation=DERIVATION_MODEL, verdict_outcome="responded", **refused_decision) == (
-        OUTCOME_RESPONDED
-    )
-    assert relation_outcome(derivation=DERIVATION_MODEL, **refused_decision) == OUTCOME_REFUSED
-    assert relation_outcome(derivation=DERIVATION_REPLY, **refused_decision) == OUTCOME_REFUSED
-    # Only a decision states it: a payment's outcome is its kind's.
     assert relation_outcome(
-        derivation=DERIVATION_REPLY, answer_kind="payment", decision_outcome="refused"
-    ) == OUTCOME_FULFILLED
+        derivation=DERIVATION_MODEL, verdict_outcome="responded", **refused_decision
+    ) == (OUTCOME_RESPONDED)
+    assert (
+        relation_outcome(derivation=DERIVATION_MODEL, **refused_decision)
+        == OUTCOME_REFUSED
+    )
+    assert (
+        relation_outcome(derivation=DERIVATION_REPLY, **refused_decision)
+        == OUTCOME_REFUSED
+    )
+    # Only a decision states it: a payment's outcome is its kind's.
+    assert (
+        relation_outcome(
+            derivation=DERIVATION_REPLY,
+            answer_kind="payment",
+            decision_outcome="refused",
+        )
+        == OUTCOME_FULFILLED
+    )
     assert relation_outcome(derivation="heuristic", **refused_decision) == ""
 
 
@@ -331,6 +488,7 @@ def test_relates_verdict_beats_the_field_and_the_field_beats_the_kind():
 
 
 def test_actors_are_about_with_their_own_evidence_after_the_quote(tmp_path):
+    """id: ADR-0008"""
     named = replace(
         event(EventKind.REQUEST, description="Frist fuer Maria"),
         actors=("Maria Weber", "Bob Muster <bob@example.test>", "Maria Weber", ""),
@@ -352,16 +510,21 @@ def test_actors_are_about_with_their_own_evidence_after_the_quote(tmp_path):
     assert about[1]["person_id"] is not None  # resolved by the address, as any party is
     assert "actors 2" in format_stats(stats, "index")
     result = ask(tmp_path, about=("bob@example.test",))
-    assert [e.description for u in result.units for e in u.events] == ["Frist fuer Maria"]
+    assert [e.description for u in result.units for e in u.events] == [
+        "Frist fuer Maria"
+    ]
 
 
 def test_an_actor_row_comes_after_the_quotes_own_about_row(tmp_path):
+    """id: ADR-0008"""
     quoted = replace(
         event(EventKind.REQUEST),
         actors=("Bob Muster",),
         source=replace(event(EventKind.REQUEST).source, quote="the quoted span"),
     )
-    d = unit(tmp_path, "2024-01-15_0930_a_1001", [quoted], participants=headers(ANNA, BOB))
+    d = unit(
+        tmp_path, "2024-01-15_0930_a_1001", [quoted], participants=headers(ANNA, BOB)
+    )
     (d / BODY).write_text("the quoted span bob@example.test", encoding="utf-8")
     raw = json.loads(store.analysis_path(d).read_text(encoding="utf-8"))
     raw["events"][0]["source"]["quote"] = "the quoted span bob@example.test"
@@ -369,7 +532,12 @@ def test_an_actor_row_comes_after_the_quotes_own_about_row(tmp_path):
 
     _, conn = build(tmp_path)
 
-    evidence = [r[0] for r in conn.execute("SELECT evidence FROM record_roles WHERE role = 'about' ORDER BY id")]
+    evidence = [
+        r[0]
+        for r in conn.execute(
+            "SELECT evidence FROM record_roles WHERE role = 'about' ORDER BY id"
+        )
+    ]
     assert evidence == ["quote", ABOUT_ACTORS]
 
 
@@ -389,20 +557,33 @@ def _strip_new_fields(unit_dir: Path) -> None:
 
 def _mixed(root: Path) -> list[Path]:
     return [
-        unit(root, "2024-01-15_0930_a_1001",
-             [event(EventKind.REQUEST), payment(), event(EventKind.COMMITMENT)],
-             participants=headers(ANNA, BOB), message_id="<one@x>"),
-        unit(root, "2024-01-16_0930_b_1002", [decision("unstated"), payment()],
-             participants=headers(BOB, ANNA), message_id="<two@x>", in_reply_to=["<one@x>"],
-             date="2024-01-16T09:30:00"),
+        unit(
+            root,
+            "2024-01-15_0930_a_1001",
+            [event(EventKind.REQUEST), payment(), event(EventKind.COMMITMENT)],
+            participants=headers(ANNA, BOB),
+            message_id="<one@x>",
+        ),
+        unit(
+            root,
+            "2024-01-16_0930_b_1002",
+            [decision("unstated"), payment()],
+            participants=headers(BOB, ANNA),
+            message_id="<two@x>",
+            in_reply_to=["<one@x>"],
+            date="2024-01-16T09:30:00",
+        ),
     ]
 
 
 def test_an_old_analysis_indexes_as_before(tmp_path):
+    """id: ADR-0008"""
     old, new = tmp_path / "old", tmp_path / "new"
     for unit_dir in _mixed(old):
         _strip_new_fields(unit_dir)
-        assert "payment_state" not in store.analysis_path(unit_dir).read_text(encoding="utf-8")
+        assert "payment_state" not in store.analysis_path(unit_dir).read_text(
+            encoding="utf-8"
+        )
     _mixed(new)
 
     old_stats, old_conn = build(old, owner_addresses=OWNER)
@@ -411,10 +592,13 @@ def test_an_old_analysis_indexes_as_before(tmp_path):
     assert index_version_14_shape(old_conn) == index_version_14_shape(new_conn)
     assert count_open(old_conn) == count_open(new_conn)
     assert old_stats.relations.closed_by_itself == 0
-    assert [tuple(r) for r in old_conn.execute(
-        "SELECT kind, payment_direction, payment_state, decision_outcome, owner_side "
-        "FROM events ORDER BY id"
-    )] == [
+    assert [
+        tuple(r)
+        for r in old_conn.execute(
+            "SELECT kind, payment_direction, payment_state, decision_outcome, owner_side "
+            "FROM events ORDER BY id"
+        )
+    ] == [
         ("request", "", "", "", ""),
         ("payment", "unstated", "unstated", "", ""),
         ("commitment", "", "", "", ""),
@@ -422,7 +606,9 @@ def test_an_old_analysis_indexes_as_before(tmp_path):
         ("payment", "unstated", "unstated", "", ""),
     ]
     # Unstated closes nothing by itself: the reply still answers, by kind.
-    edges = [tuple(r) for r in old_conn.execute("SELECT derivation, outcome FROM relations")]
+    edges = [
+        tuple(r) for r in old_conn.execute("SELECT derivation, outcome FROM relations")
+    ]
     assert edges and {derivation for derivation, _ in edges} == {DERIVATION_REPLY}
     assert OUTCOME_REFUSED not in {outcome for _, outcome in edges}
     _, old_text, old_payload = unanswered(old)
@@ -435,41 +621,81 @@ def test_an_old_analysis_indexes_as_before(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def _attached(root: Path, name: str, *, sender: str, to: str, text: str, events, named=()) -> None:
+def _attached(
+    root: Path, name: str, *, sender: str, to: str, text: str, events, named=()
+) -> None:
     """A mail with one attached file, converted, as `test_index_record_roles` builds one."""
-    from email_to_disk.archive.provenance import SIDECAR_MANIFEST_NAME, SidecarRecord, render_manifest
+    from email_to_disk.archive.provenance import (
+        SIDECAR_MANIFEST_NAME,
+        SidecarRecord,
+        render_manifest,
+    )
     from tests.test_index_record_roles import mail, mail_participants, save
 
-    unit_dir = mail(root, name, body="Anbei das Schreiben.\nBitte zahlen Sie 300 EUR.\n", sender=sender, to=to)
+    unit_dir = mail(
+        root,
+        name,
+        body="Anbei das Schreiben.\nBitte zahlen Sie 300 EUR.\n",
+        sender=sender,
+        to=to,
+    )
     (unit_dir / "brief.pdf").write_bytes(b"%PDF-1.4 placeholder")
     (unit_dir / "brief.pdf.md").write_text(text, encoding="utf-8")
     (unit_dir / SIDECAR_MANIFEST_NAME).write_text(
-        render_manifest({"brief.pdf.md": SidecarRecord(source_file="brief.pdf")}), encoding="utf-8"
+        render_manifest({"brief.pdf.md": SidecarRecord(source_file="brief.pdf")}),
+        encoding="utf-8",
     )
-    save(unit_dir, events=events, participants=[*mail_participants(sender=sender, to=(to,)), *named])
+    save(
+        unit_dir,
+        events=events,
+        participants=[*mail_participants(sender=sender, to=(to,)), *named],
+    )
 
 
 def _payment_in(quote: str, file: str, direction: str):
     from tests.test_index_record_roles import event as located_event
 
-    return replace(located_event(quote, file=file), kind=EventKind.PAYMENT, payment_direction=direction)
+    return replace(
+        located_event(quote, file=file),
+        kind=EventKind.PAYMENT,
+        payment_direction=direction,
+    )
 
 
 def test_a_payment_in_an_attached_letter_is_read_against_the_letters_writer(tmp_path):
+    """id: ADR-0008"""
     from tests.test_index_record_roles import BERND, LETTER, RALF
 
     # Ralf forwards the landlord's letter to Bernd, the owner. The letter asks
     # for money to go to its writer: Bernd, whom it addresses, owes it.
     _attached(
-        tmp_path, "2018-06-08_0900_letter_0001", sender=RALF, to=BERND, text=LETTER,
-        events=[_payment_in("die Miete für März ist offen", "brief.pdf.md", "sender_receives")],
-        named=[Participant("Bernd Krause", "", "recipient", provenance="document",
-                           source=SourceRef("brief.pdf.md", "Herr Krause"))],
+        tmp_path,
+        "2018-06-08_0900_letter_0001",
+        sender=RALF,
+        to=BERND,
+        text=LETTER,
+        events=[
+            _payment_in(
+                "die Miete für März ist offen", "brief.pdf.md", "sender_receives"
+            )
+        ],
+        named=[
+            Participant(
+                "Bernd Krause",
+                "",
+                "recipient",
+                provenance="document",
+                source=SourceRef("brief.pdf.md", "Herr Krause"),
+            )
+        ],
     )
     # Bernd sends a file nobody signs: its writer is unknown, so its payment
     # names no side, though the mail is his; his own sentence beside it does.
     _attached(
-        tmp_path, "2018-06-09_0900_plain_0002", sender=BERND, to=RALF,
+        tmp_path,
+        "2018-06-09_0900_plain_0002",
+        sender=BERND,
+        to=RALF,
         text="Zahlungsaufstellung\n\nBitte zahlen Sie 300 EUR.\n",
         events=[
             _payment_in("Bitte zahlen Sie 300 EUR.", "brief.pdf.md", "sender_receives"),

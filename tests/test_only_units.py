@@ -28,6 +28,7 @@ def two_units(root: Path) -> tuple[Path, Path]:
 
 
 def test_convert_only_unit_leaves_the_other_attachment(tmp_path, settings_for):
+    """id: ADR-0010"""
     selected, other = two_units(tmp_path)
     (selected / "scan.txt").write_text("ocr junk a", encoding="utf-8")
     (other / "scan.txt").write_text("ocr junk b", encoding="utf-8")
@@ -44,6 +45,7 @@ def test_convert_only_unit_leaves_the_other_attachment(tmp_path, settings_for):
 
 
 def test_convert_only_and_unit_must_both_match(tmp_path, settings_for):
+    """id: ADR-0010"""
     selected, other = two_units(tmp_path)
     (selected / "keep.txt").write_text("keep", encoding="utf-8")
     (selected / "skip.pdf").write_bytes(b"%PDF-1.4")
@@ -56,7 +58,10 @@ def test_convert_only_and_unit_must_both_match(tmp_path, settings_for):
     assert not (other / "keep.txt.md").exists()
 
 
-def test_convert_missing_unit_refuses_and_does_not_walk(tmp_path, settings_for, monkeypatch, capsys):
+def test_convert_missing_unit_refuses_and_does_not_walk(
+    tmp_path, settings_for, monkeypatch, capsys
+):
+    """id: ADR-0010"""
     selected, _other = two_units(tmp_path)
     (selected / "scan.txt").write_text("ocr junk", encoding="utf-8")
     calls: list[object] = []
@@ -79,6 +84,7 @@ def test_convert_missing_unit_refuses_and_does_not_walk(tmp_path, settings_for, 
 def test_summarize_only_unit_is_the_only_one_in_the_processing_loop(
     tmp_path, settings_for, monkeypatch
 ):
+    """id: ADR-0010"""
     selected, other = two_units(tmp_path)
     before = (other / "analysis.json").read_bytes()
     mtime = (other / "analysis.json").stat().st_mtime
@@ -105,6 +111,7 @@ def test_summarize_only_unit_is_the_only_one_in_the_processing_loop(
 def test_summarize_missing_unit_refuses_before_the_provider(
     tmp_path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0010"""
     two_units(tmp_path)
     called: list[str] = []
 
@@ -112,7 +119,9 @@ def test_summarize_missing_unit_refuses_before_the_provider(
         called.append("provider")
         return FakeProvider()
 
-    monkeypatch.setattr("email_to_disk.analysis.pipeline.create_provider", fake_provider)
+    monkeypatch.setattr(
+        "email_to_disk.analysis.pipeline.create_provider", fake_provider
+    )
     process_mailbox_timeline(settings_for(tmp_path), only_units=("does_not_exist",))
 
     assert called == []
@@ -122,6 +131,7 @@ def test_summarize_missing_unit_refuses_before_the_provider(
 def test_summarize_only_kind_and_unit_must_both_match(
     tmp_path, settings_for, monkeypatch
 ):
+    """id: ADR-0010"""
     from email_to_disk.analysis.schema import EventKind
 
     selected = unit(
@@ -156,10 +166,15 @@ def test_summarize_only_kind_and_unit_must_both_match(
 
 
 def test_unit_dest_does_not_clobber_llm_host():
-    """`--unit` must not clobber llm.host via CLI_ARG_MAPPING (the --bind trap)."""
+    """`--unit` must not clobber llm.host via CLI_ARG_MAPPING (the --bind trap).
+
+    id: ADR-0010
+    """
     from email_to_disk.cli import build_parser
 
-    converted = build_parser().parse_args(["convert", "--unit", SELECTED, "--unit", OTHER])
+    converted = build_parser().parse_args(
+        ["convert", "--unit", SELECTED, "--unit", OTHER]
+    )
     assert converted.only_units == [SELECTED, OTHER]
     assert "only_units" not in CLI_ARG_MAPPING
     assert not hasattr(converted, "host")
@@ -172,6 +187,7 @@ def test_unit_dest_does_not_clobber_llm_host():
 
 
 def test_convert_and_summarize_pass_unit_through(tmp_path, settings_for, monkeypatch):
+    """id: ADR-0010"""
     from email_to_disk.cli import build_parser, run_convert, run_summarize
 
     converted: dict[str, object] = {}
@@ -190,7 +206,9 @@ def test_convert_and_summarize_pass_unit_through(tmp_path, settings_for, monkeyp
         "email_to_disk.cli.process_mailbox_timeline",
         lambda settings, **kwargs: summarised.update(kwargs),
     )
-    args = build_parser().parse_args(["summarize", "--unit", SELECTED, "--only-kind", "payment"])
+    args = build_parser().parse_args(
+        ["summarize", "--unit", SELECTED, "--only-kind", "payment"]
+    )
     run_summarize(settings_for(tmp_path), args)
     assert summarised["only_units"] == (SELECTED,)
     assert summarised["only_kinds"] == ("payment",)

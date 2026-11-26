@@ -77,7 +77,9 @@ def has_sets(text: str) -> bool:
     """Whether any line of ``text`` is a set: a line that is not a comment and holds a ``;``."""
     if ";" not in text:
         return False
-    return any(";" in line and not line.lstrip().startswith("#") for line in _lines(text))
+    return any(
+        ";" in line and not line.lstrip().startswith("#") for line in _lines(text)
+    )
 
 
 def _folded(text: str) -> str:
@@ -86,7 +88,9 @@ def _folded(text: str) -> str:
 
 def _terms(line: str) -> list[str]:
     """The terms of a line, tags cut off, empty ones dropped."""
-    return [term for term in (_TAG.sub("", raw).strip() for raw in line.split(";")) if term]
+    return [
+        term for term in (_TAG.sub("", raw).strip() for raw in line.split(";")) if term
+    ]
 
 
 @lru_cache(maxsize=1)
@@ -136,14 +140,22 @@ def spellings(text: str, folds: Iterable[str]) -> dict[str, tuple[str, ...]]:
                 number = bisect_right(starts, at) - 1
                 hit.add(number)
                 # A line holding the fold a hundred times is read once: go on at the next line.
-                at = haystack.find(needle, starts[number + 1]) if number + 1 < len(starts) else -1
+                at = (
+                    haystack.find(needle, starts[number + 1])
+                    if number + 1 < len(starts)
+                    else -1
+                )
             candidates = sorted(hit)
         for index in candidates:
             line = lines[index]
             if line.lstrip().startswith("#"):
                 continue
             for term in _terms(line):
-                if term.isalpha() and len(term) >= MINIMUM_WORD and match_fold(term) == fold:
+                if (
+                    term.isalpha()
+                    and len(term) >= MINIMUM_WORD
+                    and match_fold(term) == fold
+                ):
                     result[fold].setdefault(spelled(term), term)
     return {fold: tuple(found.values()) for fold, found in result.items()}
 
@@ -166,7 +178,11 @@ def lookup(text: str, words: Iterable[str]) -> dict[str, Sets]:
     else:
         # The prefilter folds marks off, so it never misses a word the exact check would accept.
         plain = [_folded(needle) for needle in needles]
-        candidates = [i for i, line in enumerate(folded) if any(needle in line for needle in plain)]
+        candidates = [
+            i
+            for i, line in enumerate(folded)
+            if any(needle in line for needle in plain)
+        ]
     for index in candidates:
         line = lines[index]
         if line.lstrip().startswith("#"):
@@ -191,10 +207,15 @@ def lookup(text: str, words: Iterable[str]) -> dict[str, Sets]:
             entry["left_out"] += left_out
             for folded_term, written in singles:
                 if spelled(written) != needle:
-                    entry["members"].setdefault(spelled(written), (folded_term, written))
+                    entry["members"].setdefault(
+                        spelled(written), (folded_term, written)
+                    )
     # A spelling the index folds is left out only if another term of the list has the same fold.
     accented = {
-        fold for entry in found.values() for spell, (fold, _) in entry["members"].items() if spell != fold
+        fold
+        for entry in found.values()
+        for spell, (fold, _) in entry["members"].items()
+        if spell != fold
     }
     others = spellings(text, accented)
     result: dict[str, Sets] = {}
@@ -202,7 +223,14 @@ def lookup(text: str, words: Iterable[str]) -> dict[str, Sets]:
         synonyms: dict[str, str] = {}
         ambiguous: dict[str, tuple[str, str]] = {}
         for spell, (fold, written) in entry["members"].items():
-            other = next((term for term in others.get(fold, ()) if spelled(term) != spell), "") if spell != fold else ""
+            other = (
+                next(
+                    (term for term in others.get(fold, ()) if spelled(term) != spell),
+                    "",
+                )
+                if spell != fold
+                else ""
+            )
             if other:
                 ambiguous[spell] = (other, written)
             else:
@@ -212,6 +240,8 @@ def lookup(text: str, words: Iterable[str]) -> dict[str, Sets]:
             synonyms=tuple(synonyms.items()),
             left_out=entry["left_out"],
             ambiguous=tuple(written for _, written in ambiguous.values()),
-            collides_with=tuple((written, other) for other, written in ambiguous.values()),
+            collides_with=tuple(
+                (written, other) for other, written in ambiguous.values()
+            ),
         )
     return result

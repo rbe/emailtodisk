@@ -341,7 +341,7 @@ label { display: grid; gap: 0.2rem; font-size: 0.95rem; color: var(--muted); }
 .more-filters .caption { margin-top: 0.55rem; }
 .query-form { display: grid; gap: 0.55rem; }
 /* A text field's intrinsic width set the form's tracks wider than its pane,
-   which clipped the right edge of every field and caption. */
+  which clipped the right edge of every field and caption. */
 .query-form input:not([type="checkbox"]) { width: 100%; min-width: 0; }
 #q-grain { margin: 0.35rem 0 0.2rem; }
 #q-grain button[aria-pressed="true"],
@@ -454,7 +454,7 @@ label { display: grid; gap: 0.2rem; font-size: 0.95rem; color: var(--muted); }
   padding: 0.65rem 1rem 0;
 }
 /* What the last correction did, above the scrolling sheet so it is seen
-   wherever the reader was. */
+  wherever the reader was. */
 .unit-status {
   margin: 0 auto 0 0.5rem;
   color: var(--keep);
@@ -530,7 +530,7 @@ label { display: grid; gap: 0.2rem; font-size: 0.95rem; color: var(--muted); }
   }
 }
 /* A human's correction to a record (feature 41): what review did to it, the
-   buttons and forms that correct it, and the unit's list of corrections. */
+  buttons and forms that correct it, and the unit's list of corrections. */
 .review-line {
   display: flex;
   flex-wrap: wrap;
@@ -614,8 +614,8 @@ label { display: grid; gap: 0.2rem; font-size: 0.95rem; color: var(--muted); }
 .undo-bar .muted { font-size: 0.9rem; }
 
 /* Bug 134 (review RW6): what an --unanswered answer admits on the Query page —
-   an obligation's marks, its candidates and unstated notes, and the Refused
-   section; and bug 128's date field the page refused. */
+  an obligation's marks, its candidates and unstated notes, and the Refused
+  section; and bug 128's date field the page refused. */
 .obligation-marks { margin: 0.3rem 0 0; color: var(--focus); font-size: 0.9rem; }
 .obligation-lines {
   list-style: none;

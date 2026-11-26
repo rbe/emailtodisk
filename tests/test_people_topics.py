@@ -8,15 +8,20 @@ from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
 from email_to_disk.index.people_draft import build_draft
-from email_to_disk.index.people_edit import mark_topic, save_person, set_status, topic_kind
+from email_to_disk.index.people_edit import (
+    mark_topic,
+    save_person,
+    set_status,
+    topic_kind,
+)
 from email_to_disk.index.people_queue import list_entries, queue_items
 from email_to_disk.index.query import QuerySpec, open_index, search
-from email_to_disk.analysis.schema import Participant
 from tests.test_index_query import ANNA, event, unit
 from tests.test_people_draft import indexed
 
 
 def test_mark_topic_lifts_a_stub_out_of_people():
+    """id: ADR-0008"""
     document = {
         "people": [{"name": "Kindergarten", "aliases": ["Kindergarten"]}],
         "review": [],
@@ -35,6 +40,7 @@ def test_mark_topic_lifts_a_stub_out_of_people():
 
 
 def test_set_status_place_then_kept_restores_a_person():
+    """id: ADR-0008"""
     document = {
         "people": [{"name": "Kindergarten", "aliases": ["Kindergarten"]}],
         "review": [],
@@ -50,6 +56,7 @@ def test_set_status_place_then_kept_restores_a_person():
 
 
 def test_set_status_place_then_stub_returns_a_queue_row():
+    """id: ADR-0008"""
     document = {
         "people": [{"name": "Kindergarten", "aliases": ["Kindergarten"]}],
         "review": [],
@@ -65,6 +72,7 @@ def test_set_status_place_then_stub_returns_a_queue_row():
 
 
 def test_save_person_edits_a_topic_in_place():
+    """id: ADR-0008"""
     document = {
         "people": [],
         "topics": [
@@ -91,6 +99,7 @@ def test_save_person_edits_a_topic_in_place():
 
 
 def test_a_draft_does_not_reoffer_a_topic(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -115,6 +124,7 @@ def test_a_draft_does_not_reoffer_a_topic(tmp_path):
 
 
 def test_query_person_on_a_place_lists_people_on_those_units(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",

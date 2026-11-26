@@ -62,10 +62,15 @@ def flag(argv: list[str], name: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def test_ffmpeg_may_open_files_only_and_stops_at_the_cap(tmp_path, settings_for, engine):
+def test_ffmpeg_may_open_files_only_and_stops_at_the_cap(
+    tmp_path, settings_for, engine
+):
+    """id: ADR-0006"""
     note = voice_note(tmp_path)
     engine.will_say(("Guten Morgen.", 0, 1500))
-    settings = settings_for(tmp_path, **engine.settings(**{"extraction.asr_max_minutes": 5}))
+    settings = settings_for(
+        tmp_path, **engine.settings(**{"extraction.asr_max_minutes": 5})
+    )
 
     assert AudioConverter().to_markdown(note, settings).ok
 
@@ -78,11 +83,16 @@ def test_ffmpeg_may_open_files_only_and_stops_at_the_cap(tmp_path, settings_for,
     assert "-nostdin" in argv
     assert flag(argv, "-map") == "0:a:0"
     assert (flag(argv, "-ar"), flag(argv, "-ac"), flag(argv, "-c:a")) == (
-        "16000", "1", "pcm_s16le",
+        "16000",
+        "1",
+        "pcm_s16le",
     )
 
 
-def test_whisper_is_started_with_every_decoding_knob_pinned(tmp_path, settings_for, engine):
+def test_whisper_is_started_with_every_decoding_knob_pinned(
+    tmp_path, settings_for, engine
+):
+    """id: ADR-0006"""
     note = voice_note(tmp_path)
     engine.will_say(("Guten Morgen.", 0, 1500))
 
@@ -94,8 +104,16 @@ def test_whisper_is_started_with_every_decoding_knob_pinned(tmp_path, settings_f
     assert flag(argv, "-l") == "auto"
     assert flag(argv, "-of").endswith("/out") and "-oj" in argv
     assert Path(flag(argv, "-f")).name == "in.wav"
-    assert (flag(argv, "-tp"), flag(argv, "-bs"), flag(argv, "-mc"), flag(argv, "-t")) == (
-        "0", "5", "0", "4",
+    assert (
+        flag(argv, "-tp"),
+        flag(argv, "-bs"),
+        flag(argv, "-mc"),
+        flag(argv, "-t"),
+    ) == (
+        "0",
+        "5",
+        "0",
+        "4",
     )
     assert {"-nf", "-sns", "-np"} <= set(argv)
     assert "--vad" not in argv
@@ -103,7 +121,10 @@ def test_whisper_is_started_with_every_decoding_knob_pinned(tmp_path, settings_f
     assert "-tr" not in argv and "--translate" not in argv
 
 
-def test_a_pinned_language_and_a_vad_model_reach_the_command(tmp_path, settings_for, engine):
+def test_a_pinned_language_and_a_vad_model_reach_the_command(
+    tmp_path, settings_for, engine
+):
+    """id: ADR-0006"""
     note = voice_note(tmp_path)
     engine.will_say(("Guten Morgen.", 0, 1500), language="en")
     settings = settings_for(
@@ -130,6 +151,7 @@ def test_a_pinned_language_and_a_vad_model_reach_the_command(tmp_path, settings_
 
 
 def test_the_wav_never_lands_in_the_archive(tmp_path, settings_for, engine):
+    """id: ADR-0006"""
     note = voice_note(tmp_path)
     engine.will_say(("Guten Morgen.", 0, 1500))
 
@@ -141,7 +163,9 @@ def test_the_wav_never_lands_in_the_archive(tmp_path, settings_for, engine):
     assert tmp_path.resolve() not in wav.resolve().parents
     assert not wav.exists() and not wav.parent.exists()
     assert sorted(p.name for p in note.parent.iterdir()) == [
-        "message_body.txt", "note.ogg", "unit_metadata.json",
+        "message_body.txt",
+        "note.ogg",
+        "unit_metadata.json",
     ]
 
 
@@ -152,30 +176,43 @@ def test_the_wav_never_lands_in_the_archive(tmp_path, settings_for, engine):
 
 @pytest.mark.parametrize("code", [1, 2, 3, 4, 10, 11])
 def test_every_non_zero_exit_is_a_failure(tmp_path, settings_for, engine, code):
+    """id: ADR-0006"""
     note = voice_note(tmp_path)
     # Even with a transcript on disk: the exit code is believed first.
     engine.will_say(("Guten Morgen.", 0, 1500))
     engine.exits("whisper", code)
 
-    result = AudioConverter().to_markdown(note, settings_for(tmp_path, **engine.settings()))
+    result = AudioConverter().to_markdown(
+        note, settings_for(tmp_path, **engine.settings())
+    )
 
     assert not result.ok
     assert result.error_message == f"whisper-cli failed (exit {code})"
 
 
-@pytest.mark.parametrize("raw", [None, b"not json", b'{"result": {}}', b'{"transcription": 7}'])
-def test_exit_zero_without_a_transcription_is_a_failure(tmp_path, settings_for, engine, raw):
-    """An unknown argument and an unknown language both exit 0."""
+@pytest.mark.parametrize(
+    "raw", [None, b"not json", b'{"result": {}}', b'{"transcription": 7}']
+)
+def test_exit_zero_without_a_transcription_is_a_failure(
+    tmp_path, settings_for, engine, raw
+):
+    """An unknown argument and an unknown language both exit 0.
+
+    id: ADR-0006
+    """
     note = voice_note(tmp_path)
     engine.will_write(raw)
 
-    result = AudioConverter().to_markdown(note, settings_for(tmp_path, **engine.settings()))
+    result = AudioConverter().to_markdown(
+        note, settings_for(tmp_path, **engine.settings())
+    )
 
     assert not result.ok
     assert result.error_message == "whisper-cli wrote no transcript"
 
 
 def test_invalid_utf8_is_replaced_and_counted(tmp_path):
+    """id: ADR-0006"""
     out = tmp_path / "out.json"
     # A multi-byte character cut in half, and a raw newline inside a string:
     # the CLI escapes only the quote and the backslash.
@@ -194,7 +231,10 @@ def test_invalid_utf8_is_replaced_and_counted(tmp_path):
 
 
 def test_an_empty_transcription_has_no_language(tmp_path):
-    """With VAD and no speech, detection never ran and the file still says "en"."""
+    """With VAD and no speech, detection never ran and the file still says "en".
+
+    id: ADR-0006
+    """
     out = tmp_path / "out.json"
     out.write_bytes(fake.said(language="en"))
 
@@ -203,20 +243,28 @@ def test_an_empty_transcription_has_no_language(tmp_path):
     assert heard.segments == () and heard.language == ""
 
 
-def test_nothing_heard_is_a_failure_not_an_empty_sidecar(tmp_path, settings_for, engine):
+def test_nothing_heard_is_a_failure_not_an_empty_sidecar(
+    tmp_path, settings_for, engine
+):
+    """id: ADR-0006"""
     note = voice_note(tmp_path)
     engine.will_say()
 
-    result = AudioConverter().to_markdown(note, settings_for(tmp_path, **engine.settings()))
+    result = AudioConverter().to_markdown(
+        note, settings_for(tmp_path, **engine.settings())
+    )
 
     assert not result.ok and result.error_message == "no speech detected"
 
 
 def test_a_recording_past_the_cap_is_refused(tmp_path, settings_for, engine):
+    """id: ADR-0006"""
     note = voice_note(tmp_path)
     engine.will_say(("Guten Morgen.", 0, 1500))
     engine.audio_lasts(61.0)
-    settings = settings_for(tmp_path, **engine.settings(**{"extraction.asr_max_minutes": 1}))
+    settings = settings_for(
+        tmp_path, **engine.settings(**{"extraction.asr_max_minutes": 1})
+    )
 
     result = AudioConverter().to_markdown(note, settings)
 
@@ -224,19 +272,25 @@ def test_a_recording_past_the_cap_is_refused(tmp_path, settings_for, engine):
         "longer than extraction.asr_max_minutes (1 min); raise it to transcribe"
     )
     # Refused before the engine saw it.
-    assert [call for call in engine.calls("whisper-cli") if "--version" not in call] == []
+    assert [
+        call for call in engine.calls("whisper-cli") if "--version" not in call
+    ] == []
 
 
 def test_a_file_ffmpeg_cannot_read_is_a_fixed_reason(tmp_path, settings_for, engine):
+    """id: ADR-0006"""
     note = voice_note(tmp_path)
     engine.exits("ffmpeg", 1)
 
-    result = AudioConverter().to_markdown(note, settings_for(tmp_path, **engine.settings()))
+    result = AudioConverter().to_markdown(
+        note, settings_for(tmp_path, **engine.settings())
+    )
 
     assert result.error_message == "ffmpeg could not decode this file as audio"
 
 
 def test_a_header_only_wav_holds_nothing(tmp_path):
+    """id: ADR-0006"""
     wav = tmp_path / "in.wav"
     wav.write_bytes(b"RIFF")
     with pytest.raises(SpeechError, match="could not decode"):
@@ -249,6 +303,7 @@ def test_a_header_only_wav_holds_nothing(tmp_path):
 
 
 def test_the_text_is_words_in_paragraphs_and_nothing_else():
+    """id: ADR-0006"""
     segments = (
         Segment("  Guten  Morgen. ", 0, 1500),
         Segment("Ich komme später.", 1600, 3000),
@@ -263,13 +318,16 @@ def test_the_text_is_words_in_paragraphs_and_nothing_else():
 
 
 def test_a_gap_just_under_two_seconds_is_one_paragraph():
-    assert transcript_text(
-        (Segment("Eins.", 0, 1000), Segment("Zwei.", 2999, 4000))
-    ) == "Eins. Zwei.\n"
+    """id: ADR-0006"""
+    assert (
+        transcript_text((Segment("Eins.", 0, 1000), Segment("Zwei.", 2999, 4000)))
+        == "Eins. Zwei.\n"
+    )
     assert transcript_text(()) == ""
 
 
 def test_the_text_is_nfc(tmp_path):
+    """id: ADR-0006"""
     decomposed = "Müller ruft an."
     assert transcript_text((Segment(decomposed, 0, 1000),)) == "Müller ruft an.\n"
 
@@ -280,7 +338,10 @@ def test_the_text_is_nfc(tmp_path):
 
 
 def test_the_lists_are_typed_one_credit_per_entry():
-    """The published arrays miss commas, which joins neighbours silently."""
+    """The published arrays miss commas, which joins neighbours silently.
+
+    id: ADR-0006
+    """
     assert len(phantoms.CERTAIN) == 8
     assert len(phantoms.SUSPECT) == 6
     for entry in phantoms.CERTAIN + phantoms.SUSPECT:
@@ -304,15 +365,23 @@ def test_the_lists_are_typed_one_credit_per_entry():
     ],
 )
 def test_a_subtitle_credit_is_certain(text):
+    """id: ADR-0006"""
     assert phantoms.is_certain(text)
     assert phantoms.is_suspect(text)
 
 
 @pytest.mark.parametrize(
     "text",
-    ["Vielen Dank.", "Thanks for watching!", "Copyright WDR 2021", "SWR 2020", "Vielen Dank fürs Zuschauen"],
+    [
+        "Vielen Dank.",
+        "Thanks for watching!",
+        "Copyright WDR 2021",
+        "SWR 2020",
+        "Vielen Dank fürs Zuschauen",
+    ],
 )
 def test_a_phrase_that_can_be_real_speech_is_only_suspect(text):
+    """id: ADR-0006"""
     assert phantoms.is_suspect(text)
     assert not phantoms.is_certain(text)
 
@@ -327,23 +396,30 @@ def test_a_phrase_that_can_be_real_speech_is_only_suspect(text):
     ],
 )
 def test_a_sentence_that_only_contains_a_phrase_is_not_flagged(text):
+    """id: ADR-0006"""
     assert not phantoms.is_suspect(text)
     assert not phantoms.is_certain(text)
 
 
 def test_only_credits_is_nothing_heard(tmp_path, settings_for, engine):
+    """id: ADR-0006"""
     note = voice_note(tmp_path)
     engine.will_say(
         ("Untertitel im Auftrag des ZDF, 2020", 0, 2000),
         ("Untertitel der Amara.org-Community", 2000, 4000),
     )
 
-    result = AudioConverter().to_markdown(note, settings_for(tmp_path, **engine.settings()))
+    result = AudioConverter().to_markdown(
+        note, settings_for(tmp_path, **engine.settings())
+    )
 
     assert not result.ok and result.error_message == ONLY_PHANTOMS
 
 
-def test_a_suspect_segment_stays_in_the_text_and_is_recorded(tmp_path, settings_for, engine):
+def test_a_suspect_segment_stays_in_the_text_and_is_recorded(
+    tmp_path, settings_for, engine
+):
+    """id: ADR-0006"""
     note = voice_note(tmp_path)
     engine.will_say(
         ("Ich bringe die Unterlagen morgen vorbei.", 0, 2500),
@@ -351,14 +427,19 @@ def test_a_suspect_segment_stays_in_the_text_and_is_recorded(tmp_path, settings_
         ("Untertitel im Auftrag des ZDF, 2020", 3300, 5000),
     )
 
-    result = AudioConverter().to_markdown(note, settings_for(tmp_path, **engine.settings()))
+    result = AudioConverter().to_markdown(
+        note, settings_for(tmp_path, **engine.settings())
+    )
 
     # Nothing is deleted: a false deletion would drop something a person said.
     assert result.text == (
         "Ich bringe die Unterlagen morgen vorbei. Vielen Dank."
         " Untertitel im Auftrag des ZDF, 2020\n"
     )
-    assert result.transcript.suspect == ("Vielen Dank.", "Untertitel im Auftrag des ZDF, 2020")
+    assert result.transcript.suspect == (
+        "Vielen Dank.",
+        "Untertitel im Auftrag des ZDF, 2020",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -366,8 +447,13 @@ def test_a_suspect_segment_stays_in_the_text_and_is_recorded(tmp_path, settings_
 # ---------------------------------------------------------------------------
 
 
-def test_with_no_model_set_no_subprocess_starts(tmp_path, settings_for, engine, monkeypatch):
-    """The default. Fixtures write placeholder audio, and every such file comes here."""
+def test_with_no_model_set_no_subprocess_starts(
+    tmp_path, settings_for, engine, monkeypatch
+):
+    """The default. Fixtures write placeholder audio, and every such file comes here.
+
+    id: ADR-0006
+    """
     note = voice_note(tmp_path)
 
     def never(argv):
@@ -382,7 +468,10 @@ def test_with_no_model_set_no_subprocess_starts(tmp_path, settings_for, engine, 
 
 
 def test_every_missing_piece_is_named_in_one_reason(tmp_path, settings_for):
-    """Nothing installed (the suite's default) and nothing configured."""
+    """Nothing installed (the suite's default) and nothing configured.
+
+    id: ADR-0006
+    """
     note = voice_note(tmp_path)
 
     result = AudioConverter().to_markdown(note, settings_for(tmp_path))
@@ -395,14 +484,18 @@ def test_every_missing_piece_is_named_in_one_reason(tmp_path, settings_for):
 
 
 def test_a_model_that_is_not_a_file_is_not_set(tmp_path, settings_for, engine):
+    """id: ADR-0006"""
     note = voice_note(tmp_path)
-    settings = settings_for(tmp_path, **{"extraction.asr_model": str(tmp_path / "missing.bin")})
+    settings = settings_for(
+        tmp_path, **{"extraction.asr_model": str(tmp_path / "missing.bin")}
+    )
 
     assert AudioConverter().to_markdown(note, settings).error_message == NO_MODEL
 
 
 @pytest.mark.parametrize("key", ["extraction.asr_model", "extraction.asr_vad_model"])
 def test_a_model_is_a_local_file_never_a_url(tmp_path, settings_for, engine, key):
+    """id: ADR-0006"""
     note = voice_note(tmp_path)
     overrides = engine.settings()
     overrides[key] = "https://example.invalid/ggml-large-v3-turbo.bin"
@@ -414,9 +507,11 @@ def test_a_model_is_a_local_file_never_a_url(tmp_path, settings_for, engine, key
 
 
 def test_a_missing_vad_model_file_is_said_not_ignored(tmp_path, settings_for, engine):
+    """id: ADR-0006"""
     note = voice_note(tmp_path)
     settings = settings_for(
-        tmp_path, **engine.settings(**{"extraction.asr_vad_model": str(tmp_path / "no.bin")})
+        tmp_path,
+        **engine.settings(**{"extraction.asr_vad_model": str(tmp_path / "no.bin")}),
     )
 
     assert AudioConverter().to_markdown(note, settings).error_message == (
@@ -427,6 +522,7 @@ def test_a_missing_vad_model_file_is_said_not_ignored(tmp_path, settings_for, en
 def test_the_reason_is_said_in_full_once_and_referred_to_after(
     tmp_path, settings_for, capsys
 ):
+    """id: ADR-0006"""
     voice_note(tmp_path, "a.ogg")
     voice_note(tmp_path, "b.ogg")
     voice_note(tmp_path, "c.ogg")
@@ -440,7 +536,10 @@ def test_the_reason_is_said_in_full_once_and_referred_to_after(
         " ffmpeg not found (brew install ffmpeg)"
     )
     assert f"❌ Error converting [{UNIT}/a.ogg]: {reason}\n" in out
-    assert f"❌ Error converting [{UNIT}/b.ogg]: not transcribed, for the reason given above\n" in out
+    assert (
+        f"❌ Error converting [{UNIT}/b.ogg]: not transcribed, for the reason given above\n"
+        in out
+    )
     assert out.count(reason) == 2  # once for the first file, once in the summary
     assert f"🔇 3 audio files not transcribed: {reason}." in out
     # What is stored never varies with the order files were reached in.
@@ -450,7 +549,10 @@ def test_the_reason_is_said_in_full_once_and_referred_to_after(
 def test_a_second_run_in_one_process_finds_an_engine_installed_since(
     tmp_path, settings_for, monkeypatch, capsys
 ):
-    """The workshop converts again and again in one process."""
+    """The workshop converts again and again in one process.
+
+    id: ADR-0006
+    """
     note = voice_note(tmp_path)
     installed = fake.install(tmp_path / "engine", programs=("ffmpeg",))
     monkeypatch.setattr(state, "which", installed.which)
@@ -458,24 +560,32 @@ def test_a_second_run_in_one_process_finds_an_engine_installed_since(
 
     first = run_extraction(settings)
     assert first.failed == 1
-    assert first.records[0].error_message == "whisper-cli not found (brew install whisper.cpp)"
+    assert (
+        first.records[0].error_message
+        == "whisper-cli not found (brew install whisper.cpp)"
+    )
 
     fake.install(tmp_path / "engine")
     installed.will_say(("Guten Morgen.", 0, 1500))
     second = run_extraction(settings)
 
     assert second.converted == 1
-    assert (note.parent / "note.ogg.md").read_text(encoding="utf-8") == "Guten Morgen.\n"
+    assert (note.parent / "note.ogg.md").read_text(
+        encoding="utf-8"
+    ) == "Guten Morgen.\n"
 
 
 def test_the_version_is_asked_once_per_run(tmp_path, settings_for, engine):
+    """id: ADR-0006"""
     voice_note(tmp_path, "a.ogg")
     voice_note(tmp_path, "b.ogg")
     engine.will_say(("Guten Morgen.", 0, 1500))
 
     run_extraction(settings_for(tmp_path, **engine.settings()))
 
-    assert len([call for call in engine.calls("whisper-cli") if "--version" in call]) == 1
+    assert (
+        len([call for call in engine.calls("whisper-cli") if "--version" in call]) == 1
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -484,6 +594,8 @@ def test_the_version_is_asked_once_per_run(tmp_path, settings_for, engine):
 
 
 def test_an_engine_that_is_not_local_is_refused():
+    """id: ADR-0006"""
+
     class Hosted(Transcriber):
         name = "hosted"
         local = False
@@ -503,6 +615,7 @@ def test_an_engine_that_is_not_local_is_refused():
 
 
 def test_whisper_cpp_is_the_default_engine(tmp_path, settings_for):
+    """id: ADR-0006"""
     settings = settings_for(tmp_path)
     assert settings.extraction.asr_engine == "whisper.cpp"
     assert speech.engine_for(settings).name == "whisper.cpp"
@@ -512,6 +625,7 @@ def test_whisper_cpp_is_the_default_engine(tmp_path, settings_for):
 def test_an_unknown_engine_stops_the_run_and_names_the_known_ones(
     tmp_path, settings_for, capsys
 ):
+    """id: ADR-0006"""
     note = voice_note(tmp_path)
 
     with pytest.raises(speech.UnknownEngine) as refused:
@@ -524,6 +638,7 @@ def test_an_unknown_engine_stops_the_run_and_names_the_known_ones(
 
 @pytest.mark.parametrize("value", ["german", "d", "de-DE", "DE1", ""])
 def test_a_language_that_is_no_code_is_refused_in_settings(tmp_path, value):
+    """id: ADR-0006"""
     with pytest.raises(ValueError, match="extraction.asr_lang"):
         PipelineSettings.resolve(
             config_file=None,
@@ -532,8 +647,11 @@ def test_a_language_that_is_no_code_is_refused_in_settings(tmp_path, value):
         )
 
 
-@pytest.mark.parametrize("key", ["extraction.asr_threads", "extraction.asr_max_minutes"])
+@pytest.mark.parametrize(
+    "key", ["extraction.asr_threads", "extraction.asr_max_minutes"]
+)
 def test_threads_and_the_cap_are_at_least_one(tmp_path, key):
+    """id: ADR-0006"""
     with pytest.raises(ValueError, match=key):
         PipelineSettings.resolve(
             config_file=None, env={}, overrides={"output_dir": str(tmp_path), key: 0}
@@ -541,7 +659,10 @@ def test_threads_and_the_cap_are_at_least_one(tmp_path, key):
 
 
 def test_no_environment_variable_and_no_binary_path_is_a_setting(tmp_path):
-    """A configurable program path would let config.json name any executable."""
+    """A configurable program path would let config.json name any executable.
+
+    id: ADR-0006
+    """
     settings = PipelineSettings.resolve(
         config_file=None,
         env={
@@ -552,7 +673,9 @@ def test_no_environment_variable_and_no_binary_path_is_a_setting(tmp_path):
     )
     assert settings.extraction.asr_model == ""
     assert settings.extraction.asr_engine == "whisper.cpp"
-    assert not [name for name in vars(settings.extraction) if "binary" in name or "path" in name]
+    assert not [
+        name for name in vars(settings.extraction) if "binary" in name or "path" in name
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -598,16 +721,21 @@ def _why_not_in_the_hub_cache(reference: str) -> str:
 def test_synthesised_german_speech_is_transcribed_the_same_twice(
     tmp_path, settings_for, request
 ):
+    """id: ADR-0006"""
     model = request.config.getoption("--asr-model")
     if not model:
-        pytest.skip("pass --asr-model PATH or hf:ORG/NAME/FILE (make test-asr ASR_MODEL=...)")
+        pytest.skip(
+            "pass --asr-model PATH or hf:ORG/NAME/FILE (make test-asr ASR_MODEL=...)"
+        )
     # make passes the path quoted, so the shell leaves a leading ~ as written;
     # model_path expands it, and reads an hf:ORG/NAME/FILE reference from the
     # local hub cache (never downloading it).
     reference = model
     resolved = speech_base.model_path(model)
     if resolved is None or not resolved.is_file():
-        pytest.skip(f"no model file for {reference}{_why_not_in_the_hub_cache(reference)}")
+        pytest.skip(
+            f"no model file for {reference}{_why_not_in_the_hub_cache(reference)}"
+        )
     model = reference
     for program in ("ffmpeg", "whisper-cli"):
         if shutil.which(program) is None:
@@ -619,13 +747,25 @@ def test_synthesised_german_speech_is_transcribed_the_same_twice(
         subprocess.run(["say", "-v", "Anna", "-o", str(spoken), sentence], check=True)
     elif shutil.which("espeak-ng"):
         spoken = tmp_path / "spoken.wav"
-        subprocess.run(["espeak-ng", "-v", "de", "-w", str(spoken), sentence], check=True)
+        subprocess.run(
+            ["espeak-ng", "-v", "de", "-w", str(spoken), sentence], check=True
+        )
     else:
         pytest.skip("no speech synthesiser (say or espeak-ng)")
     note = voice_note(tmp_path, "note.opus")
     subprocess.run(
-        ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(spoken),
-         "-c:a", "libopus", str(note)],
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            str(spoken),
+            "-c:a",
+            "libopus",
+            str(note),
+        ],
         check=True,
     )
     settings = settings_for(tmp_path, **{"extraction.asr_model": model})
@@ -642,10 +782,13 @@ def test_synthesised_german_speech_is_transcribed_the_same_twice(
 
 
 def test_a_replacement_character_the_engine_wrote_is_not_counted_as_damage(tmp_path):
+    """id: ADR-0006"""
     out = tmp_path / "out.json"
     out.write_bytes(
         '{"result": {"language": "de"}, "transcription": ['
-        '{"offsets": {"from": 0, "to": 900}, "text": " ein � Zeichen"}]}'.encode("utf-8")
+        '{"offsets": {"from": 0, "to": 900}, "text": " ein � Zeichen"}]}'.encode(
+            "utf-8"
+        )
     )
 
     assert whisper_cpp.read_result(out).replaced_bytes == 0
@@ -656,7 +799,10 @@ def test_a_replacement_character_the_engine_wrote_is_not_counted_as_damage(tmp_p
 
 
 def test_only_a_string_is_taken_for_words_or_for_a_language(tmp_path):
-    """A reader this lenient must not turn `null` into the spoken word "None"."""
+    """A reader this lenient must not turn `null` into the spoken word "None".
+
+    id: ADR-0006
+    """
     out = tmp_path / "out.json"
     out.write_text(
         '{"result": {"language": null}, "transcription": ['
@@ -674,6 +820,7 @@ def test_only_a_string_is_taken_for_words_or_for_a_language(tmp_path):
 
 
 def test_ffmpeg_may_open_audio_containers_only(tmp_path):
+    """id: ADR-0006"""
     argv = decode.ffmpeg_argv("ffmpeg", tmp_path / "a.ogg", tmp_path / "in.wav", 5)
 
     assert argv.index("-format_whitelist") < argv.index("-i")
@@ -683,7 +830,10 @@ def test_ffmpeg_may_open_audio_containers_only(tmp_path):
 
 
 def test_a_playlist_named_as_audio_does_not_decode_the_file_beside_it(tmp_path):
-    """Needs the real ffmpeg, which reads the bytes and not the name; local, no network."""
+    """Needs the real ffmpeg, which reads the bytes and not the name; local, no network.
+
+    id: ADR-0006
+    """
     import shutil
     import subprocess
 
@@ -699,7 +849,9 @@ def test_a_playlist_named_as_audio_does_not_decode_the_file_beside_it(tmp_path):
     script.write_text("ffconcat version 1.0\nfile real.wav\n", encoding="utf-8")
 
     def run(argv):
-        return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, check=False)
+        return subprocess.run(
+            argv, stdin=subprocess.DEVNULL, capture_output=True, check=False
+        )
 
     # The control: the audio itself still decodes under the same command.
     assert decode.decode(
@@ -711,5 +863,8 @@ def test_a_playlist_named_as_audio_does_not_decode_the_file_beside_it(tmp_path):
 
 
 def test_aac_in_loas_framing_is_on_the_list():
-    """ffmpeg names that demuxer `loas`; an `.aac` voice memo can be one."""
+    """ffmpeg names that demuxer `loas`; an `.aac` voice memo can be one.
+
+    id: ADR-0006
+    """
     assert "loas" in decode.DEMUXERS.split(",")

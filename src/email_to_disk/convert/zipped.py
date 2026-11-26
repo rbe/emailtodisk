@@ -117,7 +117,9 @@ _LINE_BREAKING = frozenset({"Cc", "Zl", "Zp"})
 #: Bidirectional embeddings, overrides and isolates: invisible, and able to make
 #: a name display in another order than the one stored (`abc<RLO>fdp.exe` reads
 #: as `abcexe.pdf`).
-_BIDI_CONTROLS = frozenset({"LRE", "RLE", "PDF", "LRO", "RLO", "LRI", "RLI", "FSI", "PDI"})
+_BIDI_CONTROLS = frozenset(
+    {"LRE", "RLE", "PDF", "LRO", "RLO", "LRI", "RLI", "FSI", "PDI"}
+)
 _SEPARATORS = re.compile(r"[/\\]")
 
 
@@ -217,9 +219,13 @@ class ZipConverter(Converter):
         try:
             archive = zipfile.ZipFile(path)
         except Exception as e:
-            return ConversionResult.failure(self.name, f"Not a readable ZIP archive: {e}")
+            return ConversionResult.failure(
+                self.name, f"Not a readable ZIP archive: {e}"
+            )
 
-        walk = _Walk(settings=settings, scratch=scratch, shown=display_path(path, settings))
+        walk = _Walk(
+            settings=settings, scratch=scratch, shown=display_path(path, settings)
+        )
         with archive:
             files = self._walk_archive(archive, path.name, "", 1, walk)
 
@@ -240,7 +246,9 @@ class ZipConverter(Converter):
                 f" {_count(walk.file_count, 'file')} inside not read - {_listing(walk.not_read)}"
             )
         scanned = sum(1 for member in walk.read if member.used_ocr)
-        heard = tuple(member.transcript for member in walk.read if member.transcript is not None)
+        heard = tuple(
+            member.transcript for member in walk.read if member.transcript is not None
+        )
         of_files = f" of {_count(walk.file_count, 'file')}"
         # "OCR" alone read as if the archive itself had been OCR'd.
         how = [f"OCR in {scanned:,}{of_files}"] if scanned else []
@@ -298,7 +306,9 @@ class ZipConverter(Converter):
                 self._member(level, info, name, label, walk)
             except Exception as e:
                 # One member's surprise costs that member, not the archive.
-                walk.not_read.append(_NotRead(label, walk.tidy(f"could not be read: {e}", label)))
+                walk.not_read.append(
+                    _NotRead(label, walk.tidy(f"could not be read: {e}", label))
+                )
 
         if overflow:
             walk.not_read.append(
@@ -313,7 +323,10 @@ class ZipConverter(Converter):
     def _is_not_document(self, name: str) -> bool:
         """A signature or an icon, unless a converter has since been registered for it."""
         suffix = PurePosixPath(_basename(name)).suffix.lower()
-        return suffix in NOT_DOCUMENT_SUFFIXES and self._registry.for_suffix(suffix) is None
+        return (
+            suffix in NOT_DOCUMENT_SUFFIXES
+            and self._registry.for_suffix(suffix) is None
+        )
 
     def _member(
         self, level: _Level, info: zipfile.ZipInfo, name: str, label: str, walk: _Walk
@@ -485,7 +498,9 @@ def _is_folder(info: zipfile.ZipInfo, name: str) -> bool:
 
 def _is_system_file(name: str) -> bool:
     *folders, base = _SEPARATORS.split(name)
-    return "__MACOSX" in folders or base.startswith(".") or base.lower() in _SYSTEM_FILES
+    return (
+        "__MACOSX" in folders or base.startswith(".") or base.lower() in _SYSTEM_FILES
+    )
 
 
 def _scratch_name(base: str, suffix: str) -> str:
@@ -516,7 +531,11 @@ def _ignored(walk: _Walk) -> list[str]:
         parts.append(_count(walk.system_files, "system file"))
     if walk.not_documents:
         parts.append(
-            _count(walk.not_documents, "file that is not a document", "files that are not documents")
+            _count(
+                walk.not_documents,
+                "file that is not a document",
+                "files that are not documents",
+            )
         )
     return parts
 

@@ -111,6 +111,7 @@ _SOURCE_REF_SCHEMA: dict[str, Any] = {
     "required": ["file", "quote"],
 }
 
+
 def _kind_description() -> str:
     """The `kind` property's description: every member defined, in one string.
 
@@ -138,7 +139,9 @@ def _kind_description() -> str:
     drops it, and it is free upside the day a future Ollama does pass
     descriptions through.
     """
-    missing = [m.value for m in EventKind if not EVENT_KIND_DEFINITIONS.get(m, "").strip()]
+    missing = [
+        m.value for m in EventKind if not EVENT_KIND_DEFINITIONS.get(m, "").strip()
+    ]
     if missing:
         raise AssertionError(f"EventKind members with no definition: {sorted(missing)}")
     defined = "; ".join(f"'{m.value}' = {EVENT_KIND_DEFINITIONS[m]}" for m in EventKind)
@@ -231,7 +234,11 @@ _EVENT_PROPERTIES: dict[str, Any] = {
 #: Event properties a stored file may lack because it was written before they
 #: existed; each reads as its default (``serde.event_from_dict``). Not required
 #: in the storage schema, for the reason ``date_check`` is not (bug 107).
-_EVENT_PROPERTIES_ADDED_LATER = ("payment_direction", "payment_state", "decision_outcome")
+_EVENT_PROPERTIES_ADDED_LATER = (
+    "payment_direction",
+    "payment_state",
+    "decision_outcome",
+)
 
 _ACTION_ITEM_PROPERTIES: dict[str, Any] = {
     "description": {"type": "string", "maxLength": MAX_DESCRIPTION_CHARS},
@@ -422,7 +429,11 @@ ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
                 # added_from, reading as "" - written by the model.
                 "required": sorted(
                     [
-                        *(p for p in _EVENT_PROPERTIES if p not in _EVENT_PROPERTIES_ADDED_LATER),
+                        *(
+                            p
+                            for p in _EVENT_PROPERTIES
+                            if p not in _EVENT_PROPERTIES_ADDED_LATER
+                        ),
                         "verified",
                         "verification_reason",
                         "overlap",
@@ -440,7 +451,14 @@ ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
                     "verification_reason": _VERIFICATION_REASON_PROPERTY,
                     "overlap": _OVERLAP_PROPERTY,
                 },
-                "required": sorted([*_ACTION_ITEM_PROPERTIES, "verified", "verification_reason", "overlap"]),
+                "required": sorted(
+                    [
+                        *_ACTION_ITEM_PROPERTIES,
+                        "verified",
+                        "verification_reason",
+                        "overlap",
+                    ]
+                ),
             },
         },
         "model": {"type": "string"},
@@ -496,7 +514,9 @@ _TYPE_CHECKS = {
 }
 
 
-def validate_against_schema(instance: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
+def validate_against_schema(
+    instance: Any, schema: dict[str, Any], path: str = "$"
+) -> list[str]:
     """Validate ``instance`` against the subset of JSON Schema used in this module."""
     errors: list[str] = []
 
@@ -504,7 +524,9 @@ def validate_against_schema(instance: Any, schema: dict[str, Any], path: str = "
     if expected is not None:
         allowed = [expected] if isinstance(expected, str) else list(expected)
         if not any(_TYPE_CHECKS.get(t, lambda _v: True)(instance) for t in allowed):
-            errors.append(f"{path}: expected type {allowed}, got {type(instance).__name__}")
+            errors.append(
+                f"{path}: expected type {allowed}, got {type(instance).__name__}"
+            )
             return errors
 
     if "enum" in schema and instance not in schema["enum"]:
@@ -517,13 +539,17 @@ def validate_against_schema(instance: Any, schema: dict[str, Any], path: str = "
                 errors.append(f"{path}: missing required property {name!r}")
         for name, value in instance.items():
             if name in properties:
-                errors.extend(validate_against_schema(value, properties[name], f"{path}.{name}"))
+                errors.extend(
+                    validate_against_schema(value, properties[name], f"{path}.{name}")
+                )
             elif schema.get("additionalProperties") is False:
                 errors.append(f"{path}: unexpected property {name!r}")
 
     if isinstance(instance, list) and "items" in schema:
         for index, item in enumerate(instance):
-            errors.extend(validate_against_schema(item, schema["items"], f"{path}[{index}]"))
+            errors.extend(
+                validate_against_schema(item, schema["items"], f"{path}[{index}]")
+            )
 
     return errors
 
@@ -537,7 +563,9 @@ def validate_against_schema(instance: Any, schema: dict[str, Any], path: str = "
 #: ``store.save`` refuses to write (feature 41). They are not part of the
 #: stored shape, so the storage schemas leave them out; named here so that
 #: any other unlisted field is still drift.
-_REVIEW_ONLY_FIELDS = frozenset({"review", "review_was", "review_said", "gist_review", "gist_was"})
+_REVIEW_ONLY_FIELDS = frozenset(
+    {"review", "review_was", "review_said", "gist_review", "gist_was"}
+)
 
 
 def _field_names(cls: type) -> set[str]:
@@ -590,14 +618,20 @@ def _assert_schemas_in_sync() -> None:
         (Participant, EXTRACTION_JSON_SCHEMA["properties"]["participants"]["items"]),
     ]
     for cls, schema in extraction_pairs:
-        extra = _schema_property_names(schema) - _field_names(cls) - _EXTRACTION_ONLY.get(cls, set())
+        extra = (
+            _schema_property_names(schema)
+            - _field_names(cls)
+            - _EXTRACTION_ONLY.get(cls, set())
+        )
         if extra:
             raise AssertionError(
                 f"Extraction schema for {cls.__name__} has properties the dataclass "
                 f"does not define: {sorted(extra)}"
             )
 
-    top_level_extra = _schema_property_names(EXTRACTION_JSON_SCHEMA) - _field_names(EmailAnalysis)
+    top_level_extra = _schema_property_names(EXTRACTION_JSON_SCHEMA) - _field_names(
+        EmailAnalysis
+    )
     if top_level_extra:
         raise AssertionError(
             f"Extraction schema has top-level properties EmailAnalysis does not define: "

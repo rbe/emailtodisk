@@ -115,11 +115,21 @@ def chat_spans(
     # Imported here: the analysis package imports ``archive``. And before the
     # guard below, so a broken install fails loudly instead of reading every
     # body as nobody's text.
-    from email_to_disk.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END, split_context
+    from email_to_disk.analysis.context_block import (
+        CONTEXT_BEGIN,
+        CONTEXT_END,
+        split_context,
+    )
 
     source = text if isinstance(text, str) else ""
     try:
-        return _cut(source, _speakers(members), file, (CONTEXT_BEGIN, CONTEXT_END), split_context)
+        return _cut(
+            source,
+            _speakers(members),
+            file,
+            (CONTEXT_BEGIN, CONTEXT_END),
+            split_context,
+        )
     except Exception:
         # The promise is a clean cut, never an exception, and text nobody can
         # be shown to have said is nobody's statement.
@@ -156,7 +166,9 @@ def _cut(
             continue
         match = CHAT_LINE.match(content)
         if match is not None:
-            starts.append((start, SpanKind.CHAT.value, _envelope(content, match, members)))
+            starts.append(
+                (start, SpanKind.CHAT.value, _envelope(content, match, members))
+            )
             continues = True
         elif not continues:
             starts.append((start, SpanKind.OTHER.value, UNKNOWN_ENVELOPE))
@@ -221,7 +233,12 @@ def _speakers(members: Sequence[str]) -> tuple[str, ...]:
         members = (members,)
     names: list[str] = []
     for name in members or ():
-        if isinstance(name, str) and name.strip() and name != _SYSTEM and name not in names:
+        if (
+            isinstance(name, str)
+            and name.strip()
+            and name != _SYSTEM
+            and name not in names
+        ):
             names.append(name)
     return tuple(names)
 
@@ -280,7 +297,9 @@ def _everyone_else(who: str, members: tuple[str, ...]) -> tuple[Party, ...]:
     ``Party`` is frozen, so the lines of one speaker can share it.
     """
     conversation = Evidence.CONVERSATION.value
-    return tuple(Party(name=name, evidence=conversation) for name in members if name != who)
+    return tuple(
+        Party(name=name, evidence=conversation) for name in members if name != who
+    )
 
 
 def _minute(stamp: str) -> Moment | None:

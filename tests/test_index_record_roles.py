@@ -31,7 +31,11 @@ from email_to_disk.analysis.schema import (
     Participant,
     SourceRef,
 )
-from email_to_disk.archive.provenance import SIDECAR_MANIFEST_NAME, SidecarRecord, render_manifest
+from email_to_disk.archive.provenance import (
+    SIDECAR_MANIFEST_NAME,
+    SidecarRecord,
+    render_manifest,
+)
 from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 from email_to_disk.index import record_roles
 from email_to_disk.index.build import build_index, format_stats
@@ -89,7 +93,9 @@ def event(quote: str, *, file: str = BODY, actors: tuple[str, ...] = ()) -> Even
 
 
 def item(quote: str, *, file: str = BODY) -> ActionItem:
-    return ActionItem(description="something to do", owner="", due=None, source=SourceRef(file, quote))
+    return ActionItem(
+        description="something to do", owner="", due=None, source=SourceRef(file, quote)
+    )
 
 
 def header(name_and_address: str, role: str) -> Participant:
@@ -157,7 +163,9 @@ def mail(
     return unit
 
 
-def mail_participants(*, sender: str = RALF, to: tuple[str, ...] = (ANNA,)) -> list[Participant]:
+def mail_participants(
+    *, sender: str = RALF, to: tuple[str, ...] = (ANNA,)
+) -> list[Participant]:
     return [header(sender, "sender"), *(header(person, "recipient") for person in to)]
 
 
@@ -193,10 +201,15 @@ def indexed(root: Path) -> sqlite3.Connection:
 def record(conn: sqlite3.Connection, quote: str, kind: str = "") -> tuple[str, int]:
     """``(record_kind, record_id)`` of the one record with this quote (and kind)."""
     found = [
-        *(("event", r[0]) for r in conn.execute("SELECT id FROM events WHERE quote = ?", (quote,))),
+        *(
+            ("event", r[0])
+            for r in conn.execute("SELECT id FROM events WHERE quote = ?", (quote,))
+        ),
         *(
             ("action_item", r[0])
-            for r in conn.execute("SELECT id FROM action_items WHERE quote = ?", (quote,))
+            for r in conn.execute(
+                "SELECT id FROM action_items WHERE quote = ?", (quote,)
+            )
         ),
     ]
     found = [hit for hit in found if not kind or hit[0] == kind]
@@ -207,11 +220,14 @@ def record(conn: sqlite3.Connection, quote: str, kind: str = "") -> tuple[str, i
 def statement(conn: sqlite3.Connection, quote: str, kind: str = "") -> sqlite3.Row:
     record_kind, record_id = record(conn, quote, kind)
     return conn.execute(
-        "SELECT * FROM statements WHERE record_kind = ? AND record_id = ?", (record_kind, record_id)
+        "SELECT * FROM statements WHERE record_kind = ? AND record_id = ?",
+        (record_kind, record_id),
     ).fetchone()
 
 
-def parties(conn: sqlite3.Connection, quote: str, role: str, kind: str = "") -> list[sqlite3.Row]:
+def parties(
+    conn: sqlite3.Connection, quote: str, role: str, kind: str = ""
+) -> list[sqlite3.Row]:
     record_kind, record_id = record(conn, quote, kind)
     return conn.execute(
         "SELECT * FROM record_roles WHERE record_kind = ? AND record_id = ? AND role = ? ORDER BY id",
@@ -219,12 +235,16 @@ def parties(conn: sqlite3.Connection, quote: str, role: str, kind: str = "") -> 
     ).fetchall()
 
 
-def values(conn: sqlite3.Connection, quote: str, role: str, kind: str = "") -> list[str]:
+def values(
+    conn: sqlite3.Connection, quote: str, role: str, kind: str = ""
+) -> list[str]:
     return [row["value"] for row in parties(conn, quote, role, kind)]
 
 
 def person(conn: sqlite3.Connection, address: str) -> int:
-    return conn.execute("SELECT id FROM people WHERE address = ?", (address,)).fetchone()[0]
+    return conn.execute(
+        "SELECT id FROM people WHERE address = ?", (address,)
+    ).fetchone()[0]
 
 
 # ---------------------------------------------------------------------------
@@ -232,11 +252,17 @@ def person(conn: sqlite3.Connection, address: str) -> int:
 # ---------------------------------------------------------------------------
 
 
-def test_the_reply_s_own_record_is_the_sender_s_and_the_quoted_one_its_author_s(tmp_path):
+def test_the_reply_s_own_record_is_the_sender_s_and_the_quoted_one_its_author_s(
+    tmp_path,
+):
+    """id: ADR-0008"""
     unit = mail(tmp_path, "2018-06-08_0900_reply_0001", body=REPLY_BODY, cc=BERND)
     save(
         unit,
-        events=[event("ich habe die Rechnung am Montag bezahlt"), event("Die Miete ist seit März offen")],
+        events=[
+            event("ich habe die Rechnung am Montag bezahlt"),
+            event("Die Miete ist seit März offen"),
+        ],
         participants=mail_participants(to=(ANNA, BERND)),
     )
 
@@ -246,14 +272,21 @@ def test_the_reply_s_own_record_is_the_sender_s_and_the_quoted_one_its_author_s(
 
     assert (own["location"], own["span_kind"], own["depth"]) == ("quote", "own", 0)
     assert values(conn, "ich habe die Rechnung am Montag bezahlt", "speaker") == [RALF]
-    assert values(conn, "ich habe die Rechnung am Montag bezahlt", "addressee") == [ANNA, BERND]
+    assert values(conn, "ich habe die Rechnung am Montag bezahlt", "addressee") == [
+        ANNA,
+        BERND,
+    ]
     [speaker] = parties(conn, "ich habe die Rechnung am Montag bezahlt", "speaker")
     assert (speaker["evidence"], speaker["resolution"]) == ("headers", "address")
     assert speaker["cue"] == f"From: {RALF}"
     assert speaker["person_id"] == person(conn, "ralf@example.test")
 
     # The other party's sentence, inside the reply: hers, never the replier's.
-    assert (quoted["location"], quoted["span_kind"], quoted["depth"]) == ("quote", "quoted", 1)
+    assert (quoted["location"], quoted["span_kind"], quoted["depth"]) == (
+        "quote",
+        "quoted",
+        1,
+    )
     assert values(conn, "Die Miete ist seit März offen", "speaker") == [ANNA]
     [author] = parties(conn, "Die Miete ist seit März offen", "speaker")
     assert author["evidence"] == "quoted-header"
@@ -265,13 +298,20 @@ def test_the_reply_s_own_record_is_the_sender_s_and_the_quoted_one_its_author_s(
 
 
 def test_said_at_is_kept_in_the_three_shapes_units_uses(tmp_path):
+    """id: ADR-0008"""
     unit = mail(
         tmp_path,
         "2018-06-08_0900_reply_0001",
         body=REPLY_BODY,
         sent=datetime(2018, 6, 8, 7, 0, tzinfo=timezone.utc),
     )
-    save(unit, events=[event("ich habe die Rechnung am Montag bezahlt"), event("Die Miete ist seit März offen")])
+    save(
+        unit,
+        events=[
+            event("ich habe die Rechnung am Montag bezahlt"),
+            event("Die Miete ist seit März offen"),
+        ],
+    )
 
     conn = indexed(tmp_path)
     own = statement(conn, "ich habe die Rechnung am Montag bezahlt")
@@ -286,12 +326,19 @@ def test_said_at_is_kept_in_the_three_shapes_units_uses(tmp_path):
     assert quoted["said_at"] == "2018-06-07T10:00:00"
     assert quoted["said_at_instant"] == "2018-06-07T08:00:00+00:00"
     assert quoted["said_at_original"] == "2018-06-07T10:00"
-    assert (quoted["said_at_precision"], quoted["said_at_evidence"]) == ("minute", "quoted-header")
+    assert (quoted["said_at_precision"], quoted["said_at_evidence"]) == (
+        "minute",
+        "quoted-header",
+    )
 
 
 def test_a_time_that_does_not_read_is_unknown_and_keeps_its_text(tmp_path):
+    """id: ADR-0008"""
     body = "Gut.\n\nAm 7. Juni schrieb Anna Schmidt <anna@example.test>:\n> Die Heizung ist kalt.\n"
-    save(mail(tmp_path, "2018-06-08_0900_reply_0001", body=body), events=[event("Die Heizung ist kalt")])
+    save(
+        mail(tmp_path, "2018-06-08_0900_reply_0001", body=body),
+        events=[event("Die Heizung ist kalt")],
+    )
 
     row = statement(indexed(tmp_path), "Die Heizung ist kalt")
 
@@ -300,7 +347,13 @@ def test_a_time_that_does_not_read_is_unknown_and_keeps_its_text(tmp_path):
 
 
 def test_a_date_the_exporter_synthesised_is_not_the_mail_s_statement(tmp_path):
-    unit = mail(tmp_path, "2018-06-08_0900_mail_0001", body="Ich zahle morgen.\n", date_synthesised=True)
+    """id: ADR-0008"""
+    unit = mail(
+        tmp_path,
+        "2018-06-08_0900_mail_0001",
+        body="Ich zahle morgen.\n",
+        date_synthesised=True,
+    )
     save(unit, events=[event("Ich zahle morgen")])
 
     conn = indexed(tmp_path)
@@ -310,6 +363,7 @@ def test_a_date_the_exporter_synthesised_is_not_the_mail_s_statement(tmp_path):
 
 
 def test_a_quoted_copy_of_a_record_its_original_holds_is_marked_and_kept(tmp_path):
+    """id: ADR-0008"""
     original = mail(
         tmp_path,
         "2018-06-07_1000_orig_0001",
@@ -320,13 +374,21 @@ def test_a_quoted_copy_of_a_record_its_original_holds_is_marked_and_kept(tmp_pat
         message_id="original",
     )
     save(original, events=[event("Die Miete ist seit März offen.")])
-    reply = mail(tmp_path, "2018-06-08_0900_reply_0002", body=REPLY_BODY, replies_to="original")
-    save(reply, events=[event("Die Miete ist seit März offen")], items=[item("Bitte zahlen Sie bis Freitag")])
+    reply = mail(
+        tmp_path, "2018-06-08_0900_reply_0002", body=REPLY_BODY, replies_to="original"
+    )
+    save(
+        reply,
+        events=[event("Die Miete ist seit März offen")],
+        items=[item("Bitte zahlen Sie bis Freitag")],
+    )
 
     conn = indexed(tmp_path)
     copy = statement(conn, "Die Miete ist seit März offen")
     only_copy = statement(conn, "Bitte zahlen Sie bis Freitag")
-    original_unit = conn.execute("SELECT id FROM units WHERE path = ?", (original.name,)).fetchone()[0]
+    original_unit = conn.execute(
+        "SELECT id FROM units WHERE path = ?", (original.name,)
+    ).fetchone()[0]
 
     # The same statement as the original's own record: marked, not deleted.
     assert copy["quoted_from_unit"] == original_unit
@@ -338,7 +400,10 @@ def test_a_quoted_copy_of_a_record_its_original_holds_is_marked_and_kept(tmp_pat
 
 
 def test_a_quoted_record_whose_original_is_not_here_stays_unlinked(tmp_path):
-    reply = mail(tmp_path, "2018-06-08_0900_reply_0002", body=REPLY_BODY, replies_to="missing")
+    """id: ADR-0008"""
+    reply = mail(
+        tmp_path, "2018-06-08_0900_reply_0002", body=REPLY_BODY, replies_to="missing"
+    )
     save(reply, events=[event("Die Miete ist seit März offen")])
 
     row = statement(indexed(tmp_path), "Die Miete ist seit März offen")
@@ -346,7 +411,10 @@ def test_a_quoted_record_whose_original_is_not_here_stays_unlinked(tmp_path):
     assert row["quoted_from_unit"] is None and row["duplicate_of"] is None
 
 
-def test_an_outlook_header_block_states_whom_the_quoted_message_was_written_to(tmp_path):
+def test_an_outlook_header_block_states_whom_the_quoted_message_was_written_to(
+    tmp_path,
+):
+    """id: ADR-0008"""
     body = (
         "Danke, erledigt.\n"
         "\n"
@@ -359,7 +427,10 @@ def test_an_outlook_header_block_states_whom_the_quoted_message_was_written_to(t
         "\n"
         "Die Miete ist seit März offen.\n"
     )
-    save(mail(tmp_path, "2018-06-08_0900_outlook_0001", body=body), events=[event("Die Miete ist seit März offen")])
+    save(
+        mail(tmp_path, "2018-06-08_0900_outlook_0001", body=body),
+        events=[event("Die Miete ist seit März offen")],
+    )
 
     conn = indexed(tmp_path)
     addressees = parties(conn, "Die Miete ist seit März offen", "addressee")
@@ -368,10 +439,14 @@ def test_an_outlook_header_block_states_whom_the_quoted_message_was_written_to(t
     assert [row["value"] for row in addressees] == [RALF, BERND]
     assert {row["evidence"] for row in addressees} == {"quoted-header"}
     assert [row["cue"] for row in addressees] == [f"An: {RALF}", f"Cc: {BERND}"]
-    assert statement(conn, "Die Miete ist seit März offen")["said_at"] == "2018-06-07T10:00:00"
+    assert (
+        statement(conn, "Die Miete ist seit März offen")["said_at"]
+        == "2018-06-07T10:00:00"
+    )
 
 
 def test_an_exporter_forward_is_its_author_s_and_passed_on_by_the_forwarder(tmp_path):
+    """id: ADR-0008"""
     inner = build_eml(
         sender="Hausverwaltung Nord <info@hv-nord.test>",
         to=RALF,
@@ -394,19 +469,35 @@ def test_an_exporter_forward_is_its_author_s_and_passed_on_by_the_forwarder(tmp_
     extract_body_and_attachments(message_from_bytes(outer, policy=policy.default), unit)
     (unit / "email.eml").write_bytes(outer)
     (unit / UNIT_METADATA_FILENAME).write_text(
-        json.dumps({"kind": "mail", "subject": "Fwd: Mahnung", "date": "2018-06-08T09:00:00+02:00"}),
+        json.dumps(
+            {
+                "kind": "mail",
+                "subject": "Fwd: Mahnung",
+                "date": "2018-06-08T09:00:00+02:00",
+            }
+        ),
         encoding="utf-8",
     )
     assert FORWARDED_OPENING in (unit / BODY).read_text(encoding="utf-8")
-    save(unit, events=[event("Die Miete für März ist weiterhin offen"), event("Zur Info, siehe unten")])
+    save(
+        unit,
+        events=[
+            event("Die Miete für März ist weiterhin offen"),
+            event("Zur Info, siehe unten"),
+        ],
+    )
 
     conn = indexed(tmp_path)
     forwarded = "Die Miete für März ist weiterhin offen"
     [passer] = parties(conn, forwarded, "passed_on_by")
 
     assert statement(conn, forwarded)["span_kind"] == "forwarded"
-    assert values(conn, forwarded, "speaker") == ["Hausverwaltung Nord <info@hv-nord.test>"]
-    assert {row["evidence"] for row in parties(conn, forwarded, "speaker")} == {"forwarded"}
+    assert values(conn, forwarded, "speaker") == [
+        "Hausverwaltung Nord <info@hv-nord.test>"
+    ]
+    assert {row["evidence"] for row in parties(conn, forwarded, "speaker")} == {
+        "forwarded"
+    }
     assert values(conn, forwarded, "addressee") == [RALF]
     assert (passer["value"], passer["evidence"]) == (RALF, "headers")
     assert statement(conn, forwarded)["said_at"] == "2018-06-05T08:30:00"
@@ -422,23 +513,47 @@ def test_an_exporter_forward_is_its_author_s_and_passed_on_by_the_forwarder(tmp_
 
 
 def test_a_letter_attached_to_a_mail_is_its_writer_s_passed_on_by_the_sender(tmp_path):
-    unit = mail(tmp_path, "2018-06-08_0900_letter_0001", body="Anbei die Mahnung.\n", to=BERND)
+    """id: ADR-0008"""
+    unit = mail(
+        tmp_path, "2018-06-08_0900_letter_0001", body="Anbei die Mahnung.\n", to=BERND
+    )
     (unit / "mahnung.pdf").write_bytes(b"%PDF-1.4 placeholder")
     (unit / "mahnung.pdf.md").write_text(LETTER, encoding="utf-8")
     (unit / SIDECAR_MANIFEST_NAME).write_text(
-        render_manifest({"mahnung.pdf.md": SidecarRecord(source_file="mahnung.pdf")}), encoding="utf-8"
+        render_manifest({"mahnung.pdf.md": SidecarRecord(source_file="mahnung.pdf")}),
+        encoding="utf-8",
     )
     named = [
-        Participant("Hausverwaltung Nord GmbH", "", "sender", provenance="document",
-                    source=SourceRef("mahnung.pdf.md", "Hausverwaltung Nord GmbH")),
-        Participant("Bernd Krause", "", "recipient", provenance="document",
-                    source=SourceRef("mahnung.pdf.md", "Herr Krause")),
-        Participant("Bernd Krause", "", "mentioned", provenance="document",
-                    source=SourceRef("mahnung.pdf.md", "Herr Krause hat die Zahlung angekündigt")),
+        Participant(
+            "Hausverwaltung Nord GmbH",
+            "",
+            "sender",
+            provenance="document",
+            source=SourceRef("mahnung.pdf.md", "Hausverwaltung Nord GmbH"),
+        ),
+        Participant(
+            "Bernd Krause",
+            "",
+            "recipient",
+            provenance="document",
+            source=SourceRef("mahnung.pdf.md", "Herr Krause"),
+        ),
+        Participant(
+            "Bernd Krause",
+            "",
+            "mentioned",
+            provenance="document",
+            source=SourceRef(
+                "mahnung.pdf.md", "Herr Krause hat die Zahlung angekündigt"
+            ),
+        ),
     ]
     save(
         unit,
-        events=[event("die Miete für März ist offen", file="mahnung.pdf.md"), event("Anbei die Mahnung")],
+        events=[
+            event("die Miete für März ist offen", file="mahnung.pdf.md"),
+            event("Anbei die Mahnung"),
+        ],
         participants=[*mail_participants(to=(BERND,)), *named],
     )
 
@@ -475,11 +590,17 @@ def test_a_letter_attached_to_a_mail_is_its_writer_s_passed_on_by_the_sender(tmp
 
 
 def test_an_imported_document_has_no_one_passing_it_on(tmp_path):
+    """id: ADR-0008"""
     letter = (
         "Berlin, 03.05.2019\n\nSehr geehrter Herr Krause,\n\nich kündige den Vertrag zum Juni.\n\n"
         "Mit freundlichen Grüßen\n\nAnna Schmidt\n"
     )
-    unit = document_unit(tmp_path, "2024-05-01_1200_brief_0001", {"brief.md": letter}, source_path="/import")
+    unit = document_unit(
+        tmp_path,
+        "2024-05-01_1200_brief_0001",
+        {"brief.md": letter},
+        source_path="/import",
+    )
     save(unit, events=[event("ich kündige den Vertrag zum Juni", file="brief.md")])
 
     conn = indexed(tmp_path)
@@ -494,6 +615,7 @@ def test_an_imported_document_has_no_one_passing_it_on(tmp_path):
 
 
 def test_an_imported_web_page_is_its_author_s_and_addressed_to_the_public(tmp_path):
+    """id: ADR-0008"""
     html = (
         '<html><head><meta name="author" content="Maria Weber">'
         '<meta property="article:published_time" content="2024-03-01T10:00:00+01:00">'
@@ -502,20 +624,29 @@ def test_an_imported_web_page_is_its_author_s_and_addressed_to_the_public(tmp_pa
     unit = document_unit(
         tmp_path,
         "2024-05-01_1200_hinweis_0001",
-        {"hinweis.html": html, "hinweis.html.md": "Die Sprechstunde entfällt am Freitag.\n"},
+        {
+            "hinweis.html": html,
+            "hinweis.html.md": "Die Sprechstunde entfällt am Freitag.\n",
+        },
         source_url="https://example.test/hinweis",
         source_url_final="https://www.example.test/hinweis",
     )
     (unit / SIDECAR_MANIFEST_NAME).write_text(
-        render_manifest({"hinweis.html.md": SidecarRecord(source_file="hinweis.html")}), encoding="utf-8"
+        render_manifest({"hinweis.html.md": SidecarRecord(source_file="hinweis.html")}),
+        encoding="utf-8",
     )
-    save(unit, events=[event("Die Sprechstunde entfällt am Freitag", file="hinweis.html.md")])
+    save(
+        unit,
+        events=[event("Die Sprechstunde entfällt am Freitag", file="hinweis.html.md")],
+    )
 
     conn = indexed(tmp_path)
     quote = "Die Sprechstunde entfällt am Freitag"
 
     assert statement(conn, quote)["span_kind"] == "page"
-    assert [(r["value"], r["evidence"]) for r in parties(conn, quote, "speaker")] == [("Maria Weber", "page")]
+    assert [(r["value"], r["evidence"]) for r in parties(conn, quote, "speaker")] == [
+        ("Maria Weber", "page")
+    ]
     assert values(conn, quote, "addressee") == []
     assert statement(conn, quote)["said_at"] == "2024-03-01T10:00:00"
 
@@ -542,13 +673,35 @@ def chat_archive(tmp_path: Path, settings_for) -> tuple[Path, list[Path]]:
         kind="telegram",
         lines=(
             ChatLine(first, "", "Anna hat die Gruppe erstellt", message_id="message1"),
-            ChatLine(first + timedelta(minutes=1), "Anna", "Die Miete ist überwiesen", message_id="message2"),
-            ChatLine(first + timedelta(minutes=2), "Bob", "Danke dir", message_id="message3", reply_to="message2"),
-            ChatLine(first + timedelta(minutes=3), "Bob", "Ich zahle ab Mai", message_id="message4",
-                     forwarded_from="Carol"),
-            ChatLine(second, "Dora", "Wer zahlt die Nebenkosten?", message_id="message5"),
-            ChatLine(second + timedelta(minutes=1), "Dora", "Anna soll die Nebenkosten zahlen",
-                     message_id="message6"),
+            ChatLine(
+                first + timedelta(minutes=1),
+                "Anna",
+                "Die Miete ist überwiesen",
+                message_id="message2",
+            ),
+            ChatLine(
+                first + timedelta(minutes=2),
+                "Bob",
+                "Danke dir",
+                message_id="message3",
+                reply_to="message2",
+            ),
+            ChatLine(
+                first + timedelta(minutes=3),
+                "Bob",
+                "Ich zahle ab Mai",
+                message_id="message4",
+                forwarded_from="Carol",
+            ),
+            ChatLine(
+                second, "Dora", "Wer zahlt die Nebenkosten?", message_id="message5"
+            ),
+            ChatLine(
+                second + timedelta(minutes=1),
+                "Dora",
+                "Anna soll die Nebenkosten zahlen",
+                message_id="message6",
+            ),
         ),
     )
     run_chat_import(settings_for(root), write_chat_export(tmp_path / CHAT, spec))
@@ -558,6 +711,7 @@ def chat_archive(tmp_path: Path, settings_for) -> tuple[Path, list[Path]]:
 
 
 def test_chat_records_take_their_message_s_envelope(tmp_path, settings_for):
+    """id: ADR-0008"""
     root, (first, second) = chat_archive(tmp_path, settings_for)
     save(
         first,
@@ -568,17 +722,24 @@ def test_chat_records_take_their_message_s_envelope(tmp_path, settings_for):
             event("Die Miete ist überwiesen"),
         ],
     )
-    save(second, events=[event("Wer zahlt die Nebenkosten?"), event("Danke dir Bob")], items=[item("Danke dir")])
+    save(
+        second,
+        events=[event("Wer zahlt die Nebenkosten?"), event("Danke dir Bob")],
+        items=[item("Danke dir")],
+    )
 
     conn = indexed(root)
     actors = dict(
-        conn.execute("SELECT e.quote, a.actor FROM event_actors a JOIN events e ON e.id = a.event_id")
+        conn.execute(
+            "SELECT e.quote, a.actor FROM event_actors a JOIN events e ON e.id = a.event_id"
+        )
     )
 
     # A reply names its target; the speaker replaces the model's actor.
-    assert [(r["value"], r["evidence"]) for r in parties(conn, "Danke dir", "speaker", "event")] == [
-        ("Bob", "headers")
-    ]
+    assert [
+        (r["value"], r["evidence"])
+        for r in parties(conn, "Danke dir", "speaker", "event")
+    ] == [("Bob", "headers")]
     [target] = parties(conn, "Danke dir", "addressee", "event")
     assert (target["value"], target["evidence"]) == ("Anna", "headers")
     assert target["cue"] == "(reply to 2024-03-01 10:01 Anna)"
@@ -595,9 +756,14 @@ def test_chat_records_take_their_message_s_envelope(tmp_path, settings_for):
     assert actors["Anna hat die Gruppe erstellt"] == "Anna"
     # No target: everyone else in the conversation, across both bursts.
     assert values(conn, "Die Miete ist überwiesen", "addressee") == ["Bob", "Dora"]
-    assert {r["evidence"] for r in parties(conn, "Die Miete ist überwiesen", "addressee")} == {"conversation"}
+    assert {
+        r["evidence"] for r in parties(conn, "Die Miete ist überwiesen", "addressee")
+    } == {"conversation"}
     assert values(conn, "Wer zahlt die Nebenkosten?", "addressee") == ["Anna", "Bob"]
-    assert statement(conn, "Wer zahlt die Nebenkosten?")["said_at"] == "2024-03-02T15:00:00"
+    assert (
+        statement(conn, "Wer zahlt die Nebenkosten?")["said_at"]
+        == "2024-03-02T15:00:00"
+    )
     # Burst two's record of burst one's message, read from the marked context:
     # still Bob's, and counted as read from context.
     context = statement(conn, "Danke dir", "action_item")
@@ -607,7 +773,10 @@ def test_chat_records_take_their_message_s_envelope(tmp_path, settings_for):
     assert statement(conn, "Danke dir Bob")["location"] == "unlocated"
 
 
-def test_a_chat_speaker_resolves_inside_the_conversation_that_states_them(tmp_path, settings_for):
+def test_a_chat_speaker_resolves_inside_the_conversation_that_states_them(
+    tmp_path, settings_for
+):
+    """id: ADR-0008"""
     root, (first, _second) = chat_archive(tmp_path, settings_for)
     save(first, events=[event("Danke dir")])
 
@@ -615,7 +784,12 @@ def test_a_chat_speaker_resolves_inside_the_conversation_that_states_them(tmp_pa
     [speaker] = parties(conn, "Danke dir", "speaker")
 
     assert speaker["resolution"] == "conversation"
-    assert conn.execute("SELECT conversation FROM people WHERE id = ?", (speaker["person_id"],)).fetchone()[0] == CHAT
+    assert (
+        conn.execute(
+            "SELECT conversation FROM people WHERE id = ?", (speaker["person_id"],)
+        ).fetchone()[0]
+        == CHAT
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -624,11 +798,18 @@ def test_a_chat_speaker_resolves_inside_the_conversation_that_states_them(tmp_pa
 
 
 def test_about_is_an_exact_alias_in_the_quote(tmp_path, settings_for):
+    """id: ADR-0008"""
     root, (_first, second) = chat_archive(tmp_path, settings_for)
     anna_alone = "Anna <anna@example.test>"
-    unit = mail(root, "2018-06-08_0900_mail_0001", body=(
-        "Bitte an bernd@example.test schicken.\nBernd Krause hat bezahlt.\nAnna hat bezahlt.\n"
-    ), to=anna_alone, cc=BERND)
+    unit = mail(
+        root,
+        "2018-06-08_0900_mail_0001",
+        body=(
+            "Bitte an bernd@example.test schicken.\nBernd Krause hat bezahlt.\nAnna hat bezahlt.\n"
+        ),
+        to=anna_alone,
+        cc=BERND,
+    )
     save(
         unit,
         events=[
@@ -645,7 +826,9 @@ def test_about_is_an_exact_alias_in_the_quote(tmp_path, settings_for):
 
     [by_address] = parties(conn, "Bitte an bernd@example.test schicken", "about")
     assert (by_address["value"], by_address["evidence"], by_address["person_id"]) == (
-        "bernd@example.test", "quote", bernd,
+        "bernd@example.test",
+        "quote",
+        bernd,
     )
     assert by_address["resolution"] == "address"
     [by_name] = parties(conn, "Bernd Krause hat bezahlt", "about")
@@ -659,15 +842,25 @@ def test_about_is_an_exact_alias_in_the_quote(tmp_path, settings_for):
 
 
 def test_record_roles_are_not_name_mentions(tmp_path):
+    """id: ADR-0008"""
     unit = mail(tmp_path, "2018-06-08_0900_reply_0001", body=REPLY_BODY)
-    save(unit, events=[event("Die Miete ist seit März offen")], participants=mail_participants())
+    save(
+        unit,
+        events=[event("Die Miete ist seit März offen")],
+        participants=mail_participants(),
+    )
 
     conn = indexed(tmp_path)
 
     # Two header participants are the only mentions; the record's roles are rows of their own.
     assert conn.execute("SELECT count(*) FROM mentions").fetchone()[0] == 2
     assert conn.execute("SELECT count(*) FROM record_roles").fetchone()[0] == 1
-    assert conn.execute("SELECT count(*) FROM record_roles WHERE resolution = ''").fetchone()[0] == 0
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM record_roles WHERE resolution = ''"
+        ).fetchone()[0]
+        == 0
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -676,13 +869,17 @@ def test_record_roles_are_not_name_mentions(tmp_path):
 
 
 def coverage_archive(root: Path) -> None:
-    reply = mail(root, "2018-06-08_0900_reply_0001", body=REPLY_BODY, body_from_html=True)
+    reply = mail(
+        root, "2018-06-08_0900_reply_0001", body=REPLY_BODY, body_from_html=True
+    )
     save(
         reply,
         events=[
             event("ich habe die Rechnung am Montag bezahlt"),
             event("Die Miete ist seit März offen"),
-            event("Die Heizung ist kalt"),  # in neither the own text nor the quote: unlocated
+            event(
+                "Die Heizung ist kalt"
+            ),  # in neither the own text nor the quote: unlocated
         ],
         items=[item("Bitte zahlen Sie bis Freitag")],
         participants=mail_participants(),
@@ -697,13 +894,21 @@ def coverage_archive(root: Path) -> None:
         ],
         participants=[
             *mail_participants(to=(BERND,)),
-            Participant("Bernd Krause", "", "mentioned", provenance="document",
-                        source=SourceRef("mahnung.pdf.md", "Herr Krause hat die Zahlung angekündigt")),
+            Participant(
+                "Bernd Krause",
+                "",
+                "mentioned",
+                provenance="document",
+                source=SourceRef(
+                    "mahnung.pdf.md", "Herr Krause hat die Zahlung angekündigt"
+                ),
+            ),
         ],
     )
 
 
 def test_index_prints_how_each_record_was_attributed(tmp_path):
+    """id: ADR-0008"""
     coverage_archive(tmp_path)
 
     stats = build_index(ArchiveStorage(tmp_path))
@@ -729,13 +934,19 @@ def test_index_prints_how_each_record_was_attributed(tmp_path):
     assert "speaker      document: letter 1, unknown 1" in printed
     assert "             mail: headers 1, quoted-header 2, unknown 1" in printed
     assert "about        named-in-text 1  (on 1 record(s))" in printed
-    assert "quoted       2 read from quoted history: 0 with the original here, 0 hidden as copies" in printed
+    assert (
+        "quoted       2 read from quoted history: 0 with the original here, 0 hidden as copies"
+        in printed
+    )
     assert "HTML-only    own text 1, quoted history 2, elsewhere 1" in printed
     for name in ("Anna", "Ralf", "Bernd", "example.test", "Hausverwaltung", "Weber"):
         assert name not in printed
 
 
-def test_a_unit_that_breaks_a_builder_is_still_indexed_and_counted(tmp_path, monkeypatch):
+def test_a_unit_that_breaks_a_builder_is_still_indexed_and_counted(
+    tmp_path, monkeypatch
+):
+    """id: ADR-0008"""
     real = attribution.mail_spans
 
     def breaks_on(text, own, **kwargs):
@@ -744,8 +955,14 @@ def test_a_unit_that_breaks_a_builder_is_still_indexed_and_counted(tmp_path, mon
         return real(text, own, **kwargs)
 
     monkeypatch.setattr(attribution, "mail_spans", breaks_on)
-    save(mail(tmp_path, "2018-06-08_0900_broken_0001", body="KAPUTT und offen.\n"), events=[event("KAPUTT")])
-    save(mail(tmp_path, "2018-06-09_0900_fine_0002", body="Alles bezahlt.\n"), events=[event("Alles bezahlt")])
+    save(
+        mail(tmp_path, "2018-06-08_0900_broken_0001", body="KAPUTT und offen.\n"),
+        events=[event("KAPUTT")],
+    )
+    save(
+        mail(tmp_path, "2018-06-09_0900_fine_0002", body="Alles bezahlt.\n"),
+        events=[event("Alles bezahlt")],
+    )
 
     stats = build_index(ArchiveStorage(tmp_path))
     conn = sqlite3.connect(index_path(tmp_path))
@@ -755,10 +972,15 @@ def test_a_unit_that_breaks_a_builder_is_still_indexed_and_counted(tmp_path, mon
     assert statement(conn, "KAPUTT")["location"] == "no-source"
     assert statement(conn, "Alles bezahlt")["location"] == "quote"
     assert stats.attribution.failed_units == 1
-    assert "unattributed 1 unit(s) could not be read" in format_stats(stats, index_path(tmp_path))
+    assert "unattributed 1 unit(s) could not be read" in format_stats(
+        stats, index_path(tmp_path)
+    )
 
 
-def test_a_unit_whose_rows_cannot_be_built_keeps_a_no_source_row_per_record(tmp_path, monkeypatch):
+def test_a_unit_whose_rows_cannot_be_built_keeps_a_no_source_row_per_record(
+    tmp_path, monkeypatch
+):
+    """id: ADR-0008"""
     real_rows, real_spans = record_roles.rows_for, attribution.mail_spans
 
     def rows_break_on(**kwargs):
@@ -778,7 +1000,10 @@ def test_a_unit_whose_rows_cannot_be_built_keeps_a_no_source_row_per_record(tmp_
         events=[event("KAPUTT")],
         items=[item("KAPUTT")],
     )
-    save(mail(tmp_path, "2018-06-09_0900_fine_0002", body="Alles bezahlt.\n"), events=[event("Alles bezahlt")])
+    save(
+        mail(tmp_path, "2018-06-09_0900_fine_0002", body="Alles bezahlt.\n"),
+        events=[event("Alles bezahlt")],
+    )
 
     stats = build_index(ArchiveStorage(tmp_path))
     conn = sqlite3.connect(index_path(tmp_path))
@@ -793,7 +1018,10 @@ def test_a_unit_whose_rows_cannot_be_built_keeps_a_no_source_row_per_record(tmp_
     assert stats.attribution.records == 3
 
 
-def test_attributing_reads_the_archive_and_writes_nothing_into_it(tmp_path, settings_for):
+def test_attributing_reads_the_archive_and_writes_nothing_into_it(
+    tmp_path, settings_for
+):
+    """id: ADR-0008"""
     root, (first, _second) = chat_archive(tmp_path, settings_for)
     save(first, events=[event("Danke dir")])
     coverage_archive(root)
@@ -813,9 +1041,15 @@ def test_attributing_reads_the_archive_and_writes_nothing_into_it(tmp_path, sett
     assert after == before
 
 
-@pytest.mark.parametrize("quote", ["", "   ", "(?", "x" * 5000], ids=["empty", "blank", "regex", "long"])
+@pytest.mark.parametrize(
+    "quote", ["", "   ", "(?", "x" * 5000], ids=["empty", "blank", "regex", "long"]
+)
 def test_odd_quotes_still_get_a_statement_row(tmp_path, quote):
-    save(mail(tmp_path, "2018-06-08_0900_mail_0001", body="Alles bezahlt.\n"), events=[event(quote)])
+    """id: ADR-0008"""
+    save(
+        mail(tmp_path, "2018-06-08_0900_mail_0001", body="Alles bezahlt.\n"),
+        events=[event(quote)],
+    )
 
     conn = indexed(tmp_path)
 

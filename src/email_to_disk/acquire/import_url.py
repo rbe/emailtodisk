@@ -53,7 +53,15 @@ import json
 import re
 import socket
 from urllib.error import HTTPError, URLError
-from urllib.parse import SplitResult, unquote, urljoin, urlparse, urlsplit, urlunparse, urlunsplit
+from urllib.parse import (
+    SplitResult,
+    unquote,
+    urljoin,
+    urlparse,
+    urlsplit,
+    urlunparse,
+    urlunsplit,
+)
 import urllib.request
 
 from email_to_disk.acquire.attachments import clear_of_pipeline_names
@@ -144,7 +152,6 @@ def _port_of(parts: SplitResult) -> int | None:
 def _close(response) -> None:
     if response is not None:
         response.close()
-
 
 
 def _embedded_ipv4(
@@ -262,7 +269,9 @@ class HostPolicy:
         return ""
 
 
-def _attach_login(request: urllib.request.Request, login: Login | None, policy: HostPolicy) -> None:
+def _attach_login(
+    request: urllib.request.Request, login: Login | None, policy: HostPolicy
+) -> None:
     """Put ``login`` on ``request`` when it goes to the typed origin, as headers no redirect copies.
 
     ``carries_login`` marks the request so that the redirect handler can tell a
@@ -282,7 +291,9 @@ class HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
     hop before it carried it and this one goes there too.
     """
 
-    def __init__(self, policy: HostPolicy | None = None, login: Login | None = None) -> None:
+    def __init__(
+        self, policy: HostPolicy | None = None, login: Login | None = None
+    ) -> None:
         super().__init__()
         self.policy = policy or HostPolicy(host="", port=0)
         self.login = login
@@ -312,7 +323,9 @@ class VettedHTTPSConnection(http.client.HTTPSConnection):
     resolves the target, so there the target is checked by name only.
     """
 
-    def __init__(self, host: str, port: int | None = None, *, policy: HostPolicy, **kwargs) -> None:
+    def __init__(
+        self, host: str, port: int | None = None, *, policy: HostPolicy, **kwargs
+    ) -> None:
         super().__init__(host, port, **kwargs)
         self._policy = policy
         self._create_connection = self._connect_vetted
@@ -328,7 +341,9 @@ class VettedHTTPSConnection(http.client.HTTPSConnection):
         failure: OSError | None = None
         for *_, sockaddr in vetted:
             try:
-                return socket.create_connection((sockaddr[0], sockaddr[1]), timeout, source_address)
+                return socket.create_connection(
+                    (sockaddr[0], sockaddr[1]), timeout, source_address
+                )
             except OSError as exc:
                 failure = exc
         raise failure or OSError(f"no address for {host}")
@@ -373,7 +388,10 @@ def document_suffixes() -> frozenset[str]:
     from email_to_disk.convert.registry import default_registry
 
     return (
-        default_registry().suffixes() - _HTML_SUFFIXES - _ARCHIVE_SUFFIXES - _AUDIO_SUFFIXES
+        default_registry().suffixes()
+        - _HTML_SUFFIXES
+        - _ARCHIVE_SUFFIXES
+        - _AUDIO_SUFFIXES
     )
 
 
@@ -430,7 +448,9 @@ def fetch_https(
             and policy.is_origin(exc.geturl() or target)
             else ""
         )
-        raise UrlImportError(f"{target} returned HTTP {exc.code}{refused_login}") from exc
+        raise UrlImportError(
+            f"{target} returned HTTP {exc.code}{refused_login}"
+        ) from exc
     except URLError as exc:
         raise UrlImportError(f"could not fetch {target}: {exc.reason}") from exc
 
@@ -596,7 +616,9 @@ def _fresh_unit_dir(
     candidate = storage.create_unit_dir(when, title, f"i{token}", tree=tree)
     suffix = 2
     while any(candidate.iterdir()):
-        candidate = storage.create_unit_dir(when, title, f"i{token}-{suffix}", tree=tree)
+        candidate = storage.create_unit_dir(
+            when, title, f"i{token}-{suffix}", tree=tree
+        )
         suffix += 1
     return candidate
 
@@ -637,11 +659,11 @@ def run_url_import(
     tree = layout.web_tree(requested)
     register = REGISTER_KNOWLEDGE if knowledge else REGISTER_CORRESPONDENCE
     if login:
-        print(
-            f"Logging in with {login.description()}, sent to {policy.origin} only."
-        )
+        print(f"Logging in with {login.description()}, sent to {policy.origin} only.")
         if login.cookies is not None and "Cookie" not in login.headers_for(requested):
-            print(f"⚠️  The cookie file holds no cookie for {requested}; none is sent there.")
+            print(
+                f"⚠️  The cookie file holds no cookie for {requested}; none is sent there."
+            )
     page = get(requested)
     html = is_html(page)
     #: (identity name, stored name, the URL asked for, what came back)
@@ -651,7 +673,12 @@ def run_url_import(
         text = _decode_html(page)
         title = html_title(text)
         files.append(
-            (_identity_name(page, html=True), filename_for(page, html=True), requested, page)
+            (
+                _identity_name(page, html=True),
+                filename_for(page, html=True),
+                requested,
+                page,
+            )
         )
         suffixes = document_suffixes()
         extras: list[str] = []
@@ -692,7 +719,12 @@ def run_url_import(
             )
     else:
         files.append(
-            (_identity_name(page, html=False), filename_for(page, html=False), requested, page)
+            (
+                _identity_name(page, html=False),
+                filename_for(page, html=False),
+                requested,
+                page,
+            )
         )
 
     if not title:

@@ -21,10 +21,13 @@ from tests.fixtures.gate_archive import build_gate_archive
 
 
 def _relative_units(root):
-    return sorted(str(d.relative_to(root)) for d in ArchiveStorage(root).list_unit_dirs())
+    return sorted(
+        str(d.relative_to(root)) for d in ArchiveStorage(root).list_unit_dirs()
+    )
 
 
 def test_small_gate_archive_is_mixed_analysed_and_indexable(tmp_path):
+    """id: ADR-0002"""
     built = build_gate_archive(tmp_path / "gate", chat_units=18, knowledge_units=3)
     storage = ArchiveStorage(built.root)
 
@@ -43,7 +46,10 @@ def test_small_gate_archive_is_mixed_analysed_and_indexable(tmp_path):
         analysis = store.load(unit_dir)
         for record in (*analysis.events, *analysis.action_items):
             text = (unit_dir / record.source.file).read_text(encoding="utf-8")
-            assert quote_occurs(record.source.quote, text), (unit_dir.name, record.source)
+            assert quote_occurs(record.source.quote, text), (
+                unit_dir.name,
+                record.source,
+            )
             cited += 1
     assert cited == built.events + built.action_items
 
@@ -53,12 +59,16 @@ def test_small_gate_archive_is_mixed_analysed_and_indexable(tmp_path):
     try:
         assert conn.execute("select count(*) from units").fetchone()[0] == built.units
         assert conn.execute("select count(*) from passages").fetchone()[0] > built.units
-        assert conn.execute("select count(*) from all_events").fetchone()[0] == built.events
+        assert (
+            conn.execute("select count(*) from all_events").fetchone()[0]
+            == built.events
+        )
     finally:
         conn.close()
 
 
 def test_gate_archive_repeats_and_refuses_a_used_directory(tmp_path):
+    """id: ADR-0002"""
     first = build_gate_archive(tmp_path / "a", chat_units=9, knowledge_units=2)
     second = build_gate_archive(tmp_path / "b", chat_units=9, knowledge_units=2)
 
@@ -67,7 +77,9 @@ def test_gate_archive_repeats_and_refuses_a_used_directory(tmp_path):
     for relative in units:
         one = first.root / relative / "analysis.json"
         if one.exists():
-            two = json.loads((second.root / relative / "analysis.json").read_text(encoding="utf-8"))
+            two = json.loads(
+                (second.root / relative / "analysis.json").read_text(encoding="utf-8")
+            )
             assert json.loads(one.read_text(encoding="utf-8")) == two
 
     with pytest.raises(FileExistsError):

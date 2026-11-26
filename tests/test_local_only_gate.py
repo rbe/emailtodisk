@@ -31,6 +31,7 @@ from email_to_disk.settings import LLMSettings, PipelineSettings
 # Host forms the audit named. Fail closed: unknown / unparseable is not local.
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.parametrize(
     "host",
     [
@@ -50,6 +51,7 @@ from email_to_disk.settings import LLMSettings, PipelineSettings
     ],
 )
 def test_literal_loopback_is_local(host):
+    """id: ADR-0001"""
     assert is_loopback_host(host) is True
 
 
@@ -94,6 +96,7 @@ def test_literal_loopback_is_local(host):
     ],
 )
 def test_non_literal_loopback_is_refused(host):
+    """id: ADR-0001"""
     assert is_loopback_host(host) is False
 
 
@@ -102,6 +105,8 @@ def test_dns_is_never_consulted():
 
     The check is a string test. Looking the name up would make /etc/hosts
     and split-DNS a way to launder a remote host into the local set.
+
+    id: ADR-0001
     """
     assert is_loopback_host("localhost") is True
     assert is_loopback_host("localtest.me") is False
@@ -113,6 +118,7 @@ def test_dns_is_never_consulted():
 
 
 def test_openai_from_settings_is_refused_without_the_flag(tmp_path):
+    """id: ADR-0001"""
     settings = PipelineSettings.resolve(
         config_file=None,
         env={},
@@ -124,7 +130,10 @@ def test_openai_from_settings_is_refused_without_the_flag(tmp_path):
 
 
 def test_ollama_host_env_is_not_a_setting(tmp_path):
-    """OLLAMA_HOST is the official client's variable. This pipeline does not read it."""
+    """OLLAMA_HOST is the official client's variable. This pipeline does not read it.
+
+    id: ADR-0001
+    """
     settings = PipelineSettings.resolve(
         config_file=None,
         env={"OLLAMA_HOST": "http://evil.example:11434"},
@@ -134,6 +143,7 @@ def test_ollama_host_env_is_not_a_setting(tmp_path):
 
 
 def test_email_to_disk_llm_host_is_the_setting_that_moves_the_host(tmp_path):
+    """id: ADR-0001"""
     settings = PipelineSettings.resolve(
         config_file=None,
         env={"EMAIL_TO_DISK_LLM_HOST": "http://192.168.1.50:11434"},
@@ -153,6 +163,8 @@ def test_opener_has_no_env_proxy_route():
     """An empty ProxyHandler is not registered (no http_open to add), and
     that is the point: skipping the default ProxyHandler means no env
     proxy is installed either. Direct HTTPHandler is the only hop.
+
+    id: ADR-0001
     """
     for handler in _OPENER.handlers:
         proxies = getattr(handler, "proxies", None)
@@ -164,7 +176,10 @@ def test_opener_has_no_env_proxy_route():
 
 
 def test_stdlib_opener_would_route_http_through_env_proxy(monkeypatch):
-    """The leak this module exists to close: default urllib honours HTTP_PROXY."""
+    """The leak this module exists to close: default urllib honours HTTP_PROXY.
+
+    id: ADR-0001
+    """
     monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
     monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
     monkeypatch.delenv("NO_PROXY", raising=False)
@@ -179,6 +194,7 @@ def test_stdlib_opener_would_route_http_through_env_proxy(monkeypatch):
 
 
 def test_providers_call_transport_urlopen_not_stdlib():
+    """id: ADR-0001"""
     root = Path(__file__).resolve().parent.parent / "src" / "email_to_disk" / "llm"
     for path in root.glob("*.py"):
         if path.name == "transport.py":
@@ -193,11 +209,16 @@ def test_providers_call_transport_urlopen_not_stdlib():
         ("http://127.0.0.1:11434/api/generate", "http://127.0.0.1:11434/other", True),
         ("http://localhost:11434/api/generate", "http://127.0.0.1:11434/other", True),
         ("http://127.0.0.1:11434/api/generate", "http://example.invalid/stolen", False),
-        ("http://192.168.1.50:11434/api/generate", "http://192.168.1.50:11434/v2", True),
+        (
+            "http://192.168.1.50:11434/api/generate",
+            "http://192.168.1.50:11434/v2",
+            True,
+        ),
         ("http://192.168.1.50:11434/api/generate", "http://evil.example/stolen", False),
     ],
 )
 def test_redirect_policy(origin, target, allowed):
+    """id: ADR-0001"""
     assert redirect_is_allowed(origin, target) is allowed
 
 
@@ -240,6 +261,8 @@ def test_http_proxy_env_does_not_carry_the_body(monkeypatch):
 
     Default urllib would send it to the proxy. Pointing the proxy at a closed
     port makes that path fail; this opener must still reach the local server.
+
+    id: ADR-0001
     """
     _OkHandler.bodies = []
     server, _thread = _serve(_OkHandler)
@@ -258,6 +281,7 @@ def test_http_proxy_env_does_not_carry_the_body(monkeypatch):
 
 
 def test_redirect_off_the_machine_is_refused():
+    """id: ADR-0001"""
     server, _thread = _serve(_RedirectOffHandler)
     try:
         req = urllib.request.Request(
@@ -273,18 +297,27 @@ def test_redirect_off_the_machine_is_refused():
 
 
 def test_create_provider_still_refuses_a_remote_ollama_host():
+    """id: ADR-0001"""
     with pytest.raises(RemoteProviderNotAllowedError):
-        create_provider(LLMSettings(provider="ollama", host="http://192.168.1.50:11434"))
+        create_provider(
+            LLMSettings(provider="ollama", host="http://192.168.1.50:11434")
+        )
 
 
 def test_urlopen_is_the_provider_entry():
-    """Call sites must go through transport.urlopen, not urllib.request.urlopen."""
+    """Call sites must go through transport.urlopen, not urllib.request.urlopen.
+
+    id: ADR-0001
+    """
     assert urlopen is not urllib.request.urlopen
 
 
 def test_config_naming_openai_does_not_open_the_gate(tmp_path):
     """Feature 35: the gate opens only on --remote, never because config.json
-    selected a hosted provider. Wave 36 already pinned this; keep it."""
+    selected a hosted provider. Wave 36 already pinned this; keep it.
+
+    id: ADR-0001
+    """
     settings = PipelineSettings.resolve(
         config_file=None,
         env={},
@@ -297,6 +330,7 @@ def test_config_naming_openai_does_not_open_the_gate(tmp_path):
 
 
 def test_the_gate_opens_only_on_the_explicit_override(tmp_path, capsys):
+    """id: ADR-0001"""
     settings = PipelineSettings.resolve(
         config_file=None,
         env={},
@@ -313,7 +347,10 @@ def test_the_gate_opens_only_on_the_explicit_override(tmp_path, capsys):
 
 def test_a_remote_origin_still_cannot_redirect_off_the_named_host():
     """Feature 35: env proxies and off-machine redirects remain refused even
-    when the named host is remote."""
+    when the named host is remote.
+
+    id: ADR-0001
+    """
     assert (
         redirect_is_allowed(
             "https://api.openai.com/v1/chat/completions",
@@ -331,7 +368,10 @@ def test_a_remote_origin_still_cannot_redirect_off_the_named_host():
 
 
 def test_the_pipeline_does_not_catch_the_gate_and_retry_hosted():
-    """Never a fallback: a local failure must not construct a hosted provider."""
+    """Never a fallback: a local failure must not construct a hosted provider.
+
+    id: ADR-0001
+    """
     root = Path(__file__).resolve().parent.parent / "src" / "email_to_disk"
     for path in (
         root / "analysis" / "pipeline.py",

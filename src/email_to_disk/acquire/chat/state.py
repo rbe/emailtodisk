@@ -80,7 +80,11 @@ class Entry:
     @property
     def threshold(self) -> timedelta | None:
         seconds = self.record.get("threshold_seconds")
-        return timedelta(seconds=float(seconds)) if isinstance(seconds, (int, float)) else None
+        return (
+            timedelta(seconds=float(seconds))
+            if isinstance(seconds, (int, float))
+            else None
+        )
 
     @property
     def fingerprint(self) -> str:
@@ -127,7 +131,8 @@ def _may_be(record: dict, named: list[StoredBurst], platform: str) -> bool:
         return False
     stored = _fingerprint(record)
     return not stored or not any(
-        burst.fingerprint == stored and recorded_platform(burst.metadata) not in ("", platform)
+        burst.fingerprint == stored
+        and recorded_platform(burst.metadata) not in ("", platform)
         for burst in named
     )
 
@@ -151,14 +156,17 @@ def conversation_entry(
     ``vouched`` is ``--reparse``.
     """
     candidates = [
-        (key, record) for key, record in entries_for(state, name)
+        (key, record)
+        for key, record in entries_for(state, name)
         if _may_be(record, named, platform)
     ]
     for key, record in candidates:
         if _fingerprint(record) == fingerprint:
             return Entry(key, record, FINGERPRINT)
     for key, record in candidates:
-        own = [burst for burst in compatible if burst.fingerprint == _fingerprint(record)]
+        own = [
+            burst for burst in compatible if burst.fingerprint == _fingerprint(record)
+        ]
         threshold = Entry(key, record).threshold
         if own and threshold is not None and begins(threshold, own):
             return Entry(key, record, BEGUN)
@@ -223,7 +231,10 @@ def _stamp(entry: Entry, name: str, fingerprint: str, platform: str) -> bool:
     if entry.key != name and record.get("conversation") != name:
         record["conversation"] = name
         changed = True
-    for field, value in (("conversation_fingerprint", fingerprint), ("platform", platform)):
+    for field, value in (
+        ("conversation_fingerprint", fingerprint),
+        ("platform", platform),
+    ):
         if value and not record.get(field):
             record[field] = value
             changed = True
@@ -306,7 +317,9 @@ def replace_fingerprint(
     write_state(storage, state)
 
 
-def fill_backfilled(storage: ArchiveStorage, state: dict, name: str, fingerprint: str) -> None:
+def fill_backfilled(
+    storage: ArchiveStorage, state: dict, name: str, fingerprint: str
+) -> None:
     """``--backfill-fingerprints``: name the conversation of an entry that names none.
 
     Never creates an entry, and leaves the name's entries alone when one of

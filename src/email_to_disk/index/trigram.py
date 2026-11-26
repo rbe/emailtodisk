@@ -36,7 +36,9 @@ MINIMUM = 3
 
 def _accepts(conn: sqlite3.Connection, tokenize: str) -> bool:
     try:
-        conn.execute(f"CREATE VIRTUAL TABLE temp.trigram_probe USING fts5(x, tokenize='{tokenize}')")
+        conn.execute(
+            f"CREATE VIRTUAL TABLE temp.trigram_probe USING fts5(x, tokenize='{tokenize}')"
+        )
     except sqlite3.OperationalError:
         return False
     conn.execute("DROP TABLE temp.trigram_probe")
@@ -57,14 +59,20 @@ def create_table(conn: sqlite3.Connection) -> bool:
     """Create the table where the tokenizer exists. Returns whether it was created."""
     if not has_trigram(conn):
         return False
-    options = "trigram remove_diacritics 1" if accepts_remove_diacritics(conn) else "trigram"
-    conn.execute(f"CREATE VIRTUAL TABLE {TABLE} USING fts5(text, content='', tokenize='{options}')")
+    options = (
+        "trigram remove_diacritics 1" if accepts_remove_diacritics(conn) else "trigram"
+    )
+    conn.execute(
+        f"CREATE VIRTUAL TABLE {TABLE} USING fts5(text, content='', tokenize='{options}')"
+    )
     return True
 
 
 def mode(conn: sqlite3.Connection) -> str | None:
     """How this index's trigram table folds; None when it has none."""
-    row = conn.execute("SELECT sql FROM sqlite_master WHERE name = ?", (TABLE,)).fetchone()
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE name = ?", (TABLE,)
+    ).fetchone()
     if row is None:
         return None
     return TOKENIZER if "remove_diacritics" in (row[0] or "") else PYTHON
@@ -76,7 +84,10 @@ def folded(text: str, how: str) -> str:
 
 
 def insert(conn: sqlite3.Connection, passage_id: int, text: str, how: str) -> None:
-    conn.execute(f"INSERT INTO {TABLE} (rowid, text) VALUES (?, ?)", (passage_id, folded(text, how)))
+    conn.execute(
+        f"INSERT INTO {TABLE} (rowid, text) VALUES (?, ?)",
+        (passage_id, folded(text, how)),
+    )
 
 
 def folded_length(word: str) -> int:
@@ -86,7 +97,11 @@ def folded_length(word: str) -> int:
     removed (what the tokenizer is left with): a letter and a mark that has no
     precomposed form ("qb" + U+0301) is two, not three.
     """
-    stripped = "".join(c for c in unicodedata.normalize("NFD", search_fold(word)) if not unicodedata.combining(c))
+    stripped = "".join(
+        c
+        for c in unicodedata.normalize("NFD", search_fold(word))
+        if not unicodedata.combining(c)
+    )
     return min(len(match_fold(word)), len(stripped))
 
 
@@ -126,7 +141,9 @@ def words(query: TextQuery) -> list[str]:
 
 def match_expression(query: TextQuery, how: str) -> str:
     """Every eligible word as a quoted string, implicitly ANDed (so ``OR``, ``-`` or ``:`` are never operators)."""
-    return " ".join('"' + folded(word, how).replace('"', '""') + '"' for word in words(query))
+    return " ".join(
+        '"' + folded(word, how).replace('"', '""') + '"' for word in words(query)
+    )
 
 
 def others(query: TextQuery) -> TextQuery:

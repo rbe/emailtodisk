@@ -58,7 +58,9 @@ def _value(record: object, name: str, vocabulary: tuple[str, ...]) -> str:
 
 
 def _kind(record: object) -> str:
-    kind = record.get("kind") if isinstance(record, dict) else getattr(record, "kind", "")
+    kind = (
+        record.get("kind") if isinstance(record, dict) else getattr(record, "kind", "")
+    )
     return str(getattr(kind, "value", kind) or "")
 
 
@@ -133,7 +135,9 @@ def mark_owner_side(conn: sqlite3.Connection, owners: set[int]) -> tuple[int, in
     ).fetchall():
         found = authors.get(int(event_id), [])
         stated = bool(found) and not any(disputed for _, disputed in found)
-        said = stated and any(person in owners for person, _ in found if person is not None)
+        said = stated and any(
+            person in owners for person, _ in found if person is not None
+        )
         side = owner_side(
             direction,
             owner_said_it=said,

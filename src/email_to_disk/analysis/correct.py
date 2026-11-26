@@ -48,7 +48,16 @@ _HIDE_WAS: dict[str, tuple[str, ...]] = {
 }
 #: Tried in this order when ``was`` must tell two records apart.
 _DISTINGUISHING: dict[str, tuple[str, ...]] = {
-    RECORD_EVENT: ("kind", "date", "amount", "description", "subtype", "currency", "actors", "precision"),
+    RECORD_EVENT: (
+        "kind",
+        "date",
+        "amount",
+        "description",
+        "subtype",
+        "currency",
+        "actors",
+        "precision",
+    ),
     RECORD_ACTION_ITEM: ("description", "owner", "due"),
     RECORD_PARTICIPANT: ("name", "address", "role"),
 }
@@ -85,7 +94,9 @@ def build_correction(
     one the reader sees, an earlier correction's included.
     """
     if record not in RECORDS:
-        raise CorrectionError(f"--record is one of {', '.join(RECORDS)}, not {record!r}.")
+        raise CorrectionError(
+            f"--record is one of {', '.join(RECORDS)}, not {record!r}."
+        )
     clean = review.normalise_values(record, action, dict(values or {}))
     reason = str(reason or "").strip()
 
@@ -94,11 +105,15 @@ def build_correction(
         if not source_file or not quote:
             raise CorrectionError("An added record needs --file and --quote.")
         if sources is None:
-            raise CorrectionError("Cannot check the quote: the unit's files could not be read.")
+            raise CorrectionError(
+                "Cannot check the quote: the unit's files could not be read."
+            )
         text = sources.get(source_file)
         if text is None:
             names = ", ".join(sorted(sources)) or "none"
-            raise CorrectionError(f"{source_file!r} is not one of this unit's sources ({names}).")
+            raise CorrectionError(
+                f"{source_file!r} is not one of this unit's sources ({names})."
+            )
         from email_to_disk.analysis.verify import quote_occurs_in_file
 
         if not quote_occurs_in_file(quote, text, (readings or {}).get(source_file, ())):
@@ -107,8 +122,12 @@ def build_correction(
                 "needs a verbatim quote, as the model's do."
             )
         return Correction(
-            record=record, source_file=source_file, quote=quote,
-            action=action, values=clean, reason=reason,
+            record=record,
+            source_file=source_file,
+            quote=quote,
+            action=action,
+            values=clean,
+            reason=reason,
         )
 
     if record == RECORD_GIST:
@@ -122,8 +141,13 @@ def build_correction(
         if review.holds({"gist": analysis.gist}, clean):
             raise CorrectionError("That is already the gist.")
         return Correction(
-            record=record, source_file="", quote="", action=action,
-            values=clean, was={"gist": analysis.gist}, reason=reason,
+            record=record,
+            source_file="",
+            quote="",
+            action=action,
+            values=clean,
+            was={"gist": analysis.gist},
+            reason=reason,
         )
 
     records = review.records_of(analysis, record)
@@ -152,7 +176,8 @@ def build_correction(
             )
         if len(found) > 1 and pick is None:
             listed = "; ".join(
-                f"{number}: {_describe(record, records[i])}" for number, i in enumerate(found, 1)
+                f"{number}: {_describe(record, records[i])}"
+                for number, i in enumerate(found, 1)
             )
             raise CorrectionError(
                 f"{len(found)} records cite that quote. Pass --pick N to choose one ({listed})."
@@ -165,12 +190,25 @@ def build_correction(
 
     current = review.field_values(record, target)
     stated = any(name in clean for name in review.STATED_FIELDS)
-    if record == RECORD_EVENT and action == ACTION_AMEND and stated and "kind" not in clean:
+    if (
+        record == RECORD_EVENT
+        and action == ACTION_AMEND
+        and stated
+        and "kind" not in clean
+    ):
         # With a kind in `clean`, normalise_values has checked against it.
-        shown = review.apply(analysis, in_force).analysis.events[position] if in_force else target
+        shown = (
+            review.apply(analysis, in_force).analysis.events[position]
+            if in_force
+            else target
+        )
         review.check_stated_kind(clean, shown.kind)
     if action == ACTION_AMEND:
-        fields = {name: value for name, value in clean.items() if name in review.AMENDABLE[record]}
+        fields = {
+            name: value
+            for name, value in clean.items()
+            if name in review.AMENDABLE[record]
+        }
         if fields and review.holds(current, fields) and fields.keys() == clean.keys():
             # Compared with the model's record, not the corrected one: setting a
             # value back to the model's is withdrawing the correction that changed it.
@@ -183,13 +221,22 @@ def build_correction(
         wanted = list(_HIDE_WAS.get(record, ()))
     was = _distinguishing_was(record, records, found, position, wanted)
     return Correction(
-        record=record, source_file=source_file, quote=quote, action=action,
-        values=clean, was=was, reason=reason,
+        record=record,
+        source_file=source_file,
+        quote=quote,
+        action=action,
+        values=clean,
+        was=was,
+        reason=reason,
     )
 
 
 def _distinguishing_was(
-    record: str, records: Sequence, found: Sequence[int], position: int, wanted: list[str]
+    record: str,
+    records: Sequence,
+    found: Sequence[int],
+    position: int,
+    wanted: list[str],
 ) -> dict[str, Any]:
     """``wanted`` from the record, widened until no other candidate holds the same values."""
     current = review.field_values(record, records[position])
@@ -257,9 +304,13 @@ def describe_outcomes(
         what = item.action
         if item.values:
             what += " " + ", ".join(f"{k}={_shown(v)}" for k, v in item.values.items())
-        where = f"{item.source_file}: \"{_short(item.quote)}\"" if item.quote else "the gist"
+        where = (
+            f'{item.source_file}: "{_short(item.quote)}"' if item.quote else "the gist"
+        )
         reason = f" — {item.reason}" if item.reason else ""
-        lines.append(f"{number:>3}  {state:<10} {item.record:<12} {what} · {where}{reason}")
+        lines.append(
+            f"{number:>3}  {state:<10} {item.record:<12} {what} · {where}{reason}"
+        )
     return lines
 
 
@@ -291,7 +342,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         metavar="NAME",
         help="The file the record cites, inside the unit (message_body.txt, report.pdf.md, ...)",
     )
-    parser.add_argument("--quote", default="", help="The record's quote, as the record cites it")
+    parser.add_argument(
+        "--quote", default="", help="The record's quote, as the record cites it"
+    )
     parser.add_argument(
         "--set",
         dest="assignments",
@@ -308,15 +361,31 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
             "clears a date or amount"
         ),
     )
-    parser.add_argument("--hide", action="store_true", help="Hide the record from every view; it stays in analysis.json")
+    parser.add_argument(
+        "--hide",
+        action="store_true",
+        help="Hide the record from every view; it stays in analysis.json",
+    )
     parser.add_argument(
         "--add",
         action="store_true",
         help="Add a record the model missed. Its --quote must be in --file word for word",
     )
-    parser.add_argument("--pick", type=int, default=None, metavar="N", help="Which record, when several cite the quote")
-    parser.add_argument("--reason", default="", help="Why, in a few words; kept in corrections.json")
-    parser.add_argument("--list", action="store_true", help="List this unit's corrections and what became of each")
+    parser.add_argument(
+        "--pick",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Which record, when several cite the quote",
+    )
+    parser.add_argument(
+        "--reason", default="", help="Why, in a few words; kept in corrections.json"
+    )
+    parser.add_argument(
+        "--list",
+        action="store_true",
+        help="List this unit's corrections and what became of each",
+    )
     parser.add_argument(
         "--withdraw",
         type=int,
@@ -326,11 +395,15 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def run_correct(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_correct(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     """``corpus correct``. Writes corrections.json; no model calls, never analysis.json."""
     token = str(getattr(args, "unit", "") or "")
     if not token:
-        print("correct needs a unit: corpus correct UNIT --file F --quote Q --set date=2026-03-15")
+        print(
+            "correct needs a unit: corpus correct UNIT --file F --quote Q --set date=2026-03-15"
+        )
         return
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     try:
@@ -343,13 +416,19 @@ def run_correct(settings: PipelineSettings, args: argparse.Namespace | None = No
     # means the states cannot be worked out, and writing a new one is refused below.
     unreadable = ""
     try:
-        analysis = store.load(unit_dir, upgrade_in_place=False, archive_root=storage.archive_root)
+        analysis = store.load(
+            unit_dir, upgrade_in_place=False, archive_root=storage.archive_root
+        )
     except store.AnalysisStoreError as e:
         analysis, unreadable = None, str(e)
 
     if getattr(args, "list", False):
         lines = describe_outcomes(unit_dir, analysis, storage.archive_root)
-        print(f"{len(lines)} correction(s) in {relative}." if lines else f"No corrections in {relative}.")
+        print(
+            f"{len(lines)} correction(s) in {relative}."
+            if lines
+            else f"No corrections in {relative}."
+        )
         for line in lines:
             print(line)
         return
@@ -361,7 +440,9 @@ def run_correct(settings: PipelineSettings, args: argparse.Namespace | None = No
         except CorrectionError as e:
             print(str(e))
             return
-        print(f"Withdrew correction {withdraw} in {relative} ({item.action} {item.record}).")
+        print(
+            f"Withdrew correction {withdraw} in {relative} ({item.action} {item.record})."
+        )
         print(_UPDATE_HINT)
         return
 
@@ -385,7 +466,9 @@ def run_correct(settings: PipelineSettings, args: argparse.Namespace | None = No
         return
     action = actions[0] if actions else ACTION_AMEND
     if action == ACTION_AMEND and not assignments:
-        print("Say what to correct: --set NAME=VALUE, --hide or --add. --list shows what is there.")
+        print(
+            "Say what to correct: --set NAME=VALUE, --hide or --add. --list shows what is there."
+        )
         return
     record = str(getattr(args, "record", RECORD_EVENT) or RECORD_EVENT)
     source_file = str(getattr(args, "source_file", "") or "")
@@ -428,7 +511,9 @@ def run_correct(settings: PipelineSettings, args: argparse.Namespace | None = No
         ),
         "",
     )
-    print(f"Correction {number} in {relative}: {stored.action} {stored.record} ({state}).")
+    print(
+        f"Correction {number} in {relative}: {stored.action} {stored.record} ({state})."
+    )
     print(_UPDATE_HINT)
 
 

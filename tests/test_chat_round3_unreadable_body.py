@@ -29,7 +29,9 @@ SPOILED = {
 }
 
 
-def two_bursts(settings_for, tmp_path: Path, label: str, under: str, record: str | None) -> list[Path]:
+def two_bursts(
+    settings_for, tmp_path: Path, label: str, under: str, record: str | None
+) -> list[Path]:
     """Two fingerprintless WhatsApp bursts of "Anna" in ``tmp_path/label``."""
     archive = tmp_path / label / "archive"
     units = imported(
@@ -52,14 +54,19 @@ def outcome(settings_for, archive: Path) -> tuple:
     plan = plan_sources(archive)
     return (
         guard,
-        sorted((item.move.old, item.move.new, item.tree, item.why) for item in plan.moves),
+        sorted(
+            (item.move.old, item.move.new, item.tree, item.why) for item in plan.moves
+        ),
         plan.named,
         plan.unsettled,
     )
 
 
 @pytest.mark.parametrize("spoiled", sorted(SPOILED))
-def test_a_body_that_cannot_be_read_back_leaves_no_opening(tmp_path, settings_for, spoiled):
+def test_a_body_that_cannot_be_read_back_leaves_no_opening(
+    tmp_path, settings_for, spoiled
+):
+    """id: ADR-0005"""
     units = two_bursts(settings_for, tmp_path, "one", "", None)
     assert opening_messages_from_units(dict(enumerate(units, start=1)))
     (units[0] / BODY_FILENAME).write_bytes(SPOILED[spoiled])
@@ -69,7 +76,10 @@ def test_a_body_that_cannot_be_read_back_leaves_no_opening(tmp_path, settings_fo
 @pytest.mark.parametrize("spoiled", sorted(SPOILED))
 @pytest.mark.parametrize("record", [None, "telegram"])
 @pytest.mark.parametrize("under", ["", "chat/Anna"])
-def test_the_guard_and_nest_treat_it_as_a_missing_body(tmp_path, settings_for, under, record, spoiled):
+def test_the_guard_and_nest_treat_it_as_a_missing_body(
+    tmp_path, settings_for, under, record, spoiled
+):
+    """id: ADR-0005"""
     bad = two_bursts(settings_for, tmp_path, "bad", under, record)
     (bad[0] / BODY_FILENAME).write_bytes(SPOILED[spoiled])
     gone = two_bursts(settings_for, tmp_path, "gone", under, record)

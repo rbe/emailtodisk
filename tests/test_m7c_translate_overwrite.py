@@ -35,7 +35,9 @@ class EchoProvider:
 
 @pytest.fixture(autouse=True)
 def _provider(monkeypatch):
-    monkeypatch.setattr(translator, "create_provider", lambda llm_settings: EchoProvider())
+    monkeypatch.setattr(
+        translator, "create_provider", lambda llm_settings: EchoProvider()
+    )
 
 
 def _folds_case(directory: Path) -> bool:
@@ -57,9 +59,12 @@ def _folder(root: Path) -> Path:
 def test_two_sources_that_share_a_translation_name_do_not_overwrite_each_other(
     tmp_path, settings_for, force
 ):
+    """id: ADR-0007"""
     folder = _folder(tmp_path)
     if _folds_case(folder):
-        pytest.skip("this filesystem folds case: NOTES.md and NOTES.MD cannot both exist")
+        pytest.skip(
+            "this filesystem folds case: NOTES.md and NOTES.MD cannot both exist"
+        )
     (folder / "NOTES.md").write_text("lower suffix\n", encoding="utf-8")
     (folder / "NOTES.MD").write_text("upper suffix\n", encoding="utf-8")
     output = folder / "NOTES_German.md"
@@ -72,7 +77,9 @@ def test_two_sources_that_share_a_translation_name_do_not_overwrite_each_other(
     winner = record.source_file
     assert winner in {"NOTES.md", "NOTES.MD"}
     assert output.read_text(encoding="utf-8").count("UEBERSETZT::") == 1
-    assert (folder / winner).read_text(encoding="utf-8").strip() in output.read_text(encoding="utf-8")
+    assert (folder / winner).read_text(encoding="utf-8").strip() in output.read_text(
+        encoding="utf-8"
+    )
 
     loser = "NOTES.MD" if winner == "NOTES.md" else "NOTES.md"
     for results in (first, second):
@@ -80,10 +87,13 @@ def test_two_sources_that_share_a_translation_name_do_not_overwrite_each_other(
         assert by_source[loser].status == REFUSED
         assert winner in by_source[loser].message
     # The second run translates the winner again only when forced, and never the loser.
-    assert {r.source.name: r.status for r in second}[winner] == (TRANSLATED if force else "skipped")
+    assert {r.source.name: r.status for r in second}[winner] == (
+        TRANSLATED if force else "skipped"
+    )
 
 
 def test_force_still_replaces_a_translation_of_the_same_source(tmp_path, settings_for):
+    """id: ADR-0007"""
     folder = _folder(tmp_path)
     (folder / "notes.md").write_text("first text\n", encoding="utf-8")
     translate_files(settings_for(tmp_path))
@@ -96,7 +106,10 @@ def test_force_still_replaces_a_translation_of_the_same_source(tmp_path, setting
 
 
 def test_a_translation_whose_source_is_gone_may_be_replaced(tmp_path, settings_for):
-    """Its record names a file no longer there: no other source loses its translation."""
+    """Its record names a file no longer there: no other source loses its translation.
+
+    id: ADR-0007
+    """
     folder = _folder(tmp_path)
     (folder / "NOTES.md").write_text("old source\n", encoding="utf-8")
     translate_files(settings_for(tmp_path))

@@ -29,5 +29,4 @@ class Analyzer(Protocol):
         ctx: "AnalysisUnit",
         llm: "BaseLLMProvider",
         settings: "PipelineSettings",
-    ) -> EmailAnalysis:
-        ...
+    ) -> EmailAnalysis: ...

@@ -4,6 +4,7 @@ Used to feed documents (email bodies + attachment Markdown) that are larger
 than a model's context window through the LLM in pieces, instead of silently
 truncating them.
 """
+
 from __future__ import annotations
 
 import math
@@ -32,13 +33,13 @@ def estimate_tokens(text: str, chars_per_token: float = DEFAULT_CHARS_PER_TOKEN)
 
 
 def compute_chunk_budget(
-        num_ctx: int,
-        *,
-        system_prompt: str = "",
-        prompt_overhead_tokens: int = 200,
-        response_reserve_tokens: int = 1024,
-        extra_input_tokens: int = 0,
-        chars_per_token: float = DEFAULT_CHARS_PER_TOKEN,
+    num_ctx: int,
+    *,
+    system_prompt: str = "",
+    prompt_overhead_tokens: int = 200,
+    response_reserve_tokens: int = 1024,
+    extra_input_tokens: int = 0,
+    chars_per_token: float = DEFAULT_CHARS_PER_TOKEN,
 ) -> int:
     """Token budget left over for the variable "document" part of a prompt.
 
@@ -108,7 +109,9 @@ def _split_into_blocks(text: str) -> list[str]:
             buf.append(line)
             continue
 
-        is_table_row = stripped.startswith("|") and stripped.endswith("|") and len(stripped) > 1
+        is_table_row = (
+            stripped.startswith("|") and stripped.endswith("|") and len(stripped) > 1
+        )
         if is_table_row:
             in_table = True
             buf.append(line)
@@ -162,7 +165,7 @@ def _split_oversized_block(block: str, budget_chars: int) -> list[str]:
 
 def _hard_wrap(text: str, budget_chars: int) -> list[str]:
     budget_chars = max(1, budget_chars)
-    return [text[i:i + budget_chars] for i in range(0, len(text), budget_chars)]
+    return [text[i : i + budget_chars] for i in range(0, len(text), budget_chars)]
 
 
 def _segments_within_budget(text: str, budget_chars: int) -> list[str]:
@@ -220,18 +223,18 @@ def _tail_overlap(text: str, overlap_chars: int) -> str:
     for boundary in ("\n\n", ". ", " "):
         idx = tail.find(boundary)
         if idx != -1:
-            snapped = tail[idx + len(boundary):].lstrip()
+            snapped = tail[idx + len(boundary) :].lstrip()
             if snapped:
                 return snapped
     return tail
 
 
 def split_text(
-        text: str,
-        budget_tokens: int,
-        overlap_tokens: int = 0,
-        *,
-        chars_per_token: float = DEFAULT_CHARS_PER_TOKEN,
+    text: str,
+    budget_tokens: int,
+    overlap_tokens: int = 0,
+    *,
+    chars_per_token: float = DEFAULT_CHARS_PER_TOKEN,
 ) -> list[str]:
     """Split `text` into chunks that each fit within `budget_tokens`.
 
@@ -252,7 +255,9 @@ def split_text(
     budget_chars = max(1, int(budget_tokens * chars_per_token))
     overlap_chars = max(0, int(overlap_tokens * chars_per_token))
     if overlap_chars >= budget_chars:
-        overlap_chars = budget_chars // 4  # guard against a nonsensical overlap >= budget
+        overlap_chars = (
+            budget_chars // 4
+        )  # guard against a nonsensical overlap >= budget
 
     if len(text) <= budget_chars:
         return [text]
@@ -271,7 +276,9 @@ def split_text(
         sep_len = 2 if current else 0  # accounts for the "\n\n" joiner
         if current and current_len + sep_len + len(seg) > budget_chars:
             flush_chunk()
-            overlap_text = _tail_overlap(chunks[-1], overlap_chars) if overlap_chars else ""
+            overlap_text = (
+                _tail_overlap(chunks[-1], overlap_chars) if overlap_chars else ""
+            )
             # Re-check: a near-budget segment plus the overlap can still
             # overflow. The previous chunk already holds that tail, so dropping
             # the overlap keeps both pieces in budget rather than assembling an
@@ -292,11 +299,11 @@ def split_text(
 
 
 def reduce_all(
-        items: list[T],
-        reduce_fn: Callable[[list[T]], T],
-        *,
-        budget: int | None = None,
-        size_fn: Callable[[T], int] | None = None,
+    items: list[T],
+    reduce_fn: Callable[[list[T]], T],
+    *,
+    budget: int | None = None,
+    size_fn: Callable[[T], int] | None = None,
 ) -> T:
     """Merge `items` with `reduce_fn`, recursing (tree reduction) if needed.
 
@@ -330,7 +337,9 @@ def reduce_all(
     return reduce_all(partials, reduce_fn, budget=budget, size_fn=size_fn)
 
 
-def _batch_by_size(items: list[T], budget: int, size_fn: Callable[[T], int]) -> list[list[T]]:
+def _batch_by_size(
+    items: list[T], budget: int, size_fn: Callable[[T], int]
+) -> list[list[T]]:
     batches: list[list[T]] = []
     current: list[T] = []
     current_size = 0
@@ -348,12 +357,12 @@ def _batch_by_size(items: list[T], budget: int, size_fn: Callable[[T], int]) -> 
 
 
 def map_reduce(
-        chunks: Sequence[str],
-        map_fn: Callable[[str], T],
-        reduce_fn: Callable[[list[T]], T],
-        *,
-        budget: int | None = None,
-        size_fn: Callable[[T], int] | None = None,
+    chunks: Sequence[str],
+    map_fn: Callable[[str], T],
+    reduce_fn: Callable[[list[T]], T],
+    *,
+    budget: int | None = None,
+    size_fn: Callable[[T], int] | None = None,
 ) -> T:
     """Apply `map_fn` to each chunk, then merge the results with `reduce_fn`.
 

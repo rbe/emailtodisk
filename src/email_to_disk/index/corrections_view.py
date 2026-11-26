@@ -74,11 +74,15 @@ def render_corrections_text(rows: list[CorrectionRow], width: int = 96) -> str:
     for row in rows:
         what = row.action
         if row.values:
-            what += " " + ", ".join(f"{name}={_shown(value)}" for name, value in row.values.items())
-        lines.append(f"{row.state:<10} {row.path} #{row.number}  {row.record} {what}"[:width])
+            what += " " + ", ".join(
+                f"{name}={_shown(value)}" for name, value in row.values.items()
+            )
+        lines.append(
+            f"{row.state:<10} {row.path} #{row.number}  {row.record} {what}"[:width]
+        )
         if row.quote:
             quote = " ".join(row.quote.split())
-            lines.append(f"           {row.source_file}: \"{quote}\""[:width])
+            lines.append(f'           {row.source_file}: "{quote}"'[:width])
         if row.reason:
             lines.append(f"           {row.reason}"[:width])
     counts: dict[str, int] = {}
@@ -87,12 +91,18 @@ def render_corrections_text(rows: list[CorrectionRow], width: int = 96) -> str:
     lines.append("")
     lines.append(
         f"{len(rows)} correction(s): "
-        + ", ".join(f"{counts[state]} {state}" for state in _STATE_ORDER if counts.get(state))
+        + ", ".join(
+            f"{counts[state]} {state}" for state in _STATE_ORDER if counts.get(state)
+        )
     )
     if counts.get("agrees"):
-        lines.append("agrees: the model now says what the correction says; it can be withdrawn.")
+        lines.append(
+            "agrees: the model now says what the correction says; it can be withdrawn."
+        )
     if counts.get("changed"):
-        lines.append("changed: a re-analysis moved the record; the correction still applies. Check it.")
+        lines.append(
+            "changed: a re-analysis moved the record; the correction still applies. Check it."
+        )
     if counts.get("dangling") or counts.get("ambiguous"):
         lines.append(
             "dangling / ambiguous: applied to nothing. The quote changed, the model no "

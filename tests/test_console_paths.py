@@ -55,6 +55,7 @@ def stream_unit(root: Path) -> Path:
 def test_summarize_names_the_unit_by_its_path_from_the_archive_without_cutting_it(
     tmp_path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0004"""
     assert len(UNIT_NAME) > 60, "the name has to outgrow the old truncation"
     root = tmp_path / "archive"
     stream_unit(root)
@@ -70,6 +71,7 @@ def test_summarize_names_the_unit_by_its_path_from_the_archive_without_cutting_i
 def test_a_unit_whose_analysis_fails_is_named_the_same_way(
     tmp_path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0004"""
     root = tmp_path / "archive"
     stream_unit(root)
 
@@ -88,6 +90,7 @@ def test_a_unit_whose_analysis_fails_is_named_the_same_way(
 def test_an_unreadable_analysis_is_named_by_its_path_in_the_archive(
     tmp_path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0004"""
     root = tmp_path / "archive"
     unit_dir = stream_unit(root)
     (unit_dir / "analysis.json").write_text("{not json", encoding="utf-8")
@@ -104,11 +107,13 @@ def test_an_unreadable_analysis_is_named_by_its_path_in_the_archive(
 def test_a_correction_file_that_cannot_be_read_is_named_by_its_path_in_the_archive(
     tmp_path, settings_for, capsys
 ):
+    """id: ADR-0004"""
     root = tmp_path / "archive"
     unit_dir = stream_unit(root)
     (unit_dir / "corrections.json").write_text("{not json", encoding="utf-8")
     (unit_dir / "analysis.json").write_text(
-        json.dumps({"schema_version": 6, "events": [], "action_items": []}), encoding="utf-8"
+        json.dumps({"schema_version": 6, "events": [], "action_items": []}),
+        encoding="utf-8",
     )
 
     render_mailbox(settings_for(root))
@@ -118,7 +123,10 @@ def test_a_correction_file_that_cannot_be_read_is_named_by_its_path_in_the_archi
     assert str(root) not in out
 
 
-def test_without_an_archive_root_a_warning_keeps_the_path_it_was_given(tmp_path, capsys):
+def test_without_an_archive_root_a_warning_keeps_the_path_it_was_given(
+    tmp_path, capsys
+):
+    """id: ADR-0004"""
     unit_dir = tmp_path / "unit"
     unit_dir.mkdir()
     (unit_dir / "corrections.json").write_text("{not json", encoding="utf-8")
@@ -131,10 +139,12 @@ def test_without_an_archive_root_a_warning_keeps_the_path_it_was_given(tmp_path,
 def test_explain_names_the_unit_and_the_file_it_asks_about_by_their_archive_paths(
     tmp_path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0004"""
     root = tmp_path / "archive"
     stream_unit(root)
     monkeypatch.setattr(
-        "email_to_disk.analysis.explain.create_provider", lambda *a, **k: ThinkingProvider()
+        "email_to_disk.analysis.explain.create_provider",
+        lambda *a, **k: ThinkingProvider(),
     )
 
     assert explain_mailbox(settings_for(root), 1) == 0
@@ -158,18 +168,25 @@ def import_args(source: Path, *extra: str):
 def a_directory_of_documents(tmp_path: Path) -> Path:
     source = tmp_path / "docs"
     (source / "Vertrag").mkdir(parents=True)
-    (source / "Vertrag" / "vertrag.txt").write_text("Der Vertrag laeuft bis Ende Juni.", encoding="utf-8")
+    (source / "Vertrag" / "vertrag.txt").write_text(
+        "Der Vertrag laeuft bis Ende Juni.", encoding="utf-8"
+    )
     return source
 
 
-def test_import_files_names_the_new_unit_from_the_archive_root(tmp_path, settings_for, capsys):
+def test_import_files_names_the_new_unit_from_the_archive_root(
+    tmp_path, settings_for, capsys
+):
+    """id: ADR-0004"""
     source = a_directory_of_documents(tmp_path)
     archive = tmp_path / "archive"
 
     run_import(settings_for(archive), import_args(source))
 
     out = capsys.readouterr().out
-    (line,) = [line for line in out.splitlines() if line.startswith("  Imported Vertrag -> ")]
+    (line,) = [
+        line for line in out.splitlines() if line.startswith("  Imported Vertrag -> ")
+    ]
     shown = line.removeprefix("  Imported Vertrag -> ")
     unit_dir = ArchiveStorage(archive).list_unit_dirs()[0]
     assert shown == unit_dir.relative_to(archive.resolve()).as_posix()
@@ -181,6 +198,7 @@ def test_import_files_names_the_new_unit_from_the_archive_root(tmp_path, setting
 def test_a_knowledge_import_is_filed_under_the_path_it_was_imported_to(
     tmp_path, settings_for, capsys
 ):
+    """id: ADR-0004"""
     source = a_directory_of_documents(tmp_path)
     archive = tmp_path / "archive"
 
@@ -207,6 +225,7 @@ CHAT = (
 def test_import_chat_names_a_unit_it_cannot_read_by_its_path_in_the_archive(
     tmp_path, settings_for, capsys
 ):
+    """id: ADR-0004"""
     export = tmp_path / "exports" / "Chat Anna"
     export.mkdir(parents=True)
     (export / "_chat.txt").write_text(CHAT, encoding="utf-8")
@@ -232,10 +251,13 @@ def test_import_chat_names_a_unit_it_cannot_read_by_its_path_in_the_archive(
 def test_translate_names_each_source_by_its_archive_path_and_the_output_by_name(
     tmp_path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0004"""
     root = tmp_path / "archive"
     unit_dir = stream_unit(root)
     (unit_dir / "report.pdf.md").write_text("Hello.\n", encoding="utf-8")
-    monkeypatch.setattr(translator, "create_provider", lambda llm_settings: TranslatingProvider())
+    monkeypatch.setattr(
+        translator, "create_provider", lambda llm_settings: TranslatingProvider()
+    )
 
     translate_markdown_exports(settings_for(root))
 
@@ -249,7 +271,10 @@ def test_translate_names_each_source_by_its_archive_path_and_the_output_by_name(
 # ---------------------------------------------------------------------------
 
 
-def test_query_names_the_missing_index_from_the_archive_root(tmp_path, settings_for, capsys):
+def test_query_names_the_missing_index_from_the_archive_root(
+    tmp_path, settings_for, capsys
+):
+    """id: ADR-0004"""
     root = tmp_path / "archive"
     root.mkdir()
 
@@ -268,6 +293,7 @@ def test_query_names_the_missing_index_from_the_archive_root(tmp_path, settings_
 def test_a_stream_handle_names_its_holding_area_from_the_archive_not_from_itself(
     tmp_path, capsys
 ):
+    """id: ADR-0004"""
     archive = tmp_path / "archive"
     stream = ArchiveStorage(archive / "work" / "INBOX", archive_root=archive)
     unit = stream.create_unit_dir(datetime(2024, 2, 1, 9, 30), "Vertrag", "7")
@@ -283,4 +309,5 @@ def test_a_stream_handle_names_its_holding_area_from_the_archive_not_from_itself
 
 
 def test_a_handle_without_an_archive_root_is_its_own_root(tmp_path):
+    """id: ADR-0004"""
     assert ArchiveStorage(tmp_path / "a").archive_root == (tmp_path / "a").resolve()

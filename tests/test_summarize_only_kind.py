@@ -45,7 +45,9 @@ def structured(kind: str):
 
 
 def mailbox(tmp_path: Path) -> Path:
-    return build_mailbox(tmp_path / "mailbox", MailboxSpec(groups=frozenset({"plain_text"})))
+    return build_mailbox(
+        tmp_path / "mailbox", MailboxSpec(groups=frozenset({"plain_text"}))
+    )
 
 
 def analysed(root: Path):
@@ -53,10 +55,14 @@ def analysed(root: Path):
 
 
 def test_it_holds_kind_reads_what_is_stored(tmp_path):
+    """id: ADR-0007"""
     assert _holds_kind(None, ("statement",)) is False
 
 
-def test_only_units_holding_the_kind_are_re_analysed(tmp_path, settings_for, monkeypatch, capsys):
+def test_only_units_holding_the_kind_are_re_analysed(
+    tmp_path, settings_for, monkeypatch, capsys
+):
+    """id: ADR-0007"""
     root = mailbox(tmp_path)
     settings = settings_for(root, **{"analysis.strategy": "structured"})
 
@@ -75,7 +81,10 @@ def test_only_units_holding_the_kind_are_re_analysed(tmp_path, settings_for, mon
     assert "left alone by --only-kind" in capsys.readouterr().out
 
 
-def test_the_matching_units_are_re_analysed_under_force(tmp_path, settings_for, monkeypatch):
+def test_the_matching_units_are_re_analysed_under_force(
+    tmp_path, settings_for, monkeypatch
+):
+    """id: ADR-0007"""
     root = mailbox(tmp_path)
     settings = settings_for(root, **{"analysis.strategy": "structured"})
     patch_provider(monkeypatch, FakeProvider(structured=structured("statement")))
@@ -92,6 +101,7 @@ def test_the_matching_units_are_re_analysed_under_force(tmp_path, settings_for, 
 def test_what_it_declines_to_touch_still_reaches_the_timeline(
     tmp_path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0007"""
     root = mailbox(tmp_path)
     settings = settings_for(root, **{"analysis.strategy": "structured"})
     patch_provider(monkeypatch, FakeProvider(structured=structured("statement")))
@@ -114,8 +124,11 @@ def test_what_it_declines_to_touch_still_reaches_the_timeline(
 
 
 def test_the_flag_is_wired_to_the_command(tmp_path):
+    """id: ADR-0007"""
     from email_to_disk.cli import build_parser
 
-    args = build_parser().parse_args(["summarize", "--only-kind", "payment", "deadline"])
+    args = build_parser().parse_args(
+        ["summarize", "--only-kind", "payment", "deadline"]
+    )
 
     assert args.only_kinds == ["payment", "deadline"]

@@ -1,5 +1,6 @@
 from datetime import datetime, timezone, tzinfo
 import email
+
 # Imported explicitly because the signatures below name `email.message.Message`:
 # `import email` alone does not load the submodule, and before Python 3.14 an
 # annotation is evaluated when the class is defined, so every console script
@@ -65,6 +66,7 @@ def _undeclared_8bit(raw: str) -> str | None:
             continue
     return re.sub(r"\r?\n(?=[ \t])", "", text).strip()
 
+
 # A trailing ".ext" is only treated as a file extension when it looks like one.
 # This keeps subjects such as "budget v1.2 final" from having "_final" mistaken
 # for an extension while still protecting real suffixes like ".pdf"/".tar.gz".
@@ -129,7 +131,9 @@ class EmailTools:
                 # digest, so a change here re-identifies exported messages.
                 # The Subject is read from its raw bytes by `decode_subject`.
                 try:
-                    result.append(bytes_or_str.decode(encoding or "utf-8", errors="ignore"))
+                    result.append(
+                        bytes_or_str.decode(encoding or "utf-8", errors="ignore")
+                    )
                 except LookupError:
                     # Bogus charset label in the header - fall back rather than raise.
                     result.append(bytes_or_str.decode("utf-8", errors="ignore"))

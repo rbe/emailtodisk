@@ -29,7 +29,11 @@ from email_to_disk.analysis.schema import (
     SourceRef,
     filed_date,
 )
-from email_to_disk.analysis.serde import analysis_from_dict, analysis_to_dict, event_from_dict
+from email_to_disk.analysis.serde import (
+    analysis_from_dict,
+    analysis_to_dict,
+    event_from_dict,
+)
 from email_to_disk.analysis.verify import verify_analysis
 
 BODY = "message_body.txt"
@@ -63,10 +67,14 @@ def _read(quote: str) -> list[tuple]:
         ("on the 12th of July 2024", [(2024, 7, 12)]),
         ("im Juli 2024", [(2024, 7, None)]),
         ("in July, 2024", [(2024, 7, None)]),
-        ("am 12.07.2024 oder spaetestens am 19.07.2024", [(2024, 7, 12), (2024, 7, 19)]),
+        (
+            "am 12.07.2024 oder spaetestens am 19.07.2024",
+            [(2024, 7, 12), (2024, 7, 19)],
+        ),
     ],
 )
 def test_the_listed_forms_are_read(quote, expected):
+    """id: ADR-0007"""
     assert _read(quote) == expected
 
 
@@ -87,6 +95,7 @@ def test_the_listed_forms_are_read(quote, expected):
     ],
 )
 def test_forms_not_read_yield_no_date(quote):
+    """id: ADR-0007"""
     assert _read(quote) == []
 
 
@@ -139,6 +148,7 @@ def test_forms_not_read_yield_no_date(quote):
     ],
 )
 def test_date_check(date, quote, verdict):
+    """id: ADR-0007"""
     assert date_check(date, quote) == verdict
 
 
@@ -161,7 +171,9 @@ def _event(date, quote, **kwargs) -> Event:
     )
 
 
-def _analysis(*events: Event, folder: str = "2024-07-01_0900_Termin_1") -> EmailAnalysis:
+def _analysis(
+    *events: Event, folder: str = "2024-07-01_0900_Termin_1"
+) -> EmailAnalysis:
     return EmailAnalysis(
         schema_version=SCHEMA_VERSION,
         message_uid="1",
@@ -182,12 +194,15 @@ SOURCE = "Der Termin ist am 12.07.2024. Die Besprechung ist bestaetigt."
 
 
 def test_verify_sets_date_check_on_every_event_and_a_contradiction_stays_verified():
+    """id: ADR-0007"""
     checked = verify_analysis(
         _analysis(
             _event("2024-12-07", "Der Termin ist am 12.07.2024"),
             _event("2024-07-12", "Der Termin ist am 12.07.2024"),
             _event("2024-07-12", "Die Besprechung ist bestaetigt"),
-            _event("2024-07-12", "am 13.07.2024 nicht im Text"),  # unverified, still checked
+            _event(
+                "2024-07-12", "am 13.07.2024 nicht im Text"
+            ),  # unverified, still checked
         ),
         {BODY: SOURCE},
     )
@@ -204,6 +219,7 @@ def test_verify_sets_date_check_on_every_event_and_a_contradiction_stays_verifie
 
 
 def test_date_check_round_trips_and_an_older_record_reads_as_never_checked():
+    """id: ADR-0007"""
     stored = replace(_event("2024-12-07", "am 12.07.2024"), date_check="contradicted")
     payload = analysis_to_dict(_analysis(stored))
     assert payload["events"][0]["date_check"] == "contradicted"
@@ -216,7 +232,10 @@ def test_date_check_round_trips_and_an_older_record_reads_as_never_checked():
 
 def test_an_analysis_without_date_check_loads_unchanged_from_disk(tmp_path: Path):
     """No schema bump: a schema-7 file written before the field reads as "" and
-    is not rewritten by loading - only reverify fills it in."""
+    is not rewritten by loading - only reverify fills it in.
+
+    id: ADR-0007
+    """
     payload = analysis_to_dict(_analysis(_event("2024-12-07", "am 12.07.2024")))
     del payload["events"][0]["date_check"]
     target = tmp_path / "analysis.json"
@@ -237,14 +256,23 @@ def test_an_analysis_without_date_check_loads_unchanged_from_disk(tmp_path: Path
 def _contradicted() -> EmailAnalysis:
     return verify_analysis(
         _analysis(
-            _event("2024-12-07", "Der Termin ist am 12.07.2024", description="Falsch gelesen"),
-            _event("2024-07-12", "Der Termin ist am 12.07.2024", description="Richtig gelesen"),
+            _event(
+                "2024-12-07",
+                "Der Termin ist am 12.07.2024",
+                description="Falsch gelesen",
+            ),
+            _event(
+                "2024-07-12",
+                "Der Termin ist am 12.07.2024",
+                description="Richtig gelesen",
+            ),
         ),
         {BODY: SOURCE},
     )
 
 
 def test_a_contradicted_date_is_shown_marked_in_the_unit_summary():
+    """id: ADR-0007"""
     text = render_email_summary(_contradicted())
     wrong = next(line for line in text.splitlines() if "Falsch gelesen" in line)
     right = next(line for line in text.splitlines() if "Richtig gelesen" in line)
@@ -255,6 +283,7 @@ def test_a_contradicted_date_is_shown_marked_in_the_unit_summary():
 
 
 def test_a_contradicted_date_files_as_undated_in_the_timeline():
+    """id: ADR-0007"""
     analysis = _contradicted()
     assert filed_date(analysis.events[0]) is None
     assert filed_date(analysis.events[1]) == "2024-07-12"
@@ -275,12 +304,15 @@ def test_a_contradicted_date_files_as_undated_in_the_timeline():
 
 class _ExplodingProvider:
     def __getattr__(self, name):  # pragma: no cover - only reached on failure
-        raise AssertionError(f"reverify must not touch the LLM provider (called {name!r})")
+        raise AssertionError(
+            f"reverify must not touch the LLM provider (called {name!r})"
+        )
 
 
 def test_reverify_rewrites_an_analysis_whose_only_change_is_date_check(
     tmp_path: Path, settings_for, monkeypatch
 ):
+    """id: ADR-0007"""
     monkeypatch.setattr(
         "email_to_disk.analysis.pipeline.create_provider",
         lambda *a, **k: _ExplodingProvider(),
@@ -297,7 +329,9 @@ def test_reverify_rewrites_an_analysis_whose_only_change_is_date_check(
         _analysis(_event("2024-12-07", "Der Termin ist am 12.07.2024"), folder=folder),
         {BODY: SOURCE},
     )
-    stale = replace(current, events=tuple(replace(e, date_check="") for e in current.events))
+    stale = replace(
+        current, events=tuple(replace(e, date_check="") for e in current.events)
+    )
     store.save(unit_dir, stale)
 
     assert reverify_mailbox(settings_for(root)) == 1
@@ -319,7 +353,11 @@ def _keys(node) -> set[str]:
     """Every property name anywhere in a JSON Schema blob."""
     found: set[str] = set()
     if isinstance(node, dict):
-        found.update(node.get("properties", {}) if isinstance(node.get("properties"), dict) else {})
+        found.update(
+            node.get("properties", {})
+            if isinstance(node.get("properties"), dict)
+            else {}
+        )
         for value in node.values():
             found |= _keys(value)
     elif isinstance(node, list):
@@ -329,12 +367,16 @@ def _keys(node) -> set[str]:
 
 
 def test_date_check_is_in_the_stored_schema_and_not_in_what_the_model_answers():
+    """id: ADR-0007"""
     from email_to_disk.analysis.extraction_schema import (
         ANALYSIS_JSON_SCHEMA,
         EXTRACTION_JSON_SCHEMA,
     )
 
-    assert "date_check" in ANALYSIS_JSON_SCHEMA["properties"]["events"]["items"]["properties"]
+    assert (
+        "date_check"
+        in ANALYSIS_JSON_SCHEMA["properties"]["events"]["items"]["properties"]
+    )
     assert "date_check" not in _keys(EXTRACTION_JSON_SCHEMA)
 
 
@@ -342,27 +384,39 @@ def test_the_stored_schema_is_not_an_ingredient_of_prompt_id(monkeypatch):
     """Adding a stored field (date_check) re-analyses nothing: prompt_id digests
     the extraction schema, not ANALYSIS_JSON_SCHEMA. Checked by hand for this
     change too: extraction_schema_id and the default prompt_id are identical at
-    HEAD and with this module applied."""
+    HEAD and with this module applied.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis import extraction_schema, prompts
 
     before = (prompts.extraction_schema_id(), prompts.prompt_id("unchanging"))
     events = extraction_schema.ANALYSIS_JSON_SCHEMA["properties"]["events"]["items"]
-    monkeypatch.setitem(events["properties"], "another_stored_field", {"type": "string"})
+    monkeypatch.setitem(
+        events["properties"], "another_stored_field", {"type": "string"}
+    )
     assert (prompts.extraction_schema_id(), prompts.prompt_id("unchanging")) == before
 
 
 def test_a_date_a_human_amended_is_not_marked_with_the_models_verdict():
     """The stored date_check is about the model's date. Once a correction
     replaces that date, the verdict no longer describes what is shown, so the
-    reviewed record carries none - it is the human's date, filed as such."""
+    reviewed record carries none - it is the human's date, filed as such.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis import review
     from email_to_disk.archive.corrections import Correction
 
     analysis = _contradicted()
     quote = analysis.events[0].source.quote
     fix = Correction(
-        record="event", source_file=BODY, quote=quote, action="amend",
-        values={"date": "2024-07-12"}, was={"date": "2024-12-07"},
+        record="event",
+        source_file=BODY,
+        quote=quote,
+        action="amend",
+        values={"date": "2024-07-12"},
+        was={"date": "2024-12-07"},
     )
     shown = review.apply(analysis, [fix]).analysis
     amended = next(e for e in shown.events if e.review == "amended")

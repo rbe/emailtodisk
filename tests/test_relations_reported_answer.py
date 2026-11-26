@@ -30,9 +30,22 @@ REPLY = "2024-01-16_0930_b_1002"
 
 
 def _thread(root: Path, obligation, answers, *, reply_from: str = BOB) -> None:
-    unit(root, REQUEST, [obligation], participants=headers(ANNA, BOB), message_id="<one@x>")
-    unit(root, REPLY, list(answers), participants=headers(reply_from, ANNA),
-         message_id="<two@x>", in_reply_to=["<one@x>"], date="2024-01-16T09:30:00")
+    unit(
+        root,
+        REQUEST,
+        [obligation],
+        participants=headers(ANNA, BOB),
+        message_id="<one@x>",
+    )
+    unit(
+        root,
+        REPLY,
+        list(answers),
+        participants=headers(reply_from, ANNA),
+        message_id="<two@x>",
+        in_reply_to=["<one@x>"],
+        date="2024-01-16T09:30:00",
+    )
 
 
 def _rows(conn) -> list[tuple[str, str, str, str]]:
@@ -48,23 +61,38 @@ def _rows(conn) -> list[tuple[str, str, str, str]]:
 
 
 def test_a_reported_occurrence_in_a_reply_is_a_candidate_for_the_request(tmp_path):
+    """id: ADR-0008"""
     for kind in (EventKind.OTHER, EventKind.STATEMENT):
         root = tmp_path / kind.value
-        _thread(root, event(EventKind.REQUEST, description="bitte senden"),
-                [event(kind, date="2024-01-16", description="zugesandt")])
+        _thread(
+            root,
+            event(EventKind.REQUEST, description="bitte senden"),
+            [event(kind, date="2024-01-16", description="zugesandt")],
+        )
 
         stats, conn = build(root)
 
         assert _rows(conn) == [("request", kind.value, DERIVATION_HEURISTIC, "")], kind
         floor = count_open(conn)
-        assert (floor.by_reply, floor.unanswered, floor.possibly_answered) == (0, 1, 1), kind
+        assert (floor.by_reply, floor.unanswered, floor.possibly_answered) == (
+            0,
+            1,
+            1,
+        ), kind
         assert stats.relations.reported_in_reply == 1
         assert "reported in a reply" in format_stats(stats, "index")
 
 
 def test_an_answer_by_kind_still_closes_and_takes_precedence(tmp_path):
-    _thread(tmp_path, event(EventKind.REQUEST),
-            [event(EventKind.OTHER, date="2024-01-16"), event(EventKind.COMMITMENT, date="2024-01-16")])
+    """id: ADR-0008"""
+    _thread(
+        tmp_path,
+        event(EventKind.REQUEST),
+        [
+            event(EventKind.OTHER, date="2024-01-16"),
+            event(EventKind.COMMITMENT, date="2024-01-16"),
+        ],
+    )
 
     stats, conn = build(tmp_path)
 
@@ -73,7 +101,10 @@ def test_an_answer_by_kind_still_closes_and_takes_precedence(tmp_path):
 
 
 def test_only_a_request_takes_a_reported_answer(tmp_path):
-    """Decided for requests; a deadline or a commitment is not widened."""
+    """Decided for requests; a deadline or a commitment is not widened.
+
+    id: ADR-0008
+    """
     for kind in (EventKind.DEADLINE, EventKind.COMMITMENT):
         root = tmp_path / kind.value
         _thread(root, event(kind), [event(EventKind.OTHER, date="2024-01-16")])
@@ -83,21 +114,35 @@ def test_only_a_request_takes_a_reported_answer(tmp_path):
 
 def test_the_tier_one_checks_still_apply(tmp_path):
     # Dated before the request was stated: not its answer.
+    """id: ADR-0008"""
     early = tmp_path / "early"
-    _thread(early, event(EventKind.REQUEST), [event(EventKind.OTHER, date="2024-01-02")])
+    _thread(
+        early, event(EventKind.REQUEST), [event(EventKind.OTHER, date="2024-01-02")]
+    )
     assert _rows(build(early)[1]) == []
 
     # Said by the requester: a follow-up, not an answer.
     own = tmp_path / "own"
-    _thread(own, event(EventKind.REQUEST), [event(EventKind.OTHER, date="2024-01-16")], reply_from=ANNA)
+    _thread(
+        own,
+        event(EventKind.REQUEST),
+        [event(EventKind.OTHER, date="2024-01-16")],
+        reply_from=ANNA,
+    )
     stats, conn = build(own)
     assert _rows(conn) == [] and stats.relations.same_speaker == 1
 
 
 def test_one_candidate_per_request_the_nearest_first(tmp_path):
-    _thread(tmp_path, event(EventKind.REQUEST),
-            [event(EventKind.OTHER, date="2024-01-17", description="later"),
-             event(EventKind.STATEMENT, date="2024-01-16", description="first")])
+    """id: ADR-0008"""
+    _thread(
+        tmp_path,
+        event(EventKind.REQUEST),
+        [
+            event(EventKind.OTHER, date="2024-01-17", description="later"),
+            event(EventKind.STATEMENT, date="2024-01-16", description="first"),
+        ],
+    )
 
     _, conn = build(tmp_path)
 
@@ -108,13 +153,20 @@ def test_one_candidate_per_request_the_nearest_first(tmp_path):
 
 
 def test_a_confirmed_verdict_closes_it(tmp_path):
-    _thread(tmp_path, event(EventKind.REQUEST), [event(EventKind.OTHER, date="2024-01-16")])
+    """id: ADR-0008"""
+    _thread(
+        tmp_path, event(EventKind.REQUEST), [event(EventKind.OTHER, date="2024-01-16")]
+    )
     key = (f"{REQUEST}#0", f"{REPLY}#0")
-    write_verdicts(tmp_path, {
-        key: replace(
-            Verdict(*key, True, "sent as asked", "m", "2024-01-17T00:00:00"), outcome="fulfilled"
-        )
-    })
+    write_verdicts(
+        tmp_path,
+        {
+            key: replace(
+                Verdict(*key, True, "sent as asked", "m", "2024-01-17T00:00:00"),
+                outcome="fulfilled",
+            )
+        },
+    )
 
     _, conn = build(tmp_path)
 

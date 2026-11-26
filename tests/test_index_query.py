@@ -107,14 +107,27 @@ def corpus(tmp_path: Path) -> Path:
         tmp_path,
         "2024-01-15_0930_a_1001",
         [ANNA, BOB],
-        [event(description="Rechnung 4711 ist strittig", kind=EventKind.PAYMENT, amount=250.0, currency="EUR")],
+        [
+            event(
+                description="Rechnung 4711 ist strittig",
+                kind=EventKind.PAYMENT,
+                amount=250.0,
+                currency="EUR",
+            )
+        ],
         subject="Rueckfrage",
     )
     unit(
         tmp_path,
         "2024-02-15_0930_b_1002",
         [BOB, Participant("Anna Beispiel", "anna@example.test", "recipient")],
-        [event(description="Termin am Freitag", kind=EventKind.APPOINTMENT, date="2024-02-20")],
+        [
+            event(
+                description="Termin am Freitag",
+                kind=EventKind.APPOINTMENT,
+                date="2024-02-20",
+            )
+        ],
         subject="Termin",
         date="2024-02-15T09:30:00",
     )
@@ -136,6 +149,7 @@ def ask(root: Path, **kwargs):
 
 
 def test_from_a_sender_mentioning_something(tmp_path):
+    """id: ADR-0008"""
     root = corpus(tmp_path)
 
     result = ask(root, sender=("anna@example.test",), text="Rechnung 4711")
@@ -144,6 +158,7 @@ def test_from_a_sender_mentioning_something(tmp_path):
 
 
 def test_sent_to_a_recipient(tmp_path):
+    """id: ADR-0008"""
     root = corpus(tmp_path)
 
     result = ask(root, recipient=("bob@example.test",))
@@ -152,6 +167,7 @@ def test_sent_to_a_recipient(tmp_path):
 
 
 def test_what_a_person_talked_about_and_when(tmp_path):
+    """id: ADR-0008"""
     root = corpus(tmp_path)
 
     result = ask(root, person=("Anna Beispiel",))
@@ -164,6 +180,7 @@ def test_what_a_person_talked_about_and_when(tmp_path):
 
 
 def test_several_people_in_the_same_unit(tmp_path):
+    """id: ADR-0008"""
     root = corpus(tmp_path)
 
     both = ask(root, person=("Anna Beispiel", "Bob Muster"))
@@ -180,6 +197,7 @@ def test_several_people_in_the_same_unit(tmp_path):
 
 
 def test_kind_and_date_filters_narrow_to_the_records_that_match(tmp_path):
+    """id: ADR-0008"""
     root = corpus(tmp_path)
 
     result = ask(root, kinds=("appointment",), since="2024-02-01")
@@ -189,7 +207,13 @@ def test_kind_and_date_filters_narrow_to_the_records_that_match(tmp_path):
 
 
 def test_a_date_filter_says_how_many_records_it_cannot_reach(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event(date=None), event(date="2024-03-01")])
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [ANNA],
+        [event(date=None), event(date="2024-03-01")],
+    )
     build_index(ArchiveStorage(tmp_path))
 
     result = ask(tmp_path, since="2024-01-01")
@@ -205,7 +229,10 @@ def test_a_date_filter_says_how_many_records_it_cannot_reach(tmp_path):
 
 
 def test_until_a_partial_month_includes_that_month(tmp_path):
-    """Audit I3: --since 2024-01 --until 2024-12 used to drop December."""
+    """Audit I3: --since 2024-01 --until 2024-12 used to drop December.
+
+    id: ADR-0008
+    """
     unit(
         tmp_path,
         "2024-11-30_0930_a_1001",
@@ -235,6 +262,7 @@ def test_until_a_partial_month_includes_that_month(tmp_path):
 
 
 def test_until_a_day_includes_times_on_that_day(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-12-15_0930_a_1001",
@@ -258,11 +286,15 @@ def test_until_a_day_includes_times_on_that_day(tmp_path):
 
 
 def test_unverified_records_are_shown_and_marked_unless_excluded(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
         [ANNA],
-        [event(description="unsupported claim", verified=False), event(description="supported claim")],
+        [
+            event(description="unsupported claim", verified=False),
+            event(description="supported claim"),
+        ],
     )
     build_index(ArchiveStorage(tmp_path))
 
@@ -273,7 +305,9 @@ def test_unverified_records_are_shown_and_marked_unless_excluded(tmp_path):
         "supported claim",
         "unsupported claim",
     ]
-    assert [e.description for u in strict.units for e in u.events] == ["supported claim"]
+    assert [e.description for u in strict.units for e in u.events] == [
+        "supported claim"
+    ]
     assert "~" in render_text(shown, QuerySpec())
 
 
@@ -283,6 +317,7 @@ def test_unverified_records_are_shown_and_marked_unless_excluded(tmp_path):
 
 
 def test_a_person_query_reports_what_it_cannot_reach(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -301,7 +336,13 @@ def test_a_person_query_reports_what_it_cannot_reach(tmp_path):
 
 
 def test_an_unmerged_string_matches_literally_and_says_so(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event(actors=("die Sachbearbeiterin",))])
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [ANNA],
+        [event(actors=("die Sachbearbeiterin",))],
+    )
     build_index(ArchiveStorage(tmp_path))
 
     result = ask(tmp_path, person=("die Sachbearbeiterin",))
@@ -311,8 +352,17 @@ def test_an_unmerged_string_matches_literally_and_says_so(tmp_path):
 
 
 def test_an_ambiguous_name_includes_everyone_and_says_so(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [Participant("Anna", "one@example.test", "sender")])
-    unit(tmp_path, "2024-02-15_0930_b_1002", [Participant("Anna", "two@example.test", "sender")])
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [Participant("Anna", "one@example.test", "sender")],
+    )
+    unit(
+        tmp_path,
+        "2024-02-15_0930_b_1002",
+        [Participant("Anna", "two@example.test", "sender")],
+    )
     build_index(ArchiveStorage(tmp_path))
 
     result = ask(tmp_path, person=("Anna",))
@@ -322,10 +372,28 @@ def test_an_ambiguous_name_includes_everyone_and_says_so(tmp_path):
 
 
 def test_a_manual_merge_makes_two_addresses_one_person(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [Participant("Andrea", "work@example.test", "sender")])
-    unit(tmp_path, "2024-02-15_0930_b_1002", [Participant("Andrea", "private@example.test", "sender")])
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [Participant("Andrea", "work@example.test", "sender")],
+    )
+    unit(
+        tmp_path,
+        "2024-02-15_0930_b_1002",
+        [Participant("Andrea", "private@example.test", "sender")],
+    )
     (tmp_path / MANUAL_PEOPLE_FILENAME).write_text(
-        json.dumps({"people": [{"name": "Andrea Müller", "aliases": ["work@example.test", "private@example.test"]}]}),
+        json.dumps(
+            {
+                "people": [
+                    {
+                        "name": "Andrea Müller",
+                        "aliases": ["work@example.test", "private@example.test"],
+                    }
+                ]
+            }
+        ),
         encoding="utf-8",
     )
     build_index(ArchiveStorage(tmp_path))
@@ -341,7 +409,10 @@ def test_a_manual_merge_makes_two_addresses_one_person(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_query_refuses_rather_than_building_an_index_behind_your_back(tmp_path, capsys, settings_for):
+def test_query_refuses_rather_than_building_an_index_behind_your_back(
+    tmp_path, capsys, settings_for
+):
+    """id: ADR-0008"""
     unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA])
 
     run_query(settings_for(tmp_path), None)
@@ -352,6 +423,7 @@ def test_query_refuses_rather_than_building_an_index_behind_your_back(tmp_path, 
 
 
 def test_query_json_carries_the_coverage_numbers(tmp_path):
+    """id: ADR-0008"""
     root = corpus(tmp_path)
     spec = QuerySpec(person=("Anna Beispiel",))
 
@@ -374,6 +446,7 @@ def test_query_json_carries_the_coverage_numbers(tmp_path):
 
 
 def test_offset_pages_matched_units_without_changing_the_count(tmp_path):
+    """id: ADR-0008"""
     for i in range(30):
         day = i + 1
         unit(
@@ -404,6 +477,7 @@ def test_offset_pages_matched_units_without_changing_the_count(tmp_path):
 
 
 def test_thread_mates_are_the_parent_and_child(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -439,6 +513,7 @@ def test_thread_mates_are_the_parent_and_child(tmp_path):
 
 
 def test_thread_mates_without_a_threads_table_are_empty(tmp_path):
+    """id: ADR-0008"""
     conn = sqlite3.connect(tmp_path / "bare.sqlite")
     conn.execute("CREATE TABLE units (id INTEGER PRIMARY KEY, path TEXT)")
     conn.execute("INSERT INTO units (path) VALUES ('2024-01-15_0930_a_1001')")
@@ -447,9 +522,12 @@ def test_thread_mates_without_a_threads_table_are_empty(tmp_path):
 
 
 def test_nothing_matched_is_a_sentence_not_an_empty_screen(tmp_path):
+    """id: ADR-0008"""
     root = corpus(tmp_path)
 
-    printed = render_text(ask(root, text="nothing like this exists"), QuerySpec(text="x"))
+    printed = render_text(
+        ask(root, text="nothing like this exists"), QuerySpec(text="x")
+    )
 
     assert printed.startswith("Nothing matched.")
 
@@ -460,12 +538,22 @@ def test_nothing_matched_is_a_sentence_not_an_empty_screen(tmp_path):
 
 
 def test_unanswered_defaults_to_verified_and_says_what_empty_means(tmp_path):
-    """An unconfirmed quote is not evidence a promise went unanswered."""
+    """An unconfirmed quote is not evidence a promise went unanswered.
+
+    id: ADR-0008
+    """
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
         [ANNA],
-        [event(kind=EventKind.REQUEST, description="bitte um Frist", verified=False, overlap=0.1)],
+        [
+            event(
+                kind=EventKind.REQUEST,
+                description="bitte um Frist",
+                verified=False,
+                overlap=0.1,
+            )
+        ],
     )
     build_index(ArchiveStorage(tmp_path))
 
@@ -478,11 +566,19 @@ def test_unanswered_defaults_to_verified_and_says_what_empty_means(tmp_path):
 
 
 def test_lowering_the_grade_admits_an_unverified_obligation(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
         [ANNA],
-        [event(kind=EventKind.REQUEST, description="bitte um Frist", verified=False, overlap=0.1)],
+        [
+            event(
+                kind=EventKind.REQUEST,
+                description="bitte um Frist",
+                verified=False,
+                overlap=0.1,
+            )
+        ],
     )
     build_index(ArchiveStorage(tmp_path))
 
@@ -490,16 +586,26 @@ def test_lowering_the_grade_admits_an_unverified_obligation(tmp_path):
     at_unsupported = ask(tmp_path, unanswered=True, grade="unsupported")
 
     assert at_verified.matched_units == 0
-    assert [e.description for u in at_unsupported.units for e in u.events] == ["bitte um Frist"]
+    assert [e.description for u in at_unsupported.units for e in u.events] == [
+        "bitte um Frist"
+    ]
     assert [e.grade for u in at_unsupported.units for e in u.events] == ["unsupported"]
 
 
 def test_a_near_miss_is_admitted_at_near_miss_but_not_at_verified(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
         [ANNA],
-        [event(kind=EventKind.DEADLINE, description="Frist", verified=False, overlap=0.9)],
+        [
+            event(
+                kind=EventKind.DEADLINE,
+                description="Frist",
+                verified=False,
+                overlap=0.9,
+            )
+        ],
     )
     build_index(ArchiveStorage(tmp_path))
 
@@ -512,7 +618,10 @@ def test_a_near_miss_reason_is_admitted_at_near_miss_whatever_its_overlap(tmp_pa
     """RV1: the index stores the reason, so the SQL floor and the grade on the
     hit read it the way ``grade_for`` does - a one-character near-miss with an
     overlap under the cut is still a near-miss, and a plain failure beside it
-    with the same overlap is not."""
+    with the same overlap is not.
+
+    id: ADR-0008
+    """
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -549,6 +658,7 @@ def test_a_near_miss_reason_is_admitted_at_near_miss_whatever_its_overlap(tmp_pa
 
 
 def test_as_of_marks_only_the_records_already_past_their_date(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -576,6 +686,7 @@ def test_as_of_marks_only_the_records_already_past_their_date(tmp_path):
 
 
 def test_an_unreadable_as_of_marks_nothing_and_says_so(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -592,6 +703,7 @@ def test_an_unreadable_as_of_marks_nothing_and_says_so(tmp_path):
 
 
 def test_a_dangling_parent_marks_the_finding_uncertain(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -613,6 +725,7 @@ def test_a_dangling_parent_marks_the_finding_uncertain(tmp_path):
 
 
 def test_a_gap_elsewhere_in_the_thread_still_makes_a_finding_uncertain(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",

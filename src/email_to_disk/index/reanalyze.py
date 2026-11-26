@@ -66,9 +66,7 @@ def load_document(path: Path) -> dict | None:
 
 
 def write_document(path: Path, document: dict) -> None:
-    atomic_write_text(
-        path, json.dumps(document, indent=2, ensure_ascii=False) + "\n"
-    )
+    atomic_write_text(path, json.dumps(document, indent=2, ensure_ascii=False) + "\n")
 
 
 def add_unit(document: dict, path: str, reason: str = "") -> dict:
@@ -117,7 +115,10 @@ def rewrite_unit_paths(archive_root: Path, renames: Mapping[str, str]) -> int:
         )
         return 0
 
-    moved = {archive_relative_path(old): archive_relative_path(new) for old, new in renames.items()}
+    moved = {
+        archive_relative_path(old): archive_relative_path(new)
+        for old, new in renames.items()
+    }
     changed = 0
     units: list = []
     for entry in document["units"]:

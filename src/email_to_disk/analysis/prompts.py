@@ -105,7 +105,11 @@ def prompt_path(name: str, prompt_dir: str | Path | None = None) -> Path:
 
 
 def render(
-    text: str, *, source: str = "<string>", prompt_dir: str | None = None, **values: object
+    text: str,
+    *,
+    source: str = "<string>",
+    prompt_dir: str | None = None,
+    **values: object,
 ) -> str:
     """Substitute the schema-derived values, plus any given here, into a body.
 
@@ -160,7 +164,9 @@ def extraction_schema_id() -> str:
     schema is digested as it will be sent, not as a set of key-value pairs.
     """
     serialized = json.dumps(
-        _extraction_schema.EXTRACTION_JSON_SCHEMA, sort_keys=False, separators=(",", ":")
+        _extraction_schema.EXTRACTION_JSON_SCHEMA,
+        sort_keys=False,
+        separators=(",", ":"),
     )
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:12]
 
@@ -221,8 +227,7 @@ def wrap_earlier_context(context: str) -> str:
     return (
         "\n--- EARLIER CONTEXT (background only) ---\n"
         f"{context}\n"
-        "--- END EARLIER CONTEXT ---\n"
-        + CONTEXT_RULE
+        "--- END EARLIER CONTEXT ---\n" + CONTEXT_RULE
     )
 
 

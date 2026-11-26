@@ -31,7 +31,12 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from email_to_disk.index.dates import date_problem, known_to, period_key
-from email_to_disk.index.query import HIT_ROLES, index_unavailable, open_index, said_at_shown
+from email_to_disk.index.query import (
+    HIT_ROLES,
+    index_unavailable,
+    open_index,
+    said_at_shown,
+)
 from email_to_disk.index.schema import TRANSCRIBED_MIXED, index_zone
 
 DEFAULT_BEFORE = 8
@@ -157,7 +162,9 @@ def _window(
                 "open": key in open_keys,
                 "records": shown,
                 # Left out of an open group by the cap, not by the window.
-                "more": counts[key] - len(shown) if key in open_keys and not focus else 0,
+                "more": counts[key] - len(shown)
+                if key in open_keys and not focus
+                else 0,
             }
         )
     undated_records = by_period.get(UNDATED, []) if undated_open else []
@@ -167,7 +174,9 @@ def _window(
         "count": len(undated_rows),
         "open": undated_open,
         "records": undated_records,
-        "more": len(undated_rows) - len(undated_records) if undated_open and not focus else 0,
+        "more": len(undated_rows) - len(undated_records)
+        if undated_open and not focus
+        else 0,
     }
     capped = [group for group in (*months, undated) if group["more"]]
     if capped and not note:
@@ -238,10 +247,12 @@ def _materialize(
     edges = _edges_for(conn, rows)
     stated = record_statements(conn, [int(row["id"]) for row in rows])
     edited = {
-        int(found[0]) for found in conn.execute("SELECT id FROM documents WHERE edited = 1")
+        int(found[0])
+        for found in conn.execute("SELECT id FROM documents WHERE edited = 1")
     }
     transcribed = {
-        int(found[0]) for found in conn.execute("SELECT id FROM documents WHERE transcribed = 1")
+        int(found[0])
+        for found in conn.execute("SELECT id FROM documents WHERE transcribed = 1")
     }
     mixed = {
         int(found[0])
@@ -251,7 +262,6 @@ def _materialize(
     }
     records = []
     for row in rows:
-        key = (row["path"], int(row["ordinal"]))
         center = bool(
             focus
             and focus["path"] == row["path"]
@@ -279,7 +289,10 @@ def _materialize(
                 "source_file": row["source_file"] or "",
                 "quote": row["quote"] or "",
                 "center": center,
-                "notes": notes.get((int(row["unit_id"]), row["source_file"] or "", row["quote"] or ""), []),
+                "notes": notes.get(
+                    (int(row["unit_id"]), row["source_file"] or "", row["quote"] or ""),
+                    [],
+                ),
                 "edges": edges.get(int(row["id"]), []),
                 # Feature 41: what a correction did to it, and whether its
                 # quote is in a sidecar corrected by hand.
@@ -340,7 +353,9 @@ _ROLES = """
 """
 
 
-def record_statements(conn: sqlite3.Connection, event_ids: Iterable[int]) -> dict[int, dict]:
+def record_statements(
+    conn: sqlite3.Connection, event_ids: Iterable[int]
+) -> dict[int, dict]:
     """Who said each event, to whom, about whom and when, by event id.
 
     The fields and rules of a query hit's JSON (`query.render_json`): the five
@@ -378,7 +393,9 @@ def record_statements(conn: sqlite3.Connection, event_ids: Iterable[int]) -> dic
                 location=location or "",
                 span_kind=span_kind or "",
                 said_at=said_at or "",
-                said_at_shown=said_at_shown(said_at or "", original or "", precision or "", zone),
+                said_at_shown=said_at_shown(
+                    said_at or "", original or "", precision or "", zone
+                ),
                 said_at_original=original or "",
                 said_at_precision=precision or "",
                 said_at_evidence=evidence or "",
@@ -405,7 +422,9 @@ def record_statements(conn: sqlite3.Connection, event_ids: Iterable[int]) -> dic
             found[int(record_id)]["roles"].setdefault(role, []).append(
                 {
                     "value": value or name or address or "",
-                    "person": (display_name or person_address or "") if resolved else "",
+                    "person": (display_name or person_address or "")
+                    if resolved
+                    else "",
                     "resolved": resolved,
                     "evidence": evidence or "",
                     "resolution": resolution or "",

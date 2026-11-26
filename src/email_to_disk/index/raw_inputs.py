@@ -16,7 +16,13 @@ from pathlib import Path
 
 from email_to_disk.archive.html_text import html_to_text
 from email_to_disk.archive.provenance import written_sidecars
-from email_to_disk.archive.units import BODY_FILENAME, REGISTER_KNOWLEDGE, UnitKind, _read_unit_kind, unit_register
+from email_to_disk.archive.units import (
+    BODY_FILENAME,
+    REGISTER_KNOWLEDGE,
+    UnitKind,
+    _read_unit_kind,
+    unit_register,
+)
 
 #: The suffixes of a raw input that is text as it lies on disk.
 RAW_SUFFIXES = frozenset({".txt", ".csv", ".html", ".htm"})
@@ -36,11 +42,18 @@ def raw_inputs(
     A file that cannot be read is left out, as the knowledge path left it.
     """
     data = dict(metadata) if metadata else None
-    if _read_unit_kind(data) is not UnitKind.DOCUMENT and unit_register(data) != REGISTER_KNOWLEDGE:
+    if (
+        _read_unit_kind(data) is not UnitKind.DOCUMENT
+        and unit_register(data) != REGISTER_KNOWLEDGE
+    ):
         return {}
     try:
-        converted = {record.source_file for record in written_sidecars(unit_dir).values()}
-    except Exception:  # an unreadable manifest names no source; the ".md" sibling still does
+        converted = {
+            record.source_file for record in written_sidecars(unit_dir).values()
+        }
+    except (
+        Exception
+    ):  # an unreadable manifest names no source; the ".md" sibling still does
         converted = set()
     found: dict[str, str] = {}
     for name in sorted(inputs):

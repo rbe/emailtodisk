@@ -25,7 +25,9 @@ WA_1 = "2024-03-01/2024-03-01_1400_Anna-1-2_wa1"
 WA_2 = "2024-03-02/2024-03-02_0900_Anna-2-2_wa2"
 TREE = "whatsapp/Anna"
 
-PRIMARY = ImapSettings(server="imap.example.invalid", username="user@example.invalid", folders=("INBOX",))
+PRIMARY = ImapSettings(
+    server="imap.example.invalid", username="user@example.invalid", folders=("INBOX",)
+)
 STREAM = "user-example.invalid/INBOX"
 MAIL_1 = "2024-01-15/2024-01-15_0930_Offer_12"
 MAIL_2 = "2024-01-16/2024-01-16_1000_Reply_13"
@@ -63,12 +65,16 @@ def write_reanalyze(archive: Path, *units: str) -> None:
 
 
 def relation_keys(archive: Path) -> list[tuple[str, str]]:
-    stored = json.loads((archive / "relations.json").read_text(encoding="utf-8"))["relations"]
+    stored = json.loads((archive / "relations.json").read_text(encoding="utf-8"))[
+        "relations"
+    ]
     return [(item["from"], item["to"]) for item in stored]
 
 
 def reanalyze_paths(archive: Path) -> list[str]:
-    stored = json.loads((archive / REANALYZE_FILENAME).read_text(encoding="utf-8"))["units"]
+    stored = json.loads((archive / REANALYZE_FILENAME).read_text(encoding="utf-8"))[
+        "units"
+    ]
     return [item["path"] for item in stored]
 
 
@@ -80,7 +86,9 @@ def chat_archive(tmp_path: Path) -> Path:
     """
     export = tmp_path / "exports" / "Anna"
     export.mkdir(parents=True)
-    (export / "_chat.txt").write_text("[01.03.24, 14:00:00] Anna: hallo\n", encoding="utf-8")
+    (export / "_chat.txt").write_text(
+        "[01.03.24, 14:00:00] Anna: hallo\n", encoding="utf-8"
+    )
     archive = tmp_path / "archive"
     for relative in (WA_1, WA_2):
         write_unit(
@@ -119,7 +127,10 @@ def interrupt_rename(monkeypatch, at: int, error: BaseException) -> None:
     [KeyboardInterrupt(), RuntimeError("disk said no")],
     ids=["Ctrl-C", "an exception"],
 )
-def test_an_interrupted_source_plan_still_repoints_the_units_it_moved(tmp_path, monkeypatch, error):
+def test_an_interrupted_source_plan_still_repoints_the_units_it_moved(
+    tmp_path, monkeypatch, error
+):
+    """id: ADR-0012"""
     archive = chat_archive(tmp_path)
     settings = PipelineSettings(output_dir=archive)
     interrupt_rename(monkeypatch, at=2, error=error)
@@ -132,8 +143,12 @@ def test_an_interrupted_source_plan_still_repoints_the_units_it_moved(tmp_path, 
     assert (archive / moved).is_dir() and (archive / WA_2).is_dir()
     assert relation_keys(archive) == [(f"{moved}#0", f"{WA_2}#0")]
     assert reanalyze_paths(archive) == [moved, WA_2]
-    metadata = json.loads((archive / moved / UNIT_METADATA_FILENAME).read_text(encoding="utf-8"))
-    assert metadata["platform"] == "whatsapp", "the platform the plan decided is on record"
+    metadata = json.loads(
+        (archive / moved / UNIT_METADATA_FILENAME).read_text(encoding="utf-8")
+    )
+    assert metadata["platform"] == "whatsapp", (
+        "the platform the plan decided is on record"
+    )
 
     # The re-run moves the rest, and every key ends at a folder that exists.
     run = nest_archive(settings)
@@ -144,8 +159,13 @@ def test_an_interrupted_source_plan_still_repoints_the_units_it_moved(tmp_path, 
         assert (archive / path).is_dir()
 
 
-def test_a_destination_that_cannot_be_made_is_a_collision_not_a_crash(tmp_path, monkeypatch, capsys):
-    """``mkdir`` raising (a file where a directory must go) leaves that source in place."""
+def test_a_destination_that_cannot_be_made_is_a_collision_not_a_crash(
+    tmp_path, monkeypatch, capsys
+):
+    """``mkdir`` raising (a file where a directory must go) leaves that source in place.
+
+    id: ADR-0012
+    """
     archive = chat_archive(tmp_path)
     real = Path.mkdir
 
@@ -167,12 +187,21 @@ def test_a_destination_that_cannot_be_made_is_a_collision_not_a_crash(tmp_path, 
 def write_mail(archive: Path, relative: str, uid: int) -> None:
     unit = archive / relative
     unit.mkdir(parents=True)
-    metadata = {"kind": "mail", "uid": uid, "subject": "s", "date": f"{relative[:10]}T09:30:00", "folder": "INBOX"}
+    metadata = {
+        "kind": "mail",
+        "uid": uid,
+        "subject": "s",
+        "date": f"{relative[:10]}T09:30:00",
+        "folder": "INBOX",
+    }
     (unit / UNIT_METADATA_FILENAME).write_text(json.dumps(metadata), encoding="utf-8")
     (unit / "email.eml").write_bytes(b"From: a@example.invalid\n\nbody\n")
 
 
-def test_an_interrupted_mail_plan_still_repoints_the_units_it_moved(tmp_path, monkeypatch):
+def test_an_interrupted_mail_plan_still_repoints_the_units_it_moved(
+    tmp_path, monkeypatch
+):
+    """id: ADR-0012"""
     archive = tmp_path / "archive"
     write_mail(archive, MAIL_1, 12)
     write_mail(archive, MAIL_2, 13)

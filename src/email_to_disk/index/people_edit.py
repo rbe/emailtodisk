@@ -109,7 +109,10 @@ def detach_alias(document: dict, name: str, alias: str) -> tuple[dict, str]:
     if not wanted or not drop_key:
         return document, "Name and identity are required."
     if drop_key == wanted:
-        return document, "The display name is the person. Rename it instead of removing it."
+        return (
+            document,
+            "The display name is the person. Rename it instead of removing it.",
+        )
     people: list[dict] = []
     found = False
     for entry in _people_entries(document):
@@ -201,7 +204,9 @@ def _display_taken(document: dict, display: str, *, skip: str) -> bool:
 
 
 def _string_list(document: dict, field: str) -> list[str]:
-    return [str(item).strip() for item in _as_list(document.get(field)) if str(item).strip()]
+    return [
+        str(item).strip() for item in _as_list(document.get(field)) if str(item).strip()
+    ]
 
 
 def _review_value(row: object) -> str:
@@ -342,7 +347,9 @@ def mark_topic(document: dict, name: str, kind: str) -> tuple[dict, str]:
                     "name": found,
                     "aliases": aliases or entry.get("aliases") or [found],
                     "kind": wanted_kind,
-                    "notes": notes if notes is not None else str(entry.get("notes") or ""),
+                    "notes": notes
+                    if notes is not None
+                    else str(entry.get("notes") or ""),
                 }
             )
             replaced = True
@@ -481,11 +488,16 @@ def _lift_spelling(
             notes = str(entry.get("notes") or "") if notes is None else notes
             continue
         topics.append(entry)
-    return found, aliases, notes, {
-        **document,
-        "people": people,
-        "review": review,
-        "ignore": ignore,
-        "distinct": distinct,
-        "topics": topics,
-    }
+    return (
+        found,
+        aliases,
+        notes,
+        {
+            **document,
+            "people": people,
+            "review": review,
+            "ignore": ignore,
+            "distinct": distinct,
+            "topics": topics,
+        },
+    )

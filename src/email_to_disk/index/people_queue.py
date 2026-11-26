@@ -18,7 +18,13 @@ from email_to_disk.index.people_draft import (
     _people_entries,
     is_unedited_stub,
 )
-from email_to_disk.index.people_edit import detach_alias, save_person, set_status
+
+# Explicit aliases: the server and the tests import these names from here.
+from email_to_disk.index.people_edit import (
+    detach_alias as detach_alias,
+    save_person as save_person,
+    set_status as set_status,
+)
 
 
 FREQUENT_MENTIONS = 5
@@ -83,7 +89,11 @@ def ignore_name(document: dict, name: str) -> tuple[dict, str]:
     wanted = normalise(name)
     if not wanted:
         return document, "Name is empty."
-    ignore = [str(item).strip() for item in _as_list(document.get("ignore")) if str(item).strip()]
+    ignore = [
+        str(item).strip()
+        for item in _as_list(document.get("ignore"))
+        if str(item).strip()
+    ]
     ignore_keys = {normalise(item) for item in ignore}
     kept: list[dict] = []
     found = ""
@@ -110,7 +120,11 @@ def ignore_name(document: dict, name: str) -> tuple[dict, str]:
 
 
 def keep_name(
-    document: dict, name: str, *, address: str = "", addresses: list[str] | tuple[str, ...] = ()
+    document: dict,
+    name: str,
+    *,
+    address: str = "",
+    addresses: list[str] | tuple[str, ...] = (),
 ) -> tuple[dict, str]:
     """Mark a stub as a person. Review rows stay in review — they are ambiguous."""
     wanted = normalise(name)
@@ -127,7 +141,9 @@ def keep_name(
             people.append(entry)
             continue
         found = True
-        aliases = [str(a).strip() for a in _as_list(entry.get("aliases")) if str(a).strip()]
+        aliases = [
+            str(a).strip() for a in _as_list(entry.get("aliases")) if str(a).strip()
+        ]
         if entry_name and entry_name not in aliases:
             aliases.insert(0, entry_name)
         seen = {normalise(item) for item in aliases}
@@ -157,7 +173,9 @@ def _review_value(row: object) -> str:
 
 
 def _string_list(document: dict, field: str) -> list[str]:
-    return [str(item).strip() for item in _as_list(document.get(field)) if str(item).strip()]
+    return [
+        str(item).strip() for item in _as_list(document.get(field)) if str(item).strip()
+    ]
 
 
 def _mailbox_list(*parts: object) -> tuple[list[str], str]:
@@ -285,8 +303,12 @@ def attach_to_address(
     found_key = ""
     others: list[dict] = []
     for entry in _people_entries(document):
-        aliases = [str(a).strip() for a in _as_list(entry.get("aliases")) if str(a).strip()]
-        keys = {normalise(str(entry.get("name") or ""))} | {normalise(a) for a in aliases}
+        aliases = [
+            str(a).strip() for a in _as_list(entry.get("aliases")) if str(a).strip()
+        ]
+        keys = {normalise(str(entry.get("name") or ""))} | {
+            normalise(a) for a in aliases
+        }
         if mailbox_keys & keys:
             entry_key = normalise(str(entry.get("name") or ""))
             if found is not None and entry_key != found_key:
@@ -374,7 +396,9 @@ def list_entries(document: dict, counts: dict[str, int]) -> list[dict]:
         if not name:
             continue
         key = normalise(name)
-        aliases = [str(a).strip() for a in _as_list(entry.get("aliases")) if str(a).strip()]
+        aliases = [
+            str(a).strip() for a in _as_list(entry.get("aliases")) if str(a).strip()
+        ]
         kept = bool(entry.get("kept")) or not is_unedited_stub(entry)
         address = next((item for item in aliases if is_address(item)), "")
         if not address and is_address(name):
@@ -439,7 +463,9 @@ def list_entries(document: dict, counts: dict[str, int]) -> list[dict]:
         if not name:
             continue
         key = normalise(name)
-        aliases = [str(a).strip() for a in _as_list(entry.get("aliases")) if str(a).strip()]
+        aliases = [
+            str(a).strip() for a in _as_list(entry.get("aliases")) if str(a).strip()
+        ]
         kind = str(entry.get("kind") or "place").strip() or "place"
         rows.append(
             {
@@ -473,7 +499,13 @@ def card_evidence(
 ) -> dict:
     """Quotes, unit count and co-occurring addresses for one mention string."""
     key = normalise(name)
-    empty = {"quotes": [], "units": 0, "addresses": [], "identities": [], "clusters": []}
+    empty = {
+        "quotes": [],
+        "units": 0,
+        "addresses": [],
+        "identities": [],
+        "clusters": [],
+    }
     if not key:
         return empty
     units_row = conn.execute(

@@ -34,7 +34,9 @@ if TYPE_CHECKING:
     from email_to_disk.archive.storage import AnalysisUnit
 
 
-def get_system_prompt(target_language: str = "", *, prompt_dir: str | None = None) -> str:
+def get_system_prompt(
+    target_language: str = "", *, prompt_dir: str | None = None
+) -> str:
     """System prompt for the prose strategy.
 
     ``target_language`` is accepted and ignored - it exists only so the old
@@ -63,7 +65,9 @@ def build_analysis_prompt(
     if ctx.documents:
         attachments = "\n--- ATTACHED DOCUMENTS (MARKDOWN EXTRACTS) ---\n"
         for filename, content in ctx.documents.items():
-            attachments += f"\n[Attachment: {filename}]\n{_fit(content, budget_chars)}\n"
+            attachments += (
+                f"\n[Attachment: {filename}]\n{_fit(content, budget_chars)}\n"
+            )
 
     return render_prompt(
         "prose_analysis",
@@ -98,7 +102,9 @@ class ProseAnalyzer:
         prompt_dir = settings.analysis.prompt_dir or None
         system_prompt = get_system_prompt(prompt_dir=prompt_dir)
         budget_chars = _attachment_budget_chars(ctx, settings, system_prompt)
-        prompt = build_analysis_prompt(ctx, budget_chars=budget_chars, prompt_dir=prompt_dir)
+        prompt = build_analysis_prompt(
+            ctx, budget_chars=budget_chars, prompt_dir=prompt_dir
+        )
         # One call per unit by definition, so the plan is a count of one.
         with CallProgress(1, show_output=settings.show_output).call(llm):
             text = llm.generate(prompt, system_prompt=system_prompt)

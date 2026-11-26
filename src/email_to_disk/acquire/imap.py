@@ -41,7 +41,6 @@ from email_to_disk.acquire.mime import (
     MimeBody,
     ThreadingHeaders,
     attachments_digest,
-    collect_body,
     extract_body_and_attachments,
     extract_threading_headers,
     folder_attachments_digest,
@@ -69,7 +68,6 @@ from email_to_disk.archive.nest_mail import (
     refuse_until_nested,
 )
 from email_to_disk.archive.storage import (
-    BODY_FILENAME,
     EXPORT_STATE_SCHEMA_VERSION,
     UNIT_METADATA_FILENAME,
     UnitKind,
@@ -255,7 +253,9 @@ def connect_and_select_folder(
     """
     account = account if account is not None else settings.imap
     # The count decides whether an IMAP_PASS without IMAP_USER may answer (bug 111).
-    password = get_imap_password(account.username, account_count=len(settings.mail_accounts))
+    password = get_imap_password(
+        account.username, account_count=len(settings.mail_accounts)
+    )
 
     if account.use_ssl:
         imap_class: type[imaplib.IMAP4] = imaplib.IMAP4_SSL
@@ -486,7 +486,10 @@ def _folder_holding(
     folder = storage.existing_unit_dir(relative)
     if folder is None:
         return None
-    stored = ArchiveStorage.load_unit_metadata(folder, archive_root=storage.archive_root) or {}
+    stored = (
+        ArchiveStorage.load_unit_metadata(folder, archive_root=storage.archive_root)
+        or {}
+    )
     if not same_message(
         identity,
         digest,
@@ -518,14 +521,19 @@ def backfill_identities(storage: ArchiveStorage, state: ExportState) -> int:
         folder = storage.existing_unit_dir(relative)
         if folder is None:
             continue
-        stored = ArchiveStorage.load_unit_metadata(folder, archive_root=storage.archive_root) or {}
+        stored = (
+            ArchiveStorage.load_unit_metadata(folder, archive_root=storage.archive_root)
+            or {}
+        )
         identity = str(stored.get("message_identity", "") or "")
         if not identity:
             eml = folder / "email.eml"
             if not eml.is_file():
                 continue
             try:
-                message = email.message_from_bytes(eml.read_bytes(), policy=MESSAGE_POLICY)
+                message = email.message_from_bytes(
+                    eml.read_bytes(), policy=MESSAGE_POLICY
+                )
             except (OSError, ValueError):
                 continue
             identity = identity_for(
@@ -623,7 +631,9 @@ def process_single_email(
                 msg,
                 storage.zone,
                 default=date_default
-                or recorded_synthesised_date(reused, storage.zone, storage.archive_root),
+                or recorded_synthesised_date(
+                    reused, storage.zone, storage.archive_root
+                ),
             )
         )
         subject = EmailTools.decode_subject(msg, default=EmailTools.MISSING_SUBJECT)
@@ -655,7 +665,9 @@ def process_single_email(
         )
     except Exception as error:
         outcome = _discard_half_written(unit_dir, created_here, storage.archive_root)
-        print(f"Failed UID {uid}: {_one_line(error)} - {outcome}; retried on the next run.")
+        print(
+            f"Failed UID {uid}: {_one_line(error)} - {outcome}; retried on the next run."
+        )
         return None
 
     suffix = "  (date synthesised - no usable Date header)" if date_synthesised else ""
@@ -700,7 +712,9 @@ def _discard_half_written(
     try:
         entries = list(unit_dir.iterdir())
         if not all(entry.is_file() for entry in entries):
-            return f"left {label} in place, it holds more than the files this call wrote"
+            return (
+                f"left {label} in place, it holds more than the files this call wrote"
+            )
         for entry in entries:
             entry.unlink()
         unit_dir.rmdir()
@@ -728,7 +742,9 @@ def state_is_reusable(
     is_empty = not state.messages and not state.highest_uid_seen
     if is_empty or state.schema_version != EXPORT_STATE_SCHEMA_VERSION:
         return False, ""
-    if (state.server and state.server != server) or (state.folder and state.folder != folder):
+    if (state.server and state.server != server) or (
+        state.folder and state.folder != folder
+    ):
         return False, (
             f"Export state was recorded for {state.server or '?'}/{state.folder or '?'}, "
             f"now exporting {server}/{folder} - starting a fresh export."
@@ -877,14 +893,20 @@ def export_one_stream(settings: PipelineSettings, account, folder: str) -> list[
         print(reason)
 
     if settings.force:
-        print("Full re-export requested (--full/--force): ignoring stored export state.")
+        print(
+            "Full re-export requested (--full/--force): ignoring stored export state."
+        )
 
-    superseding = not reusable and uidvalidity_changed(state, server, folder, uidvalidity)
+    superseding = not reusable and uidvalidity_changed(
+        state, server, folder, uidvalidity
+    )
 
     reusable_paths: dict[int, str] = {}
     if not superseding and state.server == server and state.folder == folder:
         reusable_paths = {
-            int(recorded): path for recorded, path in state.messages.items() if recorded.isdigit()
+            int(recorded): path
+            for recorded, path in state.messages.items()
+            if recorded.isdigit()
         }
 
     if not reusable or settings.force:
@@ -894,7 +916,9 @@ def export_one_stream(settings: PipelineSettings, account, folder: str) -> list[
             )
         state = ExportState(server=server, folder=folder, uidvalidity=uidvalidity)
     else:
-        state.uidvalidity = uidvalidity if uidvalidity is not None else state.uidvalidity
+        state.uidvalidity = (
+            uidvalidity if uidvalidity is not None else state.uidvalidity
+        )
 
     if state.messages:
         backfill_identities(storage, state)
@@ -908,13 +932,17 @@ def export_one_stream(settings: PipelineSettings, account, folder: str) -> list[
     start_uid = state.highest_uid_seen + 1 if state.highest_uid_seen else None
     uids = search_uids(mail, start_uid)
 
-    retry_uids = [uid for uid in state.failed_uids if start_uid is None or uid < start_uid]
+    retry_uids = [
+        uid for uid in state.failed_uids if start_uid is None or uid < start_uid
+    ]
     if retry_uids:
         print(f"Retrying {len(retry_uids)} message(s) that failed on a previous run.")
         uids = sorted(set(uids) | set(retry_uids))
 
     if start_uid is not None:
-        print(f"Resuming from UID {start_uid} (highest previously seen: {state.highest_uid_seen}).")
+        print(
+            f"Resuming from UID {start_uid} (highest previously seen: {state.highest_uid_seen})."
+        )
     print(
         f"Found {len(uids)} message(s) to export into "
         f"'{shown_path(storage.base_path, storage.archive_root)}'."
@@ -978,9 +1006,12 @@ def export_one_stream(settings: PipelineSettings, account, folder: str) -> list[
                 failed += 1
             else:
                 relative = storage.relative_dir(unit_dir)
-                stored = ArchiveStorage.load_unit_metadata(
-                    unit_dir, archive_root=storage.archive_root
-                ) or {}
+                stored = (
+                    ArchiveStorage.load_unit_metadata(
+                        unit_dir, archive_root=storage.archive_root
+                    )
+                    or {}
+                )
                 identity = str(stored.get("message_identity", "") or "")
                 state.record_success(uid, relative)
                 state.record_identity(identity, relative)
@@ -1030,7 +1061,9 @@ def main() -> None:
 
     migrate_plaintext_password(DEFAULT_CONFIG_FILE)
 
-    parser = argparse.ArgumentParser(description="Export emails from IMAP into OUTPUT_DIR.")
+    parser = argparse.ArgumentParser(
+        description="Export emails from IMAP into OUTPUT_DIR."
+    )
     parser.add_argument(
         "--archive-dir",
         "--dir",

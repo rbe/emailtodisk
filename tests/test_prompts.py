@@ -32,7 +32,10 @@ def _clear_cache():
 
 
 def test_the_packaged_prompt_ships_inside_the_package():
-    """A prompt that lives outside the package is missing from the wheel."""
+    """A prompt that lives outside the package is missing from the wheel.
+
+    id: ADR-0007
+    """
     path = prompts.prompt_path("structured_system")
     assert path.is_file()
     assert path.parent.name == "prompts"
@@ -40,13 +43,17 @@ def test_the_packaged_prompt_ships_inside_the_package():
 
 
 def test_every_kind_definition_reaches_the_rendered_prompt():
-    """The file must not be a second copy of the vocabulary."""
+    """The file must not be a second copy of the vocabulary.
+
+    id: ADR-0007
+    """
     rendered = prompts.load_prompt("structured_system")
     for kind in EventKind:
         assert EVENT_KIND_DEFINITIONS[kind] in rendered, kind
 
 
 def test_the_vocabulary_is_substituted_not_typed_into_the_file():
+    """id: ADR-0007"""
     raw = prompts.prompt_path("structured_system").read_text(encoding="utf-8")
     assert "${kind_vocabulary}" in raw
     # ...and therefore the definitions themselves are absent from the file.
@@ -54,28 +61,41 @@ def test_the_vocabulary_is_substituted_not_typed_into_the_file():
 
 
 def test_capacity_limits_come_from_the_schema():
+    """id: ADR-0007"""
     raw = prompts.prompt_path("structured_system").read_text(encoding="utf-8")
     assert "${max_events}" in raw and "${max_action_items}" in raw
     rendered = prompts.load_prompt("structured_system")
-    assert f"maximum of {MAX_EVENTS} events and {MAX_ACTION_ITEMS} action items" in rendered
+    assert (
+        f"maximum of {MAX_EVENTS} events and {MAX_ACTION_ITEMS} action items"
+        in rendered
+    )
 
 
 def test_a_prompt_dir_overrides_the_packaged_one(tmp_path: Path):
-    (tmp_path / "structured_system.md").write_text("custom ${max_events}", encoding="utf-8")
-    assert prompts.load_prompt("structured_system", str(tmp_path)) == f"custom {MAX_EVENTS}"
+    """id: ADR-0007"""
+    (tmp_path / "structured_system.md").write_text(
+        "custom ${max_events}", encoding="utf-8"
+    )
+    assert (
+        prompts.load_prompt("structured_system", str(tmp_path))
+        == f"custom {MAX_EVENTS}"
+    )
 
 
 def test_an_override_directory_without_the_file_falls_back(tmp_path: Path):
+    """id: ADR-0007"""
     assert prompts.load_prompt("structured_system", str(tmp_path)) == SYSTEM_PROMPT
 
 
 def test_an_unknown_placeholder_is_a_clear_error(tmp_path: Path):
+    """id: ADR-0007"""
     (tmp_path / "structured_system.md").write_text("${no_such_value}", encoding="utf-8")
     with pytest.raises(prompts.PromptPlaceholderError, match="no_such_value"):
         prompts.load_prompt("structured_system", str(tmp_path))
 
 
 def test_a_stray_dollar_sign_says_how_to_escape_it(tmp_path: Path):
+    """id: ADR-0007"""
     (tmp_path / "structured_system.md").write_text("costs $ 5", encoding="utf-8")
     with pytest.raises(prompts.PromptPlaceholderError, match=r"\$\$"):
         prompts.load_prompt("structured_system", str(tmp_path))
@@ -83,18 +103,23 @@ def test_a_stray_dollar_sign_says_how_to_escape_it(tmp_path: Path):
 
 def test_json_braces_need_no_escaping(tmp_path: Path):
     """The whole reason for string.Template over str.format: the prompt body is
-    JSON, and doubling every brace is what made iterating on it painful."""
+    JSON, and doubling every brace is what made iterating on it painful.
+
+    id: ADR-0007
+    """
     (tmp_path / "structured_system.md").write_text('{"a": {"b": 1}}', encoding="utf-8")
     assert prompts.load_prompt("structured_system", str(tmp_path)) == '{"a": {"b": 1}}'
 
 
 def test_a_missing_prompt_names_both_places_it_looked(tmp_path: Path):
+    """id: ADR-0007"""
     with pytest.raises(prompts.PromptNotFound) as excinfo:
         prompts.prompt_path("no_such_prompt", str(tmp_path))
     assert str(tmp_path) in str(excinfo.value)
 
 
 def test_prompt_id_is_stable_and_sensitive():
+    """id: ADR-0007"""
     assert prompts.prompt_id("abc") == prompts.prompt_id("abc")
     assert prompts.prompt_id("abc") != prompts.prompt_id("abd")
     assert len(prompts.prompt_id("abc")) == 12
@@ -132,13 +157,17 @@ def _edited_schema(**changes) -> dict:
 
 
 def test_adding_a_schema_field_changes_the_prompt_id(monkeypatch):
+    """id: ADR-0007"""
     before = prompts.prompt_id(UNCHANGING_PROMPT)
     _with_schema(monkeypatch, _edited_schema(invented_field={"type": "string"}))
     assert prompts.prompt_id(UNCHANGING_PROMPT) != before
 
 
 def test_changing_a_capacity_limit_changes_the_prompt_id(monkeypatch):
-    """maxItems is asked of the model, not just of the validator."""
+    """maxItems is asked of the model, not just of the validator.
+
+    id: ADR-0007
+    """
     import copy
 
     from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
@@ -151,6 +180,7 @@ def test_changing_a_capacity_limit_changes_the_prompt_id(monkeypatch):
 
 
 def test_loosening_required_changes_the_prompt_id(monkeypatch):
+    """id: ADR-0007"""
     import copy
 
     from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
@@ -164,7 +194,10 @@ def test_loosening_required_changes_the_prompt_id(monkeypatch):
 
 def test_reordering_properties_changes_the_prompt_id(monkeypatch):
     """Under constrained decoding the declaration order is the emission order,
-    so the schema is digested as sent rather than as an unordered mapping."""
+    so the schema is digested as sent rather than as an unordered mapping.
+
+    id: ADR-0007
+    """
     import copy
 
     from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
@@ -176,16 +209,30 @@ def test_reordering_properties_changes_the_prompt_id(monkeypatch):
     assert prompts.prompt_id(UNCHANGING_PROMPT) != before
 
 
-def test_a_schema_change_makes_stored_analyses_stale(tmp_path: Path, settings_for, monkeypatch):
-    """The end of the chain: the staleness axis, not just the digest."""
+def test_a_schema_change_makes_stored_analyses_stale(
+    tmp_path: Path, settings_for, monkeypatch
+):
+    """The end of the chain: the staleness axis, not just the digest.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.pipeline import _prompt_changed_since_analysis
     from email_to_disk.analysis.schema import EmailAnalysis
 
     settings = settings_for(tmp_path)
     analysed = EmailAnalysis(
-        schema_version=5, message_uid="1", sent_at="", subject="", language="",
-        participants=(), gist="", events=(), action_items=(), model="m",
-        generated_at="", prompt_hash=prompts.prompt_id(system_prompt_for(settings)),
+        schema_version=5,
+        message_uid="1",
+        sent_at="",
+        subject="",
+        language="",
+        participants=(),
+        gist="",
+        events=(),
+        action_items=(),
+        model="m",
+        generated_at="",
+        prompt_hash=prompts.prompt_id(system_prompt_for(settings)),
     )
     assert not _prompt_changed_since_analysis(settings, analysed)
 
@@ -194,17 +241,20 @@ def test_a_schema_change_makes_stored_analyses_stale(tmp_path: Path, settings_fo
 
 
 def test_the_schema_id_is_stable_and_independent_of_the_prompt():
+    """id: ADR-0007"""
     assert prompts.extraction_schema_id() == prompts.extraction_schema_id()
     assert len(prompts.extraction_schema_id()) == 12
 
 
 def test_system_prompt_for_honours_the_setting(tmp_path: Path, settings_for):
+    """id: ADR-0007"""
     (tmp_path / "structured_system.md").write_text("variant", encoding="utf-8")
     settings = settings_for(tmp_path, **{"analysis.prompt_dir": str(tmp_path)})
     assert system_prompt_for(settings) == "variant"
 
 
 def test_default_settings_get_the_packaged_prompt(tmp_path: Path, settings_for):
+    """id: ADR-0007"""
     assert system_prompt_for(settings_for(tmp_path)) == SYSTEM_PROMPT
 
 
@@ -214,7 +264,10 @@ def test_default_settings_get_the_packaged_prompt(tmp_path: Path, settings_for):
 
 
 def test_an_analysis_records_which_prompt_produced_it(tmp_path: Path, settings_for):
-    """Reproducibility metadata, and the input --redo-changed-prompt needs."""
+    """Reproducibility metadata, and the input --redo-changed-prompt needs.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.pipeline import _prompt_changed_since_analysis
     from email_to_disk.analysis.schema import EmailAnalysis
 
@@ -222,69 +275,135 @@ def test_an_analysis_records_which_prompt_produced_it(tmp_path: Path, settings_f
     current = prompts.prompt_id(system_prompt_for(settings))
 
     analysed_now = EmailAnalysis(
-        schema_version=5, message_uid="1", sent_at="", subject="", language="",
-        participants=(), gist="", events=(), action_items=(), model="m",
-        generated_at="", prompt_hash=current,
+        schema_version=5,
+        message_uid="1",
+        sent_at="",
+        subject="",
+        language="",
+        participants=(),
+        gist="",
+        events=(),
+        action_items=(),
+        model="m",
+        generated_at="",
+        prompt_hash=current,
     )
     assert not _prompt_changed_since_analysis(settings, analysed_now)
 
     analysed_before = EmailAnalysis(
-        schema_version=5, message_uid="1", sent_at="", subject="", language="",
-        participants=(), gist="", events=(), action_items=(), model="m",
-        generated_at="", prompt_hash="0000deadbeef",
+        schema_version=5,
+        message_uid="1",
+        sent_at="",
+        subject="",
+        language="",
+        participants=(),
+        gist="",
+        events=(),
+        action_items=(),
+        model="m",
+        generated_at="",
+        prompt_hash="0000deadbeef",
     )
     assert _prompt_changed_since_analysis(settings, analysed_before)
 
 
-def test_an_analysis_with_no_recorded_prompt_counts_as_stale(tmp_path: Path, settings_for):
+def test_an_analysis_with_no_recorded_prompt_counts_as_stale(
+    tmp_path: Path, settings_for
+):
     """Schema 4 and earlier record nothing. Guessing 'current' would skip
-    exactly the messages most likely to need redoing."""
+    exactly the messages most likely to need redoing.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.pipeline import _prompt_changed_since_analysis
     from email_to_disk.analysis.schema import EmailAnalysis
 
     legacy = EmailAnalysis(
-        schema_version=5, message_uid="1", sent_at="", subject="", language="",
-        participants=(), gist="", events=(), action_items=(), model="m",
-        generated_at="", prompt_hash="",
+        schema_version=5,
+        message_uid="1",
+        sent_at="",
+        subject="",
+        language="",
+        participants=(),
+        gist="",
+        events=(),
+        action_items=(),
+        model="m",
+        generated_at="",
+        prompt_hash="",
     )
     assert _prompt_changed_since_analysis(settings_for(tmp_path), legacy)
 
 
-def test_the_prose_strategy_is_never_flagged_by_prompt_hash(tmp_path: Path, settings_for):
-    """It does not use this prompt, so its hash says nothing about it."""
+def test_the_prose_strategy_is_never_flagged_by_prompt_hash(
+    tmp_path: Path, settings_for
+):
+    """It does not use this prompt, so its hash says nothing about it.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.pipeline import _prompt_changed_since_analysis
     from email_to_disk.analysis.schema import EmailAnalysis
 
     settings = settings_for(tmp_path, **{"analysis.strategy": "prose"})
     analysis = EmailAnalysis(
-        schema_version=5, message_uid="1", sent_at="", subject="", language="",
-        participants=(), gist="", events=(), action_items=(), model="m",
-        generated_at="", prompt_hash="", strategy="prose",
+        schema_version=5,
+        message_uid="1",
+        sent_at="",
+        subject="",
+        language="",
+        participants=(),
+        gist="",
+        events=(),
+        action_items=(),
+        model="m",
+        generated_at="",
+        prompt_hash="",
+        strategy="prose",
     )
     assert not _prompt_changed_since_analysis(settings, analysis)
 
 
 def test_prompt_hash_survives_the_analysis_json_round_trip():
+    """id: ADR-0007"""
     from email_to_disk.analysis.schema import EmailAnalysis
     from email_to_disk.analysis.serde import analysis_from_dict, analysis_to_dict
 
     original = EmailAnalysis(
-        schema_version=5, message_uid="1", sent_at="", subject="", language="",
-        participants=(), gist="", events=(), action_items=(), model="m",
-        generated_at="", prompt_hash="abc123def456",
+        schema_version=5,
+        message_uid="1",
+        sent_at="",
+        subject="",
+        language="",
+        participants=(),
+        gist="",
+        events=(),
+        action_items=(),
+        model="m",
+        generated_at="",
+        prompt_hash="abc123def456",
     )
     assert analysis_from_dict(analysis_to_dict(original)).prompt_hash == "abc123def456"
 
 
 def test_migrating_a_schema_4_file_leaves_the_prompt_unknown(tmp_path: Path):
+    """id: ADR-0007"""
     import json
 
     from email_to_disk.analysis import store
 
     payload = {
-        "schema_version": 4, "message_uid": "1", "sent_at": "", "subject": "",
-        "language": "", "participants": [], "gist": "", "events": [],
-        "action_items": [], "model": "m", "generated_at": "",
+        "schema_version": 4,
+        "message_uid": "1",
+        "sent_at": "",
+        "subject": "",
+        "language": "",
+        "participants": [],
+        "gist": "",
+        "events": [],
+        "action_items": [],
+        "model": "m",
+        "generated_at": "",
     }
     (tmp_path / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
 
@@ -295,7 +414,9 @@ def test_migrating_a_schema_4_file_leaves_the_prompt_unknown(tmp_path: Path):
     # unknown, and pinning the number made it fail on every later schema bump
     # for a reason unrelated to what it checks.
     assert analysis.schema_version == SCHEMA_VERSION
-    assert analysis.prompt_hash == "", "a guessed hash would silently skip a stale message"
+    assert analysis.prompt_hash == "", (
+        "a guessed hash would silently skip a stale message"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -316,7 +437,10 @@ ALL_PROMPTS = (
 
 
 def test_no_prompt_text_is_left_in_python():
-    """The point of the exercise: a prompt is a file, not a triple-quoted string."""
+    """The point of the exercise: a prompt is a file, not a triple-quoted string.
+
+    id: ADR-0007
+    """
     import email_to_disk.analysis.analyzers.prose as prose_mod
     import email_to_disk.analysis.analyzers.structured as structured_mod
     import email_to_disk.analysis.translator as translator_mod
@@ -328,19 +452,24 @@ def test_no_prompt_text_is_left_in_python():
 
 @pytest.mark.parametrize("name", ALL_PROMPTS)
 def test_every_prompt_is_packaged_and_loadable(name):
+    """id: ADR-0007"""
     path = prompts.prompt_path(name)
     assert path.is_file()
     assert path.parent.name == "prompts"
 
 
 def test_the_packaged_set_is_exactly_what_the_code_expects():
-    """A prompt file added without a caller, or a caller without a file."""
+    """A prompt file added without a caller, or a caller without a file.
+
+    id: ADR-0007
+    """
     on_disk = {p.stem for p in prompts.BUILTIN_PROMPT_DIR.glob("*.md")}
     assert on_disk == set(ALL_PROMPTS)
 
 
 @pytest.mark.parametrize("name", ALL_PROMPTS)
 def test_no_template_carries_a_leftover_sentinel(name):
+    """id: ADR-0007"""
     raw = prompts.prompt_path(name).read_text(encoding="utf-8")
     assert "\x01" not in raw
 
@@ -366,13 +495,17 @@ INTACT_PHRASES = {
 
 @pytest.mark.parametrize("name", ALL_PROMPTS)
 def test_the_prose_around_the_placeholders_survived_extraction(name):
+    """id: ADR-0007"""
     raw = prompts.prompt_path(name).read_text(encoding="utf-8")
     assert INTACT_PHRASES[name] in raw
 
 
 def test_the_extraction_prompt_still_frames_the_source_boundaries():
     """Rule 2 tells the model to quote only between these markers. If the
-    extraction prompt stops emitting them, that rule silently means nothing."""
+    extraction prompt stops emitting them, that rule silently means nothing.
+
+    id: ADR-0007
+    """
     from types import SimpleNamespace
 
     from email_to_disk.analysis.analyzers.structured import build_extraction_prompt
@@ -386,7 +519,10 @@ def test_the_extraction_prompt_still_frames_the_source_boundaries():
 
 def test_a_value_containing_a_dollar_sign_is_inserted_verbatim():
     """Substitution runs over the template, not the result, so message text
-    carrying '$' cannot be reinterpreted as a placeholder."""
+    carrying '$' cannot be reinterpreted as a placeholder.
+
+    id: ADR-0007
+    """
     from types import SimpleNamespace
 
     from email_to_disk.analysis.analyzers.structured import build_extraction_prompt
@@ -398,6 +534,7 @@ def test_a_value_containing_a_dollar_sign_is_inserted_verbatim():
 
 
 def test_translation_uses_a_different_prompt_for_a_partial_document():
+    """id: ADR-0007"""
     from email_to_disk.analysis.translator import build_chunk_prompt
 
     whole = build_chunk_prompt("x", "de", "en", part=1, total=1)
@@ -409,7 +546,10 @@ def test_translation_uses_a_different_prompt_for_a_partial_document():
 
 def test_prompt_dir_is_keyword_only_on_the_prose_system_prompt():
     """target_language holds the first position and is ignored, so a positional
-    override directory would land there and silently use the packaged prompt."""
+    override directory would land there and silently use the packaged prompt.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.analyzers.prose import get_system_prompt
 
     with pytest.raises(TypeError):
@@ -425,8 +565,16 @@ def _analysis(**kwargs):
     from email_to_disk.analysis.schema import EmailAnalysis
 
     base = dict(
-        schema_version=5, message_uid="1", sent_at="", subject="", language="",
-        participants=(), gist="", events=(), action_items=(), model="m",
+        schema_version=5,
+        message_uid="1",
+        sent_at="",
+        subject="",
+        language="",
+        participants=(),
+        gist="",
+        events=(),
+        action_items=(),
+        model="m",
         generated_at="",
     )
     base.update(kwargs)
@@ -434,6 +582,7 @@ def _analysis(**kwargs):
 
 
 def test_a_model_swap_is_detected(tmp_path: Path, settings_for):
+    """id: ADR-0007"""
     from email_to_disk.analysis.pipeline import _model_changed_since_analysis
 
     settings = settings_for(tmp_path, **{"llm.model": "Qwen3.5-9B-MLX-4bit"})
@@ -444,7 +593,10 @@ def test_a_model_swap_is_detected(tmp_path: Path, settings_for):
     assert _model_changed_since_analysis(settings, _analysis(model="qwen3.5:9b"))
 
 
-def test_an_analysis_with_no_recorded_model_counts_as_stale(tmp_path: Path, settings_for):
+def test_an_analysis_with_no_recorded_model_counts_as_stale(
+    tmp_path: Path, settings_for
+):
+    """id: ADR-0007"""
     from email_to_disk.analysis.pipeline import _model_changed_since_analysis
 
     settings = settings_for(tmp_path, **{"llm.model": "m"})
@@ -453,7 +605,10 @@ def test_an_analysis_with_no_recorded_model_counts_as_stale(tmp_path: Path, sett
 
 def test_the_model_and_prompt_axes_are_independent(tmp_path: Path, settings_for):
     """A prompt edit must not be reported as a model change, or the two flags
-    stop telling you anything about why a message is being redone."""
+    stop telling you anything about why a message is being redone.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.pipeline import (
         _model_changed_since_analysis,
         _prompt_changed_since_analysis,
@@ -472,11 +627,16 @@ def test_the_model_and_prompt_axes_are_independent(tmp_path: Path, settings_for)
     assert not _prompt_changed_since_analysis(settings, new_model_same_prompt)
 
 
-def test_the_schema_limits_are_reported_against_the_token_budget(tmp_path, settings_for, capsys):
+def test_the_schema_limits_are_reported_against_the_token_budget(
+    tmp_path, settings_for, capsys
+):
     """Measured: 25 events at ~113 tokens plus 15 action items at ~87 needs
     ~4330, against a 4096 default. Nothing related those two numbers, so a rich
     message truncated by design - hours into a run, and the error then advised
-    lowering the budget, which is the wrong direction."""
+    lowering the budget, which is the wrong direction.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.pipeline import _warn_if_schema_exceeds_token_budget
     from email_to_disk.analysis.schema import worst_case_response_tokens
 
@@ -495,7 +655,10 @@ def test_the_schema_limits_are_reported_against_the_token_budget(tmp_path, setti
     assert capsys.readouterr().out == "", "a sufficient budget must not warn"
 
 
-def test_the_prose_strategy_is_not_warned_about_the_extraction_schema(tmp_path, settings_for, capsys):
+def test_the_prose_strategy_is_not_warned_about_the_extraction_schema(
+    tmp_path, settings_for, capsys
+):
+    """id: ADR-0007"""
     from email_to_disk.analysis.pipeline import _warn_if_schema_exceeds_token_budget
 
     _warn_if_schema_exceeds_token_budget(
@@ -513,8 +676,13 @@ def test_both_analyzers_state_the_language_rule_in_the_same_words():
     """Feature 8 asked for one phrasing in both prompts. This asserts the
     stronger property that delivers it: one *text*, substituted into both, so
     they cannot be reworded apart. They already had been - the two analyzers
-    stated the rule differently, and one then lost it entirely in a rewrite."""
-    rule = prompts.prompt_path("shared_language_rule").read_text(encoding="utf-8").strip()
+    stated the rule differently, and one then lost it entirely in a rewrite.
+
+    id: ADR-0007
+    """
+    rule = (
+        prompts.prompt_path("shared_language_rule").read_text(encoding="utf-8").strip()
+    )
 
     for name in ("structured_system", "prose_system"):
         assert rule in prompts.load_prompt(name), name
@@ -522,7 +690,10 @@ def test_both_analyzers_state_the_language_rule_in_the_same_words():
 
 def test_neither_prompt_file_carries_the_rule_as_its_own_text():
     """A copy that renders identically today is a copy that drifts tomorrow -
-    the same argument that keeps the kind vocabulary a substitution."""
+    the same argument that keeps the kind vocabulary a substitution.
+
+    id: ADR-0007
+    """
     for name in ("structured_system", "prose_system"):
         raw = prompts.prompt_path(name).read_text(encoding="utf-8")
         assert "${language_rule}" in raw, name
@@ -532,7 +703,10 @@ def test_neither_prompt_file_carries_the_rule_as_its_own_text():
 def test_the_rule_covers_every_field_not_just_the_summary():
     """What the structured prompt actually lost: after the rewrite the only
     language instruction left was an inline hint on 'gist', so 'description'
-    and 'subtype' were unconstrained."""
+    and 'subtype' were unconstrained.
+
+    id: ADR-0007
+    """
     rendered = prompts.load_prompt("structured_system").lower()
 
     assert "not a summary" in rendered
@@ -544,7 +718,10 @@ def test_the_rule_covers_every_field_not_just_the_summary():
 def test_the_language_field_keeps_its_carve_out():
     """The rule says never translate; the 'language' field is a tag whose whole
     job is to name the language in a fixed vocabulary. Without the exception a
-    model obeying the rule writes 'Deutsch' where the schema wants 'de'."""
+    model obeying the rule writes 'Deutsch' where the schema wants 'de'.
+
+    id: ADR-0007
+    """
     rendered = prompts.load_prompt("structured_system")
 
     assert '"language" field is the ONE exception' in rendered
@@ -552,8 +729,13 @@ def test_the_language_field_keeps_its_carve_out():
 
 def test_an_override_directory_can_replace_the_shared_rule(tmp_path: Path):
     """It is a prompt like any other, so --prompt-dir reaches it: trying a
-    variant of this rule must not mean editing the repo."""
-    (tmp_path / "shared_language_rule.md").write_text("SPRACHE: unverändert.", encoding="utf-8")
+    variant of this rule must not mean editing the repo.
+
+    id: ADR-0007
+    """
+    (tmp_path / "shared_language_rule.md").write_text(
+        "SPRACHE: unverändert.", encoding="utf-8"
+    )
 
     rendered = prompts.load_prompt("structured_system", str(tmp_path))
 
@@ -567,9 +749,14 @@ def test_the_language_rule_is_the_last_critical_rule_and_that_was_measured():
     corpus lost the 'request' event that bug 42's fix had just won - 17 events
     down to 16. Moved to the end of the same block, with nothing else changed,
     the event came back and the statement share fell further. Anyone reordering
-    this block should re-measure rather than assume."""
+    this block should re-measure rather than assume.
+
+    id: ADR-0007
+    """
     rendered = prompts.load_prompt("structured_system")
-    block = rendered[rendered.index("<critical_rules>") : rendered.index("</critical_rules>")]
+    block = rendered[
+        rendered.index("<critical_rules>") : rendered.index("</critical_rules>")
+    ]
 
     assert block.index("ZERO INFERENCE") < block.index("LANGUAGE:")
     assert block.rstrip().endswith('a short code such as "de".')
@@ -588,6 +775,8 @@ def test_editing_the_extraction_template_changes_the_prompt_id(tmp_path, monkeyp
     BEGIN/END markers - a change to what the model may extract from - left every
     stored analysis looking current. Found because the benchmark reported
     "nothing in the stamp differs" for a change that plainly differed.
+
+    id: ADR-0007
     """
     from email_to_disk.analysis import prompts
 
@@ -597,7 +786,8 @@ def test_editing_the_extraction_template_changes_the_prompt_id(tmp_path, monkeyp
     override.mkdir()
     source = Path(prompts.prompt_path("structured_extraction", None))
     (override / "structured_extraction.md").write_text(
-        source.read_text(encoding="utf-8") + "\nOne more instruction.\n", encoding="utf-8"
+        source.read_text(encoding="utf-8") + "\nOne more instruction.\n",
+        encoding="utf-8",
     )
     prompts.reload()
 
@@ -608,7 +798,10 @@ def test_editing_the_extraction_template_changes_the_prompt_id(tmp_path, monkeyp
 
 def test_whitespace_alone_does_not_invalidate_an_archive(tmp_path):
     """The reason the fingerprint covers the template and not the file's bytes:
-    a trailing newline must not mark 1,384 analyses stale."""
+    a trailing newline must not mark 1,384 analyses stale.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis import prompts
 
     override = tmp_path / "prompts"
@@ -644,7 +837,10 @@ INVERTED_CONTEXT_RULE = "You MAY extract from the block above.\n"
 
 def test_inverting_the_context_rule_changes_the_prompt_id(monkeypatch):
     """A5. Reversing the one instruction that makes carried text unextractable
-    changed the prompt and moved no hash: `f94a62de82fa -> f94a62de82fa`."""
+    changed the prompt and moved no hash: `f94a62de82fa -> f94a62de82fa`.
+
+    id: ADR-0007
+    """
     before = prompts.prompt_id(UNCHANGING_PROMPT)
 
     monkeypatch.setattr(prompts, "CONTEXT_RULE", INVERTED_CONTEXT_RULE)
@@ -655,7 +851,10 @@ def test_inverting_the_context_rule_changes_the_prompt_id(monkeypatch):
 def test_a_carried_body_does_not_move_the_prompt_id():
     """The digest is over the wrapper, not over what is wrapped. Hashing a
     unit's own context would give every chat burst a unique hash - true, and
-    useless: nothing could ever be compared to anything."""
+    useless: nothing could ever be compared to anything.
+
+    id: ADR-0007
+    """
     before = prompts.prompt_id(UNCHANGING_PROMPT)
 
     assert prompts.wrap_earlier_context("[15:00] R: die eine Nachricht") != (
@@ -667,6 +866,7 @@ def test_a_carried_body_does_not_move_the_prompt_id():
 
 
 def test_a_document_without_a_carried_block_gets_no_wrapper():
+    """id: ADR-0007"""
     assert prompts.wrap_earlier_context("") == ""
     assert prompts.wrap_earlier_context("   \n ") == ""
 
@@ -674,7 +874,10 @@ def test_a_document_without_a_carried_block_gets_no_wrapper():
 def test_changing_num_ctx_changes_the_prompt_id(tmp_path: Path, settings_for):
     """A6, the one the audit measured: 16384 gave one chunk and 8192 gave two,
     with the same `prompt_hash`. One chunk sees the document; two see two
-    disjoint windows, each with the schema's caps applied to it."""
+    disjoint windows, each with the schema's caps applied to it.
+
+    id: ADR-0007
+    """
     wide = settings_for(tmp_path, **{"llm.num_ctx": 16384})
     narrow = settings_for(tmp_path, **{"llm.num_ctx": 8192})
 
@@ -685,7 +888,10 @@ def test_changing_num_ctx_changes_the_prompt_id(tmp_path: Path, settings_for):
 
 def test_flipping_enable_thinking_changes_the_prompt_id(tmp_path: Path, settings_for):
     """The switch docs/backends.md exists largely to warn about: on oMLX it
-    silently drops the sampling grammar, so it changes what can be emitted."""
+    silently drops the sampling grammar, so it changes what can be emitted.
+
+    id: ADR-0007
+    """
     off = settings_for(tmp_path, **{"llm.enable_thinking": False})
     on = settings_for(tmp_path, **{"llm.enable_thinking": True})
 
@@ -708,18 +914,30 @@ def test_each_remaining_question_setting_changes_the_prompt_id(
     tmp_path: Path, settings_for, key, value
 ):
     """One case per ingredient, so a fingerprint that silently drops one of
-    them fails on that ingredient rather than on a single omnibus assertion."""
+    them fails on that ingredient rather than on a single omnibus assertion.
+
+    id: ADR-0007
+    """
     default = prompts.prompt_id(UNCHANGING_PROMPT, settings=settings_for(tmp_path))
-    changed = prompts.prompt_id(UNCHANGING_PROMPT, settings=settings_for(tmp_path, **{key: value}))
+    changed = prompts.prompt_id(
+        UNCHANGING_PROMPT, settings=settings_for(tmp_path, **{key: value})
+    )
 
     assert default != changed, key
 
 
 def test_the_provider_is_part_of_the_question(tmp_path: Path, settings_for):
     """Not covered by the parametrised cases above: `provider` is refused by
-    the local-only gate unless remote is allowed, so it cannot be set alone."""
-    ollama = prompts.question_settings_id(settings_for(tmp_path, **{"llm.provider": "ollama"}))
-    other = prompts.question_settings_id(settings_for(tmp_path, **{"llm.provider": "omlx"}))
+    the local-only gate unless remote is allowed, so it cannot be set alone.
+
+    id: ADR-0007
+    """
+    ollama = prompts.question_settings_id(
+        settings_for(tmp_path, **{"llm.provider": "ollama"})
+    )
+    other = prompts.question_settings_id(
+        settings_for(tmp_path, **{"llm.provider": "omlx"})
+    )
 
     assert ollama != other
 
@@ -727,7 +945,10 @@ def test_the_provider_is_part_of_the_question(tmp_path: Path, settings_for):
 def test_omitting_settings_still_fingerprints_all_of_them(tmp_path: Path, settings_for):
     """`prompt_id(text)` must not mean "leave these out": a hash missing an
     ingredient is not comparable with one the pipeline stored. The dataclass
-    defaults stand in, and they are the defaults `resolve()` produces."""
+    defaults stand in, and they are the defaults `resolve()` produces.
+
+    id: ADR-0007
+    """
     assert prompts.question_settings_id(None) == prompts.question_settings_id(
         settings_for(tmp_path)
     )
@@ -738,7 +959,10 @@ def test_omitting_settings_still_fingerprints_all_of_them(tmp_path: Path, settin
 
 def test_a_num_ctx_change_makes_stored_analyses_stale(tmp_path: Path, settings_for):
     """The end of the chain for A6: --redo-changed-prompt, not just the digest.
-    Raising num_ctx re-chunks every document, and nothing was marked stale."""
+    Raising num_ctx re-chunks every document, and nothing was marked stale.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.pipeline import _prompt_changed_since_analysis
 
     wide = settings_for(tmp_path, **{"llm.num_ctx": 16384})
@@ -755,7 +979,10 @@ def test_an_inverted_context_rule_makes_stored_analyses_stale(
     tmp_path: Path, settings_for, monkeypatch
 ):
     """The end of the chain for A5. Every chat unit in the archive would have
-    been re-extracted under a reversed rule with nothing reported stale."""
+    been re-extracted under a reversed rule with nothing reported stale.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.pipeline import _prompt_changed_since_analysis
 
     settings = settings_for(tmp_path)
@@ -772,7 +999,10 @@ def test_an_inverted_context_rule_makes_stored_analyses_stale(
 def test_the_wrapper_still_carries_the_rule_the_analyzer_used_to_hold():
     """The section moved from structured.py to prompts.py to be hashable. It
     must not have changed wording on the way: that would be a prompt edit,
-    which is measured rather than refactored into place."""
+    which is measured rather than refactored into place.
+
+    id: ADR-0007
+    """
     wrapped = prompts.wrap_earlier_context("earlier line")
 
     assert "--- EARLIER CONTEXT (background only) ---" in wrapped

@@ -35,7 +35,9 @@ def _unit(tmp_path):
 
 
 def _write(d, document: dict) -> None:
-    annotations_path(d).write_text(json.dumps(document, ensure_ascii=False, indent=2), encoding="utf-8")
+    annotations_path(d).write_text(
+        json.dumps(document, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
 
 
 def _read(d) -> dict:
@@ -67,6 +69,7 @@ def _hand_edited(d) -> None:
 
 
 def test_add_keeps_a_hand_added_field_a_mistyped_key_and_a_top_level_comment(tmp_path):
+    """id: ADR-0012"""
     d = _unit(tmp_path)
     _hand_edited(d)
     before = _read(d)["annotations"][0]
@@ -81,6 +84,7 @@ def test_add_keeps_a_hand_added_field_a_mistyped_key_and_a_top_level_comment(tmp
 
 
 def test_set_outcome_keeps_them_and_changes_only_the_outcome(tmp_path):
+    """id: ADR-0012"""
     d = _unit(tmp_path)
     _hand_edited(d)
     before = _read(d)["annotations"][0]
@@ -91,8 +95,14 @@ def test_set_outcome_keeps_them_and_changes_only_the_outcome(tmp_path):
     assert stored["comment"] == "Notes from the March calls, typed by hand."
     (written,) = stored["annotations"]
     assert written["outcome"] == "refused" and written["outcome_at"]
-    assert {k: v for k, v in written.items() if k not in ("outcome", "outcome_at")} == before
-    assert (written["tag"], written["medum"], written["nested"]) == ("x", "letter", {"by": "hand", "n": [1, 2]})
+    assert {
+        k: v for k, v in written.items() if k not in ("outcome", "outcome_at")
+    } == before
+    assert (written["tag"], written["medum"], written["nested"]) == (
+        "x",
+        "letter",
+        {"by": "hand", "n": [1, 2]},
+    )
 
     # And back to "not stated": the hand-added fields are still there.
     set_outcome(d, source_file=BODY, quote=QUOTE, outcome="")
@@ -101,7 +111,10 @@ def test_set_outcome_keeps_them_and_changes_only_the_outcome(tmp_path):
 
 
 def test_an_entry_the_reader_cannot_use_is_kept_where_it_was(tmp_path, capsys):
-    """A mistyped ``quote`` key makes the note unreadable; it is reported, and kept."""
+    """A mistyped ``quote`` key makes the note unreadable; it is reported, and kept.
+
+    id: ADR-0012
+    """
     d = _unit(tmp_path)
     unreadable = {"source_file": BODY, "qoute": QUOTE, "note": "Typed in a hurry."}
     _write(
@@ -132,9 +145,18 @@ def test_an_entry_the_reader_cannot_use_is_kept_where_it_was(tmp_path, capsys):
 
 def test_a_note_nobody_changed_is_written_back_exactly_as_it_was_read(tmp_path):
     """Untouched notes keep even the fields the reader normalises: spacing,
-    a participant list written as a string, a version-1 note with no outcome."""
+    a participant list written as a string, a version-1 note with no outcome.
+
+    id: ADR-0012
+    """
     d = _unit(tmp_path)
-    odd = {"source_file": BODY, "quote": f"  {QUOTE} ", "note": "Old.", "participants": "Anna", "on": "Anfang März"}
+    odd = {
+        "source_file": BODY,
+        "quote": f"  {QUOTE} ",
+        "note": "Old.",
+        "participants": "Anna",
+        "on": "Anfang März",
+    }
     _write(d, {"schema_version": 1, "annotations": [odd]})
 
     add(d, source_file=BODY, quote=QUOTE, note="New.", on="2024-03-05")
@@ -145,13 +167,24 @@ def test_a_note_nobody_changed_is_written_back_exactly_as_it_was_read(tmp_path):
 
 
 def test_the_unknown_outcome_rule_still_refuses_every_write(tmp_path):
-    """Wave 114: an outcome outside the vocabulary blocks a write; nothing is touched."""
+    """Wave 114: an outcome outside the vocabulary blocks a write; nothing is touched.
+
+    id: ADR-0012
+    """
     d = _unit(tmp_path)
     _write(
         d,
         {
             "comment": "kept",
-            "annotations": [{"source_file": BODY, "quote": QUOTE, "note": "Typed.", "outcome": "done", "tag": "x"}],
+            "annotations": [
+                {
+                    "source_file": BODY,
+                    "quote": QUOTE,
+                    "note": "Typed.",
+                    "outcome": "done",
+                    "tag": "x",
+                }
+            ],
         },
     )
     before = annotations_path(d).read_bytes()
@@ -166,6 +199,7 @@ def test_the_unknown_outcome_rule_still_refuses_every_write(tmp_path):
 
 
 def test_save_keeps_the_top_level_keys_and_the_unreadable_entries(tmp_path):
+    """id: ADR-0012"""
     d = _unit(tmp_path)
     _write(d, {"comment": "kept", "annotations": [{"note": "no quote"}]})
 

@@ -51,7 +51,9 @@ from email_to_disk.archive.storage import (
 DATE = "Mon, 03 Mar 2025 10:00:00 +0100"
 
 
-def plain_message(subject: str = "Hello", body: str = "Plain body", date: str | None = DATE) -> bytes:
+def plain_message(
+    subject: str = "Hello", body: str = "Plain body", date: str | None = DATE
+) -> bytes:
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = "sender@example.invalid"
@@ -190,7 +192,10 @@ class FakeIMAP:
             return ("NO", [b"PEEK unsupported"])
         if uid not in self.messages:
             return ("OK", [None])
-        if self.interrupt_after is not None and len(self.fetched_uids) >= self.interrupt_after:
+        if (
+            self.interrupt_after is not None
+            and len(self.fetched_uids) >= self.interrupt_after
+        ):
             raise KeyboardInterrupt
         self.fetched_uids.append(uid)
         raw = self.messages[uid]
@@ -310,13 +315,23 @@ class WireIMAP(imaplib.IMAP4):
             ).encode()
             done = f"{tag} OK [{mode}] {verb} completed\r\n".encode()
         elif verb == "STATUS":
-            reply = f"* STATUS INBOX (UIDVALIDITY {self.status_uidvalidity})\r\n".encode()
+            reply = (
+                f"* STATUS INBOX (UIDVALIDITY {self.status_uidvalidity})\r\n".encode()
+            )
         elif verb == "UID" and argument.upper().startswith("SEARCH"):
-            reply = b"* SEARCH " + " ".join(str(u) for u in sorted(self.messages)).encode() + b"\r\n"
+            reply = (
+                b"* SEARCH "
+                + " ".join(str(u) for u in sorted(self.messages)).encode()
+                + b"\r\n"
+            )
         elif verb == "UID" and argument.upper().startswith("FETCH"):
             uid = int(argument.split()[1])
             raw = self.messages[uid]
-            reply = f"* 1 FETCH (UID {uid} BODY[] {{{len(raw)}}}\r\n".encode() + raw + b")\r\n"
+            reply = (
+                f"* 1 FETCH (UID {uid} BODY[] {{{len(raw)}}}\r\n".encode()
+                + raw
+                + b")\r\n"
+            )
         elif verb == "LOGOUT":
             reply = b"* BYE scripted\r\n"
         # LOGIN, CLOSE, EXPUNGE, STORE and the rest simply succeed: the test
@@ -336,12 +351,18 @@ def fake_imap(monkeypatch):
 
     monkeypatch.setattr(imaplib, "IMAP4_SSL", FakeIMAP)
     monkeypatch.setattr(imaplib, "IMAP4", FakeIMAPPlain)
-    monkeypatch.setattr(imap_module, "get_imap_password", lambda username, **_: "secret")
+    monkeypatch.setattr(
+        imap_module, "get_imap_password", lambda username, **_: "secret"
+    )
     yield FakeIMAPConfig
 
     # An export tool must not be able to delete mail (audit RC10). Checked here,
     # for every test, because the export's `finally` swallows a failing CLOSE.
-    sent = [(server.host, what) for server in FakeIMAP.instances for what in server.violations]
+    sent = [
+        (server.host, what)
+        for server in FakeIMAP.instances
+        for what in server.violations
+    ]
     assert not sent, f"the export sent a command that writes to the server: {sent}"
 
 
@@ -352,11 +373,15 @@ def make_settings(tmp_path: Path, **kwargs) -> PipelineSettings:
         "folders": ("INBOX",),
     }
     imap_kwargs.update(kwargs.pop("imap", {}))
-    return PipelineSettings(output_dir=tmp_path / "Mailbox", imap=ImapSettings(**imap_kwargs), **kwargs)
+    return PipelineSettings(
+        output_dir=tmp_path / "Mailbox", imap=ImapSettings(**imap_kwargs), **kwargs
+    )
 
 
 def exported_dirs(base: Path) -> list[Path]:
-    return sorted(p for p in base.rglob("*") if p.is_dir() and (p / "email.eml").exists())
+    return sorted(
+        p for p in base.rglob("*") if p.is_dir() and (p / "email.eml").exists()
+    )
 
 
 def stream_storage(settings: PipelineSettings, folder: str = "INBOX") -> ArchiveStorage:
@@ -374,7 +399,10 @@ def test_the_log_says_it_runs_in_uid_order_while_folders_follow_the_date(
 ):
     """The server gave UID 1 to the mail dated 9 June, so the log's first line
     names a folder that sorts after the 7 June ones. Both orders are right;
-    the line before the first message says which one the log follows."""
+    the line before the first message says which one the log follows.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {
         1: plain_message("Rechnung", date="Sat, 09 Jun 2018 08:15:00 +0200"),
         2: plain_message("Angebot", date="Thu, 07 Jun 2018 09:30:00 +0200"),
@@ -392,10 +420,17 @@ def test_the_log_says_it_runs_in_uid_order_while_folders_follow_the_date(
     assert "filed under its own Date" in lines[note]
 
 
-def test_the_log_names_a_message_from_the_archive_not_from_its_stream(tmp_path, fake_imap, capsys):
+def test_the_log_names_a_message_from_the_archive_not_from_its_stream(
+    tmp_path, fake_imap, capsys
+):
     """A stream sits at ``<account>/<folder>/`` inside the archive, so a path from
-    the stream (or the last two names of it) is not one anybody can use."""
-    fake_imap.messages = {1: plain_message("Rechnung", date="Sat, 09 Jun 2018 08:15:00 +0200")}
+    the stream (or the last two names of it) is not one anybody can use.
+
+    id: ADR-0005
+    """
+    fake_imap.messages = {
+        1: plain_message("Rechnung", date="Sat, 09 Jun 2018 08:15:00 +0200")
+    }
     settings = make_settings(tmp_path, imap={"label": "work"})
 
     export_emails(settings)
@@ -407,7 +442,10 @@ def test_the_log_names_a_message_from_the_archive_not_from_its_stream(tmp_path, 
     assert str(settings.output_dir) not in out
 
 
-def test_a_message_already_exported_is_named_from_the_archive_too(tmp_path, fake_imap, capsys):
+def test_a_message_already_exported_is_named_from_the_archive_too(
+    tmp_path, fake_imap, capsys
+):
+    """id: ADR-0005"""
     message = plain_message("Rechnung", date="Sat, 09 Jun 2018 08:15:00 +0200")
     fake_imap.messages = {1: message}
     settings = make_settings(tmp_path, imap={"label": "work"})
@@ -420,7 +458,9 @@ def test_a_message_already_exported_is_named_from_the_archive_too(tmp_path, fake
 
     out = capsys.readouterr().out
     shown = f"work/INBOX/2018-06-09/{unit.name}"
-    assert f"UID 2 is a message already exported as {shown}; writing back into it." in out
+    assert (
+        f"UID 2 is a message already exported as {shown}; writing back into it." in out
+    )
     assert f"Processed UID 2: {shown}\n" in out
     assert str(settings.output_dir) not in out
 
@@ -428,6 +468,7 @@ def test_a_message_already_exported_is_named_from_the_archive_too(tmp_path, fake
 def test_a_stream_set_aside_after_a_uidvalidity_change_is_named_from_the_archive(
     tmp_path, fake_imap, capsys
 ):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message("Vertrag")}
     settings = make_settings(tmp_path, imap={"label": "work"})
     export_emails(settings)
@@ -442,6 +483,7 @@ def test_a_stream_set_aside_after_a_uidvalidity_change_is_named_from_the_archive
 
 
 def test_a_single_message_needs_no_word_about_order(tmp_path, fake_imap, capsys):
+    """id: ADR-0005"""
     fake_imap.messages = {1: plain_message("Rechnung")}
 
     export_emails(make_settings(tmp_path))
@@ -450,6 +492,7 @@ def test_a_single_message_needs_no_word_about_order(tmp_path, fake_imap, capsys)
 
 
 def test_export_refuses_when_no_folder_is_named(tmp_path, fake_imap, capsys):
+    """id: ADR-0005"""
     settings = make_settings(tmp_path, imap={"folders": ()})
 
     with pytest.raises(SystemExit) as refused:
@@ -463,6 +506,7 @@ def test_export_refuses_when_no_folder_is_named(tmp_path, fake_imap, capsys):
 
 
 def test_a_folders_list_without_folder_exports_only_what_was_named(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message("Vertrag")}
     settings = make_settings(tmp_path, imap={"folders": ("Archive",)})
 
@@ -475,6 +519,7 @@ def test_a_folders_list_without_folder_exports_only_what_was_named(tmp_path, fak
 
 
 def test_an_extra_account_with_no_named_folder_is_skipped(tmp_path, fake_imap, capsys):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message("Vertrag")}
     extra = ImapSettings(server="imap.example.invalid", username="home@example.invalid")
     settings = make_settings(tmp_path, accounts=(extra,))
@@ -487,6 +532,7 @@ def test_an_extra_account_with_no_named_folder_is_skipped(tmp_path, fake_imap, c
 
 
 def test_export_uses_uid_search_and_fetch(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
     settings = make_settings(tmp_path)
 
@@ -500,6 +546,7 @@ def test_export_uses_uid_search_and_fetch(tmp_path, fake_imap):
 
 
 def test_folder_name_id_is_the_uid(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {4711: plain_message("Subject here")}
     settings = make_settings(tmp_path)
 
@@ -511,6 +558,7 @@ def test_folder_name_id_is_the_uid(tmp_path, fake_imap):
 
 
 def test_export_state_is_written(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
     settings = make_settings(tmp_path)
 
@@ -518,10 +566,15 @@ def test_export_state_is_written(tmp_path, fake_imap):
 
     storage = stream_storage(settings)
     state = storage.load_export_state()
-    assert storage.base_path == (settings.output_dir / "user-example.invalid" / "INBOX").resolve()
+    assert (
+        storage.base_path
+        == (settings.output_dir / "user-example.invalid" / "INBOX").resolve()
+    )
     assert storage.acquisition_file.exists()
     assert not (storage.base_path / "export_state.json").exists()
-    assert not (settings.output_dir / ACQUISITION_FILENAME).exists(), "no stream lives at the root"
+    assert not (settings.output_dir / ACQUISITION_FILENAME).exists(), (
+        "no stream lives at the root"
+    )
     assert state.schema_version == 1
     assert state.server == "imap.example.invalid"
     assert state.folder == "INBOX"
@@ -533,6 +586,7 @@ def test_export_state_is_written(tmp_path, fake_imap):
 
 
 def test_second_run_with_unchanged_mailbox_fetches_nothing(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
     settings = make_settings(tmp_path)
 
@@ -546,7 +600,10 @@ def test_second_run_with_unchanged_mailbox_fetches_nothing(tmp_path, fake_imap):
 
 
 def test_trailing_message_quirk_does_not_reimport_last_message(tmp_path, fake_imap):
-    """"UID n:*" returns the highest UID even when it is below n - filter it out."""
+    """ "UID n:*" returns the highest UID even when it is below n - filter it out.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
     settings = make_settings(tmp_path)
     export_emails(settings)
@@ -560,6 +617,7 @@ def test_trailing_message_quirk_does_not_reimport_last_message(tmp_path, fake_im
 
 
 def test_incremental_run_fetches_only_new_messages(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message("First")}
     settings = make_settings(tmp_path)
     export_emails(settings)
@@ -572,6 +630,7 @@ def test_incremental_run_fetches_only_new_messages(tmp_path, fake_imap):
 
 
 def test_uidvalidity_change_discards_state_and_reexports(tmp_path, fake_imap, capsys):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
     settings = make_settings(tmp_path)
     export_emails(settings)
@@ -589,6 +648,7 @@ def test_uidvalidity_change_discards_state_and_reexports(tmp_path, fake_imap, ca
 
 
 def test_interrupted_run_resumes_from_persisted_state(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {
         10: plain_message("First"),
         20: plain_message("Second"),
@@ -612,6 +672,7 @@ def test_interrupted_run_resumes_from_persisted_state(tmp_path, fake_imap):
 
 
 def test_force_reexports_everything(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
     settings = make_settings(tmp_path)
     export_emails(settings)
@@ -624,6 +685,7 @@ def test_force_reexports_everything(tmp_path, fake_imap):
 
 
 def test_existing_populated_folder_is_skipped_without_refetching(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
     settings = make_settings(tmp_path)
     export_emails(settings)
@@ -641,6 +703,7 @@ def test_existing_populated_folder_is_skipped_without_refetching(tmp_path, fake_
 
 
 def test_peek_rejection_falls_back_with_a_loud_warning(tmp_path, fake_imap, capsys):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message("First")}
     fake_imap.reject_peek = True
     settings = make_settings(tmp_path)
@@ -658,6 +721,7 @@ def test_peek_rejection_falls_back_with_a_loud_warning(tmp_path, fake_imap, caps
 
 
 def test_missing_uidvalidity_still_resumes_with_a_warning(tmp_path, fake_imap, capsys):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message("First")}
     fake_imap.report_uidvalidity = True
     settings = make_settings(tmp_path)
@@ -677,6 +741,7 @@ def test_missing_uidvalidity_still_resumes_with_a_warning(tmp_path, fake_imap, c
 
 
 def test_ssl_is_the_default_and_uses_the_ssl_port(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message()}
     export_emails(make_settings(tmp_path))
 
@@ -686,6 +751,7 @@ def test_ssl_is_the_default_and_uses_the_ssl_port(tmp_path, fake_imap):
 
 
 def test_use_ssl_false_and_explicit_port_are_honoured(tmp_path, fake_imap, capsys):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message()}
     settings = make_settings(tmp_path, imap={"use_ssl": False, "port": 1143})
 
@@ -698,6 +764,7 @@ def test_use_ssl_false_and_explicit_port_are_honoured(tmp_path, fake_imap, capsy
 
 
 def test_plain_connection_defaults_to_port_143(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message()}
     export_emails(make_settings(tmp_path, imap={"use_ssl": False}))
     assert FakeIMAP.instances[0].port == imaplib.IMAP4_PORT
@@ -710,20 +777,24 @@ def test_plain_connection_defaults_to_port_143(tmp_path, fake_imap):
         ("Sent Items", '"Sent Items"'),
         ("Tom-Fiete/Tiete_RA", '"Tom-Fiete/Tiete_RA"'),
         ('"Already Quoted"', '"Already Quoted"'),
-        ("Odd\"Name", '"Odd\\"Name"'),
+        ('Odd"Name', '"Odd\\"Name"'),
         ("Büro", '"B&APw-ro"'),
         ("ö", '"&APY-"'),
         ("a&b", '"a&-b"'),
     ],
 )
 def test_quote_folder(folder, expected):
+    """id: ADR-0005"""
     quoted = quote_folder(folder)
     assert quoted == expected
     quoted.encode("ascii")
 
 
 def test_quote_folder_accepts_an_already_encoded_name():
-    """A LIST-copied modified UTF-7 name must not be double-encoded."""
+    """A LIST-copied modified UTF-7 name must not be double-encoded.
+
+    id: ADR-0005
+    """
     assert quote_folder("B&APw-ro") == quote_folder("Büro")
 
 
@@ -732,12 +803,14 @@ def test_quote_folder_accepts_an_already_encoded_name():
     ["INBOX", "Sent Items", "Tom-Fiete/Tiete_RA", "Büro", "ö", "Ö", "Entwürfe", "a&b"],
 )
 def test_imap_utf7_round_trips(human):
+    """id: ADR-0005"""
     from email_to_disk.acquire.imap import decode_imap_utf7, encode_imap_utf7
 
     assert decode_imap_utf7(encode_imap_utf7(human)) == human
 
 
 def test_selected_folder_is_quoted(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message()}
     export_emails(make_settings(tmp_path, imap={"folders": ("Tom-Fiete/Tiete_RA",)}))
     assert FakeIMAP.instances[0].selected == '"Tom-Fiete/Tiete_RA"'
@@ -745,7 +818,10 @@ def test_selected_folder_is_quoted(tmp_path, fake_imap):
 
 def test_a_folder_with_an_umlaut_is_selected_as_modified_utf7(tmp_path, fake_imap):
     """imaplib encodes SELECT as ASCII. The mailbox name must already be
-    modified UTF-7 or a German folder raises UnicodeEncodeError."""
+    modified UTF-7 or a German folder raises UnicodeEncodeError.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {10: plain_message()}
     export_emails(make_settings(tmp_path, imap={"folders": ("INBOX/Büro",)}))
     assert FakeIMAP.instances[0].selected == '"INBOX/B&APw-ro"'
@@ -765,13 +841,17 @@ def test_a_folder_with_an_umlaut_is_selected_as_modified_utf7(tmp_path, fake_ima
     ],
 )
 def test_mailbox_from_list_line(line, name):
+    """id: ADR-0005"""
     from email_to_disk.acquire.imap import mailbox_from_list_line
 
     assert mailbox_from_list_line(line) == name
 
 
 def test_select_uses_the_servers_unicode_spelling(tmp_path, fake_imap):
-    """Config is NFC ö; Apple IMAP lists NFD o+combining. SELECT the LIST name."""
+    """Config is NFC ö; Apple IMAP lists NFD o+combining. SELECT the LIST name.
+
+    id: ADR-0005
+    """
     nfc = unicodedata.normalize("NFC", "Tom-Fiete.Tiete_Behörden")
     nfd = unicodedata.normalize("NFD", "Tom-Fiete.Tiete_Behörden")
     assert nfc != nfd
@@ -790,6 +870,7 @@ def test_select_uses_the_servers_unicode_spelling(tmp_path, fake_imap):
 
 
 def test_the_mailbox_is_selected_read_only(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message("First")}
 
     export_emails(make_settings(tmp_path))
@@ -802,7 +883,10 @@ def test_the_mailbox_is_selected_read_only(tmp_path, fake_imap):
 def test_the_export_never_sends_close_expunge_or_store(tmp_path, fake_imap):
     """CLOSE on a read-write selection permanently expunges every message the
     user had flagged \\Deleted (RFC 3501 6.4.2). LOGOUT closes without expunging,
-    so it is all the export needs."""
+    so it is all the export needs.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
 
     export_emails(make_settings(tmp_path))
@@ -814,6 +898,7 @@ def test_the_export_never_sends_close_expunge_or_store(tmp_path, fake_imap):
 
 
 def test_a_failed_export_does_not_close_the_mailbox_either(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
     FakeIMAPConfig.interrupt_after = 1
 
@@ -826,7 +911,10 @@ def test_a_failed_export_does_not_close_the_mailbox_either(tmp_path, fake_imap):
 
 def test_the_wire_carries_examine_and_never_a_write_command(tmp_path, monkeypatch):
     """The real imaplib, scripted: `readonly=True` must reach the wire as
-    EXAMINE, and nothing that changes the mailbox may follow it."""
+    EXAMINE, and nothing that changes the mailbox may follow it.
+
+    id: ADR-0005
+    """
     WireIMAP.instances = []
     monkeypatch.setattr(WireIMAP, "messages", {10: plain_message("First")})
     monkeypatch.setattr(imaplib, "IMAP4_SSL", WireIMAP)
@@ -838,14 +926,19 @@ def test_the_wire_carries_examine_and_never_a_write_command(tmp_path, monkeypatc
     assert 'EXAMINE "INBOX"' in sent
     assert "SELECT" not in verbs
     assert not {"CLOSE", "EXPUNGE", "STORE", "COPY", "APPEND"} & set(verbs)
-    assert not any(line.startswith(("UID STORE", "UID COPY", "UID MOVE")) for line in sent)
+    assert not any(
+        line.startswith(("UID STORE", "UID COPY", "UID MOVE")) for line in sent
+    )
     assert verbs[-1] == "LOGOUT"
 
 
 def test_uidvalidity_is_read_from_the_examine_response(tmp_path, monkeypatch):
     """EXAMINE answers with the same untagged UIDVALIDITY as SELECT. If it did
     not survive, the fallback STATUS would be sent - and the scripted server
-    answers STATUS with a different number, so the wrong path cannot pass."""
+    answers STATUS with a different number, so the wrong path cannot pass.
+
+    id: ADR-0005
+    """
     WireIMAP.instances = []
     monkeypatch.setattr(WireIMAP, "messages", {10: plain_message("First")})
     monkeypatch.setattr(imaplib, "IMAP4_SSL", WireIMAP)
@@ -873,6 +966,7 @@ def parse(raw: bytes):
 
 
 def test_html_only_message_produces_text_and_html_bodies(tmp_path):
+    """id: ADR-0005"""
     target = tmp_path / "msg"
     target.mkdir()
 
@@ -882,12 +976,15 @@ def test_html_only_message_produces_text_and_html_bodies(tmp_path):
     assert "First paragraph" in body
     assert "Second paragraph" in body
     assert "color:red" not in body
-    assert (target / "message_body.html").read_text(encoding="utf-8").startswith("<html>")
+    assert (
+        (target / "message_body.html").read_text(encoding="utf-8").startswith("<html>")
+    )
     assert result.body_from_html is True
     assert result.has_html_body is True
 
 
 def test_multipart_alternative_does_not_double_count_the_body(tmp_path):
+    """id: ADR-0005"""
     target = tmp_path / "msg"
     target.mkdir()
 
@@ -901,21 +998,27 @@ def test_multipart_alternative_does_not_double_count_the_body(tmp_path):
 
 
 def test_nested_alternative_inside_mixed_keeps_one_copy(tmp_path):
+    """id: ADR-0005"""
     outer = EmailMessage()
     outer["Subject"] = "Nested"
     outer["Date"] = DATE
     outer.set_content("BODY_TOKEN")
     outer.add_alternative("<html><body><p>BODY_TOKEN</p></body></html>", subtype="html")
-    outer.add_attachment(b"%PDF-1.4", maintype="application", subtype="pdf", filename="a.pdf")
+    outer.add_attachment(
+        b"%PDF-1.4", maintype="application", subtype="pdf", filename="a.pdf"
+    )
 
     target = tmp_path / "msg"
     target.mkdir()
     extract_body_and_attachments(parse(outer.as_bytes()), target)
 
-    assert (target / "message_body.txt").read_text(encoding="utf-8").count("BODY_TOKEN") == 1
+    assert (target / "message_body.txt").read_text(encoding="utf-8").count(
+        "BODY_TOKEN"
+    ) == 1
 
 
 def test_bogus_charset_label_does_not_raise(tmp_path):
+    """id: ADR-0005"""
     raw = (
         b"Subject: Bogus charset\r\n"
         b"From: sender@example.invalid\r\n"
@@ -930,14 +1033,19 @@ def test_bogus_charset_label_does_not_raise(tmp_path):
 
     extract_body_and_attachments(parse(raw), target)
 
-    assert "Readable body text" in (target / "message_body.txt").read_text(encoding="utf-8")
+    assert "Readable body text" in (target / "message_body.txt").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_plain_body_is_preferred_over_html_when_both_exist(tmp_path):
+    """id: ADR-0005"""
     target = tmp_path / "msg"
     target.mkdir()
     extract_body_and_attachments(parse(alternative_message("PLAIN_WINS")), target)
-    assert (target / "message_body.txt").read_text(encoding="utf-8").strip() == "PLAIN_WINS"
+    assert (target / "message_body.txt").read_text(
+        encoding="utf-8"
+    ).strip() == "PLAIN_WINS"
 
 
 # --------------------------------------------------------------------------
@@ -954,11 +1062,14 @@ def message_with_attachments(specs: list[tuple[str | None, bytes, str, str]]) ->
         if filename is None:
             msg.add_attachment(payload, maintype=maintype, subtype=subtype)
         else:
-            msg.add_attachment(payload, maintype=maintype, subtype=subtype, filename=filename)
+            msg.add_attachment(
+                payload, maintype=maintype, subtype=subtype, filename=filename
+            )
     return msg.as_bytes()
 
 
 def test_same_named_attachments_both_land_on_disk(tmp_path):
+    """id: ADR-0005"""
     raw = message_with_attachments(
         [
             ("report.pdf", b"FIRST", "application", "pdf"),
@@ -976,6 +1087,7 @@ def test_same_named_attachments_both_land_on_disk(tmp_path):
 
 
 def test_attachment_path_traversal_cannot_escape_the_target_dir(tmp_path):
+    """id: ADR-0005"""
     target = tmp_path / "mailbox" / "msg"
     target.mkdir(parents=True)
     raw = message_with_attachments(
@@ -1000,7 +1112,10 @@ def test_attachment_path_traversal_cannot_escape_the_target_dir(tmp_path):
 
 
 def test_reexport_does_not_pile_up_duplicate_attachments(tmp_path, fake_imap):
-    fake_imap.messages = {10: message_with_attachments([("report.pdf", b"%PDF", "application", "pdf")])}
+    """id: ADR-0005"""
+    fake_imap.messages = {
+        10: message_with_attachments([("report.pdf", b"%PDF", "application", "pdf")])
+    }
     settings = make_settings(tmp_path)
     export_emails(settings)
     export_emails(make_settings(tmp_path, force=True))
@@ -1010,6 +1125,7 @@ def test_reexport_does_not_pile_up_duplicate_attachments(tmp_path, fake_imap):
 
 
 def test_unnamed_attachment_part_gets_a_generated_name(tmp_path):
+    """id: ADR-0005"""
     raw = message_with_attachments([(None, b"\x89PNG\r\n", "image", "png")])
     target = tmp_path / "msg"
     target.mkdir()
@@ -1021,6 +1137,7 @@ def test_unnamed_attachment_part_gets_a_generated_name(tmp_path):
 
 
 def test_long_attachment_name_keeps_its_extension(tmp_path):
+    """id: ADR-0005"""
     long_name = "x" * 200 + ".pdf"
     raw = message_with_attachments([(long_name, b"%PDF", "application", "pdf")])
     target = tmp_path / "msg"
@@ -1047,6 +1164,7 @@ def written_names(directory: Path) -> list[str]:
 
 
 def test_an_attachment_name_over_255_bytes_is_capped_and_keeps_its_extension(tmp_path):
+    """id: ADR-0005"""
     raw = message_with_attachments([(CJK_NAME, b"%PDF", "application", "pdf")])
     target = tmp_path / "msg"
     target.mkdir()
@@ -1056,7 +1174,9 @@ def test_an_attachment_name_over_255_bytes_is_capped_and_keeps_its_extension(tmp
     (name,) = result.attachments
     assert name.endswith(".pdf")
     assert len(name.encode("utf-8")) <= 255
-    assert name.removesuffix(".pdf") == "長" * (len(name) - len(".pdf")), "only whole characters"
+    assert name.removesuffix(".pdf") == "長" * (len(name) - len(".pdf")), (
+        "only whole characters"
+    )
     assert (target / name).read_bytes() == b"%PDF"
 
 
@@ -1073,6 +1193,7 @@ def test_an_attachment_name_over_255_bytes_is_capped_and_keeps_its_extension(tmp
     ],
 )
 def test_cap_filename_bytes(name):
+    """id: ADR-0005"""
     from email_to_disk.acquire.attachments import MAX_FILENAME_BYTES, cap_filename_bytes
 
     capped = cap_filename_bytes(name)
@@ -1088,7 +1209,10 @@ def test_cap_filename_bytes(name):
 
 def test_cap_filename_bytes_survives_a_lone_surrogate():
     """A header that decoded badly can leave one in the name. Measuring it must
-    not raise: that is the crash this cap exists to prevent."""
+    not raise: that is the crash this cap exists to prevent.
+
+    id: ADR-0005
+    """
     from email_to_disk.acquire.attachments import cap_filename_bytes
 
     capped = cap_filename_bytes("ab\udc80" * 200 + ".pdf")
@@ -1098,11 +1222,17 @@ def test_cap_filename_bytes_survives_a_lone_surrogate():
 
 
 def test_collision_suffixes_respect_the_byte_cap(tmp_path):
-    """255 bytes exactly, twice over: `_2` would make it 257 and `_10` 258."""
+    """255 bytes exactly, twice over: `_2` would make it 257 and `_10` 258.
+
+    id: ADR-0005
+    """
     exactly_255 = "長" * 83 + "ab" + ".pdf"
     assert len(exactly_255.encode("utf-8")) == 255
     raw = message_with_attachments(
-        [(exactly_255, f"payload {n}".encode(), "application", "pdf") for n in range(12)]
+        [
+            (exactly_255, f"payload {n}".encode(), "application", "pdf")
+            for n in range(12)
+        ]
     )
     target = tmp_path / "msg"
     target.mkdir()
@@ -1119,7 +1249,10 @@ def test_collision_suffixes_respect_the_byte_cap(tmp_path):
 
 def test_a_capped_name_is_reused_by_an_identical_reexport(tmp_path):
     """Re-export must not pile up `_2` beside a file it already wrote, and that
-    has to hold for the *capped* name, which is not the one the message carries."""
+    has to hold for the *capped* name, which is not the one the message carries.
+
+    id: ADR-0005
+    """
     raw = message_with_attachments([(CJK_NAME, b"%PDF", "application", "pdf")])
     target = tmp_path / "msg"
     target.mkdir()
@@ -1137,14 +1270,17 @@ def test_a_capped_name_is_reused_by_an_identical_reexport(tmp_path):
 
 
 def unit_folder(settings: PipelineSettings, uid: int) -> Path | None:
-    found = [d for d in exported_dirs(settings.output_dir) if d.name.endswith(f"_{uid}")]
+    found = [
+        d for d in exported_dirs(settings.output_dir) if d.name.endswith(f"_{uid}")
+    ]
     return found[0] if found else None
 
 
 def any_folder_for(settings: PipelineSettings, uid: int) -> bool:
     """A leftover of any kind: whole, half-written or empty."""
     return any(
-        p.is_dir() and p.name.endswith(f"_{uid}") for p in settings.output_dir.rglob("*")
+        p.is_dir() and p.name.endswith(f"_{uid}")
+        for p in settings.output_dir.rglob("*")
     )
 
 
@@ -1171,7 +1307,10 @@ class Fault:
 
 def test_an_overlong_attachment_name_does_not_stall_the_export(tmp_path, fake_imap):
     """The middle message used to raise OSError out of the loop: UID 30 was never
-    exported, and every rerun died on UID 20 again."""
+    exported, and every rerun died on UID 20 again.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {
         10: plain_message("Before"),
         20: message_with_attachments([(CJK_NAME, b"%PDF", "application", "pdf")]),
@@ -1199,6 +1338,7 @@ def test_an_overlong_attachment_name_does_not_stall_the_export(tmp_path, fake_im
 def test_a_write_failure_records_the_uid_and_the_stream_continues(
     tmp_path, fake_imap, monkeypatch, capsys, error
 ):
+    """id: ADR-0005"""
     fake_imap.messages = {
         10: plain_message("Before"),
         20: plain_message("Poison"),
@@ -1214,10 +1354,14 @@ def test_a_write_failure_records_the_uid_and_the_stream_continues(
     assert FakeIMAP.instances[0].fetched_uids == [10, 20, 30]
     assert set(state.messages) == {"10", "30"}
     assert state.failed_uids == [20]
-    assert state.highest_uid_seen == 30, "the cursor moved past it; later mail is not held back"
+    assert state.highest_uid_seen == 30, (
+        "the cursor moved past it; later mail is not held back"
+    )
     assert not any_folder_for(settings, 20), "no half-written folder is left behind"
     assert len(exported_dirs(settings.output_dir)) == 2
-    reason = [line for line in out.splitlines() if "UID 20" in line and "fail" in line.lower()]
+    reason = [
+        line for line in out.splitlines() if "UID 20" in line and "fail" in line.lower()
+    ]
     assert len(reason) == 1, out
     assert type(error).__name__ in reason[0]
     assert str(error) in reason[0]
@@ -1226,7 +1370,10 @@ def test_a_write_failure_records_the_uid_and_the_stream_continues(
     assert "Exported 2, skipped 0 already present, 1 failed." in out
 
 
-def test_a_failed_uid_is_retried_and_cleared_once_it_can_be_written(tmp_path, fake_imap, monkeypatch):
+def test_a_failed_uid_is_retried_and_cleared_once_it_can_be_written(
+    tmp_path, fake_imap, monkeypatch
+):
+    """id: ADR-0005"""
     fake_imap.messages = {
         10: plain_message("Before"),
         20: plain_message("Poison"),
@@ -1244,12 +1391,15 @@ def test_a_failed_uid_is_retried_and_cleared_once_it_can_be_written(tmp_path, fa
     state = stream_storage(settings).load_export_state()
     assert state.failed_uids == []
     assert set(state.messages) == {"10", "20", "30"}
-    assert (unit_folder(settings, 20) / "message_body.txt").read_text(encoding="utf-8") != "half"
+    assert (unit_folder(settings, 20) / "message_body.txt").read_text(
+        encoding="utf-8"
+    ) != "half"
 
 
 def test_a_persistent_failure_is_retried_every_run_without_holding_back_new_mail(
     tmp_path, fake_imap, monkeypatch
 ):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message("Poison"), 20: plain_message("After")}
     Fault(monkeypatch, OSError(36, "File name too long"))
     settings = make_settings(tmp_path)
@@ -1266,9 +1416,14 @@ def test_a_persistent_failure_is_retried_every_run_without_holding_back_new_mail
     assert not any_folder_for(settings, 10)
 
 
-def test_a_folder_that_existed_before_the_call_is_never_deleted(tmp_path, fake_imap, monkeypatch, capsys):
+def test_a_folder_that_existed_before_the_call_is_never_deleted(
+    tmp_path, fake_imap, monkeypatch, capsys
+):
     """A --full re-export writes into the folder the message already has. When
-    that write fails, the folder holds the previous run's export: it stays."""
+    that write fails, the folder holds the previous run's export: it stays.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {10: plain_message("Poison")}
     fault = Fault(monkeypatch, OSError(28, "No space left on device"))
     fault.armed = False
@@ -1284,15 +1439,22 @@ def test_a_folder_that_existed_before_the_call_is_never_deleted(tmp_path, fake_i
     out = capsys.readouterr().out
     assert before.is_dir()
     assert set(exported) <= {p.name for p in before.iterdir()}
-    reason = [line for line in out.splitlines() if "UID 10" in line and "fail" in line.lower()]
+    reason = [
+        line for line in out.splitlines() if "UID 10" in line and "fail" in line.lower()
+    ]
     assert len(reason) == 1, out
     assert "left" in reason[0] and "existed before" in reason[0]
     assert "removed" not in reason[0]
 
 
-def test_a_new_folder_that_already_held_files_is_left_in_place(tmp_path, fake_imap, monkeypatch, capsys):
+def test_a_new_folder_that_already_held_files_is_left_in_place(
+    tmp_path, fake_imap, monkeypatch, capsys
+):
     """The folder name is derived from date, subject and UID, so it can already
-    exist without the state knowing it. Files this call did not write are not ours."""
+    exist without the state knowing it. Files this call did not write are not ours.
+
+    id: ADR-0005
+    """
     raw = plain_message("Poison")
     fake_imap.messages = {20: raw}
     Fault(monkeypatch, OSError(36, "File name too long"))
@@ -1306,13 +1468,16 @@ def test_a_new_folder_that_already_held_files_is_left_in_place(tmp_path, fake_im
     out = capsys.readouterr().out
     assert (stray / "keep.txt").read_text(encoding="utf-8") == "not this call's"
     assert stream_storage(settings).load_export_state().failed_uids == [20]
-    reason = [line for line in out.splitlines() if "UID 20" in line and "fail" in line.lower()]
+    reason = [
+        line for line in out.splitlines() if "UID 20" in line and "fail" in line.lower()
+    ]
     assert len(reason) == 1 and "left" in reason[0], out
 
 
 def test_ctrl_c_in_the_writer_still_aborts_and_is_not_recorded_as_a_failure(
     tmp_path, fake_imap, monkeypatch, capsys
 ):
+    """id: ADR-0005"""
     fake_imap.messages = {
         10: plain_message("Before"),
         20: plain_message("Poison"),
@@ -1336,6 +1501,7 @@ def test_ctrl_c_in_the_writer_still_aborts_and_is_not_recorded_as_a_failure(
 
 
 def test_metadata_records_uid_and_a_real_date(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {77: plain_message("Dated")}
     settings = make_settings(tmp_path)
 
@@ -1350,6 +1516,7 @@ def test_metadata_records_uid_and_a_real_date(tmp_path, fake_imap):
 
 
 def test_metadata_flags_a_synthesised_date(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {5: plain_message("Undated", date=None)}
     settings = make_settings(tmp_path)
 
@@ -1378,6 +1545,7 @@ def raw_message(headers: str, body: str = "Body") -> bytes:
 
 
 def test_threading_headers_are_captured_and_brackets_stripped(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {
         1: raw_message(
             "Subject: Reply\r\n"
@@ -1401,6 +1569,7 @@ def test_threading_headers_are_captured_and_brackets_stripped(tmp_path, fake_ima
 
 
 def test_threading_headers_absent_produce_clean_empty_values(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {2: plain_message("No threading headers")}
     settings = make_settings(tmp_path)
 
@@ -1415,6 +1584,7 @@ def test_threading_headers_absent_produce_clean_empty_values(tmp_path, fake_imap
 
 
 def test_a_folded_references_header_keeps_root_first_parent_last(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {
         3: raw_message(
             "Subject: Thread\r\n"
@@ -1441,6 +1611,7 @@ def test_a_folded_references_header_keeps_root_first_parent_last(tmp_path, fake_
 
 
 def test_multiple_in_reply_to_identifiers_are_all_kept(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {
         4: raw_message(
             "Subject: Merged reply\r\n"
@@ -1456,10 +1627,14 @@ def test_multiple_in_reply_to_identifiers_are_all_kept(tmp_path, fake_imap):
     metadata = json.loads(
         (exported_dirs(settings.output_dir)[0] / UNIT_METADATA_FILENAME).read_text()
     )
-    assert metadata["in_reply_to"] == ["first@example.invalid", "second@example.invalid"]
+    assert metadata["in_reply_to"] == [
+        "first@example.invalid",
+        "second@example.invalid",
+    ]
 
 
 def test_a_malformed_message_id_does_not_abort_the_export(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {
         5: (
             b"Subject: Bad header\r\n"
@@ -1481,20 +1656,24 @@ def test_a_malformed_message_id_does_not_abort_the_export(tmp_path, fake_imap):
 
 
 def test_parse_message_id_keeps_only_the_first_of_several():
+    """id: ADR-0005"""
     assert parse_message_id("<one@a> <two@b>") == "one@a"
 
 
 def test_parse_message_ids_recovers_bare_ids_without_brackets():
     # Not RFC-conformant, but some servers emit ids with no delimiters at all.
+    """id: ADR-0005"""
     assert parse_message_ids("bare-id@example.invalid") == ["bare-id@example.invalid"]
 
 
 def test_parse_message_ids_of_an_absent_header_is_empty():
+    """id: ADR-0005"""
     assert parse_message_ids(None) == []
     assert parse_message_id(None) == ""
 
 
 def test_extract_threading_headers_from_a_parsed_message():
+    """id: ADR-0005"""
     msg = parse(
         raw_message(
             "Subject: X\r\n"
@@ -1514,7 +1693,9 @@ def test_extract_threading_headers_from_a_parsed_message():
 # --------------------------------------------------------------------------
 
 
-def forwarded_message(with_filename: bool = False, inner_attachment: bool = False) -> bytes:
+def forwarded_message(
+    with_filename: bool = False, inner_attachment: bool = False
+) -> bytes:
     inner = EmailMessage()
     inner["Subject"] = "Vertragsende zum 31.12."
     inner["From"] = "boss@example.invalid"
@@ -1540,6 +1721,7 @@ def forwarded_message(with_filename: bool = False, inner_attachment: bool = Fals
 
 @pytest.mark.parametrize("with_filename", [False, True])
 def test_a_forwarded_message_reaches_the_body_file(tmp_path, with_filename):
+    """id: ADR-0005"""
     target = tmp_path / "msg"
     target.mkdir()
 
@@ -1556,6 +1738,7 @@ def test_a_forwarded_message_reaches_the_body_file(tmp_path, with_filename):
 
 
 def test_a_forwarded_messages_own_attachments_land_on_disk(tmp_path):
+    """id: ADR-0005"""
     target = tmp_path / "msg"
     target.mkdir()
 
@@ -1581,12 +1764,14 @@ UMLAUT_BODY = "Kündigung: Betrag 12.345,67 € – Grüße"
 
 
 @pytest.mark.parametrize(
-    "label", ["us-ascii", "US-ASCII", "iso-8859-1", "windows-1252", "x-invented-42", None]
+    "label",
+    ["us-ascii", "US-ASCII", "iso-8859-1", "windows-1252", "x-invented-42", None],
 )
 def test_a_mislabelled_charset_does_not_delete_characters(tmp_path, label):
     # errors="ignore" made the first candidate charset always "succeed", so a
     # body declared us-ascii lost every accented character and the euro sign
     # without anything failing.
+    """id: ADR-0005"""
     target = tmp_path / "msg"
     target.mkdir()
 
@@ -1596,6 +1781,7 @@ def test_a_mislabelled_charset_does_not_delete_characters(tmp_path, label):
 
 
 def test_a_leading_byte_order_mark_is_not_part_of_the_body(tmp_path):
+    """id: ADR-0005"""
     target = tmp_path / "msg"
     target.mkdir()
 
@@ -1605,6 +1791,7 @@ def test_a_leading_byte_order_mark_is_not_part_of_the_body(tmp_path):
 
 
 def test_a_genuine_single_byte_charset_is_still_honoured(tmp_path):
+    """id: ADR-0005"""
     raw = (
         b"Subject: Latin\r\nFrom: sender@example.invalid\r\n"
         b"Date: " + DATE.encode() + b"\r\nMIME-Version: 1.0\r\n"
@@ -1617,7 +1804,9 @@ def test_a_genuine_single_byte_charset_is_still_honoured(tmp_path):
 
     extract_body_and_attachments(parse(raw), target)
 
-    assert (target / "message_body.txt").read_text(encoding="utf-8") == "Grüße aus München"
+    assert (target / "message_body.txt").read_text(
+        encoding="utf-8"
+    ) == "Grüße aus München"
 
 
 PLACEHOLDER = (
@@ -1632,6 +1821,7 @@ HTML_CONTENT = (
 
 
 def test_a_placeholder_plain_part_does_not_beat_the_real_html_content(tmp_path):
+    """id: ADR-0005"""
     msg = EmailMessage()
     msg["Subject"] = "Vertragsangebot"
     msg["Date"] = DATE
@@ -1649,6 +1839,7 @@ def test_a_placeholder_plain_part_does_not_beat_the_real_html_content(tmp_path):
 
 
 def test_an_html_body_that_converts_to_nothing_is_reported(tmp_path, capsys):
+    """id: ADR-0005"""
     msg = EmailMessage()
     msg["Subject"] = "Leer"
     msg["Date"] = DATE
@@ -1666,6 +1857,7 @@ def test_an_html_body_that_converts_to_nothing_is_reported(tmp_path, capsys):
 
 
 def test_an_unclosed_head_in_an_html_only_message_still_produces_a_body(tmp_path):
+    """id: ADR-0005"""
     msg = EmailMessage()
     msg["Subject"] = "Rechnung"
     msg["Date"] = DATE
@@ -1709,7 +1901,10 @@ MACHINE_ZONES = ("Europe/Berlin", "UTC", "America/New_York")
 # These two expected a 10:00 folder for a `+0100` 10:00 header and got 09:00 on
 # a UTC runner (review RP2), until the archive filed in its own declared zone.
 @pytest.mark.parametrize("machine", MACHINE_ZONES)
-def test_a_message_without_a_subject_still_gets_a_folder_name(tmp_path, fake_imap, machine):
+def test_a_message_without_a_subject_still_gets_a_folder_name(
+    tmp_path, fake_imap, machine
+):
+    """id: ADR-0005"""
     raw = (
         b"From: sender@example.invalid\r\nTo: me@example.invalid\r\n"
         b"Date: " + DATE.encode() + b"\r\n\r\nOhne Betreff\r\n"
@@ -1725,7 +1920,10 @@ def test_a_message_without_a_subject_still_gets_a_folder_name(tmp_path, fake_ima
 
 
 @pytest.mark.parametrize("machine", MACHINE_ZONES)
-def test_a_uidvalidity_change_leaves_only_one_copy_of_each_message(tmp_path, fake_imap, machine):
+def test_a_uidvalidity_change_leaves_only_one_copy_of_each_message(
+    tmp_path, fake_imap, machine
+):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message("Vertrag"), 20: plain_message("Rechnung")}
     settings = make_settings(tmp_path)
     with machine_zone(machine):
@@ -1744,13 +1942,16 @@ def test_a_uidvalidity_change_leaves_only_one_copy_of_each_message(tmp_path, fak
     ]
     # Moved aside inside the stream's own tree, never deleted.
     superseded = stream_storage(settings).base_path / ".superseded-uidvalidity-9000"
-    assert sorted(p.name for p in superseded.rglob("*") if (p / "email.eml").exists()) == [
+    assert sorted(
+        p.name for p in superseded.rglob("*") if (p / "email.eml").exists()
+    ) == [
         "2025-03-03_1000_Rechnung_20",
         "2025-03-03_1000_Vertrag_10",
     ]
 
 
 def test_a_genuine_alternative_pair_still_keeps_the_plain_rendering(tmp_path):
+    """id: ADR-0005"""
     text = (
         "Sehr geehrte Frau Meyer,\n\n"
         "wir bieten Ihnen den Vertrag zu 84.500 EUR netto an, gueltig bis 30.04.2025.\n\n"
@@ -1774,7 +1975,9 @@ def test_a_genuine_alternative_pair_still_keeps_the_plain_rendering(tmp_path):
     result = extract_body_and_attachments(parse(msg.as_bytes()), target)
 
     assert result.body_from_html is False
-    assert (target / "message_body.txt").read_text(encoding="utf-8").count("84.500 EUR") == 1
+    assert (target / "message_body.txt").read_text(encoding="utf-8").count(
+        "84.500 EUR"
+    ) == 1
 
 
 def test_raw_8bit_attachment_filename_survives_export(tmp_path, fake_imap):
@@ -1782,7 +1985,10 @@ def test_raw_8bit_attachment_filename_survives_export(tmp_path, fake_imap):
     encoded word reached the default Compat32 policy already mangled to U+FFFD.
     U+FFFD is lossy, so nothing downstream could repair it - and the name is
     what SourceRef.file cites, so an extracted fact pointed at a file whose
-    name did not exist."""
+    name did not exist.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {
         6: (
             b"Subject: Anhang\r\n"
@@ -1811,7 +2017,10 @@ def test_raw_8bit_attachment_filename_survives_export(tmp_path, fake_imap):
 
 def test_malformed_message_id_normalises_the_same_under_either_policy(tmp_path):
     """The identifier is opaque, so undecodable bytes carry no information and
-    must not survive normalisation - however the parser represented them."""
+    must not survive normalisation - however the parser represented them.
+
+    id: ADR-0005
+    """
     from email_to_disk.acquire.mail_exporter import parse_message_id
 
     assert parse_message_id("<abc��@example.invalid>") == "abc@example.invalid"
@@ -1849,7 +2058,9 @@ def clock_at(moment: datetime):
         time_frame.datetime = real
 
 
-def dateless_message(subject: str = "Kein Datum", body: str = "No Date header here.") -> bytes:
+def dateless_message(
+    subject: str = "Kein Datum", body: str = "No Date header here."
+) -> bytes:
     """A message with no Date header, so its folder timestamp is invented."""
     msg = EmailMessage()
     msg["Subject"] = subject
@@ -1858,10 +2069,15 @@ def dateless_message(subject: str = "Kein Datum", body: str = "No Date header he
     return msg.as_bytes()
 
 
-def test_a_dateless_message_reexported_does_not_get_a_second_folder(tmp_path, fake_imap):
+def test_a_dateless_message_reexported_does_not_get_a_second_folder(
+    tmp_path, fake_imap
+):
     """Bug 7. --full re-derives the folder name, and a synthesised timestamp
     makes it a different name every minute - so the same message ends up in two
-    folders, and every later stage reads it as two messages."""
+    folders, and every later stage reads it as two messages.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {7: dateless_message()}
     settings = make_settings(tmp_path)
     with clock_at(datetime(2026, 8, 9, 18, 27)):
@@ -1873,11 +2089,16 @@ def test_a_dateless_message_reexported_does_not_get_a_second_folder(tmp_path, fa
         export_emails(make_settings(tmp_path, force=True))
 
     after = exported_dirs(settings.output_dir)
-    assert [p.name for p in after] == [p.name for p in first], "one message, two folders"
+    assert [p.name for p in after] == [p.name for p in first], (
+        "one message, two folders"
+    )
 
 
 def test_the_reexported_body_lands_in_the_reused_folder(tmp_path, fake_imap):
-    """Reuse must not mean 'skip': --full exists to overwrite what is on disk."""
+    """Reuse must not mean 'skip': --full exists to overwrite what is on disk.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {7: dateless_message()}
     settings = make_settings(tmp_path)
     with clock_at(datetime(2026, 8, 9, 18, 27)):
@@ -1892,10 +2113,15 @@ def test_the_reexported_body_lands_in_the_reused_folder(tmp_path, fake_imap):
     assert b"REEXPORTED" in (folders[0] / "email.eml").read_bytes()
 
 
-def test_the_recorded_synthesised_date_is_kept_rather_than_reinvented(tmp_path, fake_imap):
+def test_the_recorded_synthesised_date_is_kept_rather_than_reinvented(
+    tmp_path, fake_imap
+):
     """The folder name and export_metadata.json must not disagree about when
     the message is filed - a later stage reads the metadata, a human reads the
-    name."""
+    name.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {7: dateless_message()}
     settings = make_settings(tmp_path)
     with clock_at(datetime(2026, 8, 9, 18, 27)):
@@ -1913,7 +2139,10 @@ def test_the_recorded_synthesised_date_is_kept_rather_than_reinvented(tmp_path, 
 
 def test_a_uidvalidity_change_still_gets_fresh_folders(tmp_path, fake_imap):
     """The one case where reuse would be wrong: those UIDs no longer identify
-    those messages, and the old folders have been moved aside."""
+    those messages, and the old folders have been moved aside.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {7: dateless_message()}
     settings = make_settings(tmp_path)
     with clock_at(datetime(2026, 8, 9, 18, 27)):
@@ -1929,7 +2158,10 @@ def test_a_uidvalidity_change_still_gets_fresh_folders(tmp_path, fake_imap):
     assert "1845" in visible[0].name, "a superseded folder must not be written into"
 
 
-def test_a_folder_the_user_deleted_is_recreated_rather_than_skipped(tmp_path, fake_imap):
+def test_a_folder_the_user_deleted_is_recreated_rather_than_skipped(
+    tmp_path, fake_imap
+):
+    """id: ADR-0005"""
     import shutil
 
     fake_imap.messages = {7: dateless_message()}
@@ -1945,7 +2177,10 @@ def test_a_folder_the_user_deleted_is_recreated_rather_than_skipped(tmp_path, fa
 
 
 def test_a_message_with_a_date_header_is_unaffected(tmp_path, fake_imap):
-    """Its name was always stable; this must not change where it lands."""
+    """Its name was always stable; this must not change where it lands.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {10: plain_message("First")}
     settings = make_settings(tmp_path)
     export_emails(settings)
@@ -1953,7 +2188,9 @@ def test_a_message_with_a_date_header_is_unaffected(tmp_path, fake_imap):
 
     export_emails(make_settings(tmp_path, force=True))
 
-    assert [p.name for p in exported_dirs(settings.output_dir)] == [p.name for p in before]
+    assert [p.name for p in exported_dirs(settings.output_dir)] == [
+        p.name for p in before
+    ]
 
 
 # --------------------------------------------------------------------------
@@ -1961,7 +2198,9 @@ def test_a_message_with_a_date_header_is_unaffected(tmp_path, fake_imap):
 # --------------------------------------------------------------------------
 
 
-def identified_message(message_id: str, subject: str = "Rechnung", body: str = "Hallo") -> bytes:
+def identified_message(
+    message_id: str, subject: str = "Rechnung", body: str = "Hallo"
+) -> bytes:
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = "sender@example.invalid"
@@ -1974,7 +2213,10 @@ def identified_message(message_id: str, subject: str = "Rechnung", body: str = "
 def test_the_same_message_under_a_new_uid_reuses_its_folder(tmp_path, fake_imap):
     """Bug 26's shape at the root rather than after the fact. A thread dragged
     back in by a mail client reappears under a new UID; dedupe finds that
-    afterwards, and this stops it happening."""
+    afterwards, and this stops it happening.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {10: identified_message("<same@example.test>")}
     settings = make_settings(tmp_path)
     export_emails(settings)
@@ -1990,18 +2232,29 @@ def test_the_same_message_under_a_new_uid_reuses_its_folder(tmp_path, fake_imap)
 
     export_emails(settings)
 
-    assert [p.name for p in exported_dirs(settings.output_dir)] == [p.name for p in first]
+    assert [p.name for p in exported_dirs(settings.output_dir)] == [
+        p.name for p in first
+    ]
 
 
-def test_a_reused_message_id_with_different_content_keeps_both(tmp_path, fake_imap, capsys):
+def test_a_reused_message_id_with_different_content_keeps_both(
+    tmp_path, fake_imap, capsys
+):
     """A Message-ID alone is not enough to act on - the same refusal dedupe
-    makes. Overwriting here would destroy a message."""
-    fake_imap.messages = {10: identified_message("<recycled@example.test>", body="First message")}
+    makes. Overwriting here would destroy a message.
+
+    id: ADR-0005
+    """
+    fake_imap.messages = {
+        10: identified_message("<recycled@example.test>", body="First message")
+    }
     settings = make_settings(tmp_path)
     export_emails(settings)
 
     FakeIMAPConfig.messages = {
-        77: identified_message("<recycled@example.test>", subject="Anderes", body="Different")
+        77: identified_message(
+            "<recycled@example.test>", subject="Anderes", body="Different"
+        )
     }
     storage = stream_storage(settings)
     state = storage.load_export_state()
@@ -2016,7 +2269,10 @@ def test_a_reused_message_id_with_different_content_keeps_both(tmp_path, fake_im
 
 def test_two_messages_with_no_message_id_and_one_body_stay_apart(tmp_path, fake_imap):
     """The over-merge this feature nearly shipped: a body-only digest made
-    every "Danke" one message and lost the rest."""
+    every "Danke" one message and lost the rest.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {
         10: plain_message("Rechnung 1", body="Danke"),
         20: plain_message("Rechnung 2", body="Danke"),
@@ -2027,6 +2283,7 @@ def test_two_messages_with_no_message_id_and_one_body_stay_apart(tmp_path, fake_
 
 
 def test_the_identity_is_written_into_the_metadata(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {10: identified_message("<stamped@example.test>")}
     settings = make_settings(tmp_path)
     export_emails(settings)
@@ -2038,10 +2295,15 @@ def test_the_identity_is_written_into_the_metadata(tmp_path, fake_imap):
     assert metadata["content_digest"]
 
 
-def test_the_index_is_backfilled_for_an_archive_that_predates_it(tmp_path, fake_imap, capsys):
+def test_the_index_is_backfilled_for_an_archive_that_predates_it(
+    tmp_path, fake_imap, capsys
+):
     """An existing mailbox has no index. The first run after this change builds
     one from what is already on disk, or the feature does nothing until every
-    message has been re-exported."""
+    message has been re-exported.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {10: identified_message("<old@example.test>")}
     settings = make_settings(tmp_path)
     export_emails(settings)
@@ -2066,7 +2328,10 @@ def test_the_index_is_backfilled_for_an_archive_that_predates_it(tmp_path, fake_
 
 def test_the_index_survives_a_state_file_written_before_it_existed(tmp_path):
     """Adding the field must not invalidate an existing state - that would force
-    a full re-export to gain an index rebuildable from the folders."""
+    a full re-export to gain an index rebuildable from the folders.
+
+    id: ADR-0005
+    """
     import json as _json
 
     storage = ArchiveStorage(tmp_path / "Mailbox")
@@ -2074,8 +2339,13 @@ def test_the_index_survives_a_state_file_written_before_it_existed(tmp_path):
     storage.export_state_file.write_text(
         _json.dumps(
             {
-                "schema_version": 1, "server": "s", "folder": "INBOX", "uidvalidity": 1,
-                "highest_uid_seen": 10, "messages": {"10": "2025-03/x_10"}, "failed_uids": [],
+                "schema_version": 1,
+                "server": "s",
+                "folder": "INBOX",
+                "uidvalidity": 1,
+                "highest_uid_seen": 10,
+                "messages": {"10": "2025-03/x_10"},
+                "failed_uids": [],
             }
         ),
         encoding="utf-8",
@@ -2102,11 +2372,14 @@ def empty_html_message(subject: str = "Nothing readable") -> bytes:
     msg["Subject"] = subject
     msg["From"] = "sender@example.invalid"
     msg["Date"] = DATE
-    msg.set_content("<html><head><style>p{color:red}</style></head></html>", subtype="html")
+    msg.set_content(
+        "<html><head><style>p{color:red}</style></head></html>", subtype="html"
+    )
     return msg.as_bytes()
 
 
 def test_the_metadata_records_what_the_extraction_produced(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {77: plain_message("Dated", body="a body")}
     settings = make_settings(tmp_path)
 
@@ -2122,6 +2395,7 @@ def test_the_metadata_records_what_the_extraction_produced(tmp_path, fake_imap):
 def test_an_html_body_that_yields_nothing_is_recorded_as_the_failure_it_is(
     tmp_path, fake_imap
 ):
+    """id: ADR-0005"""
     fake_imap.messages = {5: empty_html_message()}
     settings = make_settings(tmp_path)
 
@@ -2139,7 +2413,10 @@ def test_the_run_summary_names_the_uids_of_the_messages_that_lost_their_text(
 ):
     """The whole return on this feature: the failure is on screen at the end of
     the run, with the UIDs to go and look at, instead of being discovered later
-    by noticing a message has no facts."""
+    by noticing a message has no facts.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {5: empty_html_message(), 6: plain_message("Fine")}
     settings = make_settings(tmp_path)
 
@@ -2150,7 +2427,10 @@ def test_the_run_summary_names_the_uids_of_the_messages_that_lost_their_text(
     assert "conversion failure" in out
 
 
-def test_a_clean_run_reports_the_recovery_without_a_warning(tmp_path, fake_imap, capsys):
+def test_a_clean_run_reports_the_recovery_without_a_warning(
+    tmp_path, fake_imap, capsys
+):
+    """id: ADR-0005"""
     fake_imap.messages = {6: plain_message("Fine")}
     settings = make_settings(tmp_path)
 
@@ -2162,6 +2442,7 @@ def test_a_clean_run_reports_the_recovery_without_a_warning(tmp_path, fake_imap,
 
 
 def test_the_summary_is_silent_when_nothing_was_exported():
+    """id: ADR-0005"""
     from collections import Counter
 
     assert summarise_body_outcomes(Counter(), {}) == []
@@ -2169,7 +2450,10 @@ def test_the_summary_is_silent_when_nothing_was_exported():
 
 def test_the_benign_classes_are_stated_without_being_alarming():
     """A bare attachment forward has no body and never did. Reporting that as a
-    fault is how the number that *is* a fault gets ignored."""
+    fault is how the number that *is* a fault gets ignored.
+
+    id: ADR-0005
+    """
     from collections import Counter
 
     lines = summarise_body_outcomes(
@@ -2183,7 +2467,10 @@ def test_the_benign_classes_are_stated_without_being_alarming():
 
 
 def test_a_long_list_of_failing_uids_is_truncated_not_dumped():
-    """Eighty UIDs down the terminal is not a finding, it is a wall."""
+    """Eighty UIDs down the terminal is not a finding, it is a wall.
+
+    id: ADR-0005
+    """
     from collections import Counter
 
     lines = summarise_body_outcomes(
@@ -2223,7 +2510,10 @@ def test_two_mailings_sharing_a_placeholder_plain_part_get_their_own_folders(
     """ACQ-2. Identity was digested from the plain part that
     ``prefer_html_rendering`` discards, so two mailings differing only in their
     HTML shared an identity *and* a content digest - and the second was written
-    into the first one's folder, destroying the first body."""
+    into the first one's folder, destroying the first body.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {
         10: placeholder_html_message("Kuendigung 31.12.2025 bestaetigt."),
         20: placeholder_html_message("Wochenuebersicht 1.250 EUR eingegangen."),
@@ -2240,11 +2530,19 @@ def test_two_mailings_sharing_a_placeholder_plain_part_get_their_own_folders(
     assert all(PLACEHOLDER not in b for b in bodies)
 
     for marker in ("Kuendigung 31.12.2025", "Wochenuebersicht 1.250 EUR"):
-        holders = [d for d in dirs if marker in (d / "message_body.txt").read_text(encoding="utf-8")]
-        assert len(holders) == 1, f"{marker!r} is in {len(holders)} folder(s), expected 1"
+        holders = [
+            d
+            for d in dirs
+            if marker in (d / "message_body.txt").read_text(encoding="utf-8")
+        ]
+        assert len(holders) == 1, (
+            f"{marker!r} is in {len(holders)} folder(s), expected 1"
+        )
         # The stored message must be the one this body was extracted from: the
         # overwrite left the first folder holding the second message's .eml.
-        assert marker in readable_body_text(parse((holders[0] / "email.eml").read_bytes()))
+        assert marker in readable_body_text(
+            parse((holders[0] / "email.eml").read_bytes())
+        )
 
     metadata = [json.loads((d / UNIT_METADATA_FILENAME).read_text()) for d in dirs]
     assert len({m["message_identity"] for m in metadata}) == 2
@@ -2252,7 +2550,10 @@ def test_two_mailings_sharing_a_placeholder_plain_part_get_their_own_folders(
 
 
 def test_re_exporting_those_two_mailings_reuses_their_folders(tmp_path, fake_imap):
-    """Keeping them apart must not mean re-exporting them creates a third copy."""
+    """Keeping them apart must not mean re-exporting them creates a third copy.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {
         10: placeholder_html_message("Kuendigung 31.12.2025 bestaetigt."),
         20: placeholder_html_message("Wochenuebersicht 1.250 EUR eingegangen."),
@@ -2277,11 +2578,19 @@ def test_re_exporting_those_two_mailings_reuses_their_folders(tmp_path, fake_ima
 def test_backfilled_identity_comes_from_the_html_not_the_placeholder(tmp_path):
     """The same fix on the path that indexes an archive exported before
     feature 5: two units whose only difference is their HTML must not be
-    indexed under one identity, which would hide one of them for good."""
+    indexed under one identity, which would hide one of them for good.
+
+    id: ADR-0005
+    """
     storage = ArchiveStorage(tmp_path / "Mailbox")
     state = ExportState(server="imap.example.invalid", folder="INBOX")
-    for uid, html_body in ((1, "Kuendigung 31.12.2025."), (2, "Wochenuebersicht 1.250 EUR.")):
-        unit_dir = storage.create_unit_dir(datetime(2025, 3, 3, 10, 0), "Mitteilung", str(uid))
+    for uid, html_body in (
+        (1, "Kuendigung 31.12.2025."),
+        (2, "Wochenuebersicht 1.250 EUR."),
+    ):
+        unit_dir = storage.create_unit_dir(
+            datetime(2025, 3, 3, 10, 0), "Mitteilung", str(uid)
+        )
         (unit_dir / "email.eml").write_bytes(placeholder_html_message(html_body))
         (unit_dir / UNIT_METADATA_FILENAME).write_text(
             json.dumps({"uid": uid, "subject": "Mitteilung"}), encoding="utf-8"
@@ -2306,7 +2615,9 @@ SECOND_ACCOUNT = ImapSettings(
 PRIMARY_SLUG = "user-example.invalid"
 
 
-def as_the_old_rule_wrote_it(settings: PipelineSettings, folder: str = "INBOX", into: str = "") -> Path:
+def as_the_old_rule_wrote_it(
+    settings: PipelineSettings, folder: str = "INBOX", into: str = ""
+) -> Path:
     """Move one of the primary's streams to where the old ``tree_for`` put it.
 
     One account exporting one folder wrote straight into ``output_dir``
@@ -2328,7 +2639,10 @@ def as_the_old_rule_wrote_it(settings: PipelineSettings, folder: str = "INBOX", 
 def test_adding_an_account_moves_nothing_and_resumes_the_primary(tmp_path, fake_imap):
     """ACQ-1 by construction (bug 88): the primary's directory no longer depends
     on whether a second stream exists, so a new imap.accounts entry adds a
-    sibling tree instead of relocating the archive."""
+    sibling tree instead of relocating the archive.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {10: plain_message("Vertrag"), 20: plain_message("Rechnung")}
     settings = make_settings(tmp_path)
     export_emails(settings)
@@ -2342,15 +2656,20 @@ def test_adding_an_account_moves_nothing_and_resumes_the_primary(tmp_path, fake_
     primary_server, extra_server = FakeIMAP.instances[connections:]
     assert primary_server.fetched_uids == [], "the primary resumed from its own store"
     assert extra_server.fetched_uids == [10, 20]
-    assert [p for p in exported_dirs(settings.output_dir) if PRIMARY_SLUG in p.parts] == before
+    assert [
+        p for p in exported_dirs(settings.output_dir) if PRIMARY_SLUG in p.parts
+    ] == before
     state_after = stream_storage(both).load_export_state()
     assert state_after.messages == state_before.messages
     assert state_after.highest_uid_seen == state_before.highest_uid_seen
-    assert (settings.output_dir / "home-example.invalid" / "INBOX" / ACQUISITION_FILENAME).exists()
+    assert (
+        settings.output_dir / "home-example.invalid" / "INBOX" / ACQUISITION_FILENAME
+    ).exists()
     assert not (settings.output_dir / ACQUISITION_FILENAME).exists()
 
 
 def test_adding_a_folder_moves_nothing_and_resumes_the_first(tmp_path, fake_imap):
+    """id: ADR-0005"""
     fake_imap.messages = {10: plain_message("Vertrag")}
     settings = make_settings(tmp_path)
     export_emails(settings)
@@ -2362,7 +2681,9 @@ def test_adding_a_folder_moves_nothing_and_resumes_the_first(tmp_path, fake_imap
 
     inbox, archive = FakeIMAP.instances[connections:]
     assert inbox.fetched_uids == []
-    assert archive.fetched_uids == [10], "the fake server holds the same mail in every folder"
+    assert archive.fetched_uids == [10], (
+        "the fake server holds the same mail in every folder"
+    )
     assert all(path.is_dir() for path in before)
     assert stream_storage(two).load_export_state().highest_uid_seen == 10
     assert (two.tree_for(two.imap, "Archive") / ACQUISITION_FILENAME).exists()
@@ -2373,7 +2694,10 @@ def test_an_archive_the_old_rule_wrote_refuses_with_its_configuration_unchanged(
 ):
     """One account exporting one folder used to write into output_dir itself.
     That stream now has its own tree, so the same configuration would start
-    again from UID 1 there: the migration is nest, once, and explicit."""
+    again from UID 1 there: the migration is nest, once, and explicit.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {10: plain_message("Vertrag")}
     settings = make_settings(tmp_path)
     export_emails(settings)
@@ -2399,7 +2723,10 @@ def test_adding_an_account_refuses_rather_than_relocating_the_archive(
     """ACQ-1, on an archive the old rule wrote: one account exporting one
     folder sat in output_dir itself, so exporting into <account>/<folder>/
     would orphan the cursor, the UID map and the identity index, and leave
-    every message on disk twice."""
+    every message on disk twice.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {10: plain_message("Vertrag"), 20: plain_message("Rechnung")}
     settings = make_settings(tmp_path)
     export_emails(settings)
@@ -2430,7 +2757,10 @@ def test_adding_an_account_refuses_rather_than_relocating_the_archive(
 
 def test_a_second_folder_on_the_primary_account_refuses_too(tmp_path, fake_imap):
     """Same relocation, other predicate: one added folder does it as well, on
-    an archive the old rule wrote."""
+    an archive the old rule wrote.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {10: plain_message("Vertrag")}
     settings = make_settings(tmp_path)
     export_emails(settings)
@@ -2440,9 +2770,14 @@ def test_a_second_folder_on_the_primary_account_refuses_too(tmp_path, fake_imap)
         export_emails(make_settings(tmp_path, imap={"folders": ("INBOX", "Archive")}))
 
 
-def test_mail_units_without_a_state_file_still_block_a_second_account(tmp_path, fake_imap):
+def test_mail_units_without_a_state_file_still_block_a_second_account(
+    tmp_path, fake_imap
+):
     """A hand-moved or partially cleaned archive has no export_state.json and
-    still holds mail that would be forked."""
+    still holds mail that would be forked.
+
+    id: ADR-0005
+    """
     settings = make_settings(tmp_path, accounts=(SECOND_ACCOUNT,))
     unit_dir = settings.output_dir / "2025-03" / "2025-03-03_1000_Vertrag_10"
     unit_dir.mkdir(parents=True)
@@ -2453,21 +2788,33 @@ def test_mail_units_without_a_state_file_still_block_a_second_account(tmp_path, 
         export_emails(settings)
 
 
-def test_two_accounts_from_the_start_are_exported_under_their_slugs(tmp_path, fake_imap):
-    """The complement: nothing is being relocated, so the configuration runs."""
+def test_two_accounts_from_the_start_are_exported_under_their_slugs(
+    tmp_path, fake_imap
+):
+    """The complement: nothing is being relocated, so the configuration runs.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {10: plain_message("Vertrag")}
     settings = make_settings(tmp_path, accounts=(SECOND_ACCOUNT,))
 
     export_emails(settings)
 
-    assert (settings.output_dir / PRIMARY_SLUG / "INBOX" / ACQUISITION_FILENAME).exists()
-    assert (settings.output_dir / "home-example.invalid" / "INBOX" / ACQUISITION_FILENAME).exists()
+    assert (
+        settings.output_dir / PRIMARY_SLUG / "INBOX" / ACQUISITION_FILENAME
+    ).exists()
+    assert (
+        settings.output_dir / "home-example.invalid" / "INBOX" / ACQUISITION_FILENAME
+    ).exists()
     assert not (settings.output_dir / ACQUISITION_FILENAME).exists()
 
 
 def test_chat_units_at_the_root_do_not_block_a_second_account(tmp_path, fake_imap):
     """Nesting mail under a slug neither moves nor forks an imported chat, so
-    its presence is not a reason to refuse."""
+    its presence is not a reason to refuse.
+
+    id: ADR-0005
+    """
     settings = make_settings(tmp_path, accounts=(SECOND_ACCOUNT,))
     unit_dir = settings.output_dir / "2025-03" / "2025-03-03_1000_Chat_1"
     unit_dir.mkdir(parents=True)
@@ -2478,7 +2825,9 @@ def test_chat_units_at_the_root_do_not_block_a_second_account(tmp_path, fake_ima
 
     export_emails(settings)
 
-    assert (settings.output_dir / PRIMARY_SLUG / "INBOX" / ACQUISITION_FILENAME).exists()
+    assert (
+        settings.output_dir / PRIMARY_SLUG / "INBOX" / ACQUISITION_FILENAME
+    ).exists()
     assert unit_dir.is_dir()
 
 
@@ -2486,7 +2835,10 @@ def test_nest_mail_then_a_second_account_does_not_refetch_the_primary(
     tmp_path, fake_imap
 ):
     """The command the refuse message names: classify, nest, then import-imap
-    resumes the primary cursor instead of fetching UID 1 again."""
+    resumes the primary cursor instead of fetching UID 1 again.
+
+    id: ADR-0005
+    """
     from email_to_disk.archive.nest_mail import nest_mail_archive
 
     fake_imap.messages = {10: plain_message("Vertrag")}
@@ -2509,7 +2861,9 @@ def test_nest_mail_then_a_second_account_does_not_refetch_the_primary(
     assert (settings.output_dir / PRIMARY_SLUG / "INBOX" / original_rel).is_dir()
     assert not (settings.output_dir / original_rel).exists()
     assert chat.is_dir()
-    assert (settings.output_dir / PRIMARY_SLUG / "INBOX" / ACQUISITION_FILENAME).exists()
+    assert (
+        settings.output_dir / PRIMARY_SLUG / "INBOX" / ACQUISITION_FILENAME
+    ).exists()
     assert not (settings.output_dir / ACQUISITION_FILENAME).exists()
 
     fake_imap.messages = {10: plain_message("Vertrag"), 20: plain_message("Neu")}
@@ -2530,7 +2884,10 @@ def test_mail_under_the_account_slug_without_a_folder_still_refuses(
     """Wave 52 nested to ``<account>/<period>/``. tree_for now wants a folder
     slug too, so import-imap must refuse that hop the same way it refuses the
     root hop — otherwise it would re-fetch into ``<account>/<folder>/`` and
-    leave the UID map behind."""
+    leave the UID map behind.
+
+    id: ADR-0005
+    """
     settings = make_settings(tmp_path, accounts=(SECOND_ACCOUNT,))
     account = settings.output_dir / PRIMARY_SLUG
     unit = account / "2025-03" / "2025-03-03_1000_Vertrag_10"
@@ -2577,10 +2934,15 @@ def highest_uid_at(tree: Path) -> int:
         storage.close_acquisition_store()
 
 
-def test_bug_88_a_second_account_beside_a_two_folder_archive(tmp_path, fake_imap, capsys):
+def test_bug_88_a_second_account_beside_a_two_folder_archive(
+    tmp_path, fake_imap, capsys
+):
     """One account exporting INBOX and Sent wrote <folder>/ with no account
     level. Adding a second account moved INBOX/ to <account>/INBOX/ with no
-    refusal and nothing for nest-mail to do."""
+    refusal and nothing for nest-mail to do.
+
+    id: ADR-0005
+    """
     from email_to_disk.acquire.imap import refuse_relocating_existing_mail
     from email_to_disk.archive.nest_mail import nest_mail_archive
 
@@ -2616,13 +2978,19 @@ def test_bug_88_a_second_account_beside_a_two_folder_archive(tmp_path, fake_imap
     inbox, sent, extra = FakeIMAP.instances[connections:]
     assert inbox.fetched_uids == [] and sent.fetched_uids == []
     assert extra.fetched_uids == [10, 20]
-    assert len([p for p in exported_dirs(settings.output_dir) if PRIMARY_SLUG in p.parts]) == 4
+    assert (
+        len([p for p in exported_dirs(settings.output_dir) if PRIMARY_SLUG in p.parts])
+        == 4
+    )
 
 
 def test_bug_88_dropping_a_folder_from_a_two_folder_archive(tmp_path, fake_imap):
     """Dropping Sent sent INBOX/ back to the archive root, again unrefused.
     Sent's tree is no configured stream's any more: it stays where it is, read
-    by every later stage and exported into by nothing."""
+    by every later stage and exported into by nothing.
+
+    id: ADR-0005
+    """
     from email_to_disk.acquire.imap import refuse_relocating_existing_mail
     from email_to_disk.archive.nest_mail import nest_mail_archive
 
@@ -2655,13 +3023,18 @@ def test_bug_88_a_label_on_the_primary_of_several_accounts(tmp_path, fake_imap, 
     """With several accounts every stream already had <account>/<folder>/, so
     a label is the move that remains: user-example.invalid/INBOX/ becomes
     work/INBOX/. The second account is configured and has not exported yet -
-    same server, same folder, no store - which is the shape the probe found."""
+    same server, same folder, no store - which is the shape the probe found.
+
+    id: ADR-0005
+    """
     from email_to_disk.acquire.imap import refuse_relocating_existing_mail
     from email_to_disk.archive.nest_mail import nest_mail_archive
 
     fake_imap.messages = {10: plain_message("Vertrag")}
     export_emails(make_settings(tmp_path))
-    settings = make_settings(tmp_path, imap={"label": "work"}, accounts=(SECOND_ACCOUNT,))
+    settings = make_settings(
+        tmp_path, imap={"label": "work"}, accounts=(SECOND_ACCOUNT,)
+    )
     capsys.readouterr()
 
     with pytest.raises(SystemExit):
@@ -2691,7 +3064,10 @@ def test_bug_88_a_label_on_the_primary_of_several_accounts(tmp_path, fake_imap, 
 
 def test_a_honoured_stop_clears_the_control_file(tmp_path, fake_imap):
     """A spent stop request left on disk stops the next run before it fetches
-    anything, which reads as the export being broken."""
+    anything, which reads as the export being broken.
+
+    id: ADR-0005
+    """
     from email_to_disk.archive import control
 
     fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
@@ -2727,13 +3103,16 @@ def late_message(date_line: str) -> bytes:
 
 def only_export(settings: PipelineSettings) -> tuple[Path, dict]:
     [folder] = exported_dirs(settings.output_dir)
-    return folder, json.loads((folder / UNIT_METADATA_FILENAME).read_text(encoding="utf-8"))
+    return folder, json.loads(
+        (folder / UNIT_METADATA_FILENAME).read_text(encoding="utf-8")
+    )
 
 
 @pytest.mark.parametrize("machine", MACHINE_ZONES)
 def test_a_late_utc_mail_is_filed_on_the_next_berlin_day_and_keeps_its_offset(
     tmp_path, fake_imap, machine
 ):
+    """id: ADR-0005"""
     fake_imap.messages = {7: late_message("Wed, 13 Mar 2024 23:30:00 +0000")}
     settings = make_settings(tmp_path)
 
@@ -2749,6 +3128,7 @@ def test_a_late_utc_mail_is_filed_on_the_next_berlin_day_and_keeps_its_offset(
 def test_the_declared_zone_names_the_folder_and_the_stamp_stays_the_senders(
     tmp_path, fake_imap
 ):
+    """id: ADR-0005"""
     fake_imap.messages = {7: late_message("Wed, 13 Mar 2024 23:30:00 +0000")}
     settings = make_settings(tmp_path, time_zone="America/New_York")
 
@@ -2770,7 +3150,10 @@ def test_the_declared_zone_names_the_folder_and_the_stamp_stays_the_senders(
         ("Wed, 13 Mar 2024 23:30:00 CEST", "2024-03-13T23:30:00+01:00"),
     ],
 )
-def test_a_header_that_states_no_usable_offset(tmp_path, fake_imap, date_line, expected):
+def test_a_header_that_states_no_usable_offset(
+    tmp_path, fake_imap, date_line, expected
+):
+    """id: ADR-0005"""
     fake_imap.messages = {7: late_message(date_line)}
     settings = make_settings(tmp_path)
 
@@ -2785,7 +3168,10 @@ def test_an_invented_date_is_in_the_declared_zone_and_a_legacy_record_is_reused(
     tmp_path, fake_imap
 ):
     """A stamp written before #32 is naive. Re-exporting reads it in the
-    declared zone rather than inventing a new one (bug 7)."""
+    declared zone rather than inventing a new one (bug 7).
+
+    id: ADR-0005
+    """
     fake_imap.messages = {7: dateless_message()}
     settings = make_settings(tmp_path)
     with clock_at(datetime(2026, 8, 9, 18, 27)):
@@ -2794,7 +3180,9 @@ def test_an_invented_date_is_in_the_declared_zone_and_a_legacy_record_is_reused(
     assert metadata["date"] == "2026-08-09T18:27:00+02:00"
     assert metadata["date_synthesised"] is True
 
-    metadata["date"] = "2026-08-09T18:27:00"  # as an archive written before #32 holds it
+    metadata["date"] = (
+        "2026-08-09T18:27:00"  # as an archive written before #32 holds it
+    )
     (folder / UNIT_METADATA_FILENAME).write_text(json.dumps(metadata), encoding="utf-8")
     with machine_zone("UTC"), clock_at(datetime(2026, 8, 9, 18, 45)):
         export_emails(make_settings(tmp_path, force=True))
@@ -2804,17 +3192,27 @@ def test_an_invented_date_is_in_the_declared_zone_and_a_legacy_record_is_reused(
     assert metadata["date"] == "2026-08-09T18:27:00+02:00"
 
 
-def test_import_imap_refuses_while_a_chat_waits_at_the_archive_root(tmp_path, fake_imap, capsys):
+def test_import_imap_refuses_while_a_chat_waits_at_the_archive_root(
+    tmp_path, fake_imap, capsys
+):
     """The owner's choice: one migration, and every import refuses until it has
     run. A WhatsApp burst still in a dated folder at the root blocks import-imap
-    before any connection; once nest has filed it, the export runs."""
+    before any connection; once nest has filed it, the export runs.
+
+    id: ADR-0005
+    """
     fake_imap.messages = {10: plain_message("Vertrag")}
     settings = make_settings(tmp_path)
     burst = settings.output_dir / "2024-03-01" / "2024-03-01_1400_Anna-1-1_wa1"
     burst.mkdir(parents=True)
     (burst / UNIT_METADATA_FILENAME).write_text(
         json.dumps(
-            {"kind": "chat", "conversation": "Anna", "message_id": "", "source_path": "/gone"}
+            {
+                "kind": "chat",
+                "conversation": "Anna",
+                "message_id": "",
+                "source_path": "/gone",
+            }
         ),
         encoding="utf-8",
     )
@@ -2837,4 +3235,6 @@ def test_import_imap_refuses_while_a_chat_waits_at_the_archive_root(tmp_path, fa
 
     (server,) = FakeIMAP.instances[connections:]
     assert server.fetched_uids == [10]
-    assert (settings.output_dir / "whatsapp" / "Anna" / "2024-03-01" / burst.name).is_dir()
+    assert (
+        settings.output_dir / "whatsapp" / "Anna" / "2024-03-01" / burst.name
+    ).is_dir()

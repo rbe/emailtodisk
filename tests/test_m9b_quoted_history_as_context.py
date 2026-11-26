@@ -33,7 +33,10 @@ from email_to_disk.analysis.context_block import (
 from email_to_disk.analysis.pipeline import process_mailbox_timeline
 from email_to_disk.analysis.prompts import CONTEXT_RULE, prompt_id
 from email_to_disk.analysis.analyzers.structured import system_prompt_for
-from email_to_disk.analysis.quoted_readings import QuotedOriginals, archived_quotes_as_context
+from email_to_disk.analysis.quoted_readings import (
+    QuotedOriginals,
+    archived_quotes_as_context,
+)
 from email_to_disk.archive.storage import ArchiveStorage
 from tests.test_analyzers import FakeProvider, patch_provider
 from tests.test_index_record_roles import ANNA, RALF, REPLY_BODY, SUMMER, mail
@@ -43,7 +46,9 @@ ORIGINAL = "2018-06-07_1000_orig_0001"
 REPLY = "2018-06-08_0900_reply_0002"
 
 
-def original(root: Path, name: str = ORIGINAL, body: str = ORIGINAL_BODY, **fields) -> Path:
+def original(
+    root: Path, name: str = ORIGINAL, body: str = ORIGINAL_BODY, **fields
+) -> Path:
     return mail(
         root,
         name,
@@ -83,7 +88,9 @@ def quoting(quote: str, own: str = "own words") -> dict:
     return answer
 
 
-def summarize(root: Path, settings_for, monkeypatch, structured=None, **overrides) -> FakeProvider:
+def summarize(
+    root: Path, settings_for, monkeypatch, structured=None, **overrides
+) -> FakeProvider:
     provider = FakeProvider(structured=structured)
     patch_provider(monkeypatch, provider)
     settings = settings_for(root, **{"analysis.strategy": "structured", **overrides})
@@ -101,7 +108,9 @@ def asked_about(provider: FakeProvider, needle: str) -> str:
 def region(prompt: str) -> str:
     """The extraction region, BEGIN to END, markers included."""
     start = prompt.index("--- BEGIN message_body.txt ---")
-    end = prompt.index("--- END message_body.txt ---") + len("--- END message_body.txt ---")
+    end = prompt.index("--- END message_body.txt ---") + len(
+        "--- END message_body.txt ---"
+    )
     return prompt[start:end]
 
 
@@ -109,7 +118,9 @@ def prompts_as_loaded(root: Path, name: str, settings_for) -> list[str]:
     """What ``chunk_prompts`` builds from the unit exactly as it is on disk: the old payload."""
     settings = settings_for(root, **{"analysis.strategy": "structured"})
     unit = ArchiveStorage(root, zone=settings.time_zone).load_unit(root / name)
-    return [prompt for _, prompts in chunk_prompts(unit, settings) for prompt in prompts]
+    return [
+        prompt for _, prompts in chunk_prompts(unit, settings) for prompt in prompts
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -120,6 +131,7 @@ def prompts_as_loaded(root: Path, name: str, settings_for) -> list[str]:
 def test_quoted_history_whose_original_is_here_is_context_the_model_may_not_extract_from(
     tmp_path, settings_for, monkeypatch
 ):
+    """id: ADR-0007"""
     original(tmp_path)
     mail(tmp_path, REPLY, body=REPLY_BODY, replies_to="original")
     before = prompts_as_loaded(tmp_path, REPLY, settings_for)
@@ -128,7 +140,12 @@ def test_quoted_history_whose_original_is_here_is_context_the_model_may_not_extr
     prompt = asked_about(provider, "Hallo Anna,")
 
     # Before: the other party's words were inside the region rule 1 extracts from.
-    assert region(before[0]) == "--- BEGIN message_body.txt ---\n" + REPLY_BODY + "\n--- END message_body.txt ---"
+    assert (
+        region(before[0])
+        == "--- BEGIN message_body.txt ---\n"
+        + REPLY_BODY
+        + "\n--- END message_body.txt ---"
+    )
     # After: the same words, as the block a chat's previous burst is, with the
     # same instruction; the region holds the writer's own text only.
     assert (
@@ -153,6 +170,7 @@ def test_quoted_history_whose_original_is_here_is_context_the_model_may_not_extr
 def test_quoted_history_whose_original_is_not_here_stays_extractable(
     tmp_path, settings_for, monkeypatch
 ):
+    """id: ADR-0007"""
     mail(tmp_path, REPLY, body=REPLY_BODY, replies_to="missing")
     before = prompts_as_loaded(tmp_path, REPLY, settings_for)
 
@@ -167,23 +185,33 @@ def test_quoted_history_whose_original_is_not_here_stays_extractable(
 def test_a_message_with_no_quote_is_asked_about_byte_for_byte_as_before(
     tmp_path, settings_for, monkeypatch
 ):
+    """id: ADR-0007"""
     original(tmp_path)
     plain = "Hallo Anna,\nich habe die Rechnung am Montag bezahlt.\n"
     mail(tmp_path, REPLY, body=plain, replies_to="original")
-    before = {name: prompts_as_loaded(tmp_path, name, settings_for) for name in (ORIGINAL, REPLY)}
+    before = {
+        name: prompts_as_loaded(tmp_path, name, settings_for)
+        for name in (ORIGINAL, REPLY)
+    }
 
     provider = summarize(tmp_path, settings_for, monkeypatch)
 
     assert provider.structured_prompts == [*before[ORIGINAL], *before[REPLY]]
     unit = ArchiveStorage(tmp_path).load_unit(tmp_path / REPLY)
-    assert archived_quotes_as_context(unit, QuotedOriginals.of(ArchiveStorage(tmp_path))) is unit
+    assert (
+        archived_quotes_as_context(unit, QuotedOriginals.of(ArchiveStorage(tmp_path)))
+        is unit
+    )
 
 
 def test_a_quote_the_replier_edited_is_not_a_copy_and_stays_extractable(
     tmp_path, settings_for, monkeypatch
 ):
+    """id: ADR-0007"""
     original(tmp_path)
-    edited = REPLY_BODY.replace("> Bitte zahlen Sie bis Freitag.", "> Bitte zahlen Sie bis Montag.")
+    edited = REPLY_BODY.replace(
+        "> Bitte zahlen Sie bis Freitag.", "> Bitte zahlen Sie bis Montag."
+    )
     mail(tmp_path, REPLY, body=edited, replies_to="original")
     before = prompts_as_loaded(tmp_path, REPLY, settings_for)
 
@@ -194,7 +222,10 @@ def test_a_quote_the_replier_edited_is_not_a_copy_and_stays_extractable(
     assert asked_about(provider, "Hallo Anna,") == before[0]
 
 
-def test_an_outlook_header_block_is_set_aside_and_the_quote_found(tmp_path, settings_for, monkeypatch):
+def test_an_outlook_header_block_is_set_aside_and_the_quote_found(
+    tmp_path, settings_for, monkeypatch
+):
+    """id: ADR-0007"""
     original(tmp_path)
     body = (
         "Antwort oben: erledigt.\n"
@@ -215,12 +246,16 @@ def test_an_outlook_header_block_is_set_aside_and_the_quote_found(tmp_path, sett
     assert region(prompt) == (
         "--- BEGIN message_body.txt ---\nAntwort oben: erledigt.\n\n\n--- END message_body.txt ---"
     )
-    assert "Betreff: Miete\n\nDie Miete ist seit März offen." in prompt.split("--- BEGIN")[0]
+    assert (
+        "Betreff: Miete\n\nDie Miete ist seit März offen."
+        in prompt.split("--- BEGIN")[0]
+    )
 
 
 def test_an_inline_reply_keeps_its_answers_and_lifts_each_quoted_run(
     tmp_path, settings_for, monkeypatch
 ):
+    """id: ADR-0007"""
     original(tmp_path)
     body = (
         "Am 07.06.2018 um 10:00 schrieb Anna Schmidt <anna@example.test>:\n"
@@ -234,7 +269,9 @@ def test_an_inline_reply_keeps_its_answers_and_lifts_each_quoted_run(
     )
     mail(tmp_path, REPLY, body=body, replies_to="original")
 
-    prompt = asked_about(summarize(tmp_path, settings_for, monkeypatch), "Nein, sie ist bezahlt")
+    prompt = asked_about(
+        summarize(tmp_path, settings_for, monkeypatch), "Nein, sie ist bezahlt"
+    )
 
     assert region(prompt) == (
         "--- BEGIN message_body.txt ---\n"
@@ -242,7 +279,9 @@ def test_an_inline_reply_keeps_its_answers_and_lifts_each_quoted_run(
         "Nein, sie ist bezahlt.\n\n\nDas ist nicht nötig.\n"
         "\n--- END message_body.txt ---"
     )
-    context = prompt[prompt.index("--- EARLIER CONTEXT") : prompt.index("--- END EARLIER CONTEXT")]
+    context = prompt[
+        prompt.index("--- EARLIER CONTEXT") : prompt.index("--- END EARLIER CONTEXT")
+    ]
     assert "> Die Miete ist seit März offen." in context
     assert "> Bitte zahlen Sie bis Freitag." in context
 
@@ -252,6 +291,7 @@ def test_a_deeper_quote_whose_own_original_is_missing_stays_extractable(
 ):
     # The parent is here; the message it quoted in turn is not. The index links
     # a quoted record only to an ancestor's own text, so the same rule here.
+    """id: ADR-0007"""
     original(
         tmp_path,
         body="Ja, bis Freitag.\n\nAm 06.06.2018 um 09:00 schrieb Bernd:\n> Zahlen Sie die Kaution?\n",
@@ -275,8 +315,16 @@ def test_a_deeper_quote_whose_own_original_is_missing_stays_extractable(
     assert ">> Zahlen Sie die Kaution?" in region(prompt)
 
 
-def test_a_grandparent_in_the_archive_is_an_original_too(tmp_path, settings_for, monkeypatch):
-    original(tmp_path, name="2018-06-06_0900_first_0000", body="Zahlen Sie die Kaution?\n", message_id="first")
+def test_a_grandparent_in_the_archive_is_an_original_too(
+    tmp_path, settings_for, monkeypatch
+):
+    """id: ADR-0007"""
+    original(
+        tmp_path,
+        name="2018-06-06_0900_first_0000",
+        body="Zahlen Sie die Kaution?\n",
+        message_id="first",
+    )
     original(
         tmp_path,
         body="Ja, bis Freitag.\n\nAm 06.06.2018 um 09:00 schrieb Bernd:\n> Zahlen Sie die Kaution?\n",
@@ -295,10 +343,14 @@ def test_a_grandparent_in_the_archive_is_an_original_too(tmp_path, settings_for,
 
     prompt = asked_about(summarize(tmp_path, settings_for, monkeypatch), "Danke.")
 
-    assert region(prompt) == "--- BEGIN message_body.txt ---\nDanke.\n\n\n--- END message_body.txt ---"
+    assert (
+        region(prompt)
+        == "--- BEGIN message_body.txt ---\nDanke.\n\n\n--- END message_body.txt ---"
+    )
 
 
 def test_a_forward_is_never_lifted(tmp_path, settings_for, monkeypatch):
+    """id: ADR-0007"""
     from email_to_disk.acquire.mime import FORWARDED_CLOSING, FORWARDED_OPENING
 
     original(tmp_path)
@@ -314,7 +366,10 @@ def test_a_forward_is_never_lifted(tmp_path, settings_for, monkeypatch):
     mail(tmp_path, REPLY, body=body, replies_to="original")
     before = prompts_as_loaded(tmp_path, REPLY, settings_for)
 
-    assert asked_about(summarize(tmp_path, settings_for, monkeypatch), "Zur Info.") == before[0]
+    assert (
+        asked_about(summarize(tmp_path, settings_for, monkeypatch), "Zur Info.")
+        == before[0]
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -325,6 +380,7 @@ def test_a_forward_is_never_lifted(tmp_path, settings_for, monkeypatch):
 def test_a_record_taken_from_the_block_anyway_still_verifies_against_the_file(
     tmp_path, settings_for, monkeypatch
 ):
+    """id: ADR-0007"""
     original(tmp_path)
     reply = mail(tmp_path, REPLY, body=REPLY_BODY, replies_to="original")
 
@@ -332,7 +388,9 @@ def test_a_record_taken_from_the_block_anyway_still_verifies_against_the_file(
         tmp_path,
         settings_for,
         monkeypatch,
-        structured=quoting("Die Miete ist seit März offen", "ich habe die Rechnung am Montag bezahlt"),
+        structured=quoting(
+            "Die Miete ist seit März offen", "ich habe die Rechnung am Montag bezahlt"
+        ),
     )
     stored = store.load(reply)
 
@@ -346,6 +404,7 @@ def test_a_record_taken_from_the_block_anyway_still_verifies_against_the_file(
 
 
 def test_the_prompt_id_does_not_move(tmp_path, settings_for, monkeypatch):
+    """id: ADR-0007"""
     original(tmp_path)
     reply = mail(tmp_path, REPLY, body=REPLY_BODY, replies_to="original")
     settings = settings_for(tmp_path, **{"analysis.strategy": "structured"})
@@ -354,10 +413,13 @@ def test_the_prompt_id_does_not_move(tmp_path, settings_for, monkeypatch):
 
     # Only the payload changed: the instruction is the one the context digest
     # already covers, so stored analyses are not stale-marked by this change.
-    assert store.load(reply).prompt_hash == prompt_id(system_prompt_for(settings), None, settings=settings)
+    assert store.load(reply).prompt_hash == prompt_id(
+        system_prompt_for(settings), None, settings=settings
+    )
 
 
 def test_the_prose_strategy_is_asked_as_before(tmp_path, settings_for, monkeypatch):
+    """id: ADR-0007"""
     original(tmp_path)
     mail(tmp_path, REPLY, body=REPLY_BODY, replies_to="original")
     provider = FakeProvider(text="Zusammenfassung.")
@@ -367,7 +429,9 @@ def test_the_prose_strategy_is_asked_as_before(tmp_path, settings_for, monkeypat
 
     # Prose has no context block to put the history in.
     assert not any(CONTEXT_BEGIN in prompt for prompt in provider.prompts)
-    assert any("> Die Miete ist seit März offen." in prompt for prompt in provider.prompts)
+    assert any(
+        "> Die Miete ist seit März offen." in prompt for prompt in provider.prompts
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -376,10 +440,13 @@ def test_the_prose_strategy_is_asked_as_before(tmp_path, settings_for, monkeypat
 
 
 def test_a_chat_unit_is_left_as_it_was(tmp_path):
+    """id: ADR-0007"""
     from tests.test_index_record_roles import document_unit
 
     text = "\n".join([CONTEXT_BEGIN, "Anna: earlier", CONTEXT_END, "Bob: later", ""])
-    unit_dir = document_unit(tmp_path, "2018-06-08_0900_chat_0001", {"message_body.txt": text})
+    unit_dir = document_unit(
+        tmp_path, "2018-06-08_0900_chat_0001", {"message_body.txt": text}
+    )
     storage = ArchiveStorage(tmp_path)
     unit = storage.load_unit(unit_dir)
 
@@ -387,6 +454,7 @@ def test_a_chat_unit_is_left_as_it_was(tmp_path):
 
 
 def test_with_context_is_split_back_by_the_one_rule():
+    """id: ADR-0007"""
     document = with_context("earlier line\n", "\nlater line\n")
 
     assert document == f"{CONTEXT_BEGIN}\nearlier line\n{CONTEXT_END}\nlater line\n"
@@ -402,4 +470,5 @@ def test_with_context_is_split_back_by_the_one_rule():
     ],
 )
 def test_with_context_refuses_what_would_not_split_back(context, body):
+    """id: ADR-0007"""
     assert with_context(context, body) is None

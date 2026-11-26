@@ -25,14 +25,18 @@ them. It now follows the same three rules every other stage does:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 
 from email_to_disk.archive import control
 from email_to_disk.archive.display import shown_path
 from email_to_disk.analysis.prompts import render_prompt
 from pathlib import Path
 
-from email_to_disk.llm import BaseLLMProvider, compute_chunk_budget, create_provider, split_text
+from email_to_disk.llm import (
+    BaseLLMProvider,
+    compute_chunk_budget,
+    create_provider,
+    split_text,
+)
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.storage import (
@@ -90,7 +94,9 @@ def _is_analysis_output(name: str) -> bool:
     return name in ANALYSIS_OUTPUT_NAMES or name.startswith(ANALYSIS_OUTPUT_PREFIXES)
 
 
-def _looks_like_translation(name: str, sibling_names: set[str], languages: tuple[str, ...]) -> bool:
+def _looks_like_translation(
+    name: str, sibling_names: set[str], languages: tuple[str, ...]
+) -> bool:
     """Filename fallback for files written before provenance existed.
 
     Reuses ``storage.is_generated_markdown`` for the general case rather than
@@ -179,7 +185,9 @@ def refusal_reason(
 
     record = read_provenance(output)
     if record is not None:
-        if source is not None and _another_source(record.source_file, output, Path(source)):
+        if source is not None and _another_source(
+            record.source_file, output, Path(source)
+        ):
             return f"it is the translation of {record.source_file}, another file in the same folder"
         return None
 
@@ -211,7 +219,10 @@ def translation_languages(settings: PipelineSettings) -> tuple[str, ...]:
     """Both configured languages, for the filename fallback (see storage.is_generated_markdown)."""
     return tuple(
         lang
-        for lang in (settings.translation.target_language, settings.translation.source_language)
+        for lang in (
+            settings.translation.target_language,
+            settings.translation.source_language,
+        )
         if lang
     )
 
@@ -221,19 +232,21 @@ def translation_languages(settings: PipelineSettings) -> tuple[str, ...]:
 # ---------------------------------------------------------------------------
 
 
-def build_system_prompt(from_lang: str, to_lang: str, prompt_dir: str | None = None) -> str:
+def build_system_prompt(
+    from_lang: str, to_lang: str, prompt_dir: str | None = None
+) -> str:
     return render_prompt(
         "translation_system", prompt_dir, from_lang=from_lang, to_lang=to_lang
     )
 
 
 def build_chunk_prompt(
-        chunk: str,
-        from_lang: str,
-        to_lang: str,
-        part: int = 1,
-        total: int = 1,
-        prompt_dir: str | None = None,
+    chunk: str,
+    from_lang: str,
+    to_lang: str,
+    part: int = 1,
+    total: int = 1,
+    prompt_dir: str | None = None,
 ) -> str:
     """The per-chunk instruction wrapper.
 
@@ -307,13 +320,13 @@ def reassemble(parts: list[str], chunk_count: int) -> str:
 
 
 def translate_markdown_content(
-        llm: BaseLLMProvider,
-        text_content: str,
-        from_lang: str = "English",
-        to_lang: str = "German",
-        *,
-        num_ctx: int,
-        prompt_dir: str | None = None,
+    llm: BaseLLMProvider,
+    text_content: str,
+    from_lang: str = "English",
+    to_lang: str = "German",
+    *,
+    num_ctx: int,
+    prompt_dir: str | None = None,
 ) -> str:
     """Translate a whole document, chunking it if it exceeds the context window.
 
@@ -333,7 +346,11 @@ def translate_markdown_content(
     parts: list[str] = []
     for index, chunk in enumerate(chunks, 1):
         prompt = build_chunk_prompt(
-            chunk, from_lang, to_lang, part=index, total=len(chunks),
+            chunk,
+            from_lang,
+            to_lang,
+            part=index,
+            total=len(chunks),
             prompt_dir=prompt_dir,
         )
         parts.append(llm.generate(prompt, system_prompt=system_prompt) or "")
@@ -377,9 +394,13 @@ def collect_sources(settings: PipelineSettings) -> list[Path]:
         for name in settings.files:
             path = Path(name).resolve()
             if not path.is_file():
-                print(f"⚠️  Not found, skipping: {shown_path(name, settings.output_dir)}")
+                print(
+                    f"⚠️  Not found, skipping: {shown_path(name, settings.output_dir)}"
+                )
             elif path.suffix.lower() != ".md":
-                print(f"⚠️  Not a Markdown file, skipping: {shown_path(name, settings.output_dir)}")
+                print(
+                    f"⚠️  Not a Markdown file, skipping: {shown_path(name, settings.output_dir)}"
+                )
             else:
                 sources.append(path)
         return sources
@@ -438,7 +459,9 @@ def translate_files(settings: PipelineSettings) -> list[TranslationResult]:
     for index, source in enumerate(sources, 1):
         # Between files, which is the only place it can be: one translation is
         # a blocking model call per chunk.
-        if control.wait_while_paused(settings.output_dir, model_backed=True).is_stopping:
+        if control.wait_while_paused(
+            settings.output_dir, model_backed=True
+        ).is_stopping:
             # Consumed here, so the re-run this message asks for is not born
             # already stopped.
             control.honor_stop(settings.output_dir)
@@ -455,18 +478,20 @@ def translate_files(settings: PipelineSettings) -> list[TranslationResult]:
     failed = sum(1 for r in results if r.status == FAILED)
     print(f"\nFinished translating {translated}/{len(sources)} files to {to_lang}.")
     if refused:
-        print(f"{refused} file(s) left untouched to avoid overwriting existing content.")
+        print(
+            f"{refused} file(s) left untouched to avoid overwriting existing content."
+        )
     if failed:
         print(f"{failed} file(s) failed; their previous content was left as it was.")
     return results
 
 
 def _translate_one(
-        llm: BaseLLMProvider,
-        source: Path,
-        settings: PipelineSettings,
-        languages: tuple[str, ...],
-        prefix: str,
+    llm: BaseLLMProvider,
+    source: Path,
+    settings: PipelineSettings,
+    languages: tuple[str, ...],
+    prefix: str,
 ) -> TranslationResult:
     to_lang = settings.translation.target_language
     shown_source = shown_path(source, settings.output_dir)
@@ -488,7 +513,9 @@ def _translate_one(
         return TranslationResult(source, output, REFUSED, reason)
 
     if output.exists() and not settings.force:
-        print(f"{prefix} Skipped (already exists): {shown_path(output, settings.output_dir)}")
+        print(
+            f"{prefix} Skipped (already exists): {shown_path(output, settings.output_dir)}"
+        )
         return TranslationResult(source, output, SKIPPED, "output already exists")
 
     try:
@@ -525,11 +552,11 @@ def _translate_one(
 
 
 def write_translation(
-        output: Path,
-        translated: str,
-        source: Path,
-        settings: PipelineSettings,
-        llm: BaseLLMProvider | None = None,
+    output: Path,
+    translated: str,
+    source: Path,
+    settings: PipelineSettings,
+    llm: BaseLLMProvider | None = None,
 ) -> Path:
     """Write the translation with its provenance block on top.
 

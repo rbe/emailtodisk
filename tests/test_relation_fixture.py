@@ -23,7 +23,6 @@ and must keep doing so.
 from __future__ import annotations
 
 import sqlite3
-from pathlib import Path
 
 import pytest
 
@@ -66,6 +65,7 @@ def answered_thread(tmp_path_factory):
 
 @pytest.mark.relation_facts
 def test_the_request_and_its_answer_are_both_extracted(answered_thread):
+    """id: ADR-0002"""
     root, _settings, _provider = answered_thread
     conn = sqlite3.connect(index_path(root))
     conn.row_factory = sqlite3.Row
@@ -90,6 +90,7 @@ def test_the_request_and_its_answer_are_both_extracted(answered_thread):
 
 @pytest.mark.relation_facts
 def test_a_pair_is_produced_for_the_request(answered_thread):
+    """id: ADR-0002"""
     root, _settings, _provider = answered_thread
     conn = sqlite3.connect(index_path(root))
     conn.row_factory = sqlite3.Row
@@ -119,6 +120,8 @@ def test_tier_three_confirms_an_answer_it_is_known_to_be_looking_at(answered_thr
     of the shape this pipeline produces - a description and one quote - and that
     tier 3 should be retired rather than tuned. A confirmation says the
     machinery works and the 260 real rejections were about the candidates.
+
+    id: ADR-0002
     """
     root, settings, provider = answered_thread
     conn = sqlite3.connect(index_path(root))
@@ -157,7 +160,8 @@ def test_tier_three_confirms_an_answer_it_is_known_to_be_looking_at(answered_thr
     assert rows, "nothing to adjudicate"
 
     answers = [
-        provider.generate_structured(build_prompt(row), schema=ADJUDICATION_SCHEMA) for row in rows
+        provider.generate_structured(build_prompt(row), schema=ADJUDICATION_SCHEMA)
+        for row in rows
     ]
     verdicts = [a.get("answers") for a in answers]
 

@@ -50,7 +50,8 @@ def drifted(tmp_path: Path, settings) -> list[str]:
     stored = as_unsettled(settings, tmp_path / "gone", fingerprints=False)
     body = Path(settings.output_dir) / stored[0] / BODY_FILENAME
     body.write_text(
-        body.read_text(encoding="utf-8").replace("Zeile 1", "Zeile eins"), encoding="utf-8"
+        body.read_text(encoding="utf-8").replace("Zeile 1", "Zeile eins"),
+        encoding="utf-8",
     )
     return stored
 
@@ -63,6 +64,7 @@ def drifted(tmp_path: Path, settings) -> list[str]:
 def test_a_refresh_of_a_grown_export_stamps_what_it_pairs_and_files_nothing_until_nest(
     tmp_path, settings_for, capsys
 ):
+    """id: ADR-0005"""
     settings = settings_for(tmp_path / "archive")
     whatsapp, telegram = two_annas_before_fingerprints(tmp_path, settings)
     untouched = {relative: metadata_bytes(settings, relative) for relative in telegram}
@@ -75,12 +77,16 @@ def test_a_refresh_of_a_grown_export_stamps_what_it_pairs_and_files_nothing_unti
     with pytest.raises(RelocationRefused) as refused:
         run_chat_import(settings, export_of(tmp_path, "whatsapp", days=4), refresh=True)
 
-    assert units(settings) == sorted([*whatsapp, *telegram]), "no burst filed in whatsapp/"
-    assert {relative: metadata_bytes(settings, relative) for relative in telegram} == untouched
+    assert units(settings) == sorted([*whatsapp, *telegram]), (
+        "no burst filed in whatsapp/"
+    )
+    assert {
+        relative: metadata_bytes(settings, relative) for relative in telegram
+    } == untouched
     stamped = [metadata(settings, relative) for relative in whatsapp]
-    assert {(m["platform"], bool(m.get("conversation_fingerprint"))) for m in stamped} == {
-        ("whatsapp", True)
-    }
+    assert {
+        (m["platform"], bool(m.get("conversation_fingerprint"))) for m in stamped
+    } == {("whatsapp", True)}
     message = refused.value.message
     assert message.splitlines()[0] == (
         "3 earlier burst(s) of 'Anna' now record platform whatsapp; run 'corpus nest' to "
@@ -97,7 +103,10 @@ def test_a_refresh_of_a_grown_export_stamps_what_it_pairs_and_files_nothing_unti
     nest_archive(settings)
     report = run_chat_import(settings, export_of(tmp_path, "whatsapp", days=4))
     assert report.imported == 1
-    assert sorted(Path(r).parts[0] for r in units(settings)) == ["chat"] * 2 + ["whatsapp"] * 4
+    assert (
+        sorted(Path(r).parts[0] for r in units(settings))
+        == ["chat"] * 2 + ["whatsapp"] * 4
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -108,6 +117,7 @@ def test_a_refresh_of_a_grown_export_stamps_what_it_pairs_and_files_nothing_unti
 def test_a_dry_run_that_would_file_nothing_says_nothing_of_two_places(
     tmp_path, settings_for, capsys
 ):
+    """id: ADR-0005"""
     settings = settings_for(tmp_path / "archive")
     drifted(tmp_path, settings)
     capsys.readouterr()
@@ -137,6 +147,7 @@ def test_a_dry_run_that_would_file_nothing_says_nothing_of_two_places(
 def test_drifted_bursts_are_pointed_at_the_nest_choice_that_rejoins_them(
     tmp_path, settings_for, capsys
 ):
+    """id: ADR-0005"""
     settings = settings_for(tmp_path / "archive")
     drifted(tmp_path, settings)
     capsys.readouterr()
@@ -156,7 +167,10 @@ def test_drifted_bursts_are_pointed_at_the_nest_choice_that_rejoins_them(
 def test_a_same_named_other_conversation_is_given_its_own_id_not_the_backfill(
     tmp_path, settings_for, capsys
 ):
-    """Segment 1 claimed twice under the name: backfill skips it; nest lists the half by id."""
+    """Segment 1 claimed twice under the name: backfill skips it; nest lists the half by id.
+
+    id: ADR-0005
+    """
     settings = settings_for(tmp_path / "archive")
     _whatsapp, telegram = two_annas_before_fingerprints(tmp_path, settings)
     with pytest.raises(RelocationRefused):
@@ -181,7 +195,10 @@ def test_a_same_named_other_conversation_is_given_its_own_id_not_the_backfill(
 def test_bursts_nest_lists_without_an_id_are_to_be_separated_by_hand(
     tmp_path, settings_for, capsys
 ):
-    """Both halves still under chat/, segment 1 claimed twice: no id, no backfill."""
+    """Both halves still under chat/, segment 1 claimed twice: no id, no backfill.
+
+    id: ADR-0005
+    """
     settings = settings_for(tmp_path / "archive")
     two_annas_before_fingerprints(tmp_path, settings)
     capsys.readouterr()
@@ -197,7 +214,10 @@ def test_bursts_nest_lists_without_an_id_are_to_be_separated_by_hand(
 def test_the_backfill_is_recommended_where_it_stamps_this_export_and_then_settles(
     tmp_path, settings_for, capsys
 ):
-    """chat_state.json names another fingerprint, so the import cannot prove them; backfill can."""
+    """chat_state.json names another fingerprint, so the import cannot prove them; backfill can.
+
+    id: ADR-0005
+    """
     settings = settings_for(tmp_path / "archive")
     run_chat_import(settings, export_of(tmp_path, "whatsapp"))
     stored = as_unsettled(settings, tmp_path / "gone", fingerprints=False)
@@ -211,13 +231,18 @@ def test_the_backfill_is_recommended_where_it_stamps_this_export_and_then_settle
 
     out = capsys.readouterr().out
     assert report.imported == 1
-    assert "'import-chat --backfill-fingerprints' stamps this export's fingerprint" in out
+    assert (
+        "'import-chat --backfill-fingerprints' stamps this export's fingerprint" in out
+    )
     assert CHOICE.search(out) is None
     # Followed, it does what it says: the bursts become this conversation's.
     assert run_fingerprint_backfill(settings).stamped == 3
     before = snapshot(settings)
     with pytest.raises(RelocationRefused) as refused:
         run_chat_import(settings, export_of(tmp_path, "whatsapp", days=4))
-    assert "3 earlier burst(s) of 'Anna' now record platform whatsapp" in refused.value.message
+    assert (
+        "3 earlier burst(s) of 'Anna' now record platform whatsapp"
+        in refused.value.message
+    )
     assert all(metadata(settings, r)["platform"] == "whatsapp" for r in stored)
     assert set(snapshot(settings)) == set(before)

@@ -24,7 +24,12 @@ from pathlib import Path
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.storage import atomic_write_text
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME, is_address, normalise
-from email_to_disk.index.query import QuerySpec, UnresolvedPeople, open_index, unresolved_people
+from email_to_disk.index.query import (
+    QuerySpec,
+    UnresolvedPeople,
+    open_index,
+    unresolved_people,
+)
 
 
 DRAFT_NOTE = (
@@ -113,12 +118,22 @@ def build_draft(
     ``replace`` rebuilds the people list from the listing; ``ignore`` is kept
     either way so a name you rejected does not come back.
     """
-    ignore = [str(item).strip() for item in _as_list(existing.get("ignore")) if str(item).strip()]
+    ignore = [
+        str(item).strip()
+        for item in _as_list(existing.get("ignore"))
+        if str(item).strip()
+    ]
     ignore_keys = {normalise(item) for item in ignore}
-    distinct = [str(item).strip() for item in _as_list(existing.get("distinct")) if str(item).strip()]
+    distinct = [
+        str(item).strip()
+        for item in _as_list(existing.get("distinct"))
+        if str(item).strip()
+    ]
     distinct_keys = {normalise(item) for item in distinct}
     people = [] if replace else _people_entries(existing)
-    claimed = _claimed_keys(people) | ignore_keys | distinct_keys | _topic_keys(existing)
+    claimed = (
+        _claimed_keys(people) | ignore_keys | distinct_keys | _topic_keys(existing)
+    )
 
     added = 0
     review: list[dict] = []
@@ -208,9 +223,7 @@ def is_unedited_stub(entry: dict) -> bool:
 
 
 def write_people_document(path: Path, document: dict) -> None:
-    atomic_write_text(
-        path, json.dumps(document, indent=2, ensure_ascii=False) + "\n"
-    )
+    atomic_write_text(path, json.dumps(document, indent=2, ensure_ascii=False) + "\n")
 
 
 def ignore_below(
@@ -226,7 +239,11 @@ def ignore_below(
     never appeared. Counts include strings this index already resolved, so a
     draft that has been indexed can still be trimmed.
     """
-    ignore = [str(item).strip() for item in _as_list(document.get("ignore")) if str(item).strip()]
+    ignore = [
+        str(item).strip()
+        for item in _as_list(document.get("ignore"))
+        if str(item).strip()
+    ]
     ignore_keys = {normalise(item) for item in ignore}
     kept: list[dict] = []
     moved = 0
@@ -297,7 +314,9 @@ def format_counts(
         f"review, {len(_as_list(document.get('ignore')))} ignored."
     ]
     if edited:
-        lines.append(f"{edited} already have extra aliases or an address (not counted).")
+        lines.append(
+            f"{edited} already have extra aliases or an address (not counted)."
+        )
     if missing:
         lines.append(f"{missing} unedited stub(s) do not occur in this index.")
     if indexed_as_people:
@@ -343,7 +362,9 @@ def run_people(settings, args=None) -> None:
             )
             return
         if not path.exists():
-            print(f"No {MANUAL_PEOPLE_FILENAME}. Draft one first:  corpus people --draft")
+            print(
+                f"No {MANUAL_PEOPLE_FILENAME}. Draft one first:  corpus people --draft"
+            )
             return
         conn = open_index(storage.base_path)
         if conn is None:
@@ -359,9 +380,7 @@ def run_people(settings, args=None) -> None:
         if ignore_threshold < 1:
             print("--ignore-below must be at least 1.")
             return
-        document, moved = ignore_below(
-            existing, counts, threshold=ignore_threshold
-        )
+        document, moved = ignore_below(existing, counts, threshold=ignore_threshold)
         atomic_write_text(
             path, json.dumps(document, indent=2, ensure_ascii=False) + "\n"
         )
@@ -403,9 +422,7 @@ def run_people(settings, args=None) -> None:
     if conn is None:
         return
     try:
-        listing = unresolved_people(
-            conn, QuerySpec(unresolved_people=True, limit=0)
-        )
+        listing = unresolved_people(conn, QuerySpec(unresolved_people=True, limit=0))
         leftover_manual = manual_string_count(conn)
     finally:
         conn.close()
@@ -422,9 +439,7 @@ def run_people(settings, args=None) -> None:
         print("  corpus index")
         print("  corpus people --draft")
         return
-    atomic_write_text(
-        path, json.dumps(document, indent=2, ensure_ascii=False) + "\n"
-    )
+    atomic_write_text(path, json.dumps(document, indent=2, ensure_ascii=False) + "\n")
     print(
         f"Wrote {len(document['people'])} people stub(s) to "
         f"{shown_path(path, storage.archive_root)} "

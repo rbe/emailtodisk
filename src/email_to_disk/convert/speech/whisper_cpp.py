@@ -52,24 +52,38 @@ class WhisperCpp(Transcriber):
         return reasons
 
     def argv(
-        self, binary: str, wav: Path, out: Path, *, language: str, settings: "PipelineSettings"
+        self,
+        binary: str,
+        wav: Path,
+        out: Path,
+        *,
+        language: str,
+        settings: "PipelineSettings",
     ) -> list[str]:
         """The pinned command. ``-tr`` (translate) is never passed."""
         extraction = settings.extraction
         command = [
             binary,
-            "-m", str(model_path(extraction.asr_model)),
-            "-f", str(wav),
-            "-l", language,
+            "-m",
+            str(model_path(extraction.asr_model)),
+            "-f",
+            str(wav),
+            "-l",
+            language,
             "-oj",
-            "-of", str(out),
+            "-of",
+            str(out),
             "-np",
             "-nf",
-            "-tp", "0",
-            "-bs", str(BEAM_SIZE),
-            "-mc", "0",
+            "-tp",
+            "0",
+            "-bs",
+            str(BEAM_SIZE),
+            "-mc",
+            "0",
             "-sns",
-            "-t", str(extraction.asr_threads),
+            "-t",
+            str(extraction.asr_threads),
         ]
         vad = model_path(extraction.asr_vad_model)
         if vad is not None:
@@ -188,12 +202,16 @@ def read_result(path: Path) -> Transcript:
         if not words:
             continue
         offsets = item.get("offsets") if isinstance(item.get("offsets"), dict) else {}
-        segments.append(Segment(words, _ms(offsets.get("from")), _ms(offsets.get("to"))))
+        segments.append(
+            Segment(words, _ms(offsets.get("from")), _ms(offsets.get("to")))
+        )
 
     # With VAD and no speech, detection never ran and the file says "en".
     language = ""
     if segments:
-        result = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+        result = (
+            payload.get("result") if isinstance(payload.get("result"), dict) else {}
+        )
         named = result.get("language")
         language = named.strip() if isinstance(named, str) else ""
     return Transcript(tuple(segments), language, replaced_bytes=replaced)

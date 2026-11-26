@@ -95,9 +95,22 @@ def mentions(conn) -> dict[str, tuple[str, int | None]]:
 
 
 def test_one_address_is_one_person_however_the_name_is_spelled(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [Participant("Andrea Mueller", "a.m@example.test", "sender")])
-    unit(tmp_path, "2024-01-16_0930_b_1002", [Participant("A. Mueller", "a.m@example.test", "sender")])
-    unit(tmp_path, "2024-01-17_0930_c_1003", [Participant("Mueller, Andrea", "A.M@Example.Test", "sender")])
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [Participant("Andrea Mueller", "a.m@example.test", "sender")],
+    )
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [Participant("A. Mueller", "a.m@example.test", "sender")],
+    )
+    unit(
+        tmp_path,
+        "2024-01-17_0930_c_1003",
+        [Participant("Mueller, Andrea", "A.M@Example.Test", "sender")],
+    )
 
     conn = indexed(tmp_path)
 
@@ -111,6 +124,7 @@ def test_one_address_is_one_person_however_the_name_is_spelled(tmp_path):
 
 
 def test_an_actor_string_resolves_when_the_name_is_unique(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -125,6 +139,7 @@ def test_an_actor_string_resolves_when_the_name_is_unique(tmp_path):
 
 
 def test_a_name_two_people_share_is_ambiguous_not_a_guess(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -149,6 +164,7 @@ def test_a_name_two_people_share_is_ambiguous_not_a_guess(tmp_path):
 
 
 def test_nothing_is_matched_fuzzily(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -163,6 +179,7 @@ def test_nothing_is_matched_fuzzily(tmp_path):
 
 
 def test_unresolved_mentions_are_kept_and_counted(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -183,9 +200,26 @@ def test_unresolved_mentions_are_kept_and_counted(tmp_path):
 
 
 def test_a_manual_entry_joins_two_addresses_into_one_person(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [Participant("Andrea Mueller", "work@example.test", "sender")])
-    unit(tmp_path, "2024-01-16_0930_b_1002", [Participant("A. Mueller", "private@example.test", "sender")])
-    manual(tmp_path, [{"name": "Andrea Müller", "aliases": ["work@example.test", "private@example.test"]}])
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [Participant("Andrea Mueller", "work@example.test", "sender")],
+    )
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [Participant("A. Mueller", "private@example.test", "sender")],
+    )
+    manual(
+        tmp_path,
+        [
+            {
+                "name": "Andrea Müller",
+                "aliases": ["work@example.test", "private@example.test"],
+            }
+        ],
+    )
 
     conn = indexed(tmp_path)
 
@@ -195,13 +229,22 @@ def test_a_manual_entry_joins_two_addresses_into_one_person(tmp_path):
 
 
 def test_a_manual_alias_resolves_a_string_headers_never_saw(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
         [Participant("Andrea Mueller", "a.m@example.test", "sender")],
         [event(actors=("die Sachbearbeiterin",))],
     )
-    manual(tmp_path, [{"name": "Andrea Müller", "aliases": ["a.m@example.test", "die Sachbearbeiterin"]}])
+    manual(
+        tmp_path,
+        [
+            {
+                "name": "Andrea Müller",
+                "aliases": ["a.m@example.test", "die Sachbearbeiterin"],
+            }
+        ],
+    )
 
     resolution, person_id = mentions(indexed(tmp_path))["die Sachbearbeiterin"]
 
@@ -210,13 +253,17 @@ def test_a_manual_alias_resolves_a_string_headers_never_saw(tmp_path):
 
 
 def test_a_manual_entry_with_no_address_still_makes_a_person(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
         [],
         [event(actors=("der Gutachter", "Herr Gutachter"))],
     )
-    manual(tmp_path, [{"name": "Der Gutachter", "aliases": ["der Gutachter", "Herr Gutachter"]}])
+    manual(
+        tmp_path,
+        [{"name": "Der Gutachter", "aliases": ["der Gutachter", "Herr Gutachter"]}],
+    )
 
     found = mentions(indexed(tmp_path))
 
@@ -225,7 +272,12 @@ def test_a_manual_entry_with_no_address_still_makes_a_person(tmp_path):
 
 
 def test_a_broken_people_file_is_ignored_rather_than_fatal(tmp_path, capsys):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [Participant("Anna", "anna@example.test", "sender")])
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [Participant("Anna", "anna@example.test", "sender")],
+    )
     (tmp_path / MANUAL_PEOPLE_FILENAME).write_text("{ not json", encoding="utf-8")
 
     conn = indexed(tmp_path)
@@ -236,12 +288,35 @@ def test_a_broken_people_file_is_ignored_rather_than_fatal(tmp_path, capsys):
 
 
 def test_manual_merges_survive_a_rebuild(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [Participant("Andrea", "work@example.test", "sender")])
-    unit(tmp_path, "2024-01-16_0930_b_1002", [Participant("Andrea", "private@example.test", "sender")])
-    manual(tmp_path, [{"name": "Andrea Müller", "aliases": ["work@example.test", "private@example.test"]}])
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [Participant("Andrea", "work@example.test", "sender")],
+    )
+    unit(
+        tmp_path,
+        "2024-01-16_0930_b_1002",
+        [Participant("Andrea", "private@example.test", "sender")],
+    )
+    manual(
+        tmp_path,
+        [
+            {
+                "name": "Andrea Müller",
+                "aliases": ["work@example.test", "private@example.test"],
+            }
+        ],
+    )
 
-    first = [tuple(r) for r in indexed(tmp_path).execute("SELECT key, display_name FROM people")]
-    second = [tuple(r) for r in indexed(tmp_path).execute("SELECT key, display_name FROM people")]
+    first = [
+        tuple(r)
+        for r in indexed(tmp_path).execute("SELECT key, display_name FROM people")
+    ]
+    second = [
+        tuple(r)
+        for r in indexed(tmp_path).execute("SELECT key, display_name FROM people")
+    ]
 
     # User-authored data is the one thing in the index that is not derived, so
     # the rebuild has to read it back rather than regenerate it.
@@ -254,8 +329,13 @@ def test_manual_merges_survive_a_rebuild(tmp_path):
 
 
 def test_the_display_name_does_not_depend_on_row_order(tmp_path):
+    """id: ADR-0008"""
     for i, name in enumerate(("Zoe Beispiel", "Anna Beispiel")):
-        unit(tmp_path, f"2024-01-1{i + 5}_0930_x_100{i}", [Participant(name, "shared@example.test", "sender")])
+        unit(
+            tmp_path,
+            f"2024-01-1{i + 5}_0930_x_100{i}",
+            [Participant(name, "shared@example.test", "sender")],
+        )
 
     keys = [
         indexed(tmp_path).execute("SELECT display_name FROM people").fetchone()[0]
@@ -268,6 +348,7 @@ def test_the_display_name_does_not_depend_on_row_order(tmp_path):
 
 
 def test_the_command_reports_counts_and_no_names(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -283,6 +364,7 @@ def test_the_command_reports_counts_and_no_names(tmp_path):
 
 
 def test_normalise_collapses_case_and_whitespace_and_nothing_else(tmp_path):
+    """id: ADR-0008"""
     assert normalise("  Andrea   Mueller ") == "andrea mueller"
     assert normalise("A.M@Example.Test") == "a.m@example.test"
     # Not stripped: an honorific is part of the string, and removing it is the
@@ -295,7 +377,9 @@ def test_normalise_collapses_case_and_whitespace_and_nothing_else(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def shared_corpus(tmp_path: Path, label: str, count: int, domain_each: bool = False) -> None:
+def shared_corpus(
+    tmp_path: Path, label: str, count: int, domain_each: bool = False
+) -> None:
     """`count` distinct addresses all carrying the same display name."""
     for i in range(count):
         host = f"host{i}.test" if domain_each else "firma.test"
@@ -307,6 +391,7 @@ def shared_corpus(tmp_path: Path, label: str, count: int, domain_each: bool = Fa
 
 
 def test_a_display_name_on_many_addresses_names_an_organisation(tmp_path):
+    """id: ADR-0008"""
     shared_corpus(tmp_path, "Kanzlei Beispiel", 6, domain_each=True)
     unit(
         tmp_path,
@@ -321,13 +406,17 @@ def test_a_display_name_on_many_addresses_names_an_organisation(tmp_path):
     assert (row["value"], row["owners"]) == ("Kanzlei Beispiel", 6)
     # Not admitted as an alias at all: keeping it and ignoring it would leave a
     # table saying this string names a person.
-    assert conn.execute(
-        "SELECT count(*) FROM aliases WHERE normalised = 'kanzlei beispiel'"
-    ).fetchone()[0] == 0
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM aliases WHERE normalised = 'kanzlei beispiel'"
+        ).fetchone()[0]
+        == 0
+    )
     assert mentions(conn)["Kanzlei Beispiel"] == ("shared", None)
 
 
 def test_three_addresses_on_one_domain_are_enough(tmp_path):
+    """id: ADR-0008"""
     shared_corpus(tmp_path, "Buchhaltung", 3)
 
     conn = indexed(tmp_path)
@@ -339,6 +428,7 @@ def test_three_addresses_on_one_domain_are_enough(tmp_path):
 
 
 def test_three_addresses_across_domains_stay_merely_ambiguous(tmp_path):
+    """id: ADR-0008"""
     shared_corpus(tmp_path, "Anna", 3, domain_each=True)
     unit(
         tmp_path,
@@ -356,18 +446,30 @@ def test_three_addresses_across_domains_stay_merely_ambiguous(tmp_path):
 
 
 def test_an_address_is_never_demoted(tmp_path):
+    """id: ADR-0008"""
     shared_corpus(tmp_path, "Kanzlei Beispiel", 6, domain_each=True)
 
     conn = indexed(tmp_path)
 
-    assert conn.execute("SELECT count(*) FROM aliases WHERE kind = 'address'").fetchone()[0] == 6
+    assert (
+        conn.execute("SELECT count(*) FROM aliases WHERE kind = 'address'").fetchone()[
+            0
+        ]
+        == 6
+    )
 
 
 def test_a_manual_merge_still_wins_over_demotion(tmp_path):
+    """id: ADR-0008"""
     shared_corpus(tmp_path, "Kanzlei Beispiel", 6, domain_each=True)
     manual(
         tmp_path,
-        [{"name": "Kanzlei Beispiel", "aliases": [f"person{i}@host{i}.test" for i in range(6)]}],
+        [
+            {
+                "name": "Kanzlei Beispiel",
+                "aliases": [f"person{i}@host{i}.test" for i in range(6)],
+            }
+        ],
     )
 
     conn = indexed(tmp_path)
@@ -378,7 +480,10 @@ def test_a_manual_merge_still_wins_over_demotion(tmp_path):
 
 
 def test_people_json_overrides_a_demotion_without_merging_everyone(tmp_path):
-    """I4: listing the demoted string in people.json admits it; other owners stay."""
+    """I4: listing the demoted string in people.json admits it; other owners stay.
+
+    id: ADR-0008
+    """
     shared_corpus(tmp_path, "Kanzlei Beispiel", 6, domain_each=True)
     unit(
         tmp_path,
@@ -404,21 +509,30 @@ def test_people_json_overrides_a_demotion_without_merging_everyone(tmp_path):
 
 
 def test_a_manual_entry_does_not_inflate_domain_demotion(tmp_path):
-    """I5: two addresses on one domain stay below the line; people.json is not a third mailbox."""
+    """I5: two addresses on one domain stay below the line; people.json is not a third mailbox.
+
+    id: ADR-0008
+    """
     shared_corpus(tmp_path, "Buchhaltung", 2)
-    manual(tmp_path, [{"name": "Buchhaltung", "aliases": ["the bookkeeping department"]}])
+    manual(
+        tmp_path, [{"name": "Buchhaltung", "aliases": ["the bookkeeping department"]}]
+    )
 
     conn = indexed(tmp_path)
 
     assert conn.execute("SELECT count(*) FROM shared_names").fetchone()[0] == 0
 
 
-def test_one_person_merged_across_three_addresses_on_one_domain_keeps_their_name(tmp_path):
+def test_one_person_merged_across_three_addresses_on_one_domain_keeps_their_name(
+    tmp_path,
+):
     """RQ11 / bug 131: three mailboxes are a firm's signal only when they are three people.
 
     people.json merges them into one identity without restating the name. The
     header name is then answered to by one person, so it is not shared at all,
     and the domain rule must not demote it to an organisation's.
+
+    id: ADR-0008
     """
     shared_corpus(tmp_path, "Andrea Mueller", 3)
     unit(
@@ -439,8 +553,13 @@ def test_one_person_merged_across_three_addresses_on_one_domain_keeps_their_name
     assert mentions(conn)["Andrea Mueller"] == ("name", person["id"])
 
 
-def test_a_merge_leaving_two_people_on_one_domain_still_counts_their_mailboxes(tmp_path):
-    """The domain rule still counts addresses once two identities share the name."""
+def test_a_merge_leaving_two_people_on_one_domain_still_counts_their_mailboxes(
+    tmp_path,
+):
+    """The domain rule still counts addresses once two identities share the name.
+
+    id: ADR-0008
+    """
     shared_corpus(tmp_path, "Buchhaltung", 3)
     manual(tmp_path, [{"aliases": ["person0@firma.test", "person1@firma.test"]}])
 
@@ -451,8 +570,15 @@ def test_a_merge_leaving_two_people_on_one_domain_still_counts_their_mailboxes(t
 
 
 def test_people_json_reports_when_it_costs_a_unique_name(tmp_path):
-    """I6: a new identity that claims an already-unique name is counted, not silent."""
-    unit(tmp_path, "2024-01-15_0930_a_1001", [Participant("Anna", "anna@a.test", "sender")])
+    """I6: a new identity that claims an already-unique name is counted, not silent.
+
+    id: ADR-0008
+    """
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [Participant("Anna", "anna@a.test", "sender")],
+    )
     unit(
         tmp_path,
         "2024-01-16_0930_b_1002",
@@ -473,6 +599,7 @@ def test_people_json_reports_when_it_costs_a_unique_name(tmp_path):
 
 
 def test_the_command_reports_a_demotion_override_without_naming_it(tmp_path):
+    """id: ADR-0008"""
     shared_corpus(tmp_path, "Kanzlei Beispiel", 6, domain_each=True)
     manual(tmp_path, [{"name": "Kanzlei Beispiel", "aliases": ["person0@host0.test"]}])
 
@@ -483,6 +610,7 @@ def test_the_command_reports_a_demotion_override_without_naming_it(tmp_path):
 
 
 def test_the_command_reports_how_many_names_were_demoted(tmp_path):
+    """id: ADR-0008"""
     shared_corpus(tmp_path, "Kanzlei Beispiel", 6, domain_each=True)
 
     printed = format_stats(build_index(ArchiveStorage(tmp_path)), index_path(tmp_path))
@@ -528,7 +656,9 @@ def chat_unit(
     run_chat_import(settings, export)
 
     for unit_dir in ArchiveStorage(archive).list_unit_dirs():
-        metadata = json.loads((unit_dir / "unit_metadata.json").read_text(encoding="utf-8"))
+        metadata = json.loads(
+            (unit_dir / "unit_metadata.json").read_text(encoding="utf-8")
+        )
         if metadata.get("conversation") != conversation:
             continue
         store.save(
@@ -552,6 +682,7 @@ def chat_unit(
 
 
 def test_a_display_name_resolves_inside_its_conversation(tmp_path, settings_for):
+    """id: ADR-0008"""
     chat_unit(
         tmp_path,
         "WhatsApp mit N",
@@ -572,6 +703,7 @@ def test_a_display_name_resolves_inside_its_conversation(tmp_path, settings_for)
 
 
 def test_the_same_name_in_two_conversations_is_two_people(tmp_path, settings_for):
+    """id: ADR-0008"""
     settings = settings_for(tmp_path)
     chat_unit(tmp_path, "WhatsApp mit N", ["Nancy"], settings=settings)
     chat_unit(tmp_path, "Telegram Gruppe", ["Nancy"], settings=settings)
@@ -583,14 +715,22 @@ def test_the_same_name_in_two_conversations_is_two_people(tmp_path, settings_for
     # owner's archive holds 220 distinct display names.
     assert conn.execute("SELECT count(*) FROM people").fetchone()[0] == 2
     # And neither becomes ambiguous, because neither is a corpus-wide alias.
-    assert conn.execute(
-        "SELECT count(*) FROM mentions WHERE resolution = 'ambiguous'"
-    ).fetchone()[0] == 0
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM mentions WHERE resolution = 'ambiguous'"
+        ).fetchone()[0]
+        == 0
+    )
 
 
 def test_an_address_still_wins_over_a_display_name(tmp_path, settings_for):
+    """id: ADR-0008"""
     chat_unit(tmp_path, "WhatsApp mit N", ["Nancy"], settings=settings_for(tmp_path))
-    unit(tmp_path, "2024-01-15_0930_m_1001", [Participant("Nancy", "nancy@example.test", "sender")])
+    unit(
+        tmp_path,
+        "2024-01-15_0930_m_1001",
+        [Participant("Nancy", "nancy@example.test", "sender")],
+    )
 
     conn = indexed(tmp_path)
     # A set of pairs, not a dict keyed on origin: both mentions are
@@ -607,6 +747,7 @@ def test_an_address_still_wins_over_a_display_name(tmp_path, settings_for):
 
 
 def test_a_scoped_name_is_not_demoted_as_a_shared_one(tmp_path, settings_for):
+    """id: ADR-0008"""
     settings = settings_for(tmp_path)
     for i in range(6):
         chat_unit(tmp_path, f"Gruppe {i}", ["Support"], settings=settings)
@@ -620,6 +761,7 @@ def test_a_scoped_name_is_not_demoted_as_a_shared_one(tmp_path, settings_for):
 
 
 def test_chat_unit_participants_are_the_ones_the_importer_wrote(tmp_path, settings_for):
+    """id: ADR-0008"""
     unit_dir = chat_unit(
         tmp_path, "WhatsApp mit N", ["Nancy", "Ralf"], settings=settings_for(tmp_path)
     )
@@ -637,7 +779,10 @@ def test_chat_unit_participants_are_the_ones_the_importer_wrote(tmp_path, settin
 def test_a_verified_chat_quote_is_attributed_to_the_speaker_on_that_line(
     tmp_path, settings_for
 ):
-    """The second half of L1: the unit is not the attribution granularity."""
+    """The second half of L1: the unit is not the attribution granularity.
+
+    id: ADR-0008
+    """
     chat_unit(
         tmp_path,
         "WhatsApp mit N",
@@ -651,6 +796,7 @@ def test_a_verified_chat_quote_is_attributed_to_the_speaker_on_that_line(
 
 
 def test_the_line_speaker_wins_over_a_model_actor(tmp_path, settings_for):
+    """id: ADR-0008"""
     chat_unit(
         tmp_path,
         "WhatsApp mit N",

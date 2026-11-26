@@ -29,7 +29,9 @@ def _ok(payload: dict) -> MagicMock:
     return response
 
 
-def _completion(content: str, finish_reason: str = "stop", completion_tokens: int = 10) -> dict:
+def _completion(
+    content: str, finish_reason: str = "stop", completion_tokens: int = 10
+) -> dict:
     return {
         "choices": [{"message": {"content": content}, "finish_reason": finish_reason}],
         "usage": {"completion_tokens": completion_tokens},
@@ -40,14 +42,20 @@ def _http_error(code: int, message: str = "nope") -> urllib.error.HTTPError:
     body = json.dumps({"error": {"message": message}}).encode("utf-8")
     return urllib.error.HTTPError(
         url="http://localhost:8000/v1/chat/completions",
-        code=code, msg="error", hdrs=None, fp=io.BytesIO(body),
+        code=code,
+        msg="error",
+        hdrs=None,
+        fp=io.BytesIO(body),
     )
 
 
 def _provider(**kwargs) -> OMLXProvider:
     defaults = dict(
-        model="Qwen3.5-9B-8bit", host="http://localhost:8000/v1",
-        timeout=5, max_retries=3, api_key="k",
+        model="Qwen3.5-9B-8bit",
+        host="http://localhost:8000/v1",
+        timeout=5,
+        max_retries=3,
+        api_key="k",
     )
     defaults.update(kwargs)
     return OMLXProvider(**defaults)
@@ -66,7 +74,10 @@ def _provider(**kwargs) -> OMLXProvider:
 def test_locality_is_decided_by_host_not_by_opting_out(host, allowed, monkeypatch):
     """A local MLX server must be reachable WITHOUT allow_remote_providers,
     because that flag also permits a hosted API. And a host that is not
-    loopback must still be refused, or this class becomes the leak."""
+    loopback must still be refused, or this class becomes the leak.
+
+    id: ADR-0011
+    """
     monkeypatch.setenv(API_KEY_ENV, "k")
     settings = LLMSettings(provider="omlx", model="m", host=host)
     if allowed:
@@ -77,6 +88,7 @@ def test_locality_is_decided_by_host_not_by_opting_out(host, allowed, monkeypatc
 
 
 def test_sends_the_schema_as_json_schema_response_format():
+    """id: ADR-0011"""
     provider = _provider()
     schema = {"type": "object", "properties": {"a": {"type": "string"}}}
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
@@ -90,6 +102,7 @@ def test_sends_the_schema_as_json_schema_response_format():
 
 
 def test_the_api_key_travels_as_a_bearer_header():
+    """id: ADR-0011"""
     provider = _provider(api_key="secret-value")
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_completion("hi"))
@@ -101,7 +114,10 @@ def test_the_api_key_travels_as_a_bearer_header():
 
 def test_a_rejected_schema_is_remembered_for_the_session():
     """Re-learning that the server has no json_schema support costs one wasted
-    request per chunk, and a mailbox has thousands of chunks."""
+    request per chunk, and a mailbox has thousands of chunks.
+
+    id: ADR-0011
+    """
     provider = _provider()
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.side_effect = [
@@ -118,6 +134,7 @@ def test_a_rejected_schema_is_remembered_for_the_session():
 
 
 def test_finish_reason_length_stops_the_ladder():
+    """id: ADR-0011"""
     provider = _provider(num_predict=4096)
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_completion('{"a": ', finish_reason="length"))
@@ -130,7 +147,10 @@ def test_finish_reason_length_stops_the_ladder():
 def test_hitting_max_tokens_is_caught_without_finish_reason():
     """Same two-signal guard as the Ollama provider, for the same measured
     reason: one capped generation slipped through on done_reason alone and the
-    run paid for the next chunk too."""
+    run paid for the next chunk too.
+
+    id: ADR-0011
+    """
     provider = _provider(num_predict=4096)
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(
@@ -144,7 +164,10 @@ def test_hitting_max_tokens_is_caught_without_finish_reason():
 
 def test_a_read_timeout_is_not_retried():
     """A timeout means the generation exceeded its budget; retrying spends the
-    same budget on the same work. Guards the clause order in _call."""
+    same budget on the same work. Guards the clause order in _call.
+
+    id: ADR-0011
+    """
     provider = _provider(max_retries=3)
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.side_effect = TimeoutError("read timed out")
@@ -155,6 +178,7 @@ def test_a_read_timeout_is_not_retried():
 
 
 def test_health_check_names_the_available_models():
+    """id: ADR-0011"""
     provider = _provider(model="absent")
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok({"data": [{"id": "Qwen3.5-9B-8bit"}]})
@@ -163,6 +187,7 @@ def test_health_check_names_the_available_models():
 
 
 def test_a_401_says_how_to_supply_the_key():
+    """id: ADR-0011"""
     provider = _provider()
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.side_effect = _http_error(401, "API key required")
@@ -173,7 +198,10 @@ def test_a_401_says_how_to_supply_the_key():
 
 
 def test_the_key_is_read_from_the_environment_not_from_settings(monkeypatch):
-    """config.json gets copied, diffed and pasted into bug reports."""
+    """config.json gets copied, diffed and pasted into bug reports.
+
+    id: ADR-0011
+    """
     monkeypatch.setenv(API_KEY_ENV, "from-env")
     settings = LLMSettings(provider="omlx", model="m", host="http://localhost:8000/v1")
     provider = OMLXProvider.from_settings(settings)
@@ -184,7 +212,10 @@ def test_thinking_is_switched_off_on_the_production_path():
     """Measured against a live oMLX: thinking on does not merely add a preamble,
     it DEFEATS xgrammar - response_format is accepted and silently not applied,
     so the model runs to max_tokens in prose. Same prompt with thinking off
-    returned valid JSON carrying every schema-required key."""
+    returned valid JSON carrying every schema-required key.
+
+    id: ADR-0011
+    """
     provider = _provider()
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_completion('{"a": 1}'))
@@ -196,7 +227,10 @@ def test_thinking_is_switched_off_on_the_production_path():
 
 def test_explain_leaves_thinking_on_and_files_it_as_reasoning():
     """oMLX has no reasoning field, so deliberation arrives in content. Filing
-    it under 'Answer' would tell the reader the opposite of the truth."""
+    it under 'Answer' would tell the reader the opposite of the truth.
+
+    id: ADR-0011
+    """
     provider = _provider()
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_completion("Thinking Process:\n1. Consider..."))
@@ -211,7 +245,10 @@ def test_explain_leaves_thinking_on_and_files_it_as_reasoning():
 def test_a_rejected_template_kwarg_does_not_read_as_a_rejected_schema():
     """Same ordering trap the Ollama provider hit with `think`: the kwarg 400
     must be recognised before the schema 400, or the ladder chases a problem
-    that does not exist."""
+    that does not exist.
+
+    id: ADR-0011
+    """
     provider = _provider()
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.side_effect = [
@@ -229,25 +266,40 @@ def test_a_rejected_template_kwarg_does_not_read_as_a_rejected_schema():
 
 def test_complete_json_at_the_cap_is_kept():
     """Same as the Ollama provider: a truncation that did not corrupt the
-    answer is not a failure. 8192 tokens, 1277 characters, 37 minutes."""
+    answer is not a failure. 8192 tokens, 1277 characters, 37 minutes.
+
+    id: ADR-0011
+    """
     provider = _provider(num_predict=8192)
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(
-            {"choices": [{"message": {"content": '{"gist": "ok"}'},
-                          "finish_reason": "length"}],
-             "usage": {"completion_tokens": 8192}}
+            {
+                "choices": [
+                    {
+                        "message": {"content": '{"gist": "ok"}'},
+                        "finish_reason": "length",
+                    }
+                ],
+                "usage": {"completion_tokens": 8192},
+            }
         )
-        assert provider.generate_structured("p", schema={"type": "object"}) == {"gist": "ok"}
+        assert provider.generate_structured("p", schema={"type": "object"}) == {
+            "gist": "ok"
+        }
     assert urlopen.call_count == 1
 
 
 def test_incomplete_json_at_the_cap_still_refuses_on_omlx():
+    """id: ADR-0011"""
     provider = _provider(num_predict=8192)
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(
-            {"choices": [{"message": {"content": '{"gist": "o'},
-                          "finish_reason": "length"}],
-             "usage": {"completion_tokens": 8192}}
+            {
+                "choices": [
+                    {"message": {"content": '{"gist": "o'}, "finish_reason": "length"}
+                ],
+                "usage": {"completion_tokens": 8192},
+            }
         )
         with pytest.raises(ResponseTruncated) as excinfo:
             provider.generate_structured("p", schema={"type": "object"})
@@ -259,20 +311,25 @@ def test_incomplete_json_at_the_cap_still_refuses_on_omlx():
 
 def test_truncation_counts_unread_message_keys_without_printing_them():
     """A third message key holding 7000 characters would otherwise look like
-    8192 tokens and a short JSON: we copy only content and reasoning_content."""
+    8192 tokens and a short JSON: we copy only content and reasoning_content.
+
+    id: ADR-0011
+    """
     provider = _provider(num_predict=8192)
     partial = '{"gist": "'
     hidden = "x" * 7000
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(
             {
-                "choices": [{
-                    "message": {
-                        "content": partial,
-                        "hidden_channel": hidden,
-                    },
-                    "finish_reason": "length",
-                }],
+                "choices": [
+                    {
+                        "message": {
+                            "content": partial,
+                            "hidden_channel": hidden,
+                        },
+                        "finish_reason": "length",
+                    }
+                ],
                 "usage": {
                     "completion_tokens": 8192,
                     "prompt_tokens": 21,
@@ -293,20 +350,25 @@ def test_truncation_counts_unread_message_keys_without_printing_them():
 def test_truncation_names_reasoning_content_when_the_json_is_short():
     """8192 tokens and 988 characters of JSON is undiagnosable without the
     side channel: thinking may have gone to reasoning_content, which the
-    parse never reads."""
+    parse never reads.
+
+    id: ADR-0011
+    """
     provider = _provider(num_predict=8192)
     partial = '{"gist": "Buchung bestätigt"'
     thinking = "Wait, check whether file is a forbidden extra field."
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(
             {
-                "choices": [{
-                    "message": {
-                        "content": partial,
-                        "reasoning_content": thinking,
-                    },
-                    "finish_reason": "length",
-                }],
+                "choices": [
+                    {
+                        "message": {
+                            "content": partial,
+                            "reasoning_content": thinking,
+                        },
+                        "finish_reason": "length",
+                    }
+                ],
                 "usage": {"completion_tokens": 8192},
             }
         )
@@ -320,15 +382,19 @@ def test_truncation_names_reasoning_content_when_the_json_is_short():
 
 
 def test_a_long_truncated_payload_is_clipped():
+    """id: ADR-0011"""
     from email_to_disk.llm.ollama import TRUNCATION_SNIPPET_LIMIT
 
     provider = _provider(num_predict=8192)
     partial = '{"quote": "' + ("x" * (TRUNCATION_SNIPPET_LIMIT + 4000))
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(
-            {"choices": [{"message": {"content": partial},
-                          "finish_reason": "length"}],
-             "usage": {"completion_tokens": 8192}}
+            {
+                "choices": [
+                    {"message": {"content": partial}, "finish_reason": "length"}
+                ],
+                "usage": {"completion_tokens": 8192},
+            }
         )
         with pytest.raises(ResponseTruncated) as excinfo:
             provider.generate_structured("p", schema={"type": "object"})
@@ -342,7 +408,10 @@ def test_a_long_truncated_payload_is_clipped():
 def test_enable_thinking_turns_the_suppression_off():
     """Measured: same message, same grammar, 1 event with thinking off and 3
     with it on - the two it dropped were real facts. Only safe where a grammar
-    is genuinely enforced, which is why it defaults to off."""
+    is genuinely enforced, which is why it defaults to off.
+
+    id: ADR-0011
+    """
     provider = _provider(enable_thinking=True)
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_completion('{"a": 1}'))
@@ -353,6 +422,7 @@ def test_enable_thinking_turns_the_suppression_off():
 
 
 def test_thinking_is_still_suppressed_by_default():
+    """id: ADR-0011"""
     provider = _provider()
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_completion('{"a": 1}'))
@@ -365,6 +435,8 @@ def test_thinking_is_still_suppressed_by_default():
 def test_top_k_is_reported_as_ignored_when_set():
     """OpenAI chat-completions has no top_k. A non-zero value is a knob only
     Ollama turns; staying quiet about that is a second, silent configuration.
+
+    id: ADR-0011
     """
     silent = LLMSettings(provider="omlx", top_k=0)
     loud = LLMSettings(provider="omlx", top_k=40)
@@ -378,6 +450,8 @@ def test_top_k_is_reported_as_ignored_when_set():
 def test_free_form_wrong_shape_names_this_backend_not_ollama():
     """The shared fence-stripper used to hard-code backend='Ollama', so an
     oMLX free-form TypeError blamed the other provider.
+
+    id: ADR-0011
     """
     provider = _provider()
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
@@ -392,6 +466,7 @@ def test_free_form_wrong_shape_names_this_backend_not_ollama():
 
 
 def test_payload_has_no_top_k_field():
+    """id: ADR-0011"""
     provider = _provider()
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_completion("ok"))

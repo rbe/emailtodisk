@@ -36,13 +36,17 @@ PAGE_HTML = "653d5d6660eb1dd6b8241096c63f2df27b5982cdf5e6a052cfabae324d1f1d4b"
 NOTICE = "d6e8481b2c150d6174b1124a4074892f855e853a37dede1daadad726520bede1"
 LOWER_SUMMARY = "5770b16f755fad75aeea49f10f328fd42b7218c229d09a34bb0c03ef252df870"
 
-FILES_IDENTITY = "sha256:7b3c06e4862d1d3266b769cfb23712eb00e28331a10a62800b24b188a49bb3fd"
+FILES_IDENTITY = (
+    "sha256:7b3c06e4862d1d3266b769cfb23712eb00e28331a10a62800b24b188a49bb3fd"
+)
 URL_IDENTITY = "sha256:aa590b5c1016147ad0843c1ce7e2a16fc60f66c247ee3af2efa65bcb0ed0d0e9"
 
 
 def only_unit(archive):
     [unit_dir] = ArchiveStorage(archive).list_unit_dirs()
-    return unit_dir, json.loads((unit_dir / UNIT_METADATA_FILENAME).read_text(encoding="utf-8"))
+    return unit_dir, json.loads(
+        (unit_dir / UNIT_METADATA_FILENAME).read_text(encoding="utf-8")
+    )
 
 
 def akte_folder(root):
@@ -70,22 +74,34 @@ def akte_site() -> dict[str, Fetched]:
     return served
 
 
-def test_import_files_renames_the_copy_and_keeps_the_identity(tmp_path, settings_for, capsys):
+def test_import_files_renames_the_copy_and_keeps_the_identity(
+    tmp_path, settings_for, capsys
+):
+    """id: ADR-0005"""
     source = akte_folder(tmp_path / "documents")
     configured = settings_for(tmp_path / "archive")
 
     run_import(configured, source)
 
     unit_dir, metadata = only_unit(tmp_path / "archive")
-    assert metadata["documents"] == ["imported_Unit_Summary.md", "brief.txt", "imported_brief.txt.md"]
+    assert metadata["documents"] == [
+        "imported_Unit_Summary.md",
+        "brief.txt",
+        "imported_brief.txt.md",
+    ]
     assert metadata["message_identity"] == FILES_IDENTITY
     assert list(metadata["document_digests"].items()) == [
         ("Unit_Summary.md", SUMMARY),
         ("brief.txt", LETTER),
         ("brief.txt.md", NOTES),
     ]
-    assert identity_for_documents(metadata["document_digests"]) == metadata["message_identity"]
-    for copied, digest in zip(metadata["documents"], metadata["document_digests"].values()):
+    assert (
+        identity_for_documents(metadata["document_digests"])
+        == metadata["message_identity"]
+    )
+    for copied, digest in zip(
+        metadata["documents"], metadata["document_digests"].values()
+    ):
         assert digest_file(unit_dir / copied) == digest
 
     capsys.readouterr()
@@ -96,11 +112,16 @@ def test_import_files_renames_the_copy_and_keeps_the_identity(tmp_path, settings
 def test_import_url_keys_its_digests_as_import_files_does_and_keeps_the_identity(
     tmp_path, settings_for, capsys
 ):
+    """id: ADR-0005"""
     served = akte_site()
     configured = settings_for(tmp_path / "archive")
     # On a volume that folds case (APFS) the second summary's copy meets the
     # first's name and takes a suffix; its digest key, and the identity, do not.
-    lower_copy = "imported_unit_summary_2.md" if folds_case(tmp_path) else "imported_unit_summary.md"
+    lower_copy = (
+        "imported_unit_summary_2.md"
+        if folds_case(tmp_path)
+        else "imported_unit_summary.md"
+    )
 
     run_url_import(configured, PAGE, fetcher=lambda url: served[url])
 
@@ -122,8 +143,13 @@ def test_import_url_keys_its_digests_as_import_files_does_and_keeps_the_identity
         ("imported_unit_summary.md", LOWER_SUMMARY),
         ("brief.txt.md", NOTES),
     ]
-    assert identity_for_documents(metadata["document_digests"]) == metadata["message_identity"]
-    for copied, digest in zip(metadata["documents"], metadata["document_digests"].values()):
+    assert (
+        identity_for_documents(metadata["document_digests"])
+        == metadata["message_identity"]
+    )
+    for copied, digest in zip(
+        metadata["documents"], metadata["document_digests"].values()
+    ):
         assert digest_file(unit_dir / copied) == digest
 
     capsys.readouterr()
@@ -137,17 +163,28 @@ TWO_NOTICES = "https://example.org/bescheide/"
 def two_notices(year_2024: bytes = b"%PDF-1.4 2024") -> dict[str, Fetched]:
     html = '<html><title>Bescheide</title><a href="2023/bescheid.pdf">a</a><a href="2024/bescheid.pdf">b</a>'
     return {
-        TWO_NOTICES: Fetched(url=TWO_NOTICES, body=html.encode(), content_type="text/html"),
-        TWO_NOTICES + "2023/bescheid.pdf": Fetched(url=TWO_NOTICES + "2023/bescheid.pdf", body=b"%PDF-1.4 2023"),
-        TWO_NOTICES + "2024/bescheid.pdf": Fetched(url=TWO_NOTICES + "2024/bescheid.pdf", body=year_2024),
+        TWO_NOTICES: Fetched(
+            url=TWO_NOTICES, body=html.encode(), content_type="text/html"
+        ),
+        TWO_NOTICES + "2023/bescheid.pdf": Fetched(
+            url=TWO_NOTICES + "2023/bescheid.pdf", body=b"%PDF-1.4 2023"
+        ),
+        TWO_NOTICES + "2024/bescheid.pdf": Fetched(
+            url=TWO_NOTICES + "2024/bescheid.pdf", body=year_2024
+        ),
     }
 
 
 def test_two_linked_files_of_one_name_each_have_a_digest(tmp_path, settings_for):
-    """Keyed by name, the two collapsed into one entry: import-files' RC12, on a page."""
+    """Keyed by name, the two collapsed into one entry: import-files' RC12, on a page.
+
+    id: ADR-0005
+    """
     served = two_notices()
 
-    run_url_import(settings_for(tmp_path / "archive"), TWO_NOTICES, fetcher=lambda url: served[url])
+    run_url_import(
+        settings_for(tmp_path / "archive"), TWO_NOTICES, fetcher=lambda url: served[url]
+    )
 
     unit_dir, metadata = only_unit(tmp_path / "archive")
     assert metadata["documents"] == ["bescheide.html", "bescheid.pdf", "bescheid_2.pdf"]
@@ -156,13 +193,16 @@ def test_two_linked_files_of_one_name_each_have_a_digest(tmp_path, settings_for)
         TWO_NOTICES + "2023/bescheid.pdf",
         TWO_NOTICES + "2024/bescheid.pdf",
     ]
-    for copied, digest in zip(metadata["documents"], metadata["document_digests"].values()):
+    for copied, digest in zip(
+        metadata["documents"], metadata["document_digests"].values()
+    ):
         assert digest_file(unit_dir / copied) == digest
 
 
 def test_replacing_either_of_two_linked_files_of_one_name_is_a_new_unit(
     tmp_path, settings_for, capsys
 ):
+    """id: ADR-0005"""
     configured = settings_for(tmp_path / "archive")
     first = two_notices()
     run_url_import(configured, TWO_NOTICES, fetcher=lambda url: first[url])
@@ -177,17 +217,28 @@ def test_replacing_either_of_two_linked_files_of_one_name_is_a_new_unit(
 
 @pytest.mark.parametrize(
     "name",
-    ["Unit_Summary.md", "UNIT_SUMMARY.md", "Message_Body.txt", "Analysis.json", "Scan.PDF.md"],
+    [
+        "Unit_Summary.md",
+        "UNIT_SUMMARY.md",
+        "Message_Body.txt",
+        "Analysis.json",
+        "Scan.PDF.md",
+    ],
 )
 def test_the_three_importers_store_one_name_alike(tmp_path, settings_for, name):
     """APFS and NTFS are case-insensitive as installed: `Unit_Summary.md`
-    copied in under its own name is the file render then writes over."""
+    copied in under its own name is the file render then writes over.
+
+    id: ADR-0005
+    """
     body = b"their own file"
 
     mail_dir = tmp_path / "mail"
     mail_dir.mkdir()
     raw = build_eml(attachments=[Attachment(name, body)])
-    mail = extract_body_and_attachments(email.message_from_bytes(raw), mail_dir).attachments
+    mail = extract_body_and_attachments(
+        email.message_from_bytes(raw), mail_dir
+    ).attachments
 
     folder = tmp_path / "documents"
     folder.mkdir()
@@ -199,7 +250,9 @@ def test_the_three_importers_store_one_name_alike(tmp_path, settings_for, name):
     run_url_import(
         settings_for(tmp_path / "url-archive"),
         url,
-        fetcher=lambda asked: Fetched(url=asked, body=body, content_type="application/octet-stream"),
+        fetcher=lambda asked: Fetched(
+            url=asked, body=body, content_type="application/octet-stream"
+        ),
     )
     _, page = only_unit(tmp_path / "url-archive")
 

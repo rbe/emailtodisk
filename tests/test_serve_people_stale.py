@@ -48,13 +48,16 @@ def _state(root):
 
 
 def test_an_edit_after_the_build_is_reported_and_a_rebuild_clears_it(tmp_path):
+    """id: ADR-0009"""
     _unit(tmp_path)
     _write_people(tmp_path)
     build_index(ArchiveStorage(tmp_path))
     assert _state(tmp_path)["people_changed"] is False
 
     # An edit made with `corpus people` on the command line: only the file changes.
-    _write_people(tmp_path, {**PEOPLE, "ignore": ["die Sachbearbeiterin"], "review": []})
+    _write_people(
+        tmp_path, {**PEOPLE, "ignore": ["die Sachbearbeiterin"], "review": []}
+    )
     assert _state(tmp_path)["people_changed"] is True
 
     rebuilt = dispatch(tmp_path, _req("POST", "/api/index", {}))
@@ -64,6 +67,7 @@ def test_an_edit_after_the_build_is_reported_and_a_rebuild_clears_it(tmp_path):
 
 
 def test_an_edit_in_the_workshop_is_reported(tmp_path):
+    """id: ADR-0009"""
     _unit(tmp_path)
     _write_people(tmp_path)
     build_index(ArchiveStorage(tmp_path))
@@ -75,6 +79,7 @@ def test_an_edit_in_the_workshop_is_reported(tmp_path):
 
 
 def test_a_missing_file_then_and_now_is_not_a_change(tmp_path):
+    """id: ADR-0009"""
     _unit(tmp_path)
     build_index(ArchiveStorage(tmp_path))
     assert _state(tmp_path) == {
@@ -87,6 +92,7 @@ def test_a_missing_file_then_and_now_is_not_a_change(tmp_path):
 
 
 def test_a_file_deleted_after_the_build_is_a_change(tmp_path):
+    """id: ADR-0009"""
     _unit(tmp_path)
     _write_people(tmp_path)
     build_index(ArchiveStorage(tmp_path))
@@ -95,6 +101,7 @@ def test_a_file_deleted_after_the_build_is_a_change(tmp_path):
 
 
 def test_an_index_built_before_the_digest_reads_as_unknown(tmp_path):
+    """id: ADR-0009"""
     _unit(tmp_path)
     _write_people(tmp_path)
     build_index(ArchiveStorage(tmp_path))
@@ -109,11 +116,17 @@ def test_an_index_built_before_the_digest_reads_as_unknown(tmp_path):
 
 
 def test_no_index_reads_as_unknown(tmp_path):
+    """id: ADR-0009"""
     _write_people(tmp_path)
-    assert _state(tmp_path) == {"has_index": False, "built_at": "", "people_changed": None}
+    assert _state(tmp_path) == {
+        "has_index": False,
+        "built_at": "",
+        "people_changed": None,
+    }
 
 
 def test_the_rebuild_holds_the_write_lock(tmp_path, monkeypatch):
+    """id: ADR-0009"""
     _unit(tmp_path)
     build_index(ArchiveStorage(tmp_path))
     held = []
@@ -130,6 +143,7 @@ def test_the_rebuild_holds_the_write_lock(tmp_path, monkeypatch):
 
 
 def test_the_shell_shows_the_banner_on_every_page(tmp_path):
+    """id: ADR-0009"""
     page = dispatch(tmp_path, _req("GET", "/")).body.decode("utf-8")
     assert 'id="index-stale"' in page
     assert "people.json changed after this index was built" in page

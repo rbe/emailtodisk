@@ -214,7 +214,11 @@ def collect_body(part: Message) -> tuple[str, str]:
     """
     if part.get_content_maintype() == "multipart":
         payload = part.get_payload()
-        children = [p for p in payload if isinstance(p, Message)] if isinstance(payload, list) else []
+        children = (
+            [p for p in payload if isinstance(p, Message)]
+            if isinstance(payload, list)
+            else []
+        )
 
         if part.get_content_subtype().lower() == "alternative":
             plain = html = ""
@@ -343,7 +347,11 @@ def extract_body_and_attachments(
     if body:
         (target_dir / "message_body.txt").write_text(body, encoding="utf-8")
     elif result.has_html_body:
-        where = shown_path(target_dir, archive_root) if archive_root is not None else target_dir.name
+        where = (
+            shown_path(target_dir, archive_root)
+            if archive_root is not None
+            else target_dir.name
+        )
         print(
             "WARNING: message has an HTML body but no readable text could be "
             f"extracted from it - no {BODY_FILENAME} written in {where}."

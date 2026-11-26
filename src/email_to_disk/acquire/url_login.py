@@ -52,7 +52,15 @@ _TOKEN = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 #: Headers this login may not set: urllib or the connection owns them, or
 #: (``Proxy-*``) urllib would send them to a proxy instead of the origin.
 _OWNED_HEADERS = frozenset(
-    {"host", "content-length", "transfer-encoding", "connection", "te", "upgrade", "expect"}
+    {
+        "host",
+        "content-length",
+        "transfer-encoding",
+        "connection",
+        "te",
+        "upgrade",
+        "expect",
+    }
 )
 
 
@@ -66,7 +74,9 @@ def _printable_latin1(text: str) -> bool:
         text.encode("latin-1")
     except UnicodeEncodeError:
         return False
-    return not any(ord(char) < 0x20 or ord(char) == 0x7F for char in text if char != "\t")
+    return not any(
+        ord(char) < 0x20 or ord(char) == 0x7F for char in text if char != "\t"
+    )
 
 
 @dataclass(frozen=True, repr=False)
@@ -80,7 +90,11 @@ class Login:
     header: tuple[str, str] | None = None
 
     def __bool__(self) -> bool:
-        return self.cookies is not None or bool(self.authorization) or self.header is not None
+        return (
+            self.cookies is not None
+            or bool(self.authorization)
+            or self.header is not None
+        )
 
     def __repr__(self) -> str:
         return f"Login({self.description()})"
@@ -188,16 +202,22 @@ def load_cookies(path: str) -> http.cookiejar.MozillaCookieJar:
             "export). Its contents are not shown."
         ) from None
     except OSError as exc:
-        raise LoginRefused(f"--cookies: cannot read the file ({exc.strerror or 'unreadable'}).") from None
+        raise LoginRefused(
+            f"--cookies: cannot read the file ({exc.strerror or 'unreadable'})."
+        ) from None
     now = time.time()
     for cookie in list(jar):
-        if not cookie.expires:  # 0 or none: a session cookie, as curl, Wget and browsers write it
+        if (
+            not cookie.expires
+        ):  # 0 or none: a session cookie, as curl, Wget and browsers write it
             cookie.expires = None
             cookie.discard = True
         elif cookie.is_expired(now):
             jar.clear(cookie.domain, cookie.path, cookie.name)
     for cookie in jar:
-        if not _printable_latin1(cookie.name) or not _printable_latin1(cookie.value or ""):
+        if not _printable_latin1(cookie.name) or not _printable_latin1(
+            cookie.value or ""
+        ):
             raise LoginRefused(
                 "--cookies: a cookie in the file holds a character a header cannot carry. "
                 "Its contents are not shown."
@@ -216,7 +236,9 @@ def header_name_refusal(name: str, *, cookies: bool, user: bool) -> str:
         return "--header: a header name holds letters, digits and -!#$%&'*+.^_`|~ only."
     lowered = name.lower()
     if lowered in _OWNED_HEADERS or lowered.startswith("proxy-"):
-        return f"--header {name}: that header belongs to the connection, not to a login."
+        return (
+            f"--header {name}: that header belongs to the connection, not to a login."
+        )
     if lowered == "cookie" and cookies:
         return "--header Cookie and --cookies both set the Cookie header; give one."
     if lowered == "authorization" and user:

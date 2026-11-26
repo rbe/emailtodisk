@@ -15,7 +15,7 @@ from pathlib import Path
 import stat
 import sys
 
-_FFMPEG = '''#!{python}
+_FFMPEG = """#!{python}
 import json, pathlib, sys, wave
 here = pathlib.Path(__file__).resolve().parent
 with open(here / "calls.jsonl", "a", encoding="utf-8") as log:
@@ -29,9 +29,9 @@ if code == 0:
         out.setframerate(16000)
         out.writeframes(b"\\x00\\x00" * int(16000 * seconds))
 sys.exit(code)
-'''
+"""
 
-_WHISPER = '''#!{python}
+_WHISPER = """#!{python}
 import json, pathlib, sys
 here = pathlib.Path(__file__).resolve().parent
 with open(here / "calls.jsonl", "a", encoding="utf-8") as log:
@@ -45,7 +45,7 @@ if result.exists():
     out = sys.argv[sys.argv.index("-of") + 1]
     pathlib.Path(out + ".json").write_bytes(result.read_bytes())
 sys.exit(code)
-'''
+"""
 
 
 def said(*segments: tuple[str, int, int], language: str = "de") -> bytes:
@@ -99,7 +99,9 @@ class FakeEngine:
         log = self.bin / "calls.jsonl"
         if not log.exists():
             return []
-        calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+        calls = [
+            json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()
+        ]
         return [call for call in calls if program is None or call[0] == program]
 
     def settings(self, **more: object) -> dict[str, object]:
@@ -107,14 +109,18 @@ class FakeEngine:
         return {"extraction.asr_model": str(self.model), **more}
 
 
-def install(root: Path, *, programs: tuple[str, ...] = ("ffmpeg", "whisper-cli")) -> FakeEngine:
+def install(
+    root: Path, *, programs: tuple[str, ...] = ("ffmpeg", "whisper-cli")
+) -> FakeEngine:
     """Write the fake programs and a model file under ``root``."""
     folder = root / "bin"
     folder.mkdir(parents=True, exist_ok=True)
     sources = {"ffmpeg": _FFMPEG, "whisper-cli": _WHISPER}
     for name in programs:
         program = folder / name
-        program.write_text(sources[name].format(python=sys.executable), encoding="utf-8")
+        program.write_text(
+            sources[name].format(python=sys.executable), encoding="utf-8"
+        )
         program.chmod(program.stat().st_mode | stat.S_IXUSR)
     model = root / "models" / "ggml-test.bin"
     model.parent.mkdir(parents=True, exist_ok=True)

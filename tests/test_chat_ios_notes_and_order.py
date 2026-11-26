@@ -114,11 +114,15 @@ def parse(text: str):
 
 class TestANoteUnderAName:
     def test_the_groups_notes_are_nobodys(self):
+        """id: ADR-0005"""
         chat = parse(IOS_GROUP)
 
         assert [(m.sender, m.text) for m in chat.messages if not m.sender] == [
-            ("", "Nachrichten und Anrufe sind Ende-zu-Ende-verschlüsselt. Niemand außerhalb "
-                 "dieses Chats, nicht einmal WhatsApp, kann sie lesen oder anhören."),
+            (
+                "",
+                "Nachrichten und Anrufe sind Ende-zu-Ende-verschlüsselt. Niemand außerhalb "
+                "dieses Chats, nicht einmal WhatsApp, kann sie lesen oder anhören.",
+            ),
             ("", "Anna hat die Gruppe „Projektgruppe“ erstellt."),
             ("", "Anna hat Ralf hinzugefügt."),
             ("", "Ralf hat die Gruppe verlassen."),
@@ -126,6 +130,7 @@ class TestANoteUnderAName:
         assert chat.participants == ("Anna", "Ralf")
 
     def test_the_encryption_note_of_a_one_to_one_chat_is_nobodys(self):
+        """id: ADR-0005"""
         note, question, answer = parse(IOS_ONE_TO_ONE).messages
 
         assert note.is_system_note
@@ -133,36 +138,62 @@ class TestANoteUnderAName:
         assert (question.sender, answer.sender) == ("Anna", "Ralf")
 
     def test_a_person_typing_a_notes_words_is_still_their_sender(self):
-        """No mark after the colon: Ralf wrote it."""
-        [message] = parse("[12.03.24, 09:02:00] Ralf: Anna hat Ralf hinzugefügt, danke").messages
+        """No mark after the colon: Ralf wrote it.
 
-        assert (message.sender, message.text) == ("Ralf", "Anna hat Ralf hinzugefügt, danke")
+        id: ADR-0005
+        """
+        [message] = parse(
+            "[12.03.24, 09:02:00] Ralf: Anna hat Ralf hinzugefügt, danke"
+        ).messages
+
+        assert (message.sender, message.text) == (
+            "Ralf",
+            "Anna hat Ralf hinzugefügt, danke",
+        )
 
     @pytest.mark.parametrize(
         "line, sender",
         [
-            (f"[12.03.24, 09:03:00] Anna: {LRM}<attached: 00000012-PHOTO-2024-03-12-09-03-00.jpg>", "Anna"),
-            (f"[12.03.24, 09:04:00] Ralf: {LRM}Du hast diese Nachricht gelöscht.", "Ralf"),
+            (
+                f"[12.03.24, 09:03:00] Anna: {LRM}<attached: 00000012-PHOTO-2024-03-12-09-03-00.jpg>",
+                "Anna",
+            ),
+            (
+                f"[12.03.24, 09:04:00] Ralf: {LRM}Du hast diese Nachricht gelöscht.",
+                "Ralf",
+            ),
             (f"[12.03.24, 09:04:00] Ralf: {LRM}You deleted this message.", "Ralf"),
             (f"[12.03.24, 09:04:00] Ralf: {LRM}This message was deleted.", "Ralf"),
-            (f"[12.03.24, 09:04:00] Ralf: {LRM}Diese Nachricht wurde gelöscht.", "Ralf"),
+            (
+                f"[12.03.24, 09:04:00] Ralf: {LRM}Diese Nachricht wurde gelöscht.",
+                "Ralf",
+            ),
             (f"[12.03.24, 09:04:00] Ralf: {LRM}image omitted", "Ralf"),
             (f"[12.03.24, 09:04:00] Ralf: {LRM}Verpasster Sprachanruf", "Ralf"),
         ],
     )
     def test_a_marked_line_that_is_no_note_stays_its_senders(self, line, sender):
+        """id: ADR-0005"""
         [message] = parse(line).messages
 
         assert message.sender == sender
 
     def test_the_mark_must_follow_the_senders_own_colon(self):
-        """A mark later in the text, after a colon the person typed, is not the export's."""
-        [message] = parse(f"[12.03.24, 09:04:00] Ralf: Hinweis: {LRM}Anna hat Ralf hinzugefügt").messages
+        """A mark later in the text, after a colon the person typed, is not the export's.
+
+        id: ADR-0005
+        """
+        [message] = parse(
+            f"[12.03.24, 09:04:00] Ralf: Hinweis: {LRM}Anna hat Ralf hinzugefügt"
+        ).messages
 
         assert message.sender == "Ralf"
 
     def test_an_android_note_is_unchanged(self):
-        """Android writes notes with no name at all; nothing here touches them."""
+        """Android writes notes with no name at all; nothing here touches them.
+
+        id: ADR-0005
+        """
         [message] = parse("12.03.24, 09:00 - Anna hat Ralf hinzugefügt").messages
 
         assert (message.sender, message.text) == ("", "Anna hat Ralf hinzugefügt")
@@ -175,33 +206,62 @@ class TestANoteUnderAName:
 
 class TestTimeOrder:
     def test_a_message_written_late_takes_its_place_and_ties_keep_file_order(self):
+        """id: ADR-0005"""
         texts = [m.text for m in parse(OUT_OF_ORDER).messages]
 
-        assert texts == ["eins", "zwei, offline geschrieben", "drei", "vier, gleiche Minute", "fünf"]
+        assert texts == [
+            "eins",
+            "zwei, offline geschrieben",
+            "drei",
+            "vier, gleiche Minute",
+            "fünf",
+        ]
 
     def test_an_export_in_order_comes_back_exactly_as_the_file_gives_it(self):
-        raw = "\n".join(f"12.03.24, 09:{minute:02d} - Anna: m{i}" for i, minute in enumerate([0, 0, 1, 1, 1, 5]))
+        """id: ADR-0005"""
+        raw = "\n".join(
+            f"12.03.24, 09:{minute:02d} - Anna: m{i}"
+            for i, minute in enumerate([0, 0, 1, 1, 1, 5])
+        )
 
         assert [m.text for m in parse(raw).messages] == [f"m{i}" for i in range(6)]
 
     def test_the_repeated_hour_keeps_its_file_order(self):
+        """id: ADR-0005"""
         messages = parse(REPEATED_HOUR).messages
 
         assert [m.text for m in messages] == [
-            "vor der Umstellung", "erste Runde", "zweite Runde", "noch zweite Runde", "danach",
+            "vor der Umstellung",
+            "erste Runde",
+            "zweite Runde",
+            "noch zweite Runde",
+            "danach",
         ]
-        assert [m.sent_at.astimezone(timezone.utc).strftime("%H:%M") for m in messages] == [
-            "23:55", "00:50", "01:05", "01:40", "02:10",
+        assert [
+            m.sent_at.astimezone(timezone.utc).strftime("%H:%M") for m in messages
+        ] == [
+            "23:55",
+            "00:50",
+            "01:05",
+            "01:40",
+            "02:10",
         ]
 
     def test_without_reading_the_second_pass_a_sort_would_reverse_that_hour(self):
-        """The defect the second-pass reading prevents: every 02:xx read as the first pass."""
+        """The defect the second-pass reading prevents: every 02:xx read as the first pass.
+
+        id: ADR-0005
+        """
         first_pass_only = [
-            m if m.sent_at.fold == 0 else m.__class__(**{**m.__dict__, "sent_at": m.sent_at.replace(fold=0)})
+            m
+            if m.sent_at.fold == 0
+            else m.__class__(**{**m.__dict__, "sent_at": m.sent_at.replace(fold=0)})
             for m in parse(REPEATED_HOUR).messages
         ]
 
-        naive = sorted(first_pass_only, key=lambda m: m.sent_at.astimezone(timezone.utc))
+        naive = sorted(
+            first_pass_only, key=lambda m: m.sent_at.astimezone(timezone.utc)
+        )
 
         assert [m.text for m in naive][1:3] == ["zweite Runde", "noch zweite Runde"]
 
@@ -256,6 +316,7 @@ def as_before(monkeypatch) -> None:
 
 @pytest.mark.parametrize("name", list(CHANGED))
 def test_the_pinned_fingerprints_and_identities(tmp_path, settings, monkeypatch, name):
+    """id: ADR-0005"""
     export_text, before, now, identity_before, identity_now = CHANGED[name]
     export = write_export(tmp_path / name, export_text)
 
@@ -265,12 +326,17 @@ def test_the_pinned_fingerprints_and_identities(tmp_path, settings, monkeypatch,
     run_chat_import(settings, export)
 
     assert conversation_fingerprint(read_conversation(export).messages) == now
-    assert [unit["message_identity"] for unit in chat_units(tmp_path / "box")] == [identity_now]
+    assert [unit["message_identity"] for unit in chat_units(tmp_path / "box")] == [
+        identity_now
+    ]
     assert (before == now) is (identity_before == identity_now)
 
 
 @pytest.mark.parametrize("name", ["Projektgruppe", "Anna", "Spaet"])
-def test_an_archive_imported_before_is_healed_by_one_reparse(tmp_path, settings, monkeypatch, capsys, name):
+def test_an_archive_imported_before_is_healed_by_one_reparse(
+    tmp_path, settings, monkeypatch, capsys, name
+):
+    """id: ADR-0005"""
     export = write_export(tmp_path / name, CHANGED[name][0])
     with monkeypatch.context() as old:
         as_before(old)
@@ -293,6 +359,11 @@ def test_an_archive_imported_before_is_healed_by_one_reparse(tmp_path, settings,
     [unit] = chat_units(tmp_path / "box")
     assert unit["_dir"] == old_unit["_dir"]
     assert unit["conversation_fingerprint"] == CHANGED[name][2]
-    assert (again.imported, again.already_present, again.changed, again.unmatched) == (0, 1, 0, 0)
+    assert (again.imported, again.already_present, again.changed, again.unmatched) == (
+        0,
+        1,
+        0,
+        0,
+    )
     opening = opening_messages_from_units({unit["segment"]: unit["_dir"]})
     assert conversation_fingerprint(opening) == CHANGED[name][2]

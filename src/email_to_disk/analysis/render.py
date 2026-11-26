@@ -146,7 +146,9 @@ def _action_item_sort_key(item: ActionItem) -> tuple:
 # open raw HTML, or re-read our own escapes. Backslash must be translated
 # first, which str.translate does by construction (one pass, no re-scanning).
 _INLINE_SPECIALS = "\\`|<>[]*_~"
-_INLINE_ESCAPES = str.maketrans({character: "\\" + character for character in _INLINE_SPECIALS})
+_INLINE_ESCAPES = str.maketrans(
+    {character: "\\" + character for character in _INLINE_SPECIALS}
+)
 
 # Dangerous only as the first character of a line, so escaped only there.
 _BLOCK_STARTERS = ("#", "-", "+", "=", "!", ":")
@@ -277,7 +279,9 @@ def _review_caption(record: object) -> str:
     was = was_values(record)
     if not was:
         return " — *amended by review*"
-    shown = "; ".join(f"{name} {_review_value(value)}" for name, value in sorted(was.items()))
+    shown = "; ".join(
+        f"{name} {_review_value(value)}" for name, value in sorted(was.items())
+    )
     return f" — *amended by review* (was: {shown})"
 
 
@@ -289,7 +293,9 @@ def _review_value(value: object) -> str:
     return _code_span(str(value))
 
 
-def _source_line(ref, link: str | None, transcript_of: str = "", audio_inside: str = "") -> str:
+def _source_line(
+    ref, link: str | None, transcript_of: str = "", audio_inside: str = ""
+) -> str:
     """The citation, as a link when one could be resolved and as code when not.
 
     ``transcript_of`` is the audio file the cited text is a machine's reading
@@ -304,7 +310,9 @@ def _source_line(ref, link: str | None, transcript_of: str = "", audio_inside: s
     if transcript_of:
         line += f" — machine transcript of {_code_span(transcript_of)}"
     elif audio_inside:
-        line += f" — may be a machine transcript (audio inside {_code_span(audio_inside)})"
+        line += (
+            f" — may be a machine transcript (audio inside {_code_span(audio_inside)})"
+        )
     return line
 
 
@@ -340,7 +348,9 @@ class DerivedFiles:
     a folder name and a file name. A unit not added is rendered unmarked.
     """
 
-    def __init__(self, units: Iterable[tuple[EmailAnalysis, Mapping[str, str]]] = ()) -> None:
+    def __init__(
+        self, units: Iterable[tuple[EmailAnalysis, Mapping[str, str]]] = ()
+    ) -> None:
         self._units: dict[int, tuple[EmailAnalysis, Mapping[str, str]]] = {}
         for analysis, derived in units:
             self.add(analysis, derived)
@@ -394,13 +404,18 @@ class WhoSaid:
     """
 
     def __init__(
-        self, units: Iterable[tuple[EmailAnalysis, Mapping[SourceRef, Attribution]]] = ()
+        self,
+        units: Iterable[tuple[EmailAnalysis, Mapping[SourceRef, Attribution]]] = (),
     ) -> None:
-        self._units: dict[int, tuple[EmailAnalysis, Mapping[SourceRef, Attribution]]] = {}
+        self._units: dict[
+            int, tuple[EmailAnalysis, Mapping[SourceRef, Attribution]]
+        ] = {}
         for analysis, said in units:
             self.add(analysis, said)
 
-    def add(self, analysis: EmailAnalysis, said: Mapping[SourceRef, Attribution]) -> None:
+    def add(
+        self, analysis: EmailAnalysis, said: Mapping[SourceRef, Attribution]
+    ) -> None:
         # Held beside its id, so the id cannot pass to another object while this lives.
         self._units[id(analysis)] = (analysis, said)
 
@@ -454,7 +469,9 @@ def _clock(moment: Moment | None, zone: tzinfo | str) -> str:
         pattern = _CLOCKS.get(moment.precision, _CLOCKS["second"])
         text = filed.strftime(pattern)
         if time_frame.stated_offset_differs(stamp, zone):
-            text += f" (sent {stated.strftime(pattern)} {time_frame.offset_text(stated)})"
+            text += (
+                f" (sent {stated.strftime(pattern)} {time_frame.offset_text(stated)})"
+            )
         return text
     except (ValueError, OverflowError):
         return ""
@@ -466,7 +483,11 @@ def _when(moment: Moment | None, zone: tzinfo | str) -> str:
     if shown:
         return shown + _how(moment.evidence)
     written = _flatten(moment.text or moment.stamp) if moment is not None else ""
-    return f'when unknown ("{_truncate(written, _WRITTEN_LIMIT)}")' if written else "when unknown"
+    return (
+        f'when unknown ("{_truncate(written, _WRITTEN_LIMIT)}")'
+        if written
+        else "when unknown"
+    )
 
 
 def _said_line(said: Attribution, zone: tzinfo | str) -> str:
@@ -480,7 +501,11 @@ def _said_line(said: Attribution, zone: tzinfo | str) -> str:
         for party in (*said.envelope.authors, *said.envelope.addressees)
     )
     if said.location not in (LOCATION_QUOTE, LOCATION_CITATION) and not reviewed_by:
-        reason = _UNKNOWN_BECAUSE.get(said.location) or _escaped(said.location) or "unlocated"
+        reason = (
+            _UNKNOWN_BECAUSE.get(said.location)
+            or _escaped(said.location)
+            or "unlocated"
+        )
         return f"\n  - said: unknown ({reason})"
     envelope, span = said.envelope, said.span
     by = _parties(envelope.authors, disputed="author" in envelope.disputed) or "unknown"
@@ -536,7 +561,9 @@ def format_event(
     bits = []
     if show_date and event.date:
         bits.extend(
-            _date_bits(event.date, contradicted=event.date_check == DATE_CHECK_CONTRADICTED)
+            _date_bits(
+                event.date, contradicted=event.date_check == DATE_CHECK_CONTRADICTED
+            )
         )
     bits.append(_code_span(label))
     outcome = _outcome_words(event)
@@ -574,7 +601,7 @@ _OUTCOME_WORDS = {
 
 
 def _outcome_words(event: Event) -> str:
-    """"paid, sender receives" on a payment, "refused" on a decision; "" when nothing is stated.
+    """ "paid, sender receives" on a payment, "refused" on a decision; "" when nothing is stated.
 
     ``Event`` already holds these to their kind, so reading all three is safe.
     """
@@ -721,7 +748,9 @@ def render_email_summary(
     lines.append(_escaped(analysis.gist) or "_No summary produced._")
     if analysis.gist_review == REVIEW_AMENDED:
         lines.append("")
-        lines.append(f"_Amended by review; the model wrote:_ {_escaped(analysis.gist_was)}")
+        lines.append(
+            f"_Amended by review; the model wrote:_ {_escaped(analysis.gist_was)}"
+        )
     lines.append("")
 
     def shown(record) -> bool:
@@ -750,7 +779,9 @@ def render_email_summary(
             # The brackets escaped too: an address is whatever the header or
             # the model wrote, and "img src=x onerror=..." between bare
             # angle brackets is an HTML tag in every Markdown viewer.
-            address = f" \\<{_escaped(participant.address)}\\>" if participant.address else ""
+            address = (
+                f" \\<{_escaped(participant.address)}\\>" if participant.address else ""
+            )
             name = _escaped(participant.name) or "(unnamed)"
             marker = _document_participant_marker(participant, near_miss_threshold)
             lines.append(f"- {name}{address} — {_escaped(participant.role)}{marker}")
@@ -764,7 +795,9 @@ def render_email_summary(
     lines.append("## Events")
     lines.append("")
     if events:
-        for event in sorted(events, key=lambda e: (_date_sort_key(filed_date(e)), e.description)):
+        for event in sorted(
+            events, key=lambda e: (_date_sort_key(filed_date(e)), e.description)
+        ):
             lines.append(
                 format_event(
                     event,
@@ -817,9 +850,13 @@ def render_email_summary(
     summary = analysis.verification
     if summary.total:
         hidden = summary.total - summary.verified
-        note = f"- **Verification:** {summary.verified}/{summary.total} records verified"
+        note = (
+            f"- **Verification:** {summary.verified}/{summary.total} records verified"
+        )
         if hidden and not include_unverified:
-            note += f" ({hidden} unverified, hidden - re-render with --include-unverified)"
+            note += (
+                f" ({hidden} unverified, hidden - re-render with --include-unverified)"
+            )
         elif hidden:
             note += f" ({hidden} unverified, shown and marked)"
         if summary.legacy:
@@ -857,12 +894,16 @@ def collect_timeline_entries(
         for event in analysis.events:
             if is_hidden(event):
                 continue
-            if not include_unverified and grade_for(
-                event.verified,
-                event.overlap,
-                near_miss_threshold,
-                verification_reason=event.verification_reason,
-            ) is VerificationGrade.UNSUPPORTED:
+            if (
+                not include_unverified
+                and grade_for(
+                    event.verified,
+                    event.overlap,
+                    near_miss_threshold,
+                    verification_reason=event.verification_reason,
+                )
+                is VerificationGrade.UNSUPPORTED
+            ):
                 continue
             if wanted is not None and event.kind not in wanted:
                 continue
@@ -921,7 +962,9 @@ def render_timeline_document(
     else:
         lines.extend(summary_lines)
     if wanted is not None:
-        lines.append(f"- **Filtered to kinds:** {', '.join(sorted(k.value for k in wanted))}")
+        lines.append(
+            f"- **Filtered to kinds:** {', '.join(sorted(k.value for k in wanted))}"
+        )
     lines.append("")
     lines.append("---")
     lines.append("")
@@ -1063,8 +1106,12 @@ def _timeline_entry(
         source_link=source_link,
         said=said,
         zone=zone,
-        transcript_of=derived.transcript_of(analysis, event.source.file) if derived else "",
-        audio_inside=derived.audio_inside(analysis, event.source.file) if derived else "",
+        transcript_of=derived.transcript_of(analysis, event.source.file)
+        if derived
+        else "",
+        audio_inside=derived.audio_inside(analysis, event.source.file)
+        if derived
+        else "",
     )
     location = analysis.folder or analysis.subject or analysis.message_uid
     if location:
@@ -1073,7 +1120,9 @@ def _timeline_entry(
         # rendered message, not a directory listing. The Messages section below
         # still links the folder, because that line is labelled Folder.
         summary_link = (
-            links.summary(analysis.folder) if links is not None and analysis.folder else None
+            links.summary(analysis.folder)
+            if links is not None and analysis.folder
+            else None
         )
         if summary_link:
             shown = f"[{shown}]({summary_link})"

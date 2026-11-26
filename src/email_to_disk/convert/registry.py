@@ -89,12 +89,16 @@ class ConverterRegistry:
         if not extractor.name:
             raise ValueError("Converter.name must be a non-empty string")
         if extractor.name in self._by_name and not override:
-            raise ValueError(f"An extractor named {extractor.name!r} is already registered")
+            raise ValueError(
+                f"An extractor named {extractor.name!r} is already registered"
+            )
 
         for suffix in extractor.suffixes:
             normalised = suffix.lower()
             if not normalised.startswith("."):
-                raise ValueError(f"Converter suffixes must start with a dot: {suffix!r}")
+                raise ValueError(
+                    f"Converter suffixes must start with a dot: {suffix!r}"
+                )
             existing = self._by_suffix.get(normalised)
             if existing is not None and not override:
                 raise ValueError(

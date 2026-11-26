@@ -61,13 +61,13 @@ SLOW_NOTICE_SECONDS = 20.0
 
 
 def convert_file(
-        path: Path,
-        settings: PipelineSettings,
-        registry: ConverterRegistry | None = None,
-        overwrite: bool = False,
-        *,
-        discard_edits: bool = False,
-        accept: Callable[[ConversionResult], str | None] | None = None,
+    path: Path,
+    settings: PipelineSettings,
+    registry: ConverterRegistry | None = None,
+    overwrite: bool = False,
+    *,
+    discard_edits: bool = False,
+    accept: Callable[[ConversionResult], str | None] | None = None,
 ) -> tuple[str, Path, ConversionResult]:
     """Convert one attachment. Returns (record status, sidecar path, result).
 
@@ -218,7 +218,9 @@ def convert_file(
         # shows what the time went on.
         heard = f"; {result.detail}" if result.transcript is not None else ""
         if headed:
-            emit(f"   👍 Unchanged: {sidecar_path.name} (re-extracted, same text{heard}){took}")
+            emit(
+                f"   👍 Unchanged: {sidecar_path.name} (re-extracted, same text{heard}){took}"
+            )
         else:
             emit(f" Unchanged: {shown} (re-extracted, same text{heard}){took}")
         return "converted", sidecar_path, result
@@ -231,7 +233,11 @@ def convert_file(
         else:
             emit(f"❌ Error writing sidecar for [{shown}]: {e}")
         _restore(set_aside, settings)
-        return "failed", sidecar_path, ConversionResult.failure(extractor.name, f"Write failed: {e}")
+        return (
+            "failed",
+            sidecar_path,
+            ConversionResult.failure(extractor.name, f"Write failed: {e}"),
+        )
 
     how = result.detail or ("OCR" if result.used_ocr else "Direct")
     if headed:
@@ -254,7 +260,7 @@ def _own_name(path: Path, settings: PipelineSettings) -> str:
 
 
 def _extract(
-        extractor, path: Path, settings: PipelineSettings
+    extractor, path: Path, settings: PipelineSettings
 ) -> tuple[ConversionResult, str, bool]:
     """Run one extractor, saying so while it is slow.
 
@@ -273,9 +279,13 @@ def _extract(
 
     def watch() -> None:
         while not done.wait(interval):
-            emit(f" Still reading: {shown} ({_duration(time.monotonic() - started)} so far)")
+            emit(
+                f" Still reading: {shown} ({_duration(time.monotonic() - started)} so far)"
+            )
 
-    watcher = threading.Thread(target=watch, name=f"slow notice: {path.name}", daemon=True)
+    watcher = threading.Thread(
+        target=watch, name=f"slow notice: {path.name}", daemon=True
+    )
     watcher.start()
     try:
         with recording_ocr_headers() as announced:
@@ -283,7 +293,9 @@ def _extract(
     except Exception as e:
         # The Converter contract forbids this; belt and braces so one bad file
         # can never take down the run.
-        result = ConversionResult.failure(extractor.name, f"Unhandled extractor error: {e}")
+        result = ConversionResult.failure(
+            extractor.name, f"Unhandled extractor error: {e}"
+        )
     finally:
         done.set()
         watcher.join()
@@ -365,7 +377,9 @@ def _restore(set_aside: tuple[Path, Path] | None, settings: PipelineSettings) ->
                 f" {original.name}: {e}"
             )
             return
-    emit(f" Restored hand-edited: {display_path(original, settings)} (nothing replaced it)")
+    emit(
+        f" Restored hand-edited: {display_path(original, settings)} (nothing replaced it)"
+    )
 
 
 def _unchanged_on_disk(sidecar_path: Path, text: str) -> bool:

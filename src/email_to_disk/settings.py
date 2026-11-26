@@ -170,7 +170,9 @@ def _asr_engine(value: Any) -> str:
     """
     name = str(value or "").strip()
     if not name:
-        raise ValueError("extraction.asr_engine: must name a speech engine, e.g. whisper.cpp")
+        raise ValueError(
+            "extraction.asr_engine: must name a speech engine, e.g. whisper.cpp"
+        )
     return name
 
 
@@ -522,14 +524,22 @@ def _owner_addresses(raw: object) -> tuple[str, ...]:
     and left out rather than refusing the run: a typo in a knob only `index`
     reads must not stop an import.
     """
-    values = [raw] if isinstance(raw, str) else list(raw) if isinstance(raw, (list, tuple)) else []
+    values = (
+        [raw]
+        if isinstance(raw, str)
+        else list(raw)
+        if isinstance(raw, (list, tuple))
+        else []
+    )
     kept: list[str] = []
     for value in values:
         text = str(value or "").strip()
         if not text:
             continue
         if not _looks_like_address(text):
-            print(f"Warning: owner_addresses: {text!r} is not an email address (ignored)")
+            print(
+                f"Warning: owner_addresses: {text!r} is not an email address (ignored)"
+            )
             continue
         kept.append(text)
     return tuple(kept)
@@ -560,7 +570,9 @@ _RESERVED_OWNERS = {
 }
 
 
-def _refuse_reserved_accounts(primary: ImapSettings, extra: tuple[ImapSettings, ...]) -> None:
+def _refuse_reserved_accounts(
+    primary: ImapSettings, extra: tuple[ImapSettings, ...]
+) -> None:
     """Refuse an account whose directory is one an import kind files under.
 
     ``tree_for`` puts an account's mail at ``<account>/``, and ``whatsapp/``,
@@ -1084,7 +1096,9 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
     if "ocr_lang" in extraction_section:
         layer["extraction.ocr_lang"] = extraction_section["ocr_lang"]
     if "ocr_auto_rotate" in extraction_section:
-        layer["extraction.ocr_auto_rotate"] = bool(extraction_section["ocr_auto_rotate"])
+        layer["extraction.ocr_auto_rotate"] = bool(
+            extraction_section["ocr_auto_rotate"]
+        )
     if "workers" in extraction_section:
         layer["extraction.workers"] = extraction_section["workers"]
     # Explicit per key, like everything above: a key missing here is written
@@ -1177,7 +1191,9 @@ def _env_layer(env: Mapping[str, str]) -> dict[str, Any]:
 
     # New fields, under a consistent EMAIL_TO_DISK_ prefix.
     if env.get("EMAIL_TO_DISK_IMAP_USE_SSL"):
-        layer["imap.use_ssl"] = _parse_bool_env(env["EMAIL_TO_DISK_IMAP_USE_SSL"], safe_default=True)
+        layer["imap.use_ssl"] = _parse_bool_env(
+            env["EMAIL_TO_DISK_IMAP_USE_SSL"], safe_default=True
+        )
     if env.get("EMAIL_TO_DISK_IMAP_PORT"):
         layer["imap.port"] = int(env["EMAIL_TO_DISK_IMAP_PORT"])
     if env.get("EMAIL_TO_DISK_LLM_PROVIDER"):
@@ -1216,16 +1232,22 @@ def _env_layer(env: Mapping[str, str]) -> dict[str, Any]:
     if env.get("EMAIL_TO_DISK_ANALYSIS_STRATEGY"):
         layer["analysis.strategy"] = env["EMAIL_TO_DISK_ANALYSIS_STRATEGY"]
     if env.get("EMAIL_TO_DISK_ANALYSIS_MIN_CONFIDENCE"):
-        layer["analysis.min_confidence"] = float(env["EMAIL_TO_DISK_ANALYSIS_MIN_CONFIDENCE"])
+        layer["analysis.min_confidence"] = float(
+            env["EMAIL_TO_DISK_ANALYSIS_MIN_CONFIDENCE"]
+        )
     if env.get("EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED"):
         # Safe means True: an unrecognised value keeps the hallucination filter on.
         layer["analysis.drop_unverified"] = _parse_bool_env(
             env["EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED"], safe_default=True
         )
     if env.get("EMAIL_TO_DISK_ANALYSIS_NEAR_MISS_THRESHOLD"):
-        layer["analysis.near_miss_threshold"] = float(env["EMAIL_TO_DISK_ANALYSIS_NEAR_MISS_THRESHOLD"])
+        layer["analysis.near_miss_threshold"] = float(
+            env["EMAIL_TO_DISK_ANALYSIS_NEAR_MISS_THRESHOLD"]
+        )
     if env.get("EMAIL_TO_DISK_ANALYSIS_FUZZY_THRESHOLD"):
-        layer["analysis.fuzzy_threshold"] = float(env["EMAIL_TO_DISK_ANALYSIS_FUZZY_THRESHOLD"])
+        layer["analysis.fuzzy_threshold"] = float(
+            env["EMAIL_TO_DISK_ANALYSIS_FUZZY_THRESHOLD"]
+        )
     if env.get("EMAIL_TO_DISK_ANALYSIS_CHUNK_OVERLAP_TOKENS"):
         layer["analysis.chunk_overlap_tokens"] = env[
             "EMAIL_TO_DISK_ANALYSIS_CHUNK_OVERLAP_TOKENS"
@@ -1289,22 +1311,30 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
             allow_remote_providers=bool(layer.get("llm.allow_remote_providers", False)),
             debug_payloads=bool(layer["llm.debug_payloads"]),
             enable_thinking=bool(layer["llm.enable_thinking"]),
-            temperature=parse_temperature(layer["llm.temperature"], name="llm.temperature"),
+            temperature=parse_temperature(
+                layer["llm.temperature"], name="llm.temperature"
+            ),
             top_p=parse_top_p(layer["llm.top_p"], name="llm.top_p"),
             top_k=parse_top_k(layer["llm.top_k"], name="llm.top_k"),
             seed=parse_seed(layer["llm.seed"], name="llm.seed"),
-            num_predict=parse_token_count(layer["llm.num_predict"], name="llm.num_predict"),
+            num_predict=parse_token_count(
+                layer["llm.num_predict"], name="llm.num_predict"
+            ),
         ),
         extraction=ExtractionSettings(
             ocr_lang=layer["extraction.ocr_lang"],
             ocr_auto_rotate=bool(layer["extraction.ocr_auto_rotate"]),
-            workers=parse_worker_count(layer["extraction.workers"], name="extraction.workers"),
+            workers=parse_worker_count(
+                layer["extraction.workers"], name="extraction.workers"
+            ),
             asr_engine=_asr_engine(layer["extraction.asr_engine"]),
             asr_model=str(layer["extraction.asr_model"] or ""),
             asr_lang=_asr_lang(layer["extraction.asr_lang"]),
             asr_vad_model=str(layer["extraction.asr_vad_model"] or ""),
             asr_threads=parse_int(
-                layer["extraction.asr_threads"], name="extraction.asr_threads", minimum=1
+                layer["extraction.asr_threads"],
+                name="extraction.asr_threads",
+                minimum=1,
             ),
             asr_max_minutes=parse_int(
                 layer["extraction.asr_max_minutes"],
@@ -1323,9 +1353,18 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
             drop_unverified=bool(layer["analysis.drop_unverified"]),
             fuzzy_threshold=float(layer["analysis.fuzzy_threshold"]),
             near_miss_threshold=float(layer["analysis.near_miss_threshold"]),
-            prompt_overhead_tokens=parse_token_count(layer["analysis.prompt_overhead_tokens"], name="analysis.prompt_overhead_tokens"),
-            response_reserve_tokens=parse_token_count(layer["analysis.response_reserve_tokens"], name="analysis.response_reserve_tokens"),
-            chunk_overlap_tokens=parse_token_count(layer["analysis.chunk_overlap_tokens"], name="analysis.chunk_overlap_tokens"),
+            prompt_overhead_tokens=parse_token_count(
+                layer["analysis.prompt_overhead_tokens"],
+                name="analysis.prompt_overhead_tokens",
+            ),
+            response_reserve_tokens=parse_token_count(
+                layer["analysis.response_reserve_tokens"],
+                name="analysis.response_reserve_tokens",
+            ),
+            chunk_overlap_tokens=parse_token_count(
+                layer["analysis.chunk_overlap_tokens"],
+                name="analysis.chunk_overlap_tokens",
+            ),
         ),
         search=SearchSettings(
             word_list=str(layer["search.word_list"] or ""),
@@ -1384,7 +1423,9 @@ CLI_ARG_MAPPING: dict[str, str] = {
 }
 
 
-def build_overrides(args: Any, mapping: Mapping[str, str] = CLI_ARG_MAPPING) -> dict[str, Any]:
+def build_overrides(
+    args: Any, mapping: Mapping[str, str] = CLI_ARG_MAPPING
+) -> dict[str, Any]:
     """Turn a parsed argparse.Namespace into a settings overrides mapping.
 
     Only attributes present on ``args`` and not None are included, so an

@@ -91,7 +91,10 @@ from email_to_disk.archive.storage import (
 def _translation_languages(settings: PipelineSettings) -> tuple[str, ...]:
     return tuple(
         lang
-        for lang in (settings.translation.target_language, settings.translation.source_language)
+        for lang in (
+            settings.translation.target_language,
+            settings.translation.source_language,
+        )
         if lang
     )
 
@@ -230,7 +233,9 @@ def _is_stale(analysis: EmailAnalysis, redo_before: str | None) -> bool:
     return (analysis.generated_at or "") < redo_before
 
 
-def _sources_changed_since_analysis(unit: AnalysisUnit, analysis: EmailAnalysis) -> bool:
+def _sources_changed_since_analysis(
+    unit: AnalysisUnit, analysis: EmailAnalysis
+) -> bool:
     """True when a source file is newer than the analysis built from it.
 
     The complement of ``_is_stale``. That one asks "was this made before a wall
@@ -291,7 +296,9 @@ def _sources_changed_since_analysis(unit: AnalysisUnit, analysis: EmailAnalysis)
     return False
 
 
-def _prompt_changed_since_analysis(settings: PipelineSettings, analysis: EmailAnalysis) -> bool:
+def _prompt_changed_since_analysis(
+    settings: PipelineSettings, analysis: EmailAnalysis
+) -> bool:
     """True when this analysis was not produced by the prompt now in force.
 
     An empty stored hash means the file predates schema 5, so the prompt behind
@@ -367,7 +374,9 @@ def _warn_if_schema_exceeds_token_budget(settings: PipelineSettings) -> None:
     )
 
 
-def _model_changed_since_analysis(settings: PipelineSettings, analysis: EmailAnalysis) -> bool:
+def _model_changed_since_analysis(
+    settings: PipelineSettings, analysis: EmailAnalysis
+) -> bool:
     """True when this analysis was not produced by the model now configured.
 
     Unlike the prompt, the model needs no hash: ``analysis.model`` has recorded
@@ -428,7 +437,9 @@ def _is_repair_target(analysis: EmailAnalysis | None) -> bool:
     return bool(summary.total) and summary.drop_rate >= 1.0
 
 
-def select_unit_dirs(storage: ArchiveStorage, only_units: Sequence[str]) -> list[Path] | None:
+def select_unit_dirs(
+    storage: ArchiveStorage, only_units: Sequence[str]
+) -> list[Path] | None:
     """The folders ``--unit`` names, in the order given, or every unit without it.
 
     None means a name did not resolve: the refusal has been printed and the
@@ -687,7 +698,9 @@ def process_mailbox_timeline(
         else ("--only-kind" if only_kinds else ("--unit" if only_units else ""))
     )
     restricted_note = (
-        f", {restricted} left alone by {restriction}" if restricted and restriction else ""
+        f", {restricted} left alone by {restriction}"
+        if restricted and restriction
+        else ""
     )
     waiting_note = (
         f", {repair_waiting} repair target(s) reused (pass --force to re-analyse "
@@ -695,7 +708,9 @@ def process_mailbox_timeline(
         if repair_waiting
         else ""
     )
-    changed_note = f", {resummarised} redone because their sources changed" if resummarised else ""
+    changed_note = (
+        f", {resummarised} redone because their sources changed" if resummarised else ""
+    )
     prompt_note = f", {reprompted} redone under a changed prompt" if reprompted else ""
     model_note = f", {remodelled} redone under a changed model" if remodelled else ""
     consumed_note = (
@@ -732,7 +747,9 @@ def _analyze_knowledge(ctx: AnalysisUnit, settings: PipelineSettings) -> EmailAn
     return shown
 
 
-def model_input(ctx: AnalysisUnit, analyzer, originals: QuotedOriginals | None) -> AnalysisUnit:
+def model_input(
+    ctx: AnalysisUnit, analyzer, originals: QuotedOriginals | None
+) -> AnalysisUnit:
     """The unit as ``summarize`` hands it to ``analyzer``: the one place that decides it.
 
     ``originals`` decides which quoted history the model reads as context only
@@ -766,7 +783,9 @@ def _analyze_one(
     try:
         analysis = analyzer.analyze(asked, llm, settings)
     except Exception as e:
-        print(f"❌ Error processing {shown_path(ctx.unit_dir, settings.output_dir)}: {e}")
+        print(
+            f"❌ Error processing {shown_path(ctx.unit_dir, settings.output_dir)}: {e}"
+        )
         return None
 
     readings = marker_free_readings(ctx)
@@ -881,11 +900,15 @@ def reverify_mailbox(settings: PipelineSettings) -> int:
         print("No stored analyses found - nothing to re-verify.")
         return 0
 
-    print(f"\nRe-verified without calling the model. {rewritten} file(s) rewritten, "
-          f"{unchanged} already current, {skipped} skipped.")
+    print(
+        f"\nRe-verified without calling the model. {rewritten} file(s) rewritten, "
+        f"{unchanged} already current, {skipped} skipped."
+    )
     print(f"{'grade':<14}{'before':>8}{'after':>8}")
     for grade in VerificationGrade:
-        print(f"{grade.value:<14}{before.get(grade.value, 0):>8}{after.get(grade.value, 0):>8}")
+        print(
+            f"{grade.value:<14}{before.get(grade.value, 0):>8}{after.get(grade.value, 0):>8}"
+        )
     return rewritten
 
 
@@ -922,7 +945,9 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
             stored,
             sources=unit.source_documents() if unit is not None else None,
             # Only an added record is checked against them: cut no body for nothing.
-            readings=marker_free_readings(unit) if corrections_path(unit_dir).exists() else None,
+            readings=marker_free_readings(unit)
+            if corrections_path(unit_dir).exists()
+            else None,
             archive_root=storage.archive_root,
         ).analysis
         analyses.append(analysis)
@@ -953,7 +978,9 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
         )
         return 0
 
-    wanted: list[EventKind] | None = [EventKind.coerce(k) for k in kinds] if kinds else None
+    wanted: list[EventKind] | None = (
+        [EventKind.coerce(k) for k in kinds] if kinds else None
+    )
     written = write_timeline(
         storage,
         analyses,

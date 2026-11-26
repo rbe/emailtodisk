@@ -27,13 +27,17 @@ from email_to_disk.index.record_roles import thread_ancestors
 
 
 def mark_copies(
-    conn: sqlite3.Connection, storage: ArchiveStorage, candidates: Sequence[CopyCandidate]
+    conn: sqlite3.Connection,
+    storage: ArchiveStorage,
+    candidates: Sequence[CopyCandidate],
 ) -> int:
     """Set ``copy_of_unit`` on each quoted passage an ancestor's own text holds; returns how many."""
     if not candidates:
         return 0
     parents = dict(
-        conn.execute("SELECT unit_id, parent_unit_id FROM threads WHERE parent_unit_id IS NOT NULL")
+        conn.execute(
+            "SELECT unit_id, parent_unit_id FROM threads WHERE parent_unit_id IS NOT NULL"
+        )
     )
     own: dict[int, tuple[str, ...]] = {}
     updates: list[tuple[int, int]] = []
@@ -43,7 +47,9 @@ def mark_copies(
             continue
         for ancestor in thread_ancestors(candidate.unit_id, parents):
             texts = _own_text(conn, storage, own, ancestor)
-            if texts and all(any(occurs_normalised(p, t) for t in texts) for p in paragraphs):
+            if texts and all(
+                any(occurs_normalised(p, t) for t in texts) for p in paragraphs
+            ):
                 updates.append((ancestor, candidate.passage_id))
                 break
     conn.executemany("UPDATE passages SET copy_of_unit = ? WHERE id = ?", updates)
@@ -51,12 +57,17 @@ def mark_copies(
 
 
 def _own_text(
-    conn: sqlite3.Connection, storage: ArchiveStorage, cache: dict[int, tuple[str, ...]], unit_id: int
+    conn: sqlite3.Connection,
+    storage: ArchiveStorage,
+    cache: dict[int, tuple[str, ...]],
+    unit_id: int,
 ) -> tuple[str, ...]:
     """A mail's own text, normalised and cut once however many replies quote it."""
     if unit_id not in cache:
         found: tuple[str, ...] = ()
-        row = conn.execute("SELECT path, source_kind FROM units WHERE id = ?", (unit_id,)).fetchone()
+        row = conn.execute(
+            "SELECT path, source_kind FROM units WHERE id = ?", (unit_id,)
+        ).fetchone()
         if row is not None and row[1] == UnitKind.MAIL.value:
             try:
                 found = own_texts(storage.base_path / row[0], zone=storage.zone)

@@ -124,7 +124,10 @@ def _undo_list(document: dict, key: str, change: dict) -> str:
     if not isinstance(removed, list) or not isinstance(added, list):
         return MALFORMED
     if not all(
-        isinstance(pair, list) and len(pair) == 2 and isinstance(pair[0], int) and pair[0] >= 0
+        isinstance(pair, list)
+        and len(pair) == 2
+        and isinstance(pair[0], int)
+        and pair[0] >= 0
         for pair in removed
     ):
         return MALFORMED

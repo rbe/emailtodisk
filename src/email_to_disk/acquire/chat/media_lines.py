@@ -94,7 +94,9 @@ def _prefix(span: Span) -> tuple[str, str] | None:
     return match.group(1), match.group("who")
 
 
-def _entry(file: str, source: str, message_id: str, ordinal: int, span: Span, how: str) -> dict | None:
+def _entry(
+    file: str, source: str, message_id: str, ordinal: int, span: Span, how: str
+) -> dict | None:
     prefix = _prefix(span)
     if prefix is None:
         return None
@@ -116,7 +118,9 @@ def _each_file_once(entries: list[dict]) -> list[dict]:
     return [entry for entry in entries if counts[entry["file"]] == 1]
 
 
-def _found_at(body: str, rendered: str, cursor: int, starts: dict[int, tuple[int, Span]]) -> int | None:
+def _found_at(
+    body: str, rendered: str, cursor: int, starts: dict[int, tuple[int, Span]]
+) -> int | None:
     """Where ``rendered`` stands in ``body`` as a whole message: at a line's start, to its end."""
     position = body.find(rendered, cursor)
     while position != -1:
@@ -173,7 +177,9 @@ def second_lines(
     ]
 
 
-def seconds_carried_forward(computed: list[dict], stored: dict, body: str, *, before: str | None = None) -> list[dict]:
+def seconds_carried_forward(
+    computed: list[dict], stored: dict, body: str, *, before: str | None = None
+) -> list[dict]:
     """``computed`` plus each stored second a refresh's export could not restate.
 
     A refresh from an export that gives no second for a line (the same chat
@@ -194,7 +200,11 @@ def seconds_carried_forward(computed: list[dict], stored: dict, body: str, *, be
         for ordinal, moment in believed.items()
         if ordinal not in named
     ]
-    return sorted([*computed, *kept], key=lambda entry: entry["ordinal"]) if kept else computed
+    return (
+        sorted([*computed, *kept], key=lambda entry: entry["ordinal"])
+        if kept
+        else computed
+    )
 
 
 def link_messages(
@@ -261,7 +271,9 @@ class Destinations:
         self.documents = {str(d) for d in (stored.get("documents") or [])}
         self.basenames = Counter(Path(name).name for name in dict.fromkeys(names))
         #: unit file -> the export path it is, so no second path reuses it.
-        self.taken: dict[str, str] = {file: source for source, file in self.sources.items()}
+        self.taken: dict[str, str] = {
+            file: source for source, file in self.sources.items()
+        }
 
     def _stored(self, name: str) -> str | None:
         file = self.sources.get(name)
@@ -393,9 +405,15 @@ def _lone_audio_file(unit_dir: Path, metadata: dict) -> str | None:
     ``documents`` does not list, which is counted but never the link.
     """
     documents = metadata.get("documents")
-    listed = {str(d) for d in documents if is_audio_name(str(d))} if isinstance(documents, list) else set()
+    listed = (
+        {str(d) for d in documents if is_audio_name(str(d))}
+        if isinstance(documents, list)
+        else set()
+    )
     try:
-        in_folder = {path.name for path in unit_dir.iterdir() if is_audio_name(path.name)}
+        in_folder = {
+            path.name for path in unit_dir.iterdir() if is_audio_name(path.name)
+        }
     except OSError:
         return None
     if len(listed) != 1 or in_folder != listed:
@@ -430,8 +448,11 @@ def stamp_contradicts(file: str, minute: str) -> bool:
         return False
     try:
         stamped = datetime(
-            int(match["y"]), int(match["mo"]), int(match["d"]),
-            int(match["h"]), int(match["mi"]),
+            int(match["y"]),
+            int(match["mo"]),
+            int(match["d"]),
+            int(match["h"]),
+            int(match["mi"]),
         )
         line = datetime.strptime(minute, "%Y-%m-%d %H:%M")
     except ValueError:
@@ -443,7 +464,9 @@ def stamp_contradicts(file: str, minute: str) -> bool:
 #: and the kinds whose file is never an audio recording: a picture, a video, an
 #: animation, a sticker, a round video. ``file``, ``audio file`` and ``voice
 #: message`` are not listed: any of those can be, or be taken for, the voice file.
-_NON_AUDIO_KINDS = frozenset({"photo", "video", "animation", "sticker", "video message"})
+_NON_AUDIO_KINDS = frozenset(
+    {"photo", "video", "animation", "sticker", "video message"}
+)
 _PLACEHOLDER = re.compile(r"<(?P<kind>[^<>,\n]+)(?:, not included in the export)?>")
 
 
@@ -493,15 +516,24 @@ def _stamp_moment(file: str) -> datetime | None:
         return None
     try:
         return datetime(
-            int(match["y"]), int(match["mo"]), int(match["d"]),
-            int(match["h"]), int(match["mi"]), int(match["s"]),
+            int(match["y"]),
+            int(match["mo"]),
+            int(match["d"]),
+            int(match["h"]),
+            int(match["mi"]),
+            int(match["s"]),
         )
     except ValueError:
         return None
 
 
 def _another_line_in_the_second(
-    body: str, ordinal: int, minute: str, speaker: str, moment: datetime, seconds: dict[int, datetime]
+    body: str,
+    ordinal: int,
+    minute: str,
+    speaker: str,
+    moment: datetime,
+    seconds: dict[int, datetime],
 ) -> bool:
     """Whether another line that could have carried the file may have been sent at ``moment``.
 
@@ -525,8 +557,13 @@ def _another_line_in_the_second(
 
 
 def reconstruction_refused(
-    file: str, minute: str, speaker: str, body: str,
-    *, ordinal: int | None = None, seconds: dict[int, datetime] | None = None,
+    file: str,
+    minute: str,
+    speaker: str,
+    body: str,
+    *,
+    ordinal: int | None = None,
+    seconds: dict[int, datetime] | None = None,
 ) -> bool:
     """Whether the stamp, or a second candidate, refuses linking ``file`` to a line.
 
@@ -550,17 +587,32 @@ def reconstruction_refused(
     if match is None:
         return False
     try:
-        datetime(int(match["y"]), int(match["mo"]), int(match["d"]), int(match["h"]), int(match["mi"]))
+        datetime(
+            int(match["y"]),
+            int(match["mo"]),
+            int(match["d"]),
+            int(match["h"]),
+            int(match["mi"]),
+        )
     except ValueError:
         return False
     moment = _stamp_moment(file)
     own = (seconds or {}).get(ordinal) if ordinal is not None else None
-    if moment is not None and own is not None and seconds is not None and ordinal is not None:
-        return moment != own or _another_line_in_the_second(body, ordinal, minute, speaker, moment, seconds)
+    if (
+        moment is not None
+        and own is not None
+        and seconds is not None
+        and ordinal is not None
+    ):
+        return moment != own or _another_line_in_the_second(
+            body, ordinal, minute, speaker, moment, seconds
+        )
     return _another_speaker_in_the_minute(body, minute, speaker)
 
 
-def reconstructed_telegram_lines(unit_dir: Path, body: str, metadata: dict) -> list[dict]:
+def reconstructed_telegram_lines(
+    unit_dir: Path, body: str, metadata: dict
+) -> list[dict]:
     """Path 3 of feature 42 §3: a Telegram map rebuilt where nothing contradicts it (decision 4a).
 
     Telegram's body says only ``<voice message>``, so the line is found again
@@ -613,7 +665,9 @@ def reconstructed_telegram_lines(unit_dir: Path, body: str, metadata: dict) -> l
 
 #: What a line that carried a Telegram voice note can read on a later body:
 #: the export it came from, or one made without media.
-_VOICE_NOTE_TEXTS = frozenset({TELEGRAM_VOICE_LINE, "<voice message, not included in the export>"})
+_VOICE_NOTE_TEXTS = frozenset(
+    {TELEGRAM_VOICE_LINE, "<voice message, not included in the export>"}
+)
 
 
 def _same_lines(before: str, body: str) -> bool:
@@ -624,8 +678,13 @@ def _same_lines(before: str, body: str) -> bool:
 
 
 def carried_forward(
-    computed: list[dict], stored: dict, body: str, unit_dir: Path, *,
-    before: str | None = None, seconds: list[dict] | None = None,
+    computed: list[dict],
+    stored: dict,
+    body: str,
+    unit_dir: Path,
+    *,
+    before: str | None = None,
+    seconds: list[dict] | None = None,
 ) -> list[dict]:
     """``computed`` plus each stored ``reconstructed`` link a refresh could not restate.
 
@@ -655,12 +714,13 @@ def carried_forward(
         return computed
     if before is not None and not _same_lines(before, body):
         return computed
-    files ={entry["file"] for entry in computed}
+    files = {entry["file"] for entry in computed}
     ordinals = {entry["ordinal"] for entry in computed}
     lines = own_lines(body)
     by_ordinal = {ordinal: span for ordinal, span in lines.values()}
     moments = line_seconds(
-        {LINE_SECONDS: stored.get(LINE_SECONDS) if seconds is None else seconds}, chat_spans(body)
+        {LINE_SECONDS: stored.get(LINE_SECONDS) if seconds is None else seconds},
+        chat_spans(body),
     )
     kept: list[dict] = []
     for entry in entries:
@@ -679,7 +739,12 @@ def carried_forward(
         # A link made before the stamp was read, or under a body that has since
         # gained another speaker's line in that minute, is a known wrong guess.
         if reconstruction_refused(
-            file, entry["minute"], entry["speaker"], body, ordinal=ordinal, seconds=moments
+            file,
+            entry["minute"],
+            entry["speaker"],
+            body,
+            ordinal=ordinal,
+            seconds=moments,
         ):
             continue
         kept.append(_entry(file, "", "", ordinal, span, HOW_RECONSTRUCTED))
@@ -696,10 +761,15 @@ def _is_telegram(metadata: dict) -> bool:
     A recorded platform says so too, so a Telegram burst whose messages
     stated no id is never read for WhatsApp's markers.
     """
-    return bool(str(metadata.get("message_id") or "")) or metadata.get("platform") == layout.TELEGRAM
+    return (
+        bool(str(metadata.get("message_id") or ""))
+        or metadata.get("platform") == layout.TELEGRAM
+    )
 
 
-def run_media_lines_backfill(settings, *, dry_run: bool = False) -> MediaLinesBackfillReport:
+def run_media_lines_backfill(
+    settings, *, dry_run: bool = False
+) -> MediaLinesBackfillReport:
     """``import-chat --backfill-media-lines``: give older chat units their map from the archive alone.
 
     Reads every chat unit that holds media and no ``media_lines``, and writes
@@ -709,14 +779,20 @@ def run_media_lines_backfill(settings, *, dry_run: bool = False) -> MediaLinesBa
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     report = MediaLinesBackfillReport()
     for unit_dir in sorted(storage.list_unit_dirs()):
-        metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=storage.archive_root) or {}
+        metadata = (
+            ArchiveStorage.load_unit_metadata(
+                unit_dir, archive_root=storage.archive_root
+            )
+            or {}
+        )
         if metadata.get("kind") != UnitKind.CHAT.value:
             continue
         if MEDIA_LINES in metadata:
             report.already_had += 1
             continue
         files = [
-            str(d) for d in dict.fromkeys(metadata.get("documents") or [])
+            str(d)
+            for d in dict.fromkeys(metadata.get("documents") or [])
             if str(d) != BODY_FILENAME and (unit_dir / str(d)).is_file()
         ]
         if not files:
@@ -739,7 +815,9 @@ def run_media_lines_backfill(settings, *, dry_run: bool = False) -> MediaLinesBa
         report.units += 1
         if not dry_run:
             metadata[MEDIA_LINES] = lines
-            atomic_write_text(unit_dir / UNIT_METADATA_FILENAME, json.dumps(metadata, indent=2))
+            atomic_write_text(
+                unit_dir / UNIT_METADATA_FILENAME, json.dumps(metadata, indent=2)
+            )
 
     action = "Would link" if dry_run else "Linked"
     print(
@@ -768,9 +846,13 @@ def run_media_lines_backfill(settings, *, dry_run: bool = False) -> MediaLinesBa
             f"'import-chat --refresh --from EXPORT'."
         )
     if report.already_had:
-        print(f"  {report.already_had} chat unit(s) already had a map and were left as they are.")
+        print(
+            f"  {report.already_had} chat unit(s) already had a map and were left as they are."
+        )
     if report.unreadable:
-        print(f"  {report.unreadable} unit(s) were skipped: their body could not be read.")
+        print(
+            f"  {report.unreadable} unit(s) were skipped: their body could not be read."
+        )
     if dry_run:
         print("Dry run: nothing was written.")
     return report

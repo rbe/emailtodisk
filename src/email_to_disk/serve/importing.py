@@ -61,7 +61,11 @@ def run_workshop_import(root: Path, payload: dict, settings) -> dict:
                 process_new_units(job, created)
             except UnknownEngine as exc:
                 # The import is on disk; say so, since the answer is an error.
-                units = "1 unit was" if len(created) == 1 else f"{len(created):,} units were"
+                units = (
+                    "1 unit was"
+                    if len(created) == 1
+                    else f"{len(created):,} units were"
+                )
                 raise ImportRefused(
                     400,
                     f"{exc}. {units} imported; nothing was converted or summarized.",
@@ -139,4 +143,8 @@ def _import_url(settings, url: str, knowledge: bool) -> list[str]:
         return []
     from email_to_disk.archive.storage import ArchiveStorage
 
-    return [ArchiveStorage(settings.output_dir, zone=settings.time_zone).relative_dir(unit_dir)]
+    return [
+        ArchiveStorage(settings.output_dir, zone=settings.time_zone).relative_dir(
+            unit_dir
+        )
+    ]

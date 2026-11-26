@@ -8,7 +8,6 @@ that outlives its source is a lie with a timestamp.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from email_to_disk.analysis import store
@@ -35,7 +34,9 @@ from email_to_disk.archive.storage import ArchiveStorage
 BODY = "message_body.txt"
 
 
-def event(date, kind=EventKind.STATEMENT, description="something happened", **kwargs) -> Event:
+def event(
+    date, kind=EventKind.STATEMENT, description="something happened", **kwargs
+) -> Event:
     return Event(
         date=date,
         precision="day" if date else "unknown",
@@ -81,6 +82,7 @@ def archive(tmp_path: Path, analyses) -> ArchiveStorage:
 
 
 def test_the_shard_key_is_the_month_and_nothing_is_inferred():
+    """id: ADR-0007"""
     assert shard_key("2021-08-11") == "2021-08"
     assert shard_key("2021-08") == "2021-08"
     assert shard_key("2021-08-11T12:58") == "2021-08"
@@ -91,6 +93,7 @@ def test_the_shard_key_is_the_month_and_nothing_is_inferred():
 
 
 def test_one_message_reaches_every_month_its_events_fall_in(tmp_path):
+    """id: ADR-0007"""
     one = analysis(
         "2021-08-11_0930_a_1001",
         "2021-08-11T09:30:00",
@@ -109,7 +112,12 @@ def test_one_message_reaches_every_month_its_events_fall_in(tmp_path):
 
 
 def test_undated_events_get_their_own_shard(tmp_path):
-    one = analysis("2021-08-11_0930_a_1001", "2021-08-11T09:30:00", [event(None), event("2021-08-11")])
+    """id: ADR-0007"""
+    one = analysis(
+        "2021-08-11_0930_a_1001",
+        "2021-08-11T09:30:00",
+        [event(None), event("2021-08-11")],
+    )
 
     shards = {s.key: s for s in build_shards([one])}
 
@@ -118,9 +126,14 @@ def test_undated_events_get_their_own_shard(tmp_path):
 
 
 def test_shards_read_newest_first_with_undated_last():
+    """id: ADR-0007"""
     corpus = [
-        analysis("2021-03-02_0930_a_1001", "2021-03-02T09:30:00", [event("2021-03-02")]),
-        analysis("2022-01-05_0930_b_1002", "2022-01-05T09:30:00", [event("2022-01-05")]),
+        analysis(
+            "2021-03-02_0930_a_1001", "2021-03-02T09:30:00", [event("2021-03-02")]
+        ),
+        analysis(
+            "2022-01-05_0930_b_1002", "2022-01-05T09:30:00", [event("2022-01-05")]
+        ),
         analysis("2021-08-11_0930_c_1003", "2021-08-11T09:30:00", [event(None)]),
     ]
 
@@ -140,11 +153,18 @@ def test_shards_read_newest_first_with_undated_last():
 
 
 def test_the_events_are_in_the_shards_and_the_index_points_at_them(tmp_path):
+    """id: ADR-0007"""
     corpus = [
-        analysis("2021-08-11_0930_a_1001", "2021-08-11T09:30:00",
-                 [event("2021-08-11", description="Frist laeuft ab")]),
-        analysis("2021-03-02_0930_b_1002", "2021-03-02T09:30:00",
-                 [event("2021-03-02", description="Rechnung gestellt")]),
+        analysis(
+            "2021-08-11_0930_a_1001",
+            "2021-08-11T09:30:00",
+            [event("2021-08-11", description="Frist laeuft ab")],
+        ),
+        analysis(
+            "2021-03-02_0930_b_1002",
+            "2021-03-02T09:30:00",
+            [event("2021-03-02", description="Rechnung gestellt")],
+        ),
     ]
     storage = archive(tmp_path, corpus)
 
@@ -161,7 +181,10 @@ def test_the_events_are_in_the_shards_and_the_index_points_at_them(tmp_path):
 
 
 def test_a_shard_says_what_each_of_its_counts_is_keyed_on(tmp_path):
-    corpus = [analysis("2021-08-11_0930_a_1001", "2021-08-11T09:30:00", [event("2021-03-02")])]
+    """id: ADR-0007"""
+    corpus = [
+        analysis("2021-08-11_0930_a_1001", "2021-08-11T09:30:00", [event("2021-03-02")])
+    ]
     storage = archive(tmp_path, corpus)
 
     write_timeline(storage, corpus)
@@ -179,7 +202,10 @@ def test_a_shard_says_what_each_of_its_counts_is_keyed_on(tmp_path):
 def test_a_shard_is_captioned_at_the_cut_that_selected_its_entries(tmp_path):
     """`write_timeline` had the threshold for filtering and dropped it before
     `render_shard`, so on the one path the pipeline actually writes a record
-    shown as a near-miss was captioned "unverified" instead."""
+    shown as a near-miss was captioned "unverified" instead.
+
+    id: ADR-0007
+    """
     one = analysis(
         "2021-08-11_0930_a_1001",
         "2021-08-11T09:30:00",
@@ -207,9 +233,14 @@ def test_a_shard_is_captioned_at_the_cut_that_selected_its_entries(tmp_path):
 
 
 def test_a_shard_that_empties_is_removed(tmp_path):
+    """id: ADR-0007"""
     corpus = [
-        analysis("2021-08-11_0930_a_1001", "2021-08-11T09:30:00", [event("2021-08-11")]),
-        analysis("2021-03-02_0930_b_1002", "2021-03-02T09:30:00", [event("2021-03-02")]),
+        analysis(
+            "2021-08-11_0930_a_1001", "2021-08-11T09:30:00", [event("2021-08-11")]
+        ),
+        analysis(
+            "2021-03-02_0930_b_1002", "2021-03-02T09:30:00", [event("2021-03-02")]
+        ),
     ]
     storage = archive(tmp_path, corpus)
     write_timeline(storage, corpus)
@@ -222,7 +253,10 @@ def test_a_shard_that_empties_is_removed(tmp_path):
 
 
 def test_a_file_this_module_did_not_write_is_left_alone(tmp_path):
-    corpus = [analysis("2021-08-11_0930_a_1001", "2021-08-11T09:30:00", [event("2021-08-11")])]
+    """id: ADR-0007"""
+    corpus = [
+        analysis("2021-08-11_0930_a_1001", "2021-08-11T09:30:00", [event("2021-08-11")])
+    ]
     storage = archive(tmp_path, corpus)
     write_timeline(storage, corpus)
     mine = tmp_path / SHARD_DIRNAME / "notes.md"
@@ -236,7 +270,10 @@ def test_a_file_this_module_did_not_write_is_left_alone(tmp_path):
 
 
 def test_rendering_twice_produces_the_same_bytes(tmp_path):
-    corpus = [analysis("2021-08-11_0930_a_1001", "2021-08-11T09:30:00", [event("2021-08-11")])]
+    """id: ADR-0007"""
+    corpus = [
+        analysis("2021-08-11_0930_a_1001", "2021-08-11T09:30:00", [event("2021-08-11")])
+    ]
     storage = archive(tmp_path, corpus)
 
     write_timeline(storage, corpus)
@@ -247,7 +284,10 @@ def test_rendering_twice_produces_the_same_bytes(tmp_path):
 
 
 def test_the_shard_directory_is_not_mistaken_for_a_unit(tmp_path):
-    corpus = [analysis("2021-08-11_0930_a_1001", "2021-08-11T09:30:00", [event("2021-08-11")])]
+    """id: ADR-0007"""
+    corpus = [
+        analysis("2021-08-11_0930_a_1001", "2021-08-11T09:30:00", [event("2021-08-11")])
+    ]
     storage = archive(tmp_path, corpus)
 
     write_timeline(storage, corpus)
@@ -259,14 +299,23 @@ def test_the_shard_directory_is_not_mistaken_for_a_unit(tmp_path):
 
 def test_the_single_document_renderer_still_produces_the_whole_thing():
     """Kept, and still what it always was: a small corpus wants one file, and
-    every test of how an entry is rendered runs through it."""
-    corpus = [analysis("2021-08-11_0930_a_1001", "2021-08-11T09:30:00",
-                       [event("2021-08-11", description="Frist laeuft ab")])]
+    every test of how an entry is rendered runs through it.
+
+    id: ADR-0007
+    """
+    corpus = [
+        analysis(
+            "2021-08-11_0930_a_1001",
+            "2021-08-11T09:30:00",
+            [event("2021-08-11", description="Frist laeuft ab")],
+        )
+    ]
 
     assert "Frist laeuft ab" in render_master_timeline(corpus)
 
 
 def test_an_empty_corpus_still_writes_an_index(tmp_path):
+    """id: ADR-0007"""
     storage = ArchiveStorage(tmp_path)
 
     written = write_timeline(storage, [])

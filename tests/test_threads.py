@@ -48,12 +48,17 @@ def msg(key: str, message_id: str = "", **kwargs) -> ThreadMessage:
 def test_in_reply_to_is_preferred_over_references():
     """In-Reply-To names the direct parent; References names the whole chain.
     Taking the chain's tail when a direct pointer exists would attach a reply
-    to its grandparent whenever a client sends both."""
-    graph = build_thread_graph([
-        msg("a", "id-a"),
-        msg("b", "id-b", references=["id-a"]),
-        msg("c", "id-c", in_reply_to=["id-b"], references=["id-a", "id-b"]),
-    ])
+    to its grandparent whenever a client sends both.
+
+    id: ADR-0007
+    """
+    graph = build_thread_graph(
+        [
+            msg("a", "id-a"),
+            msg("b", "id-b", references=["id-a"]),
+            msg("c", "id-c", in_reply_to=["id-b"], references=["id-a", "id-b"]),
+        ]
+    )
     assert graph.parents["c"].parent_key == "b"
     assert graph.parents["c"].reason == LINK_IN_REPLY_TO
 
@@ -61,17 +66,23 @@ def test_in_reply_to_is_preferred_over_references():
 def test_references_tail_is_used_when_in_reply_to_is_absent():
     """References is ordered oldest-to-newest, so its last entry is the nearest
     ancestor - and clients that truncate drop from the front, so the tail is
-    also the part most likely to have survived."""
-    graph = build_thread_graph([
-        msg("a", "id-a"),
-        msg("b", "id-b", references=["id-a"]),
-        msg("c", "id-c", references=["id-a", "id-b"]),
-    ])
+    also the part most likely to have survived.
+
+    id: ADR-0007
+    """
+    graph = build_thread_graph(
+        [
+            msg("a", "id-a"),
+            msg("b", "id-b", references=["id-a"]),
+            msg("c", "id-c", references=["id-a", "id-b"]),
+        ]
+    )
     assert graph.parents["c"].parent_key == "b"
     assert graph.parents["c"].reason == LINK_REFERENCES
 
 
 def test_a_message_naming_nothing_is_a_root():
+    """id: ADR-0007"""
     graph = build_thread_graph([msg("a", "id-a")])
     assert graph.parents["a"].reason == LINK_ROOT
     assert graph.parents["a"].parent_key == ""
@@ -85,7 +96,10 @@ def test_a_message_naming_nothing_is_a_root():
 def test_a_reply_to_a_message_outside_the_archive_is_dangling_not_a_root():
     """The distinction is the whole point: "this reply's parent is missing" and
     "this message started a conversation" are different facts, and collapsing
-    them would silently invent a root."""
+    them would silently invent a root.
+
+    id: ADR-0007
+    """
     graph = build_thread_graph([msg("b", "id-b", in_reply_to=["id-never-exported"])])
     link = graph.parents["b"]
     assert link.reason == LINK_DANGLING
@@ -97,11 +111,16 @@ def test_a_reply_to_a_message_outside_the_archive_is_dangling_not_a_root():
 def test_replies_sharing_an_absent_ancestor_still_group_together():
     """Two replies to a message this archive never exported are still one
     conversation. Grouping on named identifiers rather than on resolved edges
-    is what makes a missing ancestor a visible gap instead of a split."""
-    graph = build_thread_graph([
-        msg("b", "id-b", in_reply_to=["id-missing"]),
-        msg("c", "id-c", in_reply_to=["id-missing"]),
-    ])
+    is what makes a missing ancestor a visible gap instead of a split.
+
+    id: ADR-0007
+    """
+    graph = build_thread_graph(
+        [
+            msg("b", "id-b", in_reply_to=["id-missing"]),
+            msg("c", "id-c", in_reply_to=["id-missing"]),
+        ]
+    )
     assert len(graph.threads) == 1
     assert graph.threads[0].size() == 2
     assert graph.threads[0].missing_ancestors == {"id-missing"}
@@ -109,24 +128,34 @@ def test_replies_sharing_an_absent_ancestor_still_group_together():
 
 def test_truncated_references_still_group_into_one_conversation():
     """Some clients keep only the root in References. The chain is broken but
-    the conversation is not."""
-    graph = build_thread_graph([
-        msg("a", "id-a"),
-        msg("b", "id-b", in_reply_to=["id-a"], references=["id-a"]),
-        msg("c", "id-c", in_reply_to=["id-b"], references=["id-a"]),
-        msg("d", "id-d", in_reply_to=["id-c"], references=["id-a"]),
-    ])
+    the conversation is not.
+
+    id: ADR-0007
+    """
+    graph = build_thread_graph(
+        [
+            msg("a", "id-a"),
+            msg("b", "id-b", in_reply_to=["id-a"], references=["id-a"]),
+            msg("c", "id-c", in_reply_to=["id-b"], references=["id-a"]),
+            msg("d", "id-d", in_reply_to=["id-c"], references=["id-a"]),
+        ]
+    )
     assert len(graph.threads) == 1
     assert graph.threads[0].size() == 4
 
 
 def test_a_cycle_is_broken_rather_than_hung_on():
     """Clients that rewrite identifiers can leave two messages each naming the
-    other. One edge is demoted and marked; the corpus is not refused."""
-    graph = build_thread_graph([
-        msg("a", "id-a", in_reply_to=["id-b"]),
-        msg("b", "id-b", in_reply_to=["id-a"]),
-    ])
+    other. One edge is demoted and marked; the corpus is not refused.
+
+    id: ADR-0007
+    """
+    graph = build_thread_graph(
+        [
+            msg("a", "id-a", in_reply_to=["id-b"]),
+            msg("b", "id-b", in_reply_to=["id-a"]),
+        ]
+    )
     reasons = {graph.parents["a"].reason, graph.parents["b"].reason}
     assert LINK_CYCLE in reasons
     assert graph.roots(), "breaking the cycle must leave a reachable root"
@@ -134,23 +163,30 @@ def test_a_cycle_is_broken_rather_than_hung_on():
 
 
 def test_a_three_message_cycle_also_terminates():
-    graph = build_thread_graph([
-        msg("a", "id-a", in_reply_to=["id-c"]),
-        msg("b", "id-b", in_reply_to=["id-a"]),
-        msg("c", "id-c", in_reply_to=["id-b"]),
-    ])
+    """id: ADR-0007"""
+    graph = build_thread_graph(
+        [
+            msg("a", "id-a", in_reply_to=["id-c"]),
+            msg("b", "id-b", in_reply_to=["id-a"]),
+            msg("c", "id-c", in_reply_to=["id-b"]),
+        ]
+    )
     assert any(link.reason == LINK_CYCLE for link in graph.parents.values())
     assert graph.roots()
 
 
 def test_a_message_citing_itself_does_not_become_its_own_parent():
+    """id: ADR-0007"""
     graph = build_thread_graph([msg("a", "id-a", in_reply_to=["id-a"])])
     assert graph.parents["a"].parent_key != "a"
 
 
 def test_a_message_citing_itself_is_a_root_not_a_dangling_gap():
     """Audit ACQ-8: In-Reply-To naming this message was dangling, present=False,
-    while missing_ancestors correctly said nothing was missing."""
+    while missing_ancestors correctly said nothing was missing.
+
+    id: ADR-0007
+    """
     graph = build_thread_graph([msg("a", "id-a", in_reply_to=["id-a"])])
     link = graph.parents["a"]
     assert link.reason == LINK_ROOT
@@ -167,28 +203,39 @@ def test_a_message_citing_itself_is_a_root_not_a_dangling_gap():
 
 def test_a_message_without_a_message_id_is_kept_and_gets_no_synthetic_one():
     """Absent header, absent edge. Inventing an identifier here would create a
-    second, incompatible notion of "the same message"."""
+    second, incompatible notion of "the same message".
+
+    id: ADR-0007
+    """
     graph = build_thread_graph([msg("a", ""), msg("b", "id-b")])
     assert graph.messages["a"].message_id == ""
     assert summarise(graph)["messages"]["without_message_id"] == 1
 
 
 def test_a_message_without_a_message_id_can_still_be_a_child():
-    graph = build_thread_graph([
-        msg("a", "id-a"),
-        msg("b", "", in_reply_to=["id-a"]),
-    ])
+    """id: ADR-0007"""
+    graph = build_thread_graph(
+        [
+            msg("a", "id-a"),
+            msg("b", "", in_reply_to=["id-a"]),
+        ]
+    )
     assert graph.parents["b"].parent_key == "a"
 
 
 def test_duplicate_message_ids_are_reported_not_silently_merged():
     """An id that identifies two messages breaks the assumption every edge
-    rests on, so it is surfaced rather than hidden behind first-wins."""
-    graph = build_thread_graph([
-        msg("a", "shared-id"),
-        msg("b", "shared-id"),
-        msg("c", "id-c", in_reply_to=["shared-id"]),
-    ])
+    rests on, so it is surfaced rather than hidden behind first-wins.
+
+    id: ADR-0007
+    """
+    graph = build_thread_graph(
+        [
+            msg("a", "shared-id"),
+            msg("b", "shared-id"),
+            msg("c", "id-c", in_reply_to=["shared-id"]),
+        ]
+    )
     assert "shared-id" in graph.duplicate_ids
     assert graph.parents["c"].parent_key == "a"  # first wins, deterministically
     assert graph.duplicate_ids["shared-id"][0] == "a"
@@ -204,43 +251,58 @@ def test_duplicate_message_ids_are_reported_not_silently_merged():
 
 
 def test_unanswered_reports_messages_nobody_replied_to():
-    graph = build_thread_graph([
-        msg("a", "id-a"),
-        msg("b", "id-b", in_reply_to=["id-a"]),
-        msg("lonely", "id-lonely"),
-    ])
+    """id: ADR-0007"""
+    graph = build_thread_graph(
+        [
+            msg("a", "id-a"),
+            msg("b", "id-b", in_reply_to=["id-a"]),
+            msg("lonely", "id-lonely"),
+        ]
+    )
     assert graph.unanswered() == ["b", "lonely"]
 
 
 def test_reply_latency_is_measured_between_a_child_and_its_parent():
-    graph = build_thread_graph([
-        msg("a", "id-a", sent_at="2024-01-29T09:00:00"),
-        msg("b", "id-b", in_reply_to=["id-a"], sent_at="2024-01-30T10:15:00"),
-    ])
+    """id: ADR-0007"""
+    graph = build_thread_graph(
+        [
+            msg("a", "id-a", sent_at="2024-01-29T09:00:00"),
+            msg("b", "id-b", in_reply_to=["id-a"], sent_at="2024-01-30T10:15:00"),
+        ]
+    )
     latencies = graph.reply_latencies()
     assert len(latencies) == 1
     assert latencies[0][2] == pytest.approx(25.25 * 3600)
 
 
 def test_an_edge_with_an_unusable_date_is_omitted_not_counted_as_zero():
-    """A zero would quietly drag every average toward it."""
-    graph = build_thread_graph([
-        msg("a", "id-a", sent_at=""),
-        msg("b", "id-b", in_reply_to=["id-a"], sent_at="2024-01-30T10:15:00"),
-        msg("c", "id-c", in_reply_to=["id-b"], sent_at="not a date"),
-    ])
+    """A zero would quietly drag every average toward it.
+
+    id: ADR-0007
+    """
+    graph = build_thread_graph(
+        [
+            msg("a", "id-a", sent_at=""),
+            msg("b", "id-b", in_reply_to=["id-a"], sent_at="2024-01-30T10:15:00"),
+            msg("c", "id-c", in_reply_to=["id-b"], sent_at="not a date"),
+        ]
+    )
     assert graph.reply_latencies() == []
 
 
 def test_a_negative_latency_is_kept_because_it_means_the_clocks_disagree():
-    graph = build_thread_graph([
-        msg("a", "id-a", sent_at="2024-01-30T10:00:00"),
-        msg("b", "id-b", in_reply_to=["id-a"], sent_at="2024-01-29T09:00:00"),
-    ])
+    """id: ADR-0007"""
+    graph = build_thread_graph(
+        [
+            msg("a", "id-a", sent_at="2024-01-30T10:00:00"),
+            msg("b", "id-b", in_reply_to=["id-a"], sent_at="2024-01-29T09:00:00"),
+        ]
+    )
     assert graph.reply_latencies()[0][2] < 0
 
 
 def test_reconstruction_is_deterministic():
+    """id: ADR-0007"""
     messages = [
         msg("a", "id-a"),
         msg("b", "id-b", in_reply_to=["id-a"]),
@@ -266,7 +328,9 @@ EML = (
 )
 
 
-def write_message(root: Path, folder: str, message_id: str, in_reply_to: str = "", **kw) -> Path:
+def write_message(
+    root: Path, folder: str, message_id: str, in_reply_to: str = "", **kw
+) -> Path:
     unit_dir = root / "2024-01" / folder
     unit_dir.mkdir(parents=True, exist_ok=True)
     extra = f"In-Reply-To: <{in_reply_to}>\r\n" if in_reply_to else ""
@@ -286,7 +350,10 @@ def write_message(root: Path, folder: str, message_id: str, in_reply_to: str = "
 def test_threading_is_backfilled_from_the_stored_eml(tmp_path):
     """The backfill story: an archive exported before export_metadata.json
     carried these headers still yields a conversation graph from a local scan -
-    no IMAP, no re-export, no network."""
+    no IMAP, no re-export, no network.
+
+    id: ADR-0007
+    """
     write_message(tmp_path, "msg_a", "id-a")
     write_message(tmp_path, "msg_b", "id-b", in_reply_to="id-a")
 
@@ -299,6 +366,7 @@ def test_threading_is_backfilled_from_the_stored_eml(tmp_path):
 
 
 def test_export_metadata_wins_over_the_eml_when_present(tmp_path):
+    """id: ADR-0007"""
     unit_dir = write_message(tmp_path, "msg_a", "id-from-eml")
     (unit_dir / UNIT_METADATA_FILENAME).write_text(
         '{"message_id": "id-from-metadata", "in_reply_to": [], "references": [],'
@@ -313,6 +381,7 @@ def test_export_metadata_wins_over_the_eml_when_present(tmp_path):
 
 
 def test_a_corrupt_metadata_file_falls_back_rather_than_failing_the_scan(tmp_path):
+    """id: ADR-0007"""
     unit_dir = write_message(tmp_path, "msg_a", "id-from-eml")
     (unit_dir / UNIT_METADATA_FILENAME).write_text("{ not json", encoding="utf-8")
 
@@ -322,6 +391,7 @@ def test_a_corrupt_metadata_file_falls_back_rather_than_failing_the_scan(tmp_pat
 
 
 def test_metadata_with_wrong_field_types_is_treated_as_absent(tmp_path):
+    """id: ADR-0007"""
     unit_dir = write_message(tmp_path, "msg_a", "id-from-eml")
     (unit_dir / UNIT_METADATA_FILENAME).write_text(
         '{"message_id": 42, "in_reply_to": "not-a-list", "references": null}',
@@ -334,6 +404,7 @@ def test_metadata_with_wrong_field_types_is_treated_as_absent(tmp_path):
 
 
 def test_an_unreadable_eml_does_not_abort_the_scan(tmp_path):
+    """id: ADR-0007"""
     write_message(tmp_path, "msg_a", "id-a")
     broken = tmp_path / "2024-01" / "msg_broken"
     broken.mkdir(parents=True)
@@ -346,6 +417,7 @@ def test_an_unreadable_eml_does_not_abort_the_scan(tmp_path):
 
 
 def test_report_renders_without_a_provider_and_writes_nothing(tmp_path):
+    """id: ADR-0007"""
     write_message(tmp_path, "msg_a", "id-a")
     write_message(tmp_path, "msg_b", "id-b", in_reply_to="id-a")
     before = {p for p in tmp_path.rglob("*")}
@@ -358,6 +430,7 @@ def test_report_renders_without_a_provider_and_writes_nothing(tmp_path):
 
 
 def test_empty_mailbox_reports_cleanly(tmp_path):
+    """id: ADR-0007"""
     graph = build_thread_graph(load_thread_messages(ArchiveStorage(tmp_path)))
     assert summarise(graph)["conversations"]["total"] == 0
     assert "Conversations" in format_report(graph)

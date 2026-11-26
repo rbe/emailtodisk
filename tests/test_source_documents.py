@@ -15,25 +15,33 @@ from tests.fixtures.gate_archive import build_gate_archive
 LANGUAGES = ("German",)
 
 
-def _same(storage: ArchiveStorage, unit_dir, languages=LANGUAGES) -> list[tuple[str, str]]:
+def _same(
+    storage: ArchiveStorage, unit_dir, languages=LANGUAGES
+) -> list[tuple[str, str]]:
     unit = storage.load_unit(unit_dir, translation_languages=languages)
     expected = list(unit.source_documents().items()) if unit is not None else []
-    metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=storage.archive_root)
+    metadata = ArchiveStorage.load_unit_metadata(
+        unit_dir, archive_root=storage.archive_root
+    )
     got = list(storage.source_documents(unit_dir, languages, metadata=metadata).items())
     assert got == expected, unit_dir
     return got
 
 
 def test_every_unit_of_the_gate_archive_reads_the_same(tmp_path):
+    """id: ADR-0012"""
     built = build_gate_archive(tmp_path / "gate", chat_units=18, knowledge_units=3)
     storage = ArchiveStorage(built.root)
 
     read = [_same(storage, unit_dir) for unit_dir in storage.list_unit_dirs()]
 
-    assert sum(len(texts) > 1 for texts in read) > 0  # sidecars beside a body were compared
+    assert (
+        sum(len(texts) > 1 for texts in read) > 0
+    )  # sidecars beside a body were compared
 
 
 def test_the_shapes_load_unit_treats_apart_read_the_same(tmp_path):
+    """id: ADR-0012"""
     storage = ArchiveStorage(tmp_path, zone="UTC")
     empty = tmp_path / "2024-01-15" / "2024-01-15_0930_empty_1001"
     empty.mkdir(parents=True)
@@ -46,9 +54,18 @@ def test_the_shapes_load_unit_treats_apart_read_the_same(tmp_path):
     translated.mkdir(parents=True)
     (translated / BODY_FILENAME).write_text("the body", encoding="utf-8")
     (translated / "report.pdf.md").write_text("a sidecar", encoding="utf-8")
-    (translated / "report.pdf_German.md").write_text("eine Übersetzung", encoding="utf-8")
+    (translated / "report.pdf_German.md").write_text(
+        "eine Übersetzung", encoding="utf-8"
+    )
     (translated / "notes_French.md").write_text(
-        format_front_matter(Provenance(source_file="notes.md", source_language="German", target_language="French")) + "une traduction",
+        format_front_matter(
+            Provenance(
+                source_file="notes.md",
+                source_language="German",
+                target_language="French",
+            )
+        )
+        + "une traduction",
         encoding="utf-8",
     )
 

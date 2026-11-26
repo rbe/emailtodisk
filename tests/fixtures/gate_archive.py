@@ -73,13 +73,43 @@ _KNOWLEDGE_MTIME = 1_717_232_400  # 2024-06-01 09:00 UTC
 #: What ``convert`` would have written a sidecar for. A zero-byte file and a
 #: truncated PDF fail conversion, so they get none.
 _CONVERTIBLE = frozenset(
-    {".pdf", ".docx", ".doc", ".xlsx", ".odt", ".rtf", ".jpg", ".jpeg", ".png", ".tif", ".tiff"}
+    {
+        ".pdf",
+        ".docx",
+        ".doc",
+        ".xlsx",
+        ".odt",
+        ".rtf",
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".tif",
+        ".tiff",
+    }
 )
 _AUDIO = frozenset({".ogg", ".opus", ".mp3", ".m4a"})
-_NOT_INPUTS = frozenset({"email.eml", BODY_FILENAME, "message_body.html", "unit_metadata.json"})
+_NOT_INPUTS = frozenset(
+    {"email.eml", BODY_FILENAME, "message_body.html", "unit_metadata.json"}
+)
 
-_SUBJECTS = ("Abrechnung", "Termin", "Vertrag", "Lieferung", "Nachweis", "Antrag", "Rückfrage")
-_VERBS = ("bestätigt", "verschiebt", "prüft", "übersendet", "fordert", "erläutert", "berechnet")
+_SUBJECTS = (
+    "Abrechnung",
+    "Termin",
+    "Vertrag",
+    "Lieferung",
+    "Nachweis",
+    "Antrag",
+    "Rückfrage",
+)
+_VERBS = (
+    "bestätigt",
+    "verschiebt",
+    "prüft",
+    "übersendet",
+    "fordert",
+    "erläutert",
+    "berechnet",
+)
 _OBJECTS = (
     "die Nebenkostenabrechnung",
     "den Termin in der Straße am Markt",
@@ -89,7 +119,14 @@ _OBJECTS = (
     "den geänderten Lieferplan",
     "die Kündigungsfrist",
 )
-_PEOPLE = ("Frau Vogt", "Herr Krüger", "die Hausverwaltung", "das Büro", "Frau Aydin", "Herr Lindner")
+_PEOPLE = (
+    "Frau Vogt",
+    "Herr Krüger",
+    "die Hausverwaltung",
+    "das Büro",
+    "Frau Aydin",
+    "Herr Lindner",
+)
 
 _CHAT_LINE = re.compile(r"^\[[^\]]+\] (?P<who>[^:(]+?)(?: \([^)]*\))?: (?P<text>.+)$")
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
@@ -127,16 +164,23 @@ def build_gate_archive(
     """
     root = Path(root)
     if root.exists() and any(root.iterdir()):
-        raise FileExistsError(f"{root} is not empty; the gate archive is written into a fresh directory.")
+        raise FileExistsError(
+            f"{root} is not empty; the gate archive is written into a fresh directory."
+        )
     archive, sources = root / "archive", root / "sources"
-    settings = PipelineSettings.resolve(config_file=None, env={}, overrides={"output_dir": str(archive)})
+    settings = PipelineSettings.resolve(
+        config_file=None, env={}, overrides={"output_dir": str(archive)}
+    )
     storage = ArchiveStorage(archive)
 
     with contextlib.redirect_stdout(io.StringIO()):
         build_mailbox(archive)
         _import_chat(settings, storage, sources / "chat", chat_units)
-        run_import(settings, _knowledge_source(sources / "knowledge", knowledge_units),
-                   register=REGISTER_KNOWLEDGE)
+        run_import(
+            settings,
+            _knowledge_source(sources / "knowledge", knowledge_units),
+            register=REGISTER_KNOWLEDGE,
+        )
 
     # Stamped as `summarize` stamps it, so the index reads the records as current.
     prompt = current_prompt_id(settings) or ""
@@ -150,7 +194,9 @@ def build_gate_archive(
         counts[kind] += 1
         sidecars += _write_sidecars(unit_dir, kind)
         if kind == "chat":
-            take = math.floor((chat_seen + 1) * chat_share) > math.floor(chat_seen * chat_share)
+            take = math.floor((chat_seen + 1) * chat_share) > math.floor(
+                chat_seen * chat_share
+            )
             chat_seen += 1
             if not take:
                 continue
@@ -187,7 +233,9 @@ def _kind(unit_dir: Path, metadata: dict) -> str:
     return "mail"
 
 
-def _import_chat(settings: PipelineSettings, storage: ArchiveStorage, sources: Path, target: int) -> None:
+def _import_chat(
+    settings: PipelineSettings, storage: ArchiveStorage, sources: Path, target: int
+) -> None:
     """Each coverage conversation, its lines repeated ``copies`` times, one import each.
 
     A round adds every conversation once more under a new name until the
@@ -201,7 +249,9 @@ def _import_chat(settings: PipelineSettings, storage: ArchiveStorage, sources: P
         for spec in COVERAGE_SPECS:
             repeated = _repeat(spec, copies, round_no)
             before = len(storage.list_unit_dirs()) if storage.base_path.exists() else 0
-            run_chat_import(settings, write_chat_export(sources / repeated.name, repeated))
+            run_chat_import(
+                settings, write_chat_export(sources / repeated.name, repeated)
+            )
             made += len(storage.list_unit_dirs()) - before
 
 
@@ -239,7 +289,9 @@ def _knowledge_source(directory: Path, units: int) -> Path:
     write_directory(directory, DirectorySpec(files=files))
     for n in range(units):
         text = _prose(random.Random(f"merkblatt-{n}"), paragraphs=1)
-        (directory / f"Handbuch_{n:04d}" / "merkblatt.pdf").write_bytes(make_text_pdf(text))
+        (directory / f"Handbuch_{n:04d}" / "merkblatt.pdf").write_bytes(
+            make_text_pdf(text)
+        )
     # A directory unit is dated by its newest mtime; pinned so the folder names repeat.
     for path in directory.rglob("*"):
         os.utime(path, (_KNOWLEDGE_MTIME, _KNOWLEDGE_MTIME))
@@ -251,7 +303,11 @@ def _write_sidecars(unit_dir: Path, kind: str) -> int:
     written = 0
     for path in sorted(unit_dir.iterdir()):
         suffix = path.suffix.lower()
-        if not path.is_file() or path.name in _NOT_INPUTS or suffix not in _CONVERTIBLE | _AUDIO:
+        if (
+            not path.is_file()
+            or path.name in _NOT_INPUTS
+            or suffix not in _CONVERTIBLE | _AUDIO
+        ):
             continue
         data = path.read_bytes()
         if not data or (data.startswith(b"%PDF") and b"%%EOF" not in data):
@@ -263,7 +319,9 @@ def _write_sidecars(unit_dir: Path, kind: str) -> int:
             text = _sentence(rng)
         else:
             # Roughly as long as the text a real conversion of the file would give.
-            text = _prose(rng, paragraphs=max(rng.randint(2, 5), min(60, len(data) // 2000)))
+            text = _prose(
+                rng, paragraphs=max(rng.randint(2, 5), min(60, len(data) // 2000))
+            )
         (unit_dir / f"{path.name}.md").write_text(text + "\n", encoding="utf-8")
         written += 1
     return written
@@ -280,7 +338,8 @@ def _sentence(rng: random.Random) -> str:
 
 def _prose(rng: random.Random, *, paragraphs: int) -> str:
     return "\n\n".join(
-        " ".join(_sentence(rng) for _ in range(rng.randint(3, 7))) for _ in range(paragraphs)
+        " ".join(_sentence(rng) for _ in range(rng.randint(3, 7)))
+        for _ in range(paragraphs)
     )
 
 
@@ -317,7 +376,12 @@ def _analysis(ctx, kind: str, prompt: str) -> EmailAnalysis:
     picked = quotes[: rng.choice((1, 2, 2, 3, 3, 4))] if quotes else []
     day = (ctx.sent_at or ctx.date_str or "")[:10]
     dated = bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", day))
-    kinds = (EventKind.STATEMENT, EventKind.REQUEST, EventKind.APPOINTMENT, EventKind.COMMITMENT)
+    kinds = (
+        EventKind.STATEMENT,
+        EventKind.REQUEST,
+        EventKind.APPOINTMENT,
+        EventKind.COMMITMENT,
+    )
     events = tuple(
         Event(
             date=day if dated else None,
@@ -335,8 +399,15 @@ def _analysis(ctx, kind: str, prompt: str) -> EmailAnalysis:
     items: tuple[ActionItem, ...] = ()
     if picked and rng.random() < 0.3:
         file, quote, speaker = picked[0]
-        items = (ActionItem(description=f"Antwort zu {quote[:40]}", owner=speaker, due=None,
-                            source=SourceRef(file=file, quote=quote), overlap=1.0),)
+        items = (
+            ActionItem(
+                description=f"Antwort zu {quote[:40]}",
+                owner=speaker,
+                due=None,
+                source=SourceRef(file=file, quote=quote),
+                overlap=1.0,
+            ),
+        )
     return EmailAnalysis(
         schema_version=SCHEMA_VERSION,
         message_uid=ctx.uid,

@@ -41,7 +41,11 @@ def _traced(mailbox: Path) -> list[str]:
     """
     report = (mailbox / EXPLAIN_FILENAME).read_text(encoding="utf-8")
     names = {unit_dir.name for unit_dir in ArchiveStorage(mailbox).list_unit_dirs()}
-    return [line[3:] for line in report.splitlines() if line.startswith("## ") and line[3:] in names]
+    return [
+        line[3:]
+        for line in report.splitlines()
+        if line.startswith("## ") and line[3:] in names
+    ]
 
 
 def _units(mailbox: Path) -> list[Path]:
@@ -53,13 +57,17 @@ def _units(mailbox: Path) -> list[Path]:
 def test_only_the_named_units_are_traced_in_the_order_given(
     synthetic_mailbox: Path, settings_for, monkeypatch
 ):
+    """id: ADR-0010"""
     units = _units(synthetic_mailbox)
     third, first = units[2], units[0]
     _install(monkeypatch, ThinkingProvider())
 
-    assert explain_mailbox(
-        settings_for(synthetic_mailbox), 5, only_units=(third.name, first.name)
-    ) == 0
+    assert (
+        explain_mailbox(
+            settings_for(synthetic_mailbox), 5, only_units=(third.name, first.name)
+        )
+        == 0
+    )
 
     assert _traced(synthetic_mailbox) == [third.name, first.name]
     traced = {p.parent for p in synthetic_mailbox.rglob(EXPLAIN_RECORD_FILENAME)}
@@ -71,6 +79,7 @@ def test_only_the_named_units_are_traced_in_the_order_given(
 def test_an_archive_relative_path_names_a_unit_too(
     synthetic_mailbox: Path, settings_for, monkeypatch
 ):
+    """id: ADR-0010"""
     units = _units(synthetic_mailbox)
     relative = ArchiveStorage(synthetic_mailbox).relative_dir(units[1])
     _install(monkeypatch, ThinkingProvider())
@@ -83,6 +92,7 @@ def test_an_archive_relative_path_names_a_unit_too(
 def test_at_most_n_of_the_named_units_and_the_rest_is_said(
     synthetic_mailbox: Path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0010"""
     units = _units(synthetic_mailbox)
     provider = ThinkingProvider()
     _install(monkeypatch, provider)
@@ -99,6 +109,7 @@ def test_at_most_n_of_the_named_units_and_the_rest_is_said(
 def test_a_missing_unit_is_refused_before_the_provider(
     synthetic_mailbox: Path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0010"""
     units = _units(synthetic_mailbox)
     created = _install(monkeypatch, ThinkingProvider())
 
@@ -113,19 +124,28 @@ def test_a_missing_unit_is_refused_before_the_provider(
     assert not list(synthetic_mailbox.rglob(EXPLAIN_RECORD_FILENAME))
 
 
-def test_the_cap_still_holds_with_names(synthetic_mailbox: Path, settings_for, monkeypatch):
+def test_the_cap_still_holds_with_names(
+    synthetic_mailbox: Path, settings_for, monkeypatch
+):
+    """id: ADR-0010"""
     units = _units(synthetic_mailbox)
     created = _install(monkeypatch, ThinkingProvider())
 
-    assert explain_mailbox(
-        settings_for(synthetic_mailbox), MAX_EXPLAIN + 1, only_units=(units[0].name,)
-    ) == 2
+    assert (
+        explain_mailbox(
+            settings_for(synthetic_mailbox),
+            MAX_EXPLAIN + 1,
+            only_units=(units[0].name,),
+        )
+        == 2
+    )
     assert created == []
 
 
 def test_without_unit_the_first_n_in_archive_order_as_before(
     synthetic_mailbox: Path, settings_for, monkeypatch
 ):
+    """id: ADR-0010"""
     units = _units(synthetic_mailbox)
     _install(monkeypatch, ThinkingProvider())
 
@@ -135,6 +155,7 @@ def test_without_unit_the_first_n_in_archive_order_as_before(
 
 
 def test_summarize_hands_unit_to_explain(synthetic_mailbox: Path, monkeypatch):
+    """id: ADR-0010"""
     units = _units(synthetic_mailbox)
     _install(monkeypatch, ThinkingProvider())
     args = build_parser().parse_args(
@@ -150,18 +171,25 @@ def test_summarize_hands_unit_to_explain(synthetic_mailbox: Path, monkeypatch):
             units[0].name,
         ]
     )
-    settings = PipelineSettings.resolve(config_file=None, env={}, overrides=build_overrides(args))
+    settings = PipelineSettings.resolve(
+        config_file=None, env={}, overrides=build_overrides(args)
+    )
 
     run_summarize(settings, args)
 
     assert _traced(synthetic_mailbox) == [units[2].name, units[0].name]
-    assert not list(synthetic_mailbox.rglob("analysis.json")), "explain must not analyse"
+    assert not list(synthetic_mailbox.rglob("analysis.json")), (
+        "explain must not analyse"
+    )
 
 
 def test_summarize_unit_still_refuses_a_missing_unit_the_same_way(
     synthetic_mailbox: Path, settings_for, monkeypatch, capsys
 ):
-    """The refusal text is one function's, so both paths print the same line."""
+    """The refusal text is one function's, so both paths print the same line.
+
+    id: ADR-0010
+    """
     from email_to_disk.analysis.pipeline import process_mailbox_timeline
 
     created: list[str] = []
@@ -171,12 +199,16 @@ def test_summarize_unit_still_refuses_a_missing_unit_the_same_way(
     )
     _install(monkeypatch, ThinkingProvider())
 
-    process_mailbox_timeline(settings_for(synthetic_mailbox), only_units=("does_not_exist",))
+    process_mailbox_timeline(
+        settings_for(synthetic_mailbox), only_units=("does_not_exist",)
+    )
     summarize_says = capsys.readouterr().out
     explain_mailbox(settings_for(synthetic_mailbox), 1, only_units=("does_not_exist",))
     explain_says = capsys.readouterr().out
 
     assert created == []
-    assert summarize_says.strip() == explain_says.strip() == (
-        "No unit named 'does_not_exist' in this archive."
+    assert (
+        summarize_says.strip()
+        == explain_says.strip()
+        == ("No unit named 'does_not_exist' in this archive.")
     )

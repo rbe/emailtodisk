@@ -70,7 +70,9 @@ def progress_line(
     return "   " + " · ".join(parts)
 
 
-def output_block(index: int, planned: int, *, response: str | None, thinking: str = "") -> str:
+def output_block(
+    index: int, planned: int, *, response: str | None, thinking: str = ""
+) -> str:
     """One call's text as the model returned it, between labels and unclipped.
 
     Reasoning first, when the backend sent it in a field of its own, because
@@ -83,9 +85,15 @@ def output_block(index: int, planned: int, *, response: str | None, thinking: st
         return f"   --- {where}: this provider keeps no copy of what the model returned ---"
     lines: list[str] = []
     if thinking:
-        lines += [f"   --- model reasoning, {where} ({len(thinking)} characters) ---", thinking]
+        lines += [
+            f"   --- model reasoning, {where} ({len(thinking)} characters) ---",
+            thinking,
+        ]
     if response is not None:
-        lines += [f"   --- model response, {where} ({len(response)} characters) ---", response]
+        lines += [
+            f"   --- model response, {where} ({len(response)} characters) ---",
+            response,
+        ]
     lines.append(f"   --- end of model output, {where} ---")
     return "\n".join(lines)
 
@@ -120,7 +128,9 @@ class CallProgress:
                 self.done,
                 self.planned,
                 tokens=int(_counter(getattr(llm, "last_completion_tokens", 0))),
-                generation_seconds=float(_counter(getattr(llm, "last_generation_seconds", 0.0))),
+                generation_seconds=float(
+                    _counter(getattr(llm, "last_generation_seconds", 0.0))
+                ),
                 wall_seconds=wall_seconds,
             ),
             flush=True,

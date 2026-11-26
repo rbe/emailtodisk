@@ -147,7 +147,10 @@ def load_queries_document(path: Path) -> dict | None:
         queries = {}
     if not isinstance(queries, dict):
         return None
-    return {"queries": dict(queries), **{k: v for k, v in data.items() if k != "queries"}}
+    return {
+        "queries": dict(queries),
+        **{k: v for k, v in data.items() if k != "queries"},
+    }
 
 
 def put_query(document: dict, name: str, spec: QuerySpec) -> dict:

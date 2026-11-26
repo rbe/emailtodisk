@@ -63,7 +63,10 @@ def test_a_document_named_in_capitals_is_read_as_the_index_and_import_read_it(tm
     """``import-files`` records ``NOTES.MD`` as a document, ``convert`` leaves
     it alone as Markdown (``is_pipeline_output`` lowers the suffix) and the
     index reads it as a source; only ``load_unit``'s case-sensitive glob
-    dropped it, so the model never saw a document the archive holds."""
+    dropped it, so the model never saw a document the archive holds.
+
+    id: ADR-0007
+    """
     folder = _unit(tmp_path)
     (folder / "NOTES.MD").write_text("Termin am 3. Mai", encoding="utf-8")
     _imported(folder, "NOTES.MD")
@@ -79,7 +82,10 @@ def test_a_body_with_no_utf8_in_it_is_not_counted_as_text(tmp_path):
     """The pipeline writes ``message_body.txt`` as UTF-8 itself, so it is
     read as UTF-8 and the bytes that are not are dropped. A body made only of
     such bytes gives the model nothing, and ``report`` now says so instead of
-    counting the file's size."""
+    counting the file's size.
+
+    id: ADR-0007
+    """
     folder = _unit(tmp_path)
     (folder / BODY_FILENAME).write_bytes(b"\xe4\xf6\xfc\xdf")
 
@@ -88,6 +94,7 @@ def test_a_body_with_no_utf8_in_it_is_not_counted_as_text(tmp_path):
 
 
 def test_the_report_counts_both_cases_as_load_unit_does(tmp_path):
+    """id: ADR-0007"""
     capitals = _unit(tmp_path, "2024-01-15_0930_a_1001")
     (capitals / "NOTES.MD").write_text("Notiz", encoding="utf-8")
     undecodable = _unit(tmp_path, "2024-01-15_1030_b_1002")
@@ -139,14 +146,20 @@ def _shape(folder: Path, shape: str) -> None:
     elif shape == "translation by configured language":
         (folder / "notes_German.md").write_text("Notiz", encoding="utf-8")
     elif shape == "translation by its record":
-        (folder / "notes_French.md").write_text(_translation("notes.md", "Note"), encoding="utf-8")
+        (folder / "notes_French.md").write_text(
+            _translation("notes.md", "Note"), encoding="utf-8"
+        )
     elif shape == "capital translation by its record":
-        (folder / "NOTES_FR.MD").write_text(_translation("NOTES.MD", "Note"), encoding="utf-8")
+        (folder / "NOTES_FR.MD").write_text(
+            _translation("NOTES.MD", "Note"), encoding="utf-8"
+        )
     elif shape == "imported file named like our summary":
         (folder / "unit_summary.md").write_text("theirs", encoding="utf-8")
         _imported(folder, "unit_summary.md")
     elif shape == "imported file carrying a translation record":
-        (folder / "notes_French.md").write_text(_translation("notes.md", "Note"), encoding="utf-8")
+        (folder / "notes_French.md").write_text(
+            _translation("notes.md", "Note"), encoding="utf-8"
+        )
         _imported(folder, "notes_French.md")
     elif shape == "plain text file only":
         (folder / "notes.txt").write_text("Notiz", encoding="utf-8")
@@ -182,6 +195,7 @@ SHAPES = [
 
 @pytest.mark.parametrize("shape", SHAPES)
 def test_report_and_load_unit_agree(tmp_path, shape):
+    """id: ADR-0007"""
     folder = _unit(tmp_path)
     _shape(folder, shape)
 
@@ -202,7 +216,10 @@ def test_report_and_load_unit_agree(tmp_path, shape):
 )
 def test_what_load_unit_already_read_is_unchanged(tmp_path, shape, documents):
     """The fix moves the test, not the reading: every shape on which the two
-    already agreed loads exactly what it loaded before."""
+    already agreed loads exactly what it loaded before.
+
+    id: ADR-0007
+    """
     folder = _unit(tmp_path)
     _shape(folder, shape)
 
@@ -215,9 +232,14 @@ def test_what_load_unit_already_read_is_unchanged(tmp_path, shape, documents):
 
 @pytest.mark.parametrize(
     "shape, body",
-    [("body", "Hallo"), ("whitespace body", "\n  \n"), ("partly undecodable body", "Gre")],
+    [
+        ("body", "Hallo"),
+        ("whitespace body", "\n  \n"),
+        ("partly undecodable body", "Gre"),
+    ],
 )
 def test_the_body_is_read_as_before(tmp_path, shape, body):
+    """id: ADR-0007"""
     folder = _unit(tmp_path)
     _shape(folder, shape)
 
@@ -228,6 +250,7 @@ def test_the_body_is_read_as_before(tmp_path, shape, body):
 
 
 def test_documents_keep_their_order_with_a_capital_name_among_them(tmp_path):
+    """id: ADR-0007"""
     folder = _unit(tmp_path)
     for name in ("b.md", "C.MD", "a.md"):
         (folder / name).write_text(name, encoding="utf-8")

@@ -56,7 +56,9 @@ def compound_file(streams: dict[str, bytes]) -> bytes:
     fat.extend([FAT_SECTOR] * fat_sectors)
     fat.extend([FREE] * (fat_sectors * SECTOR // 4 - len(fat)))
 
-    entries = [_entry("Root Entry", 5, END_OF_CHAIN, 0, child=1 if names else NO_STREAM)]
+    entries = [
+        _entry("Root Entry", 5, END_OF_CHAIN, 0, child=1 if names else NO_STREAM)
+    ]
     for index, (name, blob) in enumerate(zip(names, blobs), start=1):
         right = index + 1 if index < len(names) else NO_STREAM
         entries.append(_entry(name, 2, starts[index - 1], len(blob), right=right))
@@ -69,16 +71,22 @@ def compound_file(streams: dict[str, bytes]) -> bytes:
     struct.pack_into("<II", header, 0x2C, fat_sectors, 0)
     struct.pack_into("<I", header, 0x38, 4096)
     struct.pack_into("<IIII", header, 0x3C, END_OF_CHAIN, 0, END_OF_CHAIN, 0)
-    locations = [fat_start + i for i in range(fat_sectors)] + [FREE] * (109 - fat_sectors)
+    locations = [fat_start + i for i in range(fat_sectors)] + [FREE] * (
+        109 - fat_sectors
+    )
     struct.pack_into("<109I", header, 0x4C, *locations)
 
     body = b"".join(entries)
-    body += b"".join(blob.ljust(count * SECTOR, b"\0") for blob, count in zip(blobs, sectors))
+    body += b"".join(
+        blob.ljust(count * SECTOR, b"\0") for blob, count in zip(blobs, sectors)
+    )
     body += struct.pack(f"<{len(fat)}I", *fat)
     return bytes(header) + body
 
 
-def _entry(name: str, kind: int, start: int, size: int, *, right=NO_STREAM, child=NO_STREAM) -> bytes:
+def _entry(
+    name: str, kind: int, start: int, size: int, *, right=NO_STREAM, child=NO_STREAM
+) -> bytes:
     entry = bytearray(128)
     if name:
         raw = name.encode("utf-16-le") + b"\0\0"
@@ -104,7 +112,9 @@ def word97(
     than they are read, as fast save does. Compressed text is Windows-1252.
     """
     encoded = [
-        (text.encode("cp1252"), True) if compressed else (text.encode("utf-16-le"), False)
+        (text.encode("cp1252"), True)
+        if compressed
+        else (text.encode("utf-16-le"), False)
         for text, compressed in pieces
     ]
     lengths = [len(raw) if compressed else len(raw) // 2 for raw, compressed in encoded]
@@ -119,8 +129,10 @@ def word97(
         cps.append(cps[-1] + length)
     descriptors = b"".join(
         struct.pack(
-            "<HIH", 0,
-            (offsets[i] * 2) | 0x40000000 if compressed else offsets[i], 0,
+            "<HIH",
+            0,
+            (offsets[i] * 2) | 0x40000000 if compressed else offsets[i],
+            0,
         )
         for i, (_, compressed) in enumerate(encoded)
     )
@@ -144,7 +156,11 @@ def word97(
 def word6(
     text: bytes,
     *,
-    fonts: tuple[tuple[str, int], ...] = (("Times New Roman", 0), ("Symbol", 2), ("Arial", 0)),
+    fonts: tuple[tuple[str, int], ...] = (
+        ("Times New Roman", 0),
+        ("Symbol", 2),
+        ("Arial", 0),
+    ),
     pieces: list[tuple[int, int]] | None = None,
     extended_characters: bool = False,
 ) -> bytes:

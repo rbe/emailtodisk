@@ -24,7 +24,7 @@ _RETRYABLE_HTTP_STATUSES = range(500, 600)
 
 def _backoff_delay(attempt: int, base: float = 0.5, cap: float = 20.0) -> float:
     """Exponential backoff with full jitter: uniform(0, min(cap, base * 2**attempt))."""
-    return random.uniform(0, min(cap, base * (2 ** attempt)))
+    return random.uniform(0, min(cap, base * (2**attempt)))
 
 
 def _error_body(e: urllib.error.HTTPError) -> str:
@@ -207,7 +207,9 @@ def truncated_payload_report(completion: Completion) -> str:
     if usage:
         lines.append(usage)
     lines.append("Partial JSON:")
-    lines.append(clip_truncation_text(completion.text) if completion.text else "(empty)")
+    lines.append(
+        clip_truncation_text(completion.text) if completion.text else "(empty)"
+    )
     if completion.thinking:
         lines.append("Reasoning:")
         lines.append(clip_truncation_text(completion.thinking))
@@ -227,18 +229,18 @@ class OllamaProvider(BaseLLMProvider):
     thinking_channel = "separate_channel"
 
     def __init__(
-            self,
-            model: str = "gemma4:12b",
-            host: str = "http://localhost:11434",
-            timeout: int = 600,  # Increased default timeout to 10 minutes
-            num_ctx: int = 16384,  # Reduced default context window for faster fit on 16GB RAM
-            max_retries: int = 3,
-            temperature: float = 0.0,
-            top_p: float = 1.0,
-            top_k: int = 0,
-            seed: int | None = 0,
-            num_predict: int = 8192,
-            debug_payloads: bool = False,
+        self,
+        model: str = "gemma4:12b",
+        host: str = "http://localhost:11434",
+        timeout: int = 600,  # Increased default timeout to 10 minutes
+        num_ctx: int = 16384,  # Reduced default context window for faster fit on 16GB RAM
+        max_retries: int = 3,
+        temperature: float = 0.0,
+        top_p: float = 1.0,
+        top_k: int = 0,
+        seed: int | None = 0,
+        num_predict: int = 8192,
+        debug_payloads: bool = False,
     ):
         self.model = model
         self.host = host.rstrip("/")
@@ -286,9 +288,13 @@ class OllamaProvider(BaseLLMProvider):
     def generate(self, prompt: str, system_prompt: str = "") -> str:
         # Prose tolerates truncation - a cut-off summary is degraded but usable,
         # unlike a cut-off JSON document, which is worthless.
-        return self._call(prompt, system_prompt, format_spec=None, caller="generate").text
+        return self._call(
+            prompt, system_prompt, format_spec=None, caller="generate"
+        ).text
 
-    def generate_structured(self, prompt: str, system_prompt: str = "", schema: dict | None = None) -> dict:
+    def generate_structured(
+        self, prompt: str, system_prompt: str = "", schema: dict | None = None
+    ) -> dict:
         schema = schema or {}
 
         # Three tiers, for ONE failure: the server not understanding the format
@@ -306,24 +312,32 @@ class OllamaProvider(BaseLLMProvider):
         if self._send_schema:
             try:
                 done = self._call(
-                    prompt, system_prompt, format_spec=schema,
+                    prompt,
+                    system_prompt,
+                    format_spec=schema,
                     caller="generate_structured[1/3 schema]",
                 )
                 return self._parsed_or_refuse(done)
             except _SchemaFormatUnsupported:
                 self._send_schema = False
-                print("   schema format rejected by the server, retrying in loose JSON mode")
+                print(
+                    "   schema format rejected by the server, retrying in loose JSON mode"
+                )
             except json.JSONDecodeError as e:
                 # Worth saying out loud: sampling was grammar-constrained here, so
                 # unparseable output means the grammar was not applied at all. The
                 # ladder used to climb this silently, and one email paid for three
                 # full generations with nothing on screen to say why.
-                print(f"   schema-constrained output did not parse ({e}), retrying in loose JSON mode")
+                print(
+                    f"   schema-constrained output did not parse ({e}), retrying in loose JSON mode"
+                )
 
         # 2) Older servers / models that choke on a full schema: loose JSON mode.
         try:
             done = self._call(
-                prompt, system_prompt, format_spec="json",
+                prompt,
+                system_prompt,
+                format_spec="json",
                 caller="generate_structured[2/3 json]",
             )
             return self._parsed_or_refuse(done)
@@ -334,7 +348,9 @@ class OllamaProvider(BaseLLMProvider):
 
         # 3) Last resort: free-form generation, lenient parse (strip ```json fences).
         done = self._call(
-            prompt, system_prompt, format_spec=None,
+            prompt,
+            system_prompt,
+            format_spec=None,
             caller="generate_structured[3/3 free-form]",
         )
         try:
@@ -358,7 +374,10 @@ class OllamaProvider(BaseLLMProvider):
         the reason this is a separate method rather than a flag on the others.
         """
         return self._call(
-            prompt, system_prompt, format_spec=None, think=True,
+            prompt,
+            system_prompt,
+            format_spec=None,
+            think=True,
             caller="generate_explained",
         )
 
@@ -384,7 +403,9 @@ class OllamaProvider(BaseLLMProvider):
         # being set to "length", and the pipeline carried on to the next chunk
         # and spent another 370 seconds. eval_count is a count we can check
         # ourselves rather than a classification we have to trust.
-        hit_the_cap = bool(self.num_predict) and completion.eval_count >= self.num_predict
+        hit_the_cap = (
+            bool(self.num_predict) and completion.eval_count >= self.num_predict
+        )
         if completion.done_reason != "length" and not hit_the_cap:
             return
         if not completion.text:
@@ -431,7 +452,9 @@ class OllamaProvider(BaseLLMProvider):
             with urlopen(request, timeout=min(self.timeout, 30)) as response:
                 response.read()
         except urllib.error.HTTPError as e:
-            raise RuntimeError(f"Ollama refused to unload {self.model}: {_error_body(e)}") from e
+            raise RuntimeError(
+                f"Ollama refused to unload {self.model}: {_error_body(e)}"
+            ) from e
         except (urllib.error.URLError, OSError) as e:
             raise RuntimeError(f"Could not reach Ollama at {self.host}: {e}") from e
         return f"Asked Ollama to release {self.model} (keep_alive 0)."
@@ -452,11 +475,16 @@ class OllamaProvider(BaseLLMProvider):
                 f"Failed to connect to Ollama at {self.host}. Is Ollama running?\nError: {e}"
             ) from e
         except (json.JSONDecodeError, OSError) as e:
-            raise RuntimeError(f"Unexpected response from Ollama at {self.host}: {e}") from e
+            raise RuntimeError(
+                f"Unexpected response from Ollama at {self.host}: {e}"
+            ) from e
 
         available = {m.get("name", "") for m in data.get("models", [])}
         base_names = {name.split(":", 1)[0] for name in available}
-        if self.model not in available and self.model.split(":", 1)[0] not in base_names:
+        if (
+            self.model not in available
+            and self.model.split(":", 1)[0] not in base_names
+        ):
             raise RuntimeError(
                 f"Model '{self.model}' not found on Ollama at {self.host}.\n"
                 f"Run 'ollama pull {self.model}' to download it."
@@ -537,8 +565,13 @@ class OllamaProvider(BaseLLMProvider):
                         # Likely an older Ollama that doesn't understand a full JSON-Schema 'format'.
                         raise _SchemaFormatUnsupported() from e
                     raise RuntimeError(f"Ollama HTTP 400 Error: {body}") from e
-                if e.code not in _RETRYABLE_HTTP_STATUSES or attempt == self.max_retries:
-                    raise RuntimeError(f"Ollama HTTP {e.code} Error: {_error_body(e)}") from e
+                if (
+                    e.code not in _RETRYABLE_HTTP_STATUSES
+                    or attempt == self.max_retries
+                ):
+                    raise RuntimeError(
+                        f"Ollama HTTP {e.code} Error: {_error_body(e)}"
+                    ) from e
                 last_exc = e
             except urllib.error.URLError as e:
                 if attempt == self.max_retries:
@@ -584,7 +617,9 @@ class OllamaProvider(BaseLLMProvider):
             time.sleep(_backoff_delay(attempt))
 
         # Unreachable in practice (loop always returns or raises), but keeps mypy/readers happy.
-        raise RuntimeError(f"Ollama request failed after {self.max_retries} retries") from last_exc
+        raise RuntimeError(
+            f"Ollama request failed after {self.max_retries} retries"
+        ) from last_exc
 
     def _post(self, payload: dict) -> Completion:
         """Ollama reports done_reason "length" when it hit num_predict."""
@@ -607,7 +642,9 @@ class OllamaProvider(BaseLLMProvider):
             self.last_completion_tokens = completion.eval_count
             # eval_duration is the generation alone, in nanoseconds; Ollama
             # reports the weight load separately as load_duration.
-            self.last_generation_seconds = float(res_data.get("eval_duration") or 0) / 1e9
+            self.last_generation_seconds = (
+                float(res_data.get("eval_duration") or 0) / 1e9
+            )
             # The `response` every tier parses (the free-form tier strips a
             # code fence first) and the `thinking` field beside it.
             self.last_response_text = completion.text

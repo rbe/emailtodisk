@@ -109,7 +109,10 @@ def fixture_fingerprints() -> dict[str, str]:
     for spec in FACT_SPECS:
         feed(group_for_folder(spec.name), repr(spec).encode("utf-8"))
     for relative, content in sorted(fact_documents().files.items()):
-        feed(group_for_folder(relative.split("/")[0]), f"{relative}\n{content}".encode("utf-8"))
+        feed(
+            group_for_folder(relative.split("/")[0]),
+            f"{relative}\n{content}".encode("utf-8"),
+        )
     return {group: digest.hexdigest()[:16] for group, digest in sorted(digests.items())}
 
 
@@ -119,7 +122,11 @@ def group_for_folder(folder_name: str) -> str | None:
     Longest match wins: ``Chat_Unterlagen`` contains the mail fragment
     ``Unterlagen``, and a first-hit walk would score the chat unit as mail.
     """
-    hits = [(group, fragment) for group, fragment in SUBJECT_FOR.items() if fragment in folder_name]
+    hits = [
+        (group, fragment)
+        for group, fragment in SUBJECT_FOR.items()
+        if fragment in folder_name
+    ]
     if not hits:
         return None
     return max(hits, key=lambda pair: len(pair[1]))[0]

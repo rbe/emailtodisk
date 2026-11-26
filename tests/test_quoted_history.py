@@ -25,7 +25,13 @@ from email_to_disk.acquire.mime import (
     extract_body_and_attachments,
 )
 from email_to_disk.analysis.verify import normalise_for_matching
-from email_to_disk.archive.envelope import Envelope, Moment, Party, Span, partition_problem
+from email_to_disk.archive.envelope import (
+    Envelope,
+    Moment,
+    Party,
+    Span,
+    partition_problem,
+)
 from email_to_disk.archive.html_text import html_to_text
 from email_to_disk.archive.quoted_history import _Cutter, mail_spans, parties_of
 from email_to_disk.archive.units import BODY_FILENAME
@@ -35,17 +41,31 @@ ZONE = "Europe/Berlin"
 OWN, QUOTED, FORWARDED = "own", "quoted", "forwarded"
 CET = timezone(timedelta(hours=1))
 
-RALF = Party("Ralf Bensmann", "ralf@example.test", "headers", "From: Ralf Bensmann <ralf@example.test>")
-ANNA = Party("Anna Schmidt", "anna@example.test", "headers", "To: Anna Schmidt <anna@example.test>")
+RALF = Party(
+    "Ralf Bensmann",
+    "ralf@example.test",
+    "headers",
+    "From: Ralf Bensmann <ralf@example.test>",
+)
+ANNA = Party(
+    "Anna Schmidt",
+    "anna@example.test",
+    "headers",
+    "To: Anna Schmidt <anna@example.test>",
+)
 
 
-def own_envelope(stamp: str | None = "2018-06-08T09:00:00+02:00", author: Party = RALF) -> Envelope:
+def own_envelope(
+    stamp: str | None = "2018-06-08T09:00:00+02:00", author: Party = RALF
+) -> Envelope:
     """The mail's own envelope as the caller builds it from the headers."""
     said_at = Moment(stamp, "second", "headers") if stamp else None
     return Envelope(authors=(author,), addressees=(ANNA,), said_at=said_at)
 
 
-def cut(text: str, own: Envelope | None = None, zone: object = ZONE) -> tuple[Span, ...]:
+def cut(
+    text: str, own: Envelope | None = None, zone: object = ZONE
+) -> tuple[Span, ...]:
     own = own_envelope() if own is None else own
     spans = mail_spans(text, own, zone=zone)
     assert partition_problem(text, spans) == ""
@@ -59,7 +79,9 @@ def kinds(spans: tuple[Span, ...]) -> list[str]:
 
 
 def who(span: Span) -> list[tuple[str, str, str]]:
-    return [(party.name, party.address, party.evidence) for party in span.envelope.authors]
+    return [
+        (party.name, party.address, party.evidence) for party in span.envelope.authors
+    ]
 
 
 def to_whom(span: Span) -> list[tuple[str, str]]:
@@ -299,21 +321,31 @@ FIXTURES = (
 
 
 def test_an_empty_body_has_no_spans():
+    """id: ADR-0012"""
     assert mail_spans("", own_envelope(), zone=ZONE) == ()
 
 
 def test_a_body_that_quotes_nothing_is_the_senders_own_text():
+    """id: ADR-0012"""
     text = "Hallo Anna,\n\nbis Montag.\n\n-- \nRalf\n"
     spans = cut(text)
 
     assert kinds(spans) == [OWN]
     assert spans[0].envelope == own_envelope()
-    assert (spans[0].start, spans[0].end, spans[0].plain, spans[0].depth) == (0, len(text), "", 0)
+    assert (spans[0].start, spans[0].end, spans[0].plain, spans[0].depth) == (
+        0,
+        len(text),
+        "",
+        0,
+    )
     assert spans[0].file == BODY_FILENAME
 
 
 def test_the_file_and_a_zone_object_pass_through():
-    spans = mail_spans(GMAIL_GERMAN, own_envelope(), zone=ZoneInfo(ZONE), file="other.txt")
+    """id: ADR-0012"""
+    spans = mail_spans(
+        GMAIL_GERMAN, own_envelope(), zone=ZoneInfo(ZONE), file="other.txt"
+    )
 
     assert partition_problem(GMAIL_GERMAN, spans) == ""
     assert {span.file for span in spans} == {"other.txt"}
@@ -325,6 +357,7 @@ def test_the_file_and_a_zone_object_pass_through():
 
 
 def test_an_outlook_reply_in_german_quotes_its_history_older_and_deeper():
+    """id: ADR-0012"""
     spans = cut(OUTLOOK_GERMAN)
 
     assert kinds(spans) == [OWN, QUOTED, QUOTED]
@@ -334,7 +367,10 @@ def test_an_outlook_reply_in_german_quotes_its_history_older_and_deeper():
     assert who(newer) == [("Anna Schmidt", "anna@example.test", "quoted-header")]
     assert newer.envelope.authors[0].cue == "Von: Anna Schmidt <anna@example.test>"
     # "Meier, Bob" is quoted, so its comma is part of one name (review RC9).
-    assert to_whom(newer) == [("Ralf Bensmann", "ralf@example.test"), ("Meier, Bob", "bob@example.test")]
+    assert to_whom(newer) == [
+        ("Ralf Bensmann", "ralf@example.test"),
+        ("Meier, Bob", "bob@example.test"),
+    ]
     assert newer.envelope.addressees[1].cue == 'Cc: "Meier, Bob" <bob@example.test>'
     assert newer.envelope.said_at == Moment(
         "2018-06-07T10:00", "minute", "quoted-header", "Donnerstag, 7. Juni 2018 10:00"
@@ -350,6 +386,7 @@ def test_an_outlook_reply_in_german_quotes_its_history_older_and_deeper():
 
 
 def test_an_outlook_reply_in_english_with_a_rule_and_an_original_message():
+    """id: ADR-0012"""
     spans = cut(OUTLOOK_ENGLISH)
 
     # "-----Original Message-----" heads a reply and a forward alike: quoted.
@@ -361,11 +398,16 @@ def test_an_outlook_reply_in_english_with_a_rule_and_an_original_message():
     assert who(older) == [("Bob Meier", "bob@example.test", "quoted-header")]
     assert older.envelope.authors[0].cue == "From: Bob Meier [mailto:bob@example.test] "
     # Outlook separates with ";" and keeps the comma inside "Schmidt, Anna".
-    assert to_whom(older) == [("Ralf Bensmann", ""), ("Schmidt, Anna", ""), ("Meier, Bob", "")]
+    assert to_whom(older) == [
+        ("Ralf Bensmann", ""),
+        ("Schmidt, Anna", ""),
+        ("Meier, Bob", ""),
+    ]
     assert older.envelope.said_at.stamp == "2018-06-06T09:15"
 
 
 def test_a_gmx_header_block_states_the_date_before_the_sender():
+    """id: ADR-0012"""
     spans = cut(GMX)
 
     assert kinds(spans) == [OWN, QUOTED]
@@ -376,12 +418,14 @@ def test_a_gmx_header_block_states_the_date_before_the_sender():
 
 
 def test_a_rule_of_underscores_with_no_header_below_is_the_senders_own():
+    """id: ADR-0012"""
     text = "Gruss\nRalf\n\n________________________________\nDiese Nachricht ist vertraulich.\n"
 
     assert kinds(cut(text)) == [OWN]
 
 
 def test_a_header_inside_the_quote_below_a_separator_names_that_quote():
+    """id: ADR-0012"""
     text = (
         "Danke.\n\n"
         "-------- Original-Nachricht --------\n"
@@ -407,26 +451,33 @@ def test_a_header_inside_the_quote_below_a_separator_names_that_quote():
 
 
 def test_a_thunderbird_reply_quotes_above_the_answer():
+    """id: ADR-0012"""
     spans = cut(THUNDERBIRD_BOTTOM)
 
     assert kinds(spans) == [QUOTED, OWN]
     quoted, own = spans
     assert quoted.start == 0
     assert who(quoted) == [("Anna Schmidt", "", "quoted-header")]
-    assert quoted.envelope.authors[0].cue == "Am 07.06.2018 um 10:00 schrieb Anna Schmidt:"
+    assert (
+        quoted.envelope.authors[0].cue == "Am 07.06.2018 um 10:00 schrieb Anna Schmidt:"
+    )
     # Nobody states to whom the quoted mail went (decision 4).
     assert quoted.envelope.addressees == ()
     assert quoted.envelope.said_at == Moment(
         "2018-06-07T10:00", "minute", "quoted-header", "07.06.2018 um 10:00"
     )
     assert quoted.depth == 1
-    assert quoted.plain == "Am 07.06.2018 um 10:00 schrieb Anna Schmidt:\nKannst du Montag?\n\nAnna\n"
+    assert (
+        quoted.plain
+        == "Am 07.06.2018 um 10:00 schrieb Anna Schmidt:\nKannst du Montag?\n\nAnna\n"
+    )
     # The signature separator is the sender's own text.
     assert own.text == "\nJa, Montag passt.\n\n-- \nRalf\n"
     assert own.envelope == own_envelope()
 
 
 def test_thunderbird_can_name_the_sender_before_the_date():
+    """id: ADR-0012"""
     spans = cut(THUNDERBIRD_SENDER_FIRST)
 
     assert kinds(spans) == [QUOTED, OWN]
@@ -436,6 +487,7 @@ def test_thunderbird_can_name_the_sender_before_the_date():
 
 def test_a_slash_date_is_read_by_the_mails_own_date():
     # 07/06 is 7 June or 6 July; the mail was sent on 8 June, so only 7 June can be meant.
+    """id: ADR-0012"""
     spans = cut(THUNDERBIRD_ENGLISH)
 
     assert who(spans[0]) == [("Anna Schmidt", "", "quoted-header")]
@@ -446,6 +498,7 @@ def test_a_slash_date_is_read_by_the_mails_own_date():
 
 @pytest.mark.parametrize("text", [GMAIL_ENGLISH, GMAIL_GERMAN])
 def test_a_gmail_reply_on_top_quotes_below_its_attribution(text):
+    """id: ADR-0012"""
     spans = cut(text)
 
     assert kinds(spans) == [OWN, QUOTED]
@@ -459,6 +512,7 @@ def test_a_gmail_reply_on_top_quotes_below_its_attribution(text):
 
 @pytest.mark.parametrize("text", [APPLE_ENGLISH, APPLE_GERMAN])
 def test_apple_mail_puts_the_attribution_inside_the_quote(text):
+    """id: ADR-0012"""
     spans = cut(text)
 
     assert kinds(spans) == [OWN, QUOTED]
@@ -469,6 +523,7 @@ def test_apple_mail_puts_the_attribution_inside_the_quote(text):
 
 
 def test_an_inline_reply_keeps_the_author_its_attribution_named():
+    """id: ADR-0012"""
     spans = cut(INLINE)
 
     assert kinds(spans) == [OWN, QUOTED, OWN, QUOTED, OWN, QUOTED, OWN]
@@ -484,15 +539,23 @@ def test_an_inline_reply_keeps_the_author_its_attribution_named():
 
 
 def test_an_attribution_inside_a_quote_introduces_the_deeper_quote():
+    """id: ADR-0012"""
     spans = cut(NESTED)
 
     assert kinds(spans) == [OWN, QUOTED, QUOTED, QUOTED]
     anna, bob, anna_again = spans[1], spans[2], spans[3]
     assert (anna.depth, bob.depth, anna_again.depth) == (1, 2, 1)
-    assert who(anna) == who(anna_again) == [("Anna Schmidt", "anna@example.test", "quoted-header")]
+    assert (
+        who(anna)
+        == who(anna_again)
+        == [("Anna Schmidt", "anna@example.test", "quoted-header")]
+    )
     assert who(bob) == [("Bob Meier", "bob@example.test", "quoted-header")]
     assert bob.text.startswith("> Am 07.06.2018 um 18:30 schrieb Bob Meier")
-    assert bob.envelope.authors[0].cue == "Am 07.06.2018 um 18:30 schrieb Bob Meier <bob@example.test>:"
+    assert (
+        bob.envelope.authors[0].cue
+        == "Am 07.06.2018 um 18:30 schrieb Bob Meier <bob@example.test>:"
+    )
     assert bob.envelope.said_at.stamp == "2018-06-07T18:30"
     assert bob.plain == (
         "Am 07.06.2018 um 18:30 schrieb Bob Meier <bob@example.test>:\nWie waere Montag?\n\nBob\n"
@@ -521,6 +584,7 @@ def test_an_attribution_inside_a_quote_introduces_the_deeper_quote():
     ],
 )
 def test_a_wrapped_attribution_is_one_cue(attribution, name, address):
+    """id: ADR-0012"""
     text = f"Danke!\n\n{attribution}\n\n> Hallo Ralf,\n> passt Montag?\n"
     spans = cut(text)
 
@@ -533,6 +597,7 @@ def test_a_wrapped_attribution_is_one_cue(attribution, name, address):
 
 
 def test_quoted_lines_with_no_attribution_have_no_author():
+    """id: ADR-0012"""
     text = "Ja, das stimmt.\n\n> Die Lieferung kam am Freitag.\n> Bitte bestaetigen.\n\nRalf\n"
     spans = cut(text)
 
@@ -543,6 +608,7 @@ def test_quoted_lines_with_no_attribution_have_no_author():
 
 
 def test_a_single_line_starting_with_a_marker_is_quoted_by_convention():
+    """id: ADR-0012"""
     spans = cut("Siehe hier\n>From the start it was clear.\nRalf\n")
 
     assert kinds(spans) == [OWN, QUOTED, OWN]
@@ -551,6 +617,7 @@ def test_a_single_line_starting_with_a_marker_is_quoted_by_convention():
 
 
 def test_a_bare_attribution_names_only_a_quote_with_markers():
+    """id: ADR-0012"""
     quoted = cut("Anna Schmidt schrieb:\n> Montag passt.\n\nGut.\n")
     prose = cut("Anna Schmidt schrieb:\nMontag passt.\n")
 
@@ -569,15 +636,31 @@ ANNA_BY_NAME = ("Anna Schmidt", "")
     ("attribution", "author", "stamp"),
     [
         # Thunderbird, Apple Mail and Gmail in German, Thunderbird naming the sender first, GMX.
-        ("Am 07.06.2018 um 10:00 schrieb Anna Schmidt <anna@example.test>:", ANNA_WITH_ADDRESS, "2018-06-07T10:00"),
+        (
+            "Am 07.06.2018 um 10:00 schrieb Anna Schmidt <anna@example.test>:",
+            ANNA_WITH_ADDRESS,
+            "2018-06-07T10:00",
+        ),
         (
             "Am Mo., 7. Juni 2018 um 10:00 Uhr schrieb Anna Schmidt <anna@example.test>:",
             ANNA_WITH_ADDRESS,
             "2018-06-07T10:00",
         ),
-        ("Am 07.06.18 um 10:00 schrieb Anna Schmidt:", ANNA_BY_NAME, "2018-06-07T10:00"),
-        ('Am 07.06.18, 10:00 schrieb "Anna Schmidt" <anna@example.test>:', ANNA_WITH_ADDRESS, "2018-06-07T10:00"),
-        ("Anna Schmidt <anna@example.test> schrieb am 07.06.2018 um 10:00:", ANNA_WITH_ADDRESS, "2018-06-07T10:00"),
+        (
+            "Am 07.06.18 um 10:00 schrieb Anna Schmidt:",
+            ANNA_BY_NAME,
+            "2018-06-07T10:00",
+        ),
+        (
+            'Am 07.06.18, 10:00 schrieb "Anna Schmidt" <anna@example.test>:',
+            ANNA_WITH_ADDRESS,
+            "2018-06-07T10:00",
+        ),
+        (
+            "Anna Schmidt <anna@example.test> schrieb am 07.06.2018 um 10:00:",
+            ANNA_WITH_ADDRESS,
+            "2018-06-07T10:00",
+        ),
         (
             "Anna Schmidt <anna@example.test> hat am 07.06.2018 10:00 geschrieben:",
             ANNA_WITH_ADDRESS,
@@ -592,21 +675,42 @@ ANNA_BY_NAME = ("Anna Schmidt", "")
             "2018-06-07T10:00",
         ),
         ("On 07/06/2018 10:00, Anna Schmidt wrote:", ANNA_BY_NAME, "2018-06-07T10:00"),
-        ("On 7 Jun 2018, at 10:00, Anna Schmidt <anna@example.test> wrote:", ANNA_WITH_ADDRESS, "2018-06-07T10:00"),
-        ('On 6/7/18, 10:00 AM, "Anna Schmidt" <anna@example.test> wrote:', ANNA_WITH_ADDRESS, "2018-06-07T10:00"),
+        (
+            "On 7 Jun 2018, at 10:00, Anna Schmidt <anna@example.test> wrote:",
+            ANNA_WITH_ADDRESS,
+            "2018-06-07T10:00",
+        ),
+        (
+            'On 6/7/18, 10:00 AM, "Anna Schmidt" <anna@example.test> wrote:',
+            ANNA_WITH_ADDRESS,
+            "2018-06-07T10:00",
+        ),
         (
             "On Thursday, June 7, 2018, 10:00:00 AM GMT+2, Anna Schmidt <anna@example.test> wrote:",
             ANNA_WITH_ADDRESS,
             "2018-06-07T10:00:00+02:00",
         ),
-        ("On Thu, 2018-06-07 at 10:00 +0200, Anna Schmidt wrote:", ANNA_BY_NAME, "2018-06-07T10:00+02:00"),
-        ("On Thursday, June 7, 2018, Anna Schmidt <anna@example.test> wrote:", ANNA_WITH_ADDRESS, "2018-06-07"),
+        (
+            "On Thu, 2018-06-07 at 10:00 +0200, Anna Schmidt wrote:",
+            ANNA_BY_NAME,
+            "2018-06-07T10:00+02:00",
+        ),
+        (
+            "On Thursday, June 7, 2018, Anna Schmidt <anna@example.test> wrote:",
+            ANNA_WITH_ADDRESS,
+            "2018-06-07",
+        ),
         ("Anna Schmidt <anna@example.test> wrote:", ANNA_WITH_ADDRESS, None),
         ("Anna Schmidt wrote:", ANNA_BY_NAME, None),
-        ("Schmidt, Anna <anna@example.test> writes:", ("Schmidt, Anna", "anna@example.test"), None),
+        (
+            "Schmidt, Anna <anna@example.test> writes:",
+            ("Schmidt, Anna", "anna@example.test"),
+            None,
+        ),
     ],
 )
 def test_an_attribution_names_its_author_and_time(attribution, author, stamp):
+    """id: ADR-0012"""
     text = f"Ok.\n\n{attribution}\n> Montag passt.\n\nRalf\n"
     spans = cut(text)
 
@@ -621,10 +725,17 @@ def test_an_attribution_names_its_author_and_time(attribution, author, stamp):
 
 @pytest.mark.parametrize(
     "introduction",
-    ["Wie ich Ihnen am 12.03.2018 schrieb:", "Am 12.03.2018 schrieb ich Ihnen:", "As I wrote:"],
+    [
+        "Wie ich Ihnen am 12.03.2018 schrieb:",
+        "Am 12.03.2018 schrieb ich Ihnen:",
+        "As I wrote:",
+    ],
 )
 def test_prose_that_introduces_a_quote_names_nobody(introduction):
-    spans = cut(f"Sehr geehrte Frau Schmidt,\n\n{introduction}\n> Die Frist endet am 30.04.2018.\n")
+    """id: ADR-0012"""
+    spans = cut(
+        f"Sehr geehrte Frau Schmidt,\n\n{introduction}\n> Die Frist endet am 30.04.2018.\n"
+    )
 
     assert kinds(spans) == [OWN, QUOTED]
     assert spans[1].text == "> Die Frist endet am 30.04.2018.\n"
@@ -643,7 +754,7 @@ GMAIL_HTML = (
     "<div>Anna</div></div></blockquote></div>"
 )
 OUTLOOK_HTML = (
-    "<div><p>Thanks, will do.</p></div><hr><div id=\"divRplyFwdMsg\"><b>From:</b> Anna Schmidt "
+    '<div><p>Thanks, will do.</p></div><hr><div id="divRplyFwdMsg"><b>From:</b> Anna Schmidt '
     "&lt;anna@example.test&gt;<br><b>Sent:</b> Thursday, June 7, 2018 10:00 AM<br><b>To:</b> "
     "Ralf Bensmann &lt;ralf@example.test&gt;<br><b>Subject:</b> Meeting</div>"
     "<div><p>Hi Ralf, Monday works.</p></div>"
@@ -651,6 +762,7 @@ OUTLOOK_HTML = (
 
 
 def test_an_html_only_reply_is_quoted_from_its_attribution_to_the_end():
+    """id: ADR-0012"""
     text = html_to_text(GMAIL_HTML)
     spans = cut(text)
 
@@ -662,6 +774,7 @@ def test_an_html_only_reply_is_quoted_from_its_attribution_to_the_end():
 
 
 def test_an_html_only_reply_is_quoted_from_its_header_block_to_the_end():
+    """id: ADR-0012"""
     text = html_to_text(OUTLOOK_HTML)
     spans = cut(text)
 
@@ -672,6 +785,7 @@ def test_an_html_only_reply_is_quoted_from_its_header_block_to_the_end():
 
 def test_an_html_only_inline_reply_is_read_as_quoted_to_the_end():
     # The gap decision 6 measures first: the answer below the quote is read as quoted too.
+    """id: ADR-0012"""
     text = (
         "Am 07.06.2018 um 10:00 schrieb Anna Schmidt <anna@example.test>:\n\n"
         "Kannst du Montag?\n\nJa, Montag passt.\n"
@@ -690,11 +804,16 @@ def test_an_html_only_inline_reply_is_read_as_quoted_to_the_end():
 def exported_body(folder: Path, raw: bytes) -> str:
     """``message_body.txt`` as the exporter writes it and the pipeline reads it."""
     folder.mkdir(parents=True, exist_ok=True)
-    extract_body_and_attachments(BytesParser(policy=MESSAGE_POLICY).parsebytes(raw), folder)
+    extract_body_and_attachments(
+        BytesParser(policy=MESSAGE_POLICY).parsebytes(raw), folder
+    )
     return (folder / BODY_FILENAME).read_text(encoding="utf-8", errors="ignore")
 
 
-def test_the_exporters_forward_is_the_forwarded_authors_and_passed_on_by_the_sender(tmp_path):
+def test_the_exporters_forward_is_the_forwarded_authors_and_passed_on_by_the_sender(
+    tmp_path,
+):
+    """id: ADR-0012"""
     invoice = build_eml(
         subject="Rechnung 4711",
         sender="Buchhaltung <buchhaltung@example.test>",
@@ -727,7 +846,12 @@ def test_the_exporters_forward_is_the_forwarded_authors_and_passed_on_by_the_sen
         forwarded=reply,
     )
     text = exported_body(tmp_path / "unit", outer)
-    sabine = Party("Sabine Vogt", "sabine@example.test", "headers", "From: Sabine Vogt <sabine@example.test>")
+    sabine = Party(
+        "Sabine Vogt",
+        "sabine@example.test",
+        "headers",
+        "From: Sabine Vogt <sabine@example.test>",
+    )
     own = own_envelope("2024-02-19T09:00:00+01:00", author=sabine)
     spans = cut(text, own)
 
@@ -742,7 +866,10 @@ def test_the_exporters_forward_is_the_forwarded_authors_and_passed_on_by_the_sen
     assert keller.authors[0].cue == 'From: "Keller, Jonas" <keller@example.test>'
     assert to_whom(head) == [("Sabine Vogt", "sabine@example.test")]
     assert keller.said_at == Moment(
-        "2024-02-19T07:45:00+01:00", "second", "forwarded", "Mon, 19 Feb 2024 07:45:00 +0100"
+        "2024-02-19T07:45:00+01:00",
+        "second",
+        "forwarded",
+        "Mon, 19 Feb 2024 07:45:00 +0100",
     )
     assert (keller.passed_on_by, keller.passed_on_at) == (sabine, own.said_at)
     assert head.depth == 0
@@ -750,17 +877,24 @@ def test_the_exporters_forward_is_the_forwarded_authors_and_passed_on_by_the_sen
     assert history.text.startswith("Am 18.02.2024 um 16:20 schrieb Sabine Vogt")
     assert who(history) == [("Sabine Vogt", "sabine@example.test", "quoted-header")]
     assert history.envelope.said_at.stamp == "2024-02-18T16:20"
-    assert (history.envelope.passed_on_by, history.envelope.passed_on_at) == (sabine, own.said_at)
+    assert (history.envelope.passed_on_by, history.envelope.passed_on_at) == (
+        sabine,
+        own.said_at,
+    )
     assert history.depth == 1
     # A forward inside the forward was passed on by the author of the one around it.
     assert who(nested) == [("Buchhaltung", "buchhaltung@example.test", "forwarded")]
     assert to_whom(nested) == [("Keller, Jonas", "keller@example.test")]
     assert nested.envelope.said_at.stamp == "2024-02-12T08:00:00+01:00"
-    assert (nested.envelope.passed_on_by, nested.envelope.passed_on_at) == (keller.authors[0], keller.said_at)
+    assert (nested.envelope.passed_on_by, nested.envelope.passed_on_at) == (
+        keller.authors[0],
+        keller.said_at,
+    )
     assert nested.text.endswith(FORWARDED_CLOSING + "\n")
 
 
 def test_an_exported_date_with_no_zone_stays_a_wall_time(tmp_path):
+    """id: ADR-0012"""
     inner = build_eml(
         subject="Termin",
         sender="Anna Schmidt <anna@example.test>",
@@ -771,7 +905,9 @@ def test_an_exported_date_with_no_zone_stays_a_wall_time(tmp_path):
         body_text="Montag passt.",
     )
     outer = build_eml(
-        message_id="<no-zone-outer@fixtures.email-to-disk.test>", body_text="Siehe unten.", forwarded=inner
+        message_id="<no-zone-outer@fixtures.email-to-disk.test>",
+        body_text="Siehe unten.",
+        forwarded=inner,
     )
     text = exported_body(tmp_path / "unit", outer)
     spans = cut(text)
@@ -782,6 +918,7 @@ def test_an_exported_date_with_no_zone_stays_a_wall_time(tmp_path):
 
 
 def test_an_exporter_forward_that_lost_its_closing_line_runs_to_the_end():
+    """id: ADR-0012"""
     text = f"Siehe unten.\n\n{FORWARDED_OPENING}\nFrom: Anna Schmidt <anna@example.test>\n\nMontag passt.\n"
     spans = cut(text)
 
@@ -791,29 +928,41 @@ def test_an_exporter_forward_that_lost_its_closing_line_runs_to_the_end():
 
 
 def test_a_gmail_forward_was_passed_on_by_the_sender():
+    """id: ADR-0012"""
     spans = cut(GMAIL_FORWARD)
 
     assert kinds(spans) == [OWN, FORWARDED]
     forward = spans[1].envelope
     assert spans[1].start == GMAIL_FORWARD.index("----------")
     assert who(spans[1]) == [("Anna Schmidt", "anna@example.test", "quoted-header")]
-    assert to_whom(spans[1]) == [("Ralf Bensmann", "ralf@example.test"), ("Meier, Bob", "bob@example.test")]
+    assert to_whom(spans[1]) == [
+        ("Ralf Bensmann", "ralf@example.test"),
+        ("Meier, Bob", "bob@example.test"),
+    ]
     assert forward.said_at.stamp == "2018-06-07T10:00"
-    assert (forward.passed_on_by, forward.passed_on_at) == (RALF, own_envelope().said_at)
+    assert (forward.passed_on_by, forward.passed_on_at) == (
+        RALF,
+        own_envelope().said_at,
+    )
     assert spans[1].depth == 0
 
 
 def test_an_apple_mail_forward_keeps_its_stated_zone():
+    """id: ADR-0012"""
     spans = cut(APPLE_FORWARD)
 
     assert kinds(spans) == [OWN, FORWARDED]
     assert who(spans[1]) == [("Anna Schmidt", "anna@example.test", "quoted-header")]
     assert spans[1].envelope.said_at == Moment(
-        "2018-06-07T10:00:00+02:00", "second", "quoted-header", "7 June 2018 at 10:00:00 CEST"
+        "2018-06-07T10:00:00+02:00",
+        "second",
+        "quoted-header",
+        "7 June 2018 at 10:00:00 CEST",
     )
 
 
 def test_a_thunderbird_forward_states_its_subject_first():
+    """id: ADR-0012"""
     spans = cut(THUNDERBIRD_FORWARD)
 
     assert kinds(spans) == [OWN, FORWARDED]
@@ -823,6 +972,7 @@ def test_a_thunderbird_forward_states_its_subject_first():
 
 
 def test_a_forward_inside_quoted_history_was_passed_on_by_the_quoted_author():
+    """id: ADR-0012"""
     spans = cut(FORWARD_IN_A_QUOTE)
 
     assert kinds(spans) == [OWN, QUOTED, FORWARDED]
@@ -831,9 +981,14 @@ def test_a_forward_inside_quoted_history_was_passed_on_by_the_quoted_author():
     forward = spans[2]
     assert forward.text.startswith("> ---------- Forwarded message ---------")
     assert who(forward) == [("Anna Schmidt", "anna@example.test", "quoted-header")]
-    assert (forward.envelope.passed_on_by, forward.envelope.passed_on_at) == (bob, spans[1].envelope.said_at)
+    assert (forward.envelope.passed_on_by, forward.envelope.passed_on_at) == (
+        bob,
+        spans[1].envelope.said_at,
+    )
     assert forward.depth == 1
-    assert forward.plain.startswith("---------- Forwarded message ---------\nFrom: Anna Schmidt")
+    assert forward.plain.startswith(
+        "---------- Forwarded message ---------\nFrom: Anna Schmidt"
+    )
 
 
 # --------------------------------------------------------------------------
@@ -841,7 +996,9 @@ def test_a_forward_inside_quoted_history_was_passed_on_by_the_quoted_author():
 # --------------------------------------------------------------------------
 
 
-def said_at_of(written: str, own: Envelope | None = None, zone: object = ZONE) -> Moment | None:
+def said_at_of(
+    written: str, own: Envelope | None = None, zone: object = ZONE
+) -> Moment | None:
     """The time a quoted header block states, read through the whole cut."""
     text = (
         "Siehe unten.\n\n"
@@ -881,7 +1038,11 @@ def said_at_of(written: str, own: Envelope | None = None, zone: object = ZONE) -
         ("7.6.2018", "2018-06-07", "day"),
         ("Thu, 7 Jun 2018 10:00:00 +0200", "2018-06-07T10:00:00+02:00", "second"),
         ("7. Juni 2018 um 10:00:00 MESZ", "2018-06-07T10:00:00+02:00", "second"),
-        ("Thursday, June 7, 2018 10:00:00 AM GMT+2", "2018-06-07T10:00:00+02:00", "second"),
+        (
+            "Thursday, June 7, 2018 10:00:00 AM GMT+2",
+            "2018-06-07T10:00:00+02:00",
+            "second",
+        ),
         ("2018-06-07T10:00:00Z", "2018-06-07T10:00:00+00:00", "second"),
         # JavaScript's toISOString(), common in a web page's JSON-LD: the zone
         # after the fraction is still the zone.
@@ -890,26 +1051,43 @@ def said_at_of(written: str, own: Envelope | None = None, zone: object = ZONE) -
     ],
 )
 def test_a_stated_time_is_read_as_written(written, stamp, precision):
+    """id: ADR-0012"""
     assert said_at_of(written) == Moment(stamp, precision, "quoted-header", written)
 
 
 @pytest.mark.parametrize(
     ("written", "own_stamp", "stamp"),
     [
-        ("07/06/2018 10:00", "2018-06-08T09:00:00+02:00", "2018-06-07T10:00"),  # 6 July is after
-        ("06/07/2018", "2018-06-08T09:00:00+02:00", "2018-06-07"),  # month first this time
+        (
+            "07/06/2018 10:00",
+            "2018-06-08T09:00:00+02:00",
+            "2018-06-07T10:00",
+        ),  # 6 July is after
+        (
+            "06/07/2018",
+            "2018-06-08T09:00:00+02:00",
+            "2018-06-07",
+        ),  # month first this time
         ("6/7/18, 10:00 AM", "2018-06-08T09:00:00+02:00", "2018-06-07T10:00"),
-        ("13/06/2018", "2018-06-08T09:00:00+02:00", "2018-06-13"),  # only one reading exists
+        (
+            "13/06/2018",
+            "2018-06-08T09:00:00+02:00",
+            "2018-06-13",
+        ),  # only one reading exists
         ("07/06/2018 10:00", "2018-07-08T09:00:00+02:00", ""),  # both before: unknown
         ("07/06/2018 10:00", None, ""),  # no own date to decide by: unknown
     ],
 )
-def test_a_slash_date_takes_the_one_reading_not_after_the_mail(written, own_stamp, stamp):
+def test_a_slash_date_takes_the_one_reading_not_after_the_mail(
+    written, own_stamp, stamp
+):
+    """id: ADR-0012"""
     assert said_at_of(written, own_envelope(own_stamp)).stamp == stamp
 
 
 def test_the_mails_own_day_is_taken_in_the_declared_zone():
     # Sent 23:30 UTC on 7 June: 8 June in Berlin, so 08/06 (not 6 August) fits there only.
+    """id: ADR-0012"""
     own = own_envelope("2018-06-07T23:30:00+00:00")
 
     assert said_at_of("08/06/2018", own, "Europe/Berlin").stamp == "2018-06-08"
@@ -917,15 +1095,21 @@ def test_the_mails_own_day_is_taken_in_the_declared_zone():
 
 
 def test_an_unknown_zone_name_never_stops_the_cut():
+    """id: ADR-0012"""
     assert said_at_of("07/06/2018", zone="Not/A_Zone").stamp == ""
 
 
-@pytest.mark.parametrize("written", ["gestern Nachmittag", "31.02.2018", "25:00 7.6.2018", "7. Juni um 10:00"])
+@pytest.mark.parametrize(
+    "written",
+    ["gestern Nachmittag", "31.02.2018", "25:00 7.6.2018", "7. Juni um 10:00"],
+)
 def test_a_date_that_does_not_parse_keeps_its_text(written):
+    """id: ADR-0012"""
     assert said_at_of(written) == Moment("", "", "quoted-header", written)
 
 
 def test_a_block_that_states_no_date_has_no_time():
+    """id: ADR-0012"""
     text = "Ok.\n\nVon: Anna Schmidt <anna@example.test>\nAn: Ralf <ralf@example.test>\nBetreff: Termin\n\nMontag.\n"
     spans = cut(text)
 
@@ -941,11 +1125,23 @@ def test_a_block_that_states_no_date_has_no_time():
 @pytest.mark.parametrize(
     ("value", "parties"),
     [
-        ('"Schmidt, Anna" <anna@example.test>', [("Schmidt, Anna", "anna@example.test")]),
+        (
+            '"Schmidt, Anna" <anna@example.test>',
+            [("Schmidt, Anna", "anna@example.test")],
+        ),
         ("Schmidt, Anna <anna@example.test>", [("Schmidt, Anna", "anna@example.test")]),
-        ("Anna Schmidt [mailto:anna@example.test]", [("Anna Schmidt", "anna@example.test")]),
-        ("Anna Schmidt <mailto:anna@example.test>", [("Anna Schmidt", "anna@example.test")]),
-        ("Anna Schmidt <anna@example.test <mailto:anna@example.test>>", [("Anna Schmidt", "anna@example.test")]),
+        (
+            "Anna Schmidt [mailto:anna@example.test]",
+            [("Anna Schmidt", "anna@example.test")],
+        ),
+        (
+            "Anna Schmidt <mailto:anna@example.test>",
+            [("Anna Schmidt", "anna@example.test")],
+        ),
+        (
+            "Anna Schmidt <anna@example.test <mailto:anna@example.test>>",
+            [("Anna Schmidt", "anna@example.test")],
+        ),
         ("'Anna Schmidt' <anna@example.test>", [("Anna Schmidt", "anna@example.test")]),
         ('"anna@example.test" <anna@example.test>', [("", "anna@example.test")]),
         ("anna@example.test", [("", "anna@example.test")]),
@@ -962,13 +1158,18 @@ def test_a_block_that_states_no_date_has_no_time():
     ],
 )
 def test_names_and_addresses_split_as_stated(value, parties):
+    """id: ADR-0012"""
     found = parties_of(value, "quoted-header", cue=f"An: {value}")
 
     assert [(party.name, party.address) for party in found] == parties
-    assert all(party.cue == f"An: {value}" and party.evidence == "quoted-header" for party in found)
+    assert all(
+        party.cue == f"An: {value}" and party.evidence == "quoted-header"
+        for party in found
+    )
 
 
 def test_plain_finds_a_quote_that_runs_across_two_quoted_lines():
+    """id: ADR-0012"""
     text = (
         "Ok.\n\nAm 07.06.2018 um 10:00 schrieb Anna Schmidt <anna@example.test>:\n"
         "> Die Rechnung ueber 450 Euro\n> zahle ich bis Freitag.\n"
@@ -1001,13 +1202,27 @@ SHARDS = (
     "Anna schrieb:",
     "> > > > > > > > > > > > > > > > > > > > > > > > > > > > > > > > > > > tief",
     ">" * 300,
-    "From: \nTo: ,,,;;;\nCc: \"unclosed <a@\nDate: 32/13/2018 24:61:61 +9999",
+    'From: \nTo: ,,,;;;\nCc: "unclosed <a@\nDate: 32/13/2018 24:61:61 +9999',
     ":" * 50,
     "x" * 3000,
     "\r\n\r\n",
     " \x00﻿�",
 )
-ODD_CHARACTERS = ("\r", "\x00", " ", "﻿", "�", ">", ":", "<", '"', "\t", "ß", "\U0001f600", "\\")
+ODD_CHARACTERS = (
+    "\r",
+    "\x00",
+    " ",
+    "﻿",
+    "�",
+    ">",
+    ":",
+    "<",
+    '"',
+    "\t",
+    "ß",
+    "\U0001f600",
+    "\\",
+)
 
 
 def _mutated(random: Random, body: str) -> str:
@@ -1021,7 +1236,9 @@ def _mutated(random: Random, body: str) -> str:
     if operation == 2:  # another piece spliced in
         return body[:position] + random.choice(FIXTURES + SHARDS) + body[position:]
     if operation == 3:  # everything from here quoted one level deeper
-        return body[:position] + "\n".join(">" + line for line in body[position:].split("\n"))
+        return body[:position] + "\n".join(
+            ">" + line for line in body[position:].split("\n")
+        )
     if operation == 4:  # a stray character
         return body[:position] + random.choice(ODD_CHARACTERS) + body[position:]
     return body[:position] + "\n" + body[position:]
@@ -1033,7 +1250,9 @@ def damaged_bodies() -> tuple[str, ...]:
     random = Random(40)
     bodies = []
     for _ in range(400):
-        body = "\n".join(random.choice(FIXTURES + SHARDS) for _ in range(random.randint(1, 6)))
+        body = "\n".join(
+            random.choice(FIXTURES + SHARDS) for _ in range(random.randint(1, 6))
+        )
         for _ in range(random.randint(0, 6)):
             body = _mutated(random, body)
         bodies.append(body)
@@ -1041,13 +1260,18 @@ def damaged_bodies() -> tuple[str, ...]:
 
 
 def test_damaged_bodies_never_raise_and_always_partition():
+    """id: ADR-0012"""
     own = own_envelope()
     for body in damaged_bodies():
         spans = _Cutter(body, own, ZONE, BODY_FILENAME).spans()
         assert partition_problem(body, spans) == "", body
         assert mail_spans(body, own, zone=ZONE) == spans
         # The sender's own text is only ever the top level, under the mail's own envelope.
-        assert all(span.envelope == own and span.depth == 0 for span in spans if span.kind == OWN)
+        assert all(
+            span.envelope == own and span.depth == 0
+            for span in spans
+            if span.kind == OWN
+        )
 
 
 @pytest.mark.parametrize(
@@ -1056,7 +1280,10 @@ def test_damaged_bodies_never_raise_and_always_partition():
         "x" * 200_000,
         ">" * 200_000,
         "> " * 60_000 + "Am 07.06.2018 um 10:00 schrieb Anna:",
-        "\n".join("> " * depth + "Am 07.06.2018 um 10:00 schrieb Anna <a@example.test>:" for depth in range(300)),
+        "\n".join(
+            "> " * depth + "Am 07.06.2018 um 10:00 schrieb Anna <a@example.test>:"
+            for depth in range(300)
+        ),
         "Von: Anna\nGesendet: 7.6.2018 10:00\nAn: Ralf\nBetreff: x\n\n" * 3_000,
         "\n".join([FORWARDED_OPENING] * 500 + ["Mitte"] + [FORWARDED_CLOSING] * 500),
         "schrieb:\n" * 4_000,
@@ -1078,13 +1305,18 @@ def test_damaged_bodies_never_raise_and_always_partition():
     ],
 )
 def test_a_hostile_body_is_still_cut(body):
+    """id: ADR-0012"""
     spans = cut(body)
 
     assert spans[0].start == 0 and spans[-1].end == len(body)
 
 
 def test_a_body_the_cutter_cannot_read_is_nobodys(monkeypatch):
-    """The fallback must not hand quoted history to the replier."""
+    """The fallback must not hand quoted history to the replier.
+
+    id: ADR-0012
+    """
+
     def broken(self):
         raise RuntimeError("a cutter bug")
 

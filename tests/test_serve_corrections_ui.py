@@ -39,9 +39,18 @@ console.log(JSON.stringify(out));
 def _run(cases: dict) -> dict:
     node = shutil.which("node")
     if node is None:
-        pytest.skip("node is not installed; corrections.js is checked in a browser instead")
+        pytest.skip(
+            "node is not installed; corrections.js is checked in a browser instead"
+        )
     done = subprocess.run(
-        [node, "--input-type=module", "-e", _RUN, (STATIC_DIR / "corrections.js").as_uri(), json.dumps(cases)],
+        [
+            node,
+            "--input-type=module",
+            "-e",
+            _RUN,
+            (STATIC_DIR / "corrections.js").as_uri(),
+            json.dumps(cases),
+        ],
         capture_output=True,
         text=True,
         timeout=60,
@@ -73,7 +82,14 @@ def _parsed(html: str) -> _Markup:
 
 
 def _entry(number, action, state, index, record="event", **extra):
-    return {"number": number, "record": record, "action": action, "state": state, "index": index, **extra}
+    return {
+        "number": number,
+        "record": record,
+        "action": action,
+        "state": state,
+        "index": index,
+        **extra,
+    }
 
 
 EVENT = {
@@ -94,6 +110,7 @@ EVENT = {
 
 
 def test_the_workshop_serves_the_module_and_both_views_use_it(tmp_path):
+    """id: ADR-0009"""
     script = dispatch(tmp_path, _req("GET", "/static/corrections.js"))
     assert script.status == 200 and script.content_type.startswith("text/javascript")
     for view in ("query.js", "timeline.js"):
@@ -104,11 +121,25 @@ def test_the_workshop_serves_the_module_and_both_views_use_it(tmp_path):
     assert 'id="unit-status"' in page
     # No inline handlers: every listener is added from a module.
     module = _static("corrections.js")
-    assert "onclick" not in module and "alert(" not in module and "confirm(" not in module
+    assert (
+        "onclick" not in module and "alert(" not in module and "confirm(" not in module
+    )
 
 
 def test_a_strangers_text_stays_text_in_every_piece_the_page_renders():
-    entries = [_entry(1, "amend", "applied", 2, reason=EVIL, quote=EVIL, source_file=EVIL, set={"description": EVIL})]
+    """id: ADR-0009"""
+    entries = [
+        _entry(
+            1,
+            "amend",
+            "applied",
+            2,
+            reason=EVIL,
+            quote=EVIL,
+            source_file=EVIL,
+            set={"description": EVIL},
+        )
+    ]
     out = _run(
         {
             "badges": ["reviewBadges", [EVENT]],
@@ -122,11 +153,18 @@ def test_a_strangers_text_stays_text_in_every_piece_the_page_renders():
     for name, html in out.items():
         markup = _parsed(html if name != "card" else f"<li {html}></li>")
         assert "img" not in markup.tags, name
-        assert not any(value.startswith("x onerror") for value in markup.attributes), name
+        assert not any(value.startswith("x onerror") for value in markup.attributes), (
+            name
+        )
     assert EVIL in _parsed(out["badges"]).text
-    assert "amended by review" in out["badges"] and "from hand-corrected text" in out["badges"]
+    assert (
+        "amended by review" in out["badges"]
+        and "from hand-corrected text" in out["badges"]
+    )
     assert f"was: “{EVIL}”" in _parsed(out["gist"]).text
-    assert EVIL in _parsed(out["form"]).attributes  # the prefilled value, as an attribute value
+    assert (
+        EVIL in _parsed(out["form"]).attributes
+    )  # the prefilled value, as an attribute value
 
 
 def _fields(record: str, compact: bool = False) -> list[dict]:
@@ -134,16 +172,40 @@ def _fields(record: str, compact: bool = False) -> list[dict]:
 
 
 def test_correct_offers_the_records_own_fields():
-    assert [f["name"] for f in _fields("event", compact=True)] == ["date", "kind", "subtype", "description"]
-    assert [f["name"] for f in _fields("event")] == [
-        "date", "precision", "kind", "subtype", "description", "amount", "currency",
-        "payment_direction", "payment_state", "decision_outcome", "actors", "said_by", "said_to",
+    """id: ADR-0009"""
+    assert [f["name"] for f in _fields("event", compact=True)] == [
+        "date",
+        "kind",
+        "subtype",
+        "description",
     ]
-    assert [f["name"] for f in _fields("action_item")] == ["description", "owner", "due", "said_by", "said_to"]
+    assert [f["name"] for f in _fields("event")] == [
+        "date",
+        "precision",
+        "kind",
+        "subtype",
+        "description",
+        "amount",
+        "currency",
+        "payment_direction",
+        "payment_state",
+        "decision_outcome",
+        "actors",
+        "said_by",
+        "said_to",
+    ]
+    assert [f["name"] for f in _fields("action_item")] == [
+        "description",
+        "owner",
+        "due",
+        "said_by",
+        "said_to",
+    ]
     assert [f["name"] for f in _fields("gist")] == ["gist"]
 
 
 def test_only_what_the_reader_changed_is_sent():
+    """id: ADR-0009"""
     fields = _fields("event")
     same = {
         "date": "2024-03-15",
@@ -167,10 +229,15 @@ def test_only_what_the_reader_changed_is_sent():
     )
     assert out["same"] == {}
     # A name with a comma stays one name; an emptied amount is sent to clear it.
-    assert out["changed"] == {"date": "2024-05-15", "actors": ["Schmidt, Anna"], "amount": ""}
+    assert out["changed"] == {
+        "date": "2024-05-15",
+        "actors": ["Schmidt, Anna"],
+        "amount": "",
+    }
 
 
 def test_restore_undo_and_withdraw_name_the_correction_behind_the_record():
+    """id: ADR-0009"""
     entries = [
         _entry(1, "amend", "applied", 2),
         _entry(2, "amend", "withdrawn", 2),
@@ -185,12 +252,27 @@ def test_restore_undo_and_withdraw_name_the_correction_behind_the_record():
         {
             "undo": ["findCorrection", [entries, "event", 2, "amend"]],
             "restore": ["findCorrection", [entries, "event", 0, "hide"]],
-            "no_index_is_not_zero": ["findCorrection", [[_entry(5, "hide", "applied", None)], "event", 0, "hide"]],
+            "no_index_is_not_zero": [
+                "findCorrection",
+                [[_entry(5, "hide", "applied", None)], "event", 0, "hide"],
+            ],
             "gist": ["findCorrection", [entries, "gist", None, "amend"]],
-            "amended": ["reviewActions", [{"ordinal": 2, "review": "amended"}, "event", entries]],
-            "hidden": ["reviewActions", [{"ordinal": 0, "review": "hidden"}, "event", entries]],
-            "added": ["reviewActions", [{"ordinal": 4, "review": "added"}, "event", entries]],
-            "timeline": ["reviewActions", [{"ordinal": 2, "review": "amended"}, "event", None]],
+            "amended": [
+                "reviewActions",
+                [{"ordinal": 2, "review": "amended"}, "event", entries],
+            ],
+            "hidden": [
+                "reviewActions",
+                [{"ordinal": 0, "review": "hidden"}, "event", entries],
+            ],
+            "added": [
+                "reviewActions",
+                [{"ordinal": 4, "review": "added"}, "event", entries],
+            ],
+            "timeline": [
+                "reviewActions",
+                [{"ordinal": 2, "review": "amended"}, "event", None],
+            ],
             "list": ["correctionsList", [entries, "u"]],
         }
     )
@@ -199,9 +281,20 @@ def test_restore_undo_and_withdraw_name_the_correction_behind_the_record():
     assert out["no_index_is_not_zero"] is None
     assert out["gist"] == {"number": 8, "count": 1}
 
-    assert re.findall(r">([^<>]+)</button>", out["amended"]) == ["Correct", "Hide", "Undo"]
-    assert 'data-review-number="3"' in out["amended"] and "the latest of 2" in out["amended"]
-    assert "Restore" in out["hidden"] and 'data-review-number="6"' in out["hidden"] and "Correct" not in out["hidden"]
+    assert re.findall(r">([^<>]+)</button>", out["amended"]) == [
+        "Correct",
+        "Hide",
+        "Undo",
+    ]
+    assert (
+        'data-review-number="3"' in out["amended"]
+        and "the latest of 2" in out["amended"]
+    )
+    assert (
+        "Restore" in out["hidden"]
+        and 'data-review-number="6"' in out["hidden"]
+        and "Correct" not in out["hidden"]
+    )
     assert "Withdraw" in out["added"] and 'data-review-number="7"' in out["added"]
     assert "Correct" not in out["added"] and "Hide" not in out["added"]
     # The timeline's payload carries no corrections: no Undo there.
@@ -214,6 +307,7 @@ def test_restore_undo_and_withdraw_name_the_correction_behind_the_record():
 
 
 def test_redo_shows_what_convert_kept():
+    """id: ADR-0009"""
     redo = _static("redo.js")
     assert "body.message" in redo
     assert "whileBusy(button, () => redoAction(" in redo

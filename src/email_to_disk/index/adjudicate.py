@@ -309,7 +309,9 @@ def candidates(conn: sqlite3.Connection) -> list[sqlite3.Row]:
 
 
 def _sampling_key(row) -> bytes:
-    pair = f"{row['from_path']}#{row['from_ordinal']}|{row['to_path']}#{row['to_ordinal']}"
+    pair = (
+        f"{row['from_path']}#{row['from_ordinal']}|{row['to_path']}#{row['to_ordinal']}"
+    )
     return hashlib.blake2b(pair.encode("utf-8"), digest_size=8).digest()
 
 
@@ -376,7 +378,7 @@ def shown_date(raw: str | None, filed: str | None, check: str = "") -> str:
         return "undated"
     if check == CONTRADICTED:
         return f"{text}, which its own quote contradicts, so treat it as undated"
-    return f"\"{text}\" as written, not a date the archive can file"
+    return f'"{text}" as written, not a date the archive can file'
 
 
 def build_prompt(row, prompt_dir: str | None = None) -> str:
@@ -448,7 +450,9 @@ def adjudicate(
             continue
         if not isinstance(answer, dict):
             stats.failed += 1
-            stats.errors.append(f"model returned {type(answer).__name__}, not an object")
+            stats.errors.append(
+                f"model returned {type(answer).__name__}, not an object"
+            )
             continue
 
         # Anything that is not an explicit true is a no. The prompt says to
@@ -571,4 +575,8 @@ def run_relate(settings, args=None) -> None:
     finally:
         conn.close()
 
-    print(format_stats(stats, shown_path(relations_path(storage.base_path), storage.archive_root)))
+    print(
+        format_stats(
+            stats, shown_path(relations_path(storage.base_path), storage.archive_root)
+        )
+    )

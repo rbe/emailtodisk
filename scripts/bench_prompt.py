@@ -125,7 +125,9 @@ def _source_tree(argv: list[str]) -> Path:
 
 SRC = _source_tree(sys.argv[1:])
 if not (SRC / "email_to_disk" / "__init__.py").is_file():
-    raise SystemExit(f"--src {SRC}: no email_to_disk package there. Point it at a checkout's src/.")
+    raise SystemExit(
+        f"--src {SRC}: no email_to_disk package there. Point it at a checkout's src/."
+    )
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(SRC))
 
@@ -178,7 +180,10 @@ def code_stamp(src: Path = SRC) -> dict:
     def git(*args: str) -> str:
         try:
             done = subprocess.run(
-                ["git", "-C", str(src), *args], capture_output=True, text=True, timeout=10
+                ["git", "-C", str(src), *args],
+                capture_output=True,
+                text=True,
+                timeout=10,
             )
         except (OSError, subprocess.SubprocessError):
             return ""
@@ -195,7 +200,9 @@ def stamp(settings: PipelineSettings) -> dict:
     """What produced a measurement, in enough detail to compare two of them."""
     prompt = system_prompt_for(settings)
     return {
-        "prompt_id": prompt_id(prompt, settings.analysis.prompt_dir or None, settings=settings),
+        "prompt_id": prompt_id(
+            prompt, settings.analysis.prompt_dir or None, settings=settings
+        ),
         "extraction_schema_id": extraction_schema_id(),
         "strategy": settings.analysis.strategy,
         "llm": {name: getattr(settings.llm, name, None) for name in STAMPED_SETTINGS},
@@ -273,7 +280,10 @@ class RecordingProvider:
 
     def _timed(self, method, *args, **kwargs):
         inner = self._inner
-        for counter, zero in (("last_completion_tokens", 0), ("last_generation_seconds", 0.0)):
+        for counter, zero in (
+            ("last_completion_tokens", 0),
+            ("last_generation_seconds", 0.0),
+        ):
             if hasattr(inner, counter):
                 setattr(inner, counter, zero)
         began = time.perf_counter()
@@ -287,7 +297,9 @@ class RecordingProvider:
             self.calls.append(
                 {
                     "tokens": _count(getattr(inner, "last_completion_tokens", 0)),
-                    "generation_seconds": round(float(_count(getattr(inner, "last_generation_seconds", 0.0))), 2),
+                    "generation_seconds": round(
+                        float(_count(getattr(inner, "last_generation_seconds", 0.0))), 2
+                    ),
                     "wall_seconds": round(time.perf_counter() - began, 2),
                     "outcome": outcome,
                 }
@@ -335,19 +347,25 @@ def response_sizes(calls: list[dict], num_predict, timeout=None) -> dict:
         "p95_tokens": percentile(tokens, 0.95),
         "median_tokens": percentile(tokens, 0.5),
         "truncated": sum(1 for c in calls if c.get("outcome") == "ResponseTruncated"),
-        "failed": sum(1 for c in calls if c.get("outcome") not in ("ok", "ResponseTruncated")),
+        "failed": sum(
+            1 for c in calls if c.get("outcome") not in ("ok", "ResponseTruncated")
+        ),
         "median_tokens_per_second": median_rate,
         "num_predict": num_predict,
         # How long num_predict tokens take at the median rate: what `timeout
         # covers num_predict` is asking, from measured rather than assumed speed.
-        "seconds_for_num_predict": round(num_predict / median_rate) if num_predict and median_rate else None,
+        "seconds_for_num_predict": round(num_predict / median_rate)
+        if num_predict and median_rate
+        else None,
         "timeout": timeout,
     }
 
 
 def _payload(analysis, group: str, seconds: float, calls: list[dict]) -> dict:
     seen = observe(analysis)
-    kinds = dict(sorted(collections.Counter(str(e.kind.value) for e in analysis.events).items()))
+    kinds = dict(
+        sorted(collections.Counter(str(e.kind.value) for e in analysis.events).items())
+    )
     amounts = sorted(seen.amounts)
     precisions = sorted({precision_for(e.date) for e in analysis.events})
     currencies = sorted(seen.currencies)
@@ -366,7 +384,9 @@ def _payload(analysis, group: str, seconds: float, calls: list[dict]) -> dict:
         "decision_outcomes": list(seen.decision_outcomes),
         "participants": [list(p) for p in seen.participants],
         "calls": calls,
-        "verdict": verdict_for(group, kinds, amounts, currencies, precisions, observed=seen),
+        "verdict": verdict_for(
+            group, kinds, amounts, currencies, precisions, observed=seen
+        ),
         "records": _record_lines(analysis),
         # Requests the analyzer added because the model wrote them only as an
         # action item (wave 123). A group can pass on them, so the count is what
@@ -383,16 +403,21 @@ def _record_lines(analysis) -> list[str]:
     lines = []
     for event in analysis.events:
         stated = [
-            str(getattr(getattr(event, name, ""), "value", getattr(event, name, "")) or "")
+            str(
+                getattr(getattr(event, name, ""), "value", getattr(event, name, ""))
+                or ""
+            )
             for name in ("payment_direction", "payment_state", "decision_outcome")
         ]
         stated = [value for value in stated if value and value != "unstated"]
         extra = f" ({', '.join(stated)})" if stated else ""
         quote = getattr(getattr(event, "source", None), "quote", "") or ""
-        lines.append(f"event {event.kind.value}{extra}: {event.description} | \"{quote[:80]}\"")
+        lines.append(
+            f'event {event.kind.value}{extra}: {event.description} | "{quote[:80]}"'
+        )
     for item in analysis.action_items:
         quote = getattr(getattr(item, "source", None), "quote", "") or ""
-        lines.append(f"action item: {item.description} | \"{quote[:80]}\"")
+        lines.append(f'action item: {item.description} | "{quote[:80]}"')
     return lines
 
 
@@ -427,9 +452,15 @@ def measure(settings: PipelineSettings, label: str) -> dict:
         began = time.perf_counter()
         analysis = analyzer.analyze(asked(ctx), provider, settings)
         groups[group] = _payload(
-            analysis, group, round(time.perf_counter() - began, 1), provider.take_calls()
+            analysis,
+            group,
+            round(time.perf_counter() - began, 1),
+            provider.take_calls(),
         )
-        print(f"  {group:<26} {groups[group]['seconds']:>5}s  {groups[group]['kinds']}", flush=True)
+        print(
+            f"  {group:<26} {groups[group]['seconds']:>5}s  {groups[group]['kinds']}",
+            flush=True,
+        )
 
     for data in groups.values():
         distribution.update(data["kinds"])
@@ -444,14 +475,20 @@ def measure(settings: PipelineSettings, label: str) -> dict:
         "groups": groups,
         "distribution": dict(distribution.most_common()),
         "responses": response_sizes(
-            every_call, getattr(settings.llm, "num_predict", None), getattr(settings.llm, "timeout", None)
+            every_call,
+            getattr(settings.llm, "num_predict", None),
+            getattr(settings.llm, "timeout", None),
         ),
         "totals": {
             "events": total,
             # The two shares bug 39 is about, so a later pass can check them
             # without recomputing what "the catch-all" means.
-            "other_share": round(distribution.get("other", 0) / total, 3) if total else 0.0,
-            "statement_share": round(distribution.get("statement", 0) / total, 3) if total else 0.0,
+            "other_share": round(distribution.get("other", 0) / total, 3)
+            if total
+            else 0.0,
+            "statement_share": round(distribution.get("statement", 0) / total, 3)
+            if total
+            else 0.0,
             "failing": sorted(g for g, d in groups.items() if d["verdict"] != ["ok"]),
         },
     }
@@ -464,7 +501,9 @@ def record_path(label: str) -> Path:
 def save(record: dict) -> Path:
     BENCH_DIR.mkdir(parents=True, exist_ok=True)
     path = record_path(record["label"])
-    path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
     return path
 
 
@@ -497,7 +536,14 @@ def _mode(record: dict) -> str:
 
 def _stamp_differences(before: dict, after: dict) -> list[str]:
     lines = []
-    for key in ("prompt_id", "extraction_schema_id", "strategy", "prompts_id", "schema_id", "pairs_id"):
+    for key in (
+        "prompt_id",
+        "extraction_schema_id",
+        "strategy",
+        "prompts_id",
+        "schema_id",
+        "pairs_id",
+    ):
         was, now = before["stamp"].get(key), after["stamp"].get(key)
         if was != now:
             lines.append(f"  {key}: {was} -> {now}")
@@ -506,9 +552,14 @@ def _stamp_differences(before: dict, after: dict) -> list[str]:
         now = after["stamp"]["llm"].get(key)
         if was != now:
             lines.append(f"  llm.{key}: {was} -> {now}")
-    was_code, now_code = before["stamp"].get("code") or {}, after["stamp"].get("code") or {}
+    was_code, now_code = (
+        before["stamp"].get("code") or {},
+        after["stamp"].get("code") or {},
+    )
     if was_code.get("commit") != now_code.get("commit"):
-        lines.append(f"  code: {was_code.get('commit') or 'unrecorded'} -> {now_code.get('commit') or 'unrecorded'}")
+        lines.append(
+            f"  code: {was_code.get('commit') or 'unrecorded'} -> {now_code.get('commit') or 'unrecorded'}"
+        )
     return lines
 
 
@@ -552,7 +603,11 @@ def _shares(counted: collections.Counter) -> tuple[int, float, float]:
     total = sum(counted.values())
     if not total:
         return 0, 0.0, 0.0
-    return total, round(counted.get("other", 0) / total, 3), round(counted.get("statement", 0) / total, 3)
+    return (
+        total,
+        round(counted.get("other", 0) / total, 3),
+        round(counted.get("statement", 0) / total, 3),
+    )
 
 
 def diff(before: dict, after: dict) -> str:
@@ -564,7 +619,9 @@ def diff(before: dict, after: dict) -> str:
         )
     if _mode(after) == "relate":
         return relate_diff(before, after)
-    out = [f"\n{before['label']} ({before['taken_at']})  ->  {after['label']} ({after['taken_at']})\n"]
+    out = [
+        f"\n{before['label']} ({before['taken_at']})  ->  {after['label']} ({after['taken_at']})\n"
+    ]
 
     changes = _stamp_differences(before, after)
     if changes:
@@ -613,7 +670,11 @@ def diff(before: dict, after: dict) -> str:
             out.append(f"  {group:<26} {after['groups'][group]['verdict']}")
 
     for record, other in ((before, after), (after, before)):
-        alone = [g for g in _ordered_groups(before, after) if g in record["groups"] and g not in other["groups"]]
+        alone = [
+            g
+            for g in _ordered_groups(before, after)
+            if g in record["groups"] and g not in other["groups"]
+        ]
         if not alone:
             continue
         out.append("")
@@ -638,17 +699,26 @@ def diff(before: dict, after: dict) -> str:
         f"   (was {before['totals']['failing'] or 'none'})"
     )
 
-    was_counted, now_counted = _distribution(before, shared), _distribution(after, shared)
+    was_counted, now_counted = (
+        _distribution(before, shared),
+        _distribution(after, shared),
+    )
     out.append("")
     out.append(f"On the {len(shared)} shared fixtures only:")
     out.append(f"  distribution   {dict(was_counted.most_common())}")
     out.append(f"              -> {dict(now_counted.most_common())}")
-    for name, was, now in zip(("events", "other_share", "statement_share"), _shares(was_counted), _shares(now_counted)):
+    for name, was, now in zip(
+        ("events", "other_share", "statement_share"),
+        _shares(was_counted),
+        _shares(now_counted),
+    ):
         arrow = "" if was == now else f"   ({was} -> {now})"
         out.append(f"  {name:<15}{now}{arrow}")
     failing_was = [g for g in shared if before["groups"][g]["verdict"] != ["ok"]]
     failing_now = [g for g in shared if after["groups"][g]["verdict"] != ["ok"]]
-    out.append(f"  failing        {failing_now or 'none'}   (was {failing_was or 'none'})")
+    out.append(
+        f"  failing        {failing_now or 'none'}   (was {failing_was or 'none'})"
+    )
 
     for record in (before, after):
         sizes = record.get("responses")
@@ -682,14 +752,18 @@ def summary(record: dict) -> str:
     ]
     code = record["stamp"].get("code")
     if code:
-        out.append(f"  code {code.get('commit') or '?'}{' (dirty)' if code.get('dirty') else ''} from {code.get('src')}")
+        out.append(
+            f"  code {code.get('commit') or '?'}{' (dirty)' if code.get('dirty') else ''} from {code.get('src')}"
+        )
     out.append("")
     for group, data in record["groups"].items():
         mark = "ok  " if data["verdict"] == ["ok"] else "FAIL"
         out.append(f"  {mark} {group:<26} {data['events']} ev  {data['kinds']}")
         added = data.get("added_requests", 0)
         if added:
-            out.append(f"{'':<38}{added} request(s) added from action items, not written by the model")
+            out.append(
+                f"{'':<38}{added} request(s) added from action items, not written by the model"
+            )
         if data["verdict"] != ["ok"] or added:
             if data["verdict"] != ["ok"]:
                 out.append(f"{'':<38}{'; '.join(data['verdict'])}")
@@ -753,13 +827,15 @@ def dump_reply_edges(archive: Path, limit: int) -> list[dict]:
 
     path = index_path(archive)
     if not path.is_file():
-        raise SystemExit(f"No index at {path}. Run 'corpus index --archive-dir {archive}' first.")
+        raise SystemExit(
+            f"No index at {path}. Run 'corpus index --archive-dir {archive}' first."
+        )
     conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     try:
-        columns = {row["name"] for row in conn.execute("PRAGMA table_info(all_events)")} or {
-            row["name"] for row in conn.execute("PRAGMA table_info(events)")
-        }
+        columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(all_events)")
+        } or {row["name"] for row in conn.execute("PRAGMA table_info(events)")}
         selected = [
             f"{expr} AS {name}"
             for name, expr in _PAIR_COLUMNS
@@ -769,7 +845,7 @@ def dump_reply_edges(archive: Path, limit: int) -> list[dict]:
             dict(row)
             for row in conn.execute(
                 f"""
-                SELECT {', '.join(selected)}
+                SELECT {", ".join(selected)}
                 FROM relations r
                 JOIN events fe ON fe.id = r.from_event
                 JOIN events te ON te.id = r.to_event
@@ -781,7 +857,11 @@ def dump_reply_edges(archive: Path, limit: int) -> list[dict]:
         ]
     finally:
         conn.close()
-    rows.sort(key=lambda row: hashlib.blake2b(_pair_key(row).encode("utf-8"), digest_size=8).digest())
+    rows.sort(
+        key=lambda row: hashlib.blake2b(
+            _pair_key(row).encode("utf-8"), digest_size=8
+        ).digest()
+    )
     return rows[:limit] if limit else rows
 
 
@@ -798,7 +878,12 @@ def relation_pairs(source: str) -> list[dict]:
         from tests.fixtures.relations import RELATION_PAIRS
 
         return [
-            {"id": pair_id, "row": row, "answers": answers, "outcomes": sorted(outcomes)}
+            {
+                "id": pair_id,
+                "row": row,
+                "answers": answers,
+                "outcomes": sorted(outcomes),
+            }
             for pair_id, row, answers, outcomes in RELATION_PAIRS
         ]
     path = Path(source)
@@ -830,7 +915,9 @@ def measure_relate(settings: PipelineSettings, label: str, source: str) -> dict:
     every_call: list[dict] = []
     for pair, prompt in zip(pairs, rendered):
         try:
-            answer = provider.generate_structured(prompt, schema=adjudicate.ADJUDICATION_SCHEMA)
+            answer = provider.generate_structured(
+                prompt, schema=adjudicate.ADJUDICATION_SCHEMA
+            )
             error = ""
         except Exception as exc:  # one failed pair must not cost the run
             answer, error = {}, f"{type(exc).__name__}: {exc}"[:300]
@@ -847,8 +934,11 @@ def measure_relate(settings: PipelineSettings, label: str, source: str) -> dict:
             "tokens": calls[-1]["tokens"] if calls else 0,
             "seconds": calls[-1]["wall_seconds"] if calls else 0.0,
         }
-        print(f"  {pair['id'][:60]:<60} {'yes' if results[pair['id']]['answers'] else 'no '} "
-              f"{results[pair['id']]['outcome']}", flush=True)
+        print(
+            f"  {pair['id'][:60]:<60} {'yes' if results[pair['id']]['answers'] else 'no '} "
+            f"{results[pair['id']]['outcome']}",
+            flush=True,
+        )
     return {
         "label": label,
         "mode": "relate",
@@ -856,21 +946,32 @@ def measure_relate(settings: PipelineSettings, label: str, source: str) -> dict:
         "taken_at": dt.datetime.now().isoformat(timespec="seconds"),
         "seconds": round(time.perf_counter() - started, 1),
         "stamp": {
-            "prompts_id": hashlib.sha256("\n\0".join(rendered).encode("utf-8")).hexdigest()[:12],
+            "prompts_id": hashlib.sha256(
+                "\n\0".join(rendered).encode("utf-8")
+            ).hexdigest()[:12],
             "schema_id": hashlib.sha256(
-                json.dumps(adjudicate.ADJUDICATION_SCHEMA, sort_keys=True).encode("utf-8")
+                json.dumps(adjudicate.ADJUDICATION_SCHEMA, sort_keys=True).encode(
+                    "utf-8"
+                )
             ).hexdigest()[:12],
             "pairs_id": hashlib.sha256(
-                json.dumps([p["row"] for p in pairs], sort_keys=True, default=str).encode("utf-8")
+                json.dumps(
+                    [p["row"] for p in pairs], sort_keys=True, default=str
+                ).encode("utf-8")
             ).hexdigest()[:12],
-            "llm": {name: getattr(settings.llm, name, None) for name in STAMPED_SETTINGS},
+            "llm": {
+                name: getattr(settings.llm, name, None) for name in STAMPED_SETTINGS
+            },
             "code": code_stamp(),
         },
         "pairs": results,
         # Before wave 114 the adjudicator was not asked how an answer ended,
         # so "outcome right" means nothing for that arm and is not printed.
-        "outcome_asked": "outcome" in adjudicate.ADJUDICATION_SCHEMA.get("properties", {}),
-        "responses": response_sizes(every_call, getattr(settings.llm, "num_predict", None)),
+        "outcome_asked": "outcome"
+        in adjudicate.ADJUDICATION_SCHEMA.get("properties", {}),
+        "responses": response_sizes(
+            every_call, getattr(settings.llm, "num_predict", None)
+        ),
         "totals": relate_totals(results),
     }
 
@@ -884,13 +985,17 @@ def relate_totals(results: dict[str, dict]) -> dict:
     return {
         "pairs": len(results),
         "confirmed": sum(1 for r in results.values() if r["answers"]),
-        "refused": sum(1 for r in results.values() if r["answers"] and r["outcome"] == "refused"),
+        "refused": sum(
+            1 for r in results.values() if r["answers"] and r["outcome"] == "refused"
+        ),
         "failed": sum(1 for r in results.values() if r.get("error")),
         "positives": len(positives),
         "recalled": len(found),
         "false_yes": sum(1 for r in negatives if r["answers"]),
         "negatives": len(negatives),
-        "outcome_right": sum(1 for r in found if r["outcome"] in r["expected_outcomes"]),
+        "outcome_right": sum(
+            1 for r in found if r["outcome"] in r["expected_outcomes"]
+        ),
     }
 
 
@@ -925,21 +1030,37 @@ def relate_summary(record: dict) -> str:
     ]
     for pair_id, result in record["pairs"].items():
         expected = result.get("expected")
-        right = "    " if expected is None else ("ok  " if result["answers"] == expected else "WRONG")
-        out.append(f"  {right} {'yes' if result['answers'] else 'no '} {result['outcome']:<10} {pair_id[:70]}")
+        right = (
+            "    "
+            if expected is None
+            else ("ok  " if result["answers"] == expected else "WRONG")
+        )
+        out.append(
+            f"  {right} {'yes' if result['answers'] else 'no '} {result['outcome']:<10} {pair_id[:70]}"
+        )
         if result.get("error"):
             out.append(f"{'':<8}{result['error']}")
     out.append("")
-    out.append(f"  {_relate_totals_line(record['totals'], record.get('outcome_asked', True))}")
+    out.append(
+        f"  {_relate_totals_line(record['totals'], record.get('outcome_asked', True))}"
+    )
     return "\n".join(out)
 
 
 def relate_diff(before: dict, after: dict) -> str:
-    out = [f"\n{before['label']} ({before['taken_at']})  ->  {after['label']} ({after['taken_at']})  relate\n"]
+    out = [
+        f"\n{before['label']} ({before['taken_at']})  ->  {after['label']} ({after['taken_at']})  relate\n"
+    ]
     changes = _stamp_differences(before, after)
     if before["stamp"].get("pairs_id") != after["stamp"].get("pairs_id"):
-        out.append("The pairs differ between the two records: this is not one judge against another.")
-    out.append("What was different:" if changes else "Nothing in the stamp differs: any flip below is nondeterminism.")
+        out.append(
+            "The pairs differ between the two records: this is not one judge against another."
+        )
+    out.append(
+        "What was different:"
+        if changes
+        else "Nothing in the stamp differs: any flip below is nondeterminism."
+    )
     out.extend(changes)
     out.append("")
     shared = [k for k in after["pairs"] if k in before["pairs"]]
@@ -954,7 +1075,9 @@ def relate_diff(before: dict, after: dict) -> str:
     out.append("")
     for name, record in (("before", before), ("after ", after)):
         totals = relate_totals({k: record["pairs"][k] for k in shared})
-        out.append(f"  {name}  {_relate_totals_line(totals, record.get('outcome_asked', True))}")
+        out.append(
+            f"  {name}  {_relate_totals_line(totals, record.get('outcome_asked', True))}"
+        )
     return "\n".join(out)
 
 
@@ -963,8 +1086,12 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__.split("\n\n")[0],
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--label", default=None, help="Name for this record (default: a timestamp)")
-    parser.add_argument("--list", action="store_true", help="List stored records and exit")
+    parser.add_argument(
+        "--label", default=None, help="Name for this record (default: a timestamp)"
+    )
+    parser.add_argument(
+        "--list", action="store_true", help="List stored records and exit"
+    )
     parser.add_argument(
         "--compare",
         nargs="+",
@@ -1016,10 +1143,17 @@ def main(argv: list[str] | None = None) -> int:
         BENCH_DIR.mkdir(parents=True, exist_ok=True)
         path = BENCH_DIR / f"reply-edges-{name}.json"
         path.write_text(
-            json.dumps({"archive": str(args.dump_reply_edges), "pairs": rows}, indent=2, ensure_ascii=False) + "\n",
+            json.dumps(
+                {"archive": str(args.dump_reply_edges), "pairs": rows},
+                indent=2,
+                ensure_ascii=False,
+            )
+            + "\n",
             encoding="utf-8",
         )
-        print(f"Wrote {len(rows)} reply-edge pair(s) to {path.relative_to(REPO)}. They hold text from the archive; .bench/ is untracked.")
+        print(
+            f"Wrote {len(rows)} reply-edge pair(s) to {path.relative_to(REPO)}. They hold text from the archive; .bench/ is untracked."
+        )
         return 0
 
     if args.compare:
@@ -1047,7 +1181,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     label = args.label or dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-    settings = PipelineSettings.resolve(overrides={"output_dir": str(BENCH_DIR / f"corpus-{label}")})
+    settings = PipelineSettings.resolve(
+        overrides={"output_dir": str(BENCH_DIR / f"corpus-{label}")}
+    )
 
     # Diffed against the newest record of the same kind: a relate record and
     # an extraction record measure different things, and two relate records
@@ -1056,13 +1192,20 @@ def main(argv: list[str] | None = None) -> int:
     previous = [
         name
         for name, _ in records()
-        if _mode(load(name)) == mode and load(name).get("source") == (args.relate or None)
+        if _mode(load(name)) == mode
+        and load(name).get("source") == (args.relate or None)
     ]
     if args.relate:
-        print(f"Asking the adjudicator from {SRC} about '{args.relate}' as '{label}'...", flush=True)
+        print(
+            f"Asking the adjudicator from {SRC} about '{args.relate}' as '{label}'...",
+            flush=True,
+        )
         record = measure_relate(settings, label, args.relate)
     else:
-        print(f"Measuring {len(SUBJECT_FOR)} fixtures with {SRC} as '{label}'...", flush=True)
+        print(
+            f"Measuring {len(SUBJECT_FOR)} fixtures with {SRC} as '{label}'...",
+            flush=True,
+        )
         record = measure(settings, label)
     path = save(record)
     print(summary(record))

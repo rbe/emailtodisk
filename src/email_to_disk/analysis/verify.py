@@ -125,9 +125,27 @@ _LINE_BREAK_HYPHEN_RE = re.compile(r"(?<=\w)-[^\S\n]*\n[^\S\n]*(?=\w)")
 # folded, for the same reason: none of these changes what a sentence says.
 _TYPOGRAPHIC = str.maketrans(
     {
-        "„": '"', "“": '"', "”": '"', "‟": '"', "«": '"', "»": '"', "″": '"',
-        "‚": "'", "‘": "'", "’": "'", "‛": "'", "‹": "'", "›": "'", "′": "'",
-        "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-", "―": "-", "−": "-",
+        "„": '"',
+        "“": '"',
+        "”": '"',
+        "‟": '"',
+        "«": '"',
+        "»": '"',
+        "″": '"',
+        "‚": "'",
+        "‘": "'",
+        "’": "'",
+        "‛": "'",
+        "‹": "'",
+        "›": "'",
+        "′": "'",
+        "‐": "-",
+        "‑": "-",
+        "‒": "-",
+        "–": "-",
+        "—": "-",
+        "―": "-",
+        "−": "-",
     }
 )
 
@@ -226,7 +244,9 @@ def quote_overlap(quote: str, source_text: str) -> float:
     return match.size / len(needle)
 
 
-def quote_occurs(quote: str, source_text: str, *, fuzzy_threshold: float = DEFAULT_FUZZY_THRESHOLD) -> bool:
+def quote_occurs(
+    quote: str, source_text: str, *, fuzzy_threshold: float = DEFAULT_FUZZY_THRESHOLD
+) -> bool:
     """True when ``quote`` verifies against ``source_text``: verbatim, on word boundaries.
 
     This is the gate, and nothing approximate passes it. ``fuzzy_threshold``
@@ -238,7 +258,9 @@ def quote_occurs(quote: str, source_text: str, *, fuzzy_threshold: float = DEFAU
     return match_quote(quote, source_text, fuzzy_threshold=fuzzy_threshold) == ""
 
 
-def match_quote(quote: str, source_text: str, *, fuzzy_threshold: float = DEFAULT_FUZZY_THRESHOLD) -> str:
+def match_quote(
+    quote: str, source_text: str, *, fuzzy_threshold: float = DEFAULT_FUZZY_THRESHOLD
+) -> str:
     """The ``verification_reason`` for ``quote`` against ``source_text``; "" when it verifies.
 
     Rules in the order the module docstring gives them: a verbatim match on
@@ -300,8 +322,12 @@ def _occurs_on_word_boundaries(needle: str, haystack: str) -> bool:
     start = haystack.find(needle)
     while start != -1:
         end = start + len(needle)
-        continues_before = guard_start and start > 0 and _is_word_char(haystack[start - 1])
-        continues_after = guard_end and end < len(haystack) and _is_word_char(haystack[end])
+        continues_before = (
+            guard_start and start > 0 and _is_word_char(haystack[start - 1])
+        )
+        continues_after = (
+            guard_end and end < len(haystack) and _is_word_char(haystack[end])
+        )
         if not continues_before and not continues_after:
             return True
         start = haystack.find(needle, start + 1)
@@ -368,7 +394,9 @@ def _near_miss_contains(needle: str, haystack: str, threshold: float) -> bool:
                 continue
             if not _words_align(tokens, source_tokens[start : start + width]):
                 continue
-            span = haystack[source_words[start].start() : source_words[start + width - 1].end()]
+            span = haystack[
+                source_words[start].start() : source_words[start + width - 1].end()
+            ]
             # Digits are inviolable. Amounts, dates, invoice and reference
             # numbers are the highest-value facts this tool extracts and the
             # least tolerable to approximate, so any difference at all rejects.
@@ -502,34 +530,58 @@ def verify_analysis(
         # contradicted date stays on a verified record, filed as undated.
         event = replace(event, date_check=date_check(event.date, event.source.quote))
         ok, reason = _check(
-            event.source.file, event.source.quote, sources, fuzzy_threshold, missing, readings
+            event.source.file,
+            event.source.quote,
+            sources,
+            fuzzy_threshold,
+            missing,
+            readings,
         )
         if ok and event.confidence < min_confidence:
             ok, reason = False, LOW_CONFIDENCE_REASON
         if ok:
             verified += 1
-            checked_events.append(replace(event, verified=True, verification_reason="", overlap=1.0))
+            checked_events.append(
+                replace(event, verified=True, verification_reason="", overlap=1.0)
+            )
             continue
         if reason == LOW_CONFIDENCE_REASON:
             low_confidence += 1
         else:
             unverified += 1
         checked_events.append(
-            replace(event, verified=False, verification_reason=reason, overlap=_overlap_for(event.source, sources))
+            replace(
+                event,
+                verified=False,
+                verification_reason=reason,
+                overlap=_overlap_for(event.source, sources),
+            )
         )
 
     for item in analysis.action_items:
         total += 1
         ok, reason = _check(
-            item.source.file, item.source.quote, sources, fuzzy_threshold, missing, readings
+            item.source.file,
+            item.source.quote,
+            sources,
+            fuzzy_threshold,
+            missing,
+            readings,
         )
         if ok:
             verified += 1
-            checked_items.append(replace(item, verified=True, verification_reason="", overlap=1.0))
+            checked_items.append(
+                replace(item, verified=True, verification_reason="", overlap=1.0)
+            )
             continue
         unverified += 1
         checked_items.append(
-            replace(item, verified=False, verification_reason=reason, overlap=_overlap_for(item.source, sources))
+            replace(
+                item,
+                verified=False,
+                verification_reason=reason,
+                overlap=_overlap_for(item.source, sources),
+            )
         )
 
     summary = VerificationSummary(
@@ -541,7 +593,9 @@ def verify_analysis(
     )
     return replace(
         analysis,
-        participants=_checked_participants(analysis, sources, fuzzy_threshold, missing, readings),
+        participants=_checked_participants(
+            analysis, sources, fuzzy_threshold, missing, readings
+        ),
         events=tuple(checked_events),
         action_items=tuple(checked_items),
         verification=summary,
@@ -573,7 +627,10 @@ def _checked_participants(
     """
     checked: list[Participant] = []
     for participant in analysis.participants:
-        if participant.provenance != ParticipantSource.DOCUMENT.value or participant.source is None:
+        if (
+            participant.provenance != ParticipantSource.DOCUMENT.value
+            or participant.source is None
+        ):
             checked.append(participant)
             continue
         ok, reason = _check(
@@ -585,7 +642,9 @@ def _checked_participants(
             readings,
         )
         if ok:
-            checked.append(replace(participant, verified=True, verification_reason="", overlap=1.0))
+            checked.append(
+                replace(participant, verified=True, verification_reason="", overlap=1.0)
+            )
             continue
         checked.append(
             replace(
@@ -658,9 +717,7 @@ def _check(
     return reason == "", reason
 
 
-def quote_occurs_in_file(
-    quote: str, text: str, readings: Sequence[str] = ()
-) -> bool:
+def quote_occurs_in_file(quote: str, text: str, readings: Sequence[str] = ()) -> bool:
     """True when ``quote`` verifies against a file: its ``text``, or one of its ``readings``.
 
     The verdict `_check` gives a model's record, for a quote a person typed
@@ -675,4 +732,6 @@ def _occurs_in_a_reading(quote: str, readings: Sequence[str]) -> bool:
     needle = normalise_for_matching(quote)
     if not needle:
         return False
-    return any(occurs_normalised(needle, normalise_for_matching(text)) for text in readings)
+    return any(
+        occurs_normalised(needle, normalise_for_matching(text)) for text in readings
+    )

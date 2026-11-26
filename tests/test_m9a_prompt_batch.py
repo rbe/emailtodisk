@@ -31,7 +31,12 @@ from email_to_disk.analysis.schema import (
     EventKind,
     SourceRef,
 )
-from email_to_disk.analysis.serde import analysis_from_dict, analysis_to_dict, event_from_dict, event_to_dict
+from email_to_disk.analysis.serde import (
+    analysis_from_dict,
+    analysis_to_dict,
+    event_from_dict,
+    event_to_dict,
+)
 
 OUTCOME_FIELDS = ("payment_direction", "payment_state", "decision_outcome")
 #: The block itself, not the `<task>` line that names it.
@@ -60,7 +65,9 @@ def _disagreements(example: Any, schema: dict[str, Any], path: str = "$") -> lis
     """
     if "enum" in schema:
         if not isinstance(example, str) or example.split(" | ") != list(schema["enum"]):
-            return [f"{path}: shows {example!r}, the schema allows {' | '.join(schema['enum'])}"]
+            return [
+                f"{path}: shows {example!r}, the schema allows {' | '.join(schema['enum'])}"
+            ]
         return []
     if schema.get("type") == "object":
         if not isinstance(example, dict):
@@ -74,7 +81,9 @@ def _disagreements(example: Any, schema: dict[str, Any], path: str = "$") -> lis
             problems.append(f"{path}: required keys not shown {missing}")
         for key, value in example.items():
             if key in schema["properties"]:
-                problems.extend(_disagreements(value, schema["properties"][key], f"{path}.{key}"))
+                problems.extend(
+                    _disagreements(value, schema["properties"][key], f"{path}.{key}")
+                )
         return problems
     if schema.get("type") == "array":
         if not isinstance(example, list) or len(example) != 1:
@@ -84,11 +93,15 @@ def _disagreements(example: Any, schema: dict[str, Any], path: str = "$") -> lis
 
 
 def test_the_output_format_example_is_the_extraction_schemas_shape():
+    """id: ADR-0007"""
     assert _disagreements(_output_format_example(), EXTRACTION_JSON_SCHEMA) == []
 
 
 def test_the_agreement_check_catches_the_old_flat_example():
-    """The RV2 shape - flat quote, no actors, no confidence, due_date - fails it."""
+    """The RV2 shape - flat quote, no actors, no confidence, due_date - fails it.
+
+    id: ADR-0007
+    """
     example = _output_format_example()
     event = dict(example["events"][0])
     event["quote"] = event.pop("source")["quote"]
@@ -99,6 +112,7 @@ def test_the_agreement_check_catches_the_old_flat_example():
 
 
 def test_the_example_names_every_outcome_value():
+    """id: ADR-0007"""
     event = _output_format_example()["events"][0]
     assert event["payment_direction"] == "sender_receives | sender_pays | unstated"
     assert event["payment_state"] == "due | paid | unstated"
@@ -111,11 +125,16 @@ def test_the_example_names_every_outcome_value():
 
 
 def test_the_grammar_requires_the_outcome_fields_with_exactly_these_values():
+    """id: ADR-0007"""
     event_schema = EXTRACTION_JSON_SCHEMA["properties"]["events"]["items"]
     for name in OUTCOME_FIELDS:
         assert name in event_schema["required"]
     props = event_schema["properties"]
-    assert props["payment_direction"]["enum"] == ["sender_receives", "sender_pays", "unstated"]
+    assert props["payment_direction"]["enum"] == [
+        "sender_receives",
+        "sender_pays",
+        "unstated",
+    ]
     assert props["payment_state"]["enum"] == ["due", "paid", "unstated"]
     assert props["decision_outcome"]["enum"] == ["accepted", "refused", "unstated"]
     order = list(props)
@@ -171,6 +190,7 @@ def _old_event_dict(kind: str) -> dict[str, Any]:
 
 @pytest.mark.parametrize("kind", ["payment", "decision", "statement"])
 def test_an_event_stored_before_the_fields_reads_as_unstated(kind):
+    """id: ADR-0007"""
     event = event_from_dict(_old_event_dict(kind))
     assert (event.payment_direction, event.payment_state, event.decision_outcome) == (
         UNSTATED,
@@ -180,6 +200,7 @@ def test_an_event_stored_before_the_fields_reads_as_unstated(kind):
 
 
 def test_an_old_file_still_validates_as_stored_and_loads_without_a_rewrite(tmp_path):
+    """id: ADR-0007"""
     payload = analysis_to_dict(_analysis(_event()))
     payload["events"] = [_old_event_dict("payment"), _old_event_dict("decision")]
     assert validate_against_schema(payload, ANALYSIS_JSON_SCHEMA) == []
@@ -191,7 +212,9 @@ def test_an_old_file_still_validates_as_stored_and_loads_without_a_rewrite(tmp_p
 
     assert loaded is not None and len(loaded.events) == 2
     assert {e.payment_state for e in loaded.events} == {UNSTATED}
-    assert target.read_text(encoding="utf-8") == written, "same schema version: no migration rewrite"
+    assert target.read_text(encoding="utf-8") == written, (
+        "same schema version: no migration rewrite"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -200,12 +223,17 @@ def test_an_old_file_still_validates_as_stored_and_loads_without_a_rewrite(tmp_p
 
 
 def test_a_payment_and_a_decision_round_trip_through_analysis_json(tmp_path):
+    """id: ADR-0007"""
     paid = _event(payment_direction="sender_receives", payment_state="paid")
-    refused = _event(EventKind.DECISION, amount=None, currency="", decision_outcome="refused")
+    refused = _event(
+        EventKind.DECISION, amount=None, currency="", decision_outcome="refused"
+    )
     analysis = _analysis(paid, refused)
 
     store.save(tmp_path, analysis)
-    on_disk = json.loads((tmp_path / store.ANALYSIS_FILENAME).read_text(encoding="utf-8"))
+    on_disk = json.loads(
+        (tmp_path / store.ANALYSIS_FILENAME).read_text(encoding="utf-8")
+    )
     loaded = store.load(tmp_path, remind_reverify=False)
 
     assert validate_against_schema(on_disk, ANALYSIS_JSON_SCHEMA) == []
@@ -217,13 +245,21 @@ def test_a_payment_and_a_decision_round_trip_through_analysis_json(tmp_path):
 
 
 def test_a_model_payload_carries_the_outcome_fields_into_the_record():
+    """id: ADR-0007"""
     payload = {
         "language": "de",
         "gist": "g",
         "participants": [],
         "events": [
-            {**event_to_dict(_event()), "payment_direction": "sender_pays", "payment_state": "due"},
-            {**event_to_dict(_event(EventKind.DECISION)), "decision_outcome": "accepted"},
+            {
+                **event_to_dict(_event()),
+                "payment_direction": "sender_pays",
+                "payment_state": "due",
+            },
+            {
+                **event_to_dict(_event(EventKind.DECISION)),
+                "decision_outcome": "accepted",
+            },
         ],
         "action_items": [],
     }
@@ -240,19 +276,26 @@ def test_a_model_payload_carries_the_outcome_fields_into_the_record():
 
 @pytest.mark.parametrize("kind", [k for k in EventKind if k is not EventKind.PAYMENT])
 def test_a_non_payment_cannot_carry_payment_fields(kind):
+    """id: ADR-0007"""
     built = _event(kind, payment_direction="sender_receives", payment_state="paid")
-    parsed = event_from_dict({**event_to_dict(_event()), "kind": kind.value, "payment_state": "paid"})
+    parsed = event_from_dict(
+        {**event_to_dict(_event()), "kind": kind.value, "payment_state": "paid"}
+    )
     for event in (built, parsed):
         assert (event.payment_direction, event.payment_state) == (UNSTATED, UNSTATED)
 
 
 @pytest.mark.parametrize("kind", [k for k in EventKind if k is not EventKind.DECISION])
 def test_a_non_decision_cannot_carry_an_outcome(kind):
+    """id: ADR-0007"""
     assert _event(kind, decision_outcome="refused").decision_outcome == UNSTATED
 
 
 def test_changing_a_payments_kind_drops_its_payment_fields():
-    """`dataclasses.replace` is how a correction changes a kind."""
+    """`dataclasses.replace` is how a correction changes a kind.
+
+    id: ADR-0007
+    """
     paid = _event(payment_direction="sender_receives", payment_state="paid")
     assert paid.payment_state == "paid"
     restated = replace(paid, kind=EventKind.STATEMENT)
@@ -260,6 +303,7 @@ def test_changing_a_payments_kind_drops_its_payment_fields():
 
 
 def test_an_unknown_value_is_unstated():
+    """id: ADR-0007"""
     event = _event(payment_direction="incoming", payment_state="PAID ")
     assert event.payment_direction == UNSTATED
     assert event.payment_state == "paid"
@@ -271,7 +315,10 @@ def test_an_unknown_value_is_unstated():
 
 
 def test_render_shows_what_a_payment_and_a_decision_state():
-    paid = format_event(_event(payment_direction="sender_receives", payment_state="paid"))
+    """id: ADR-0007"""
+    paid = format_event(
+        _event(payment_direction="sender_receives", payment_state="paid")
+    )
     due_only = format_event(_event(payment_state="due"))
     refused = format_event(_event(EventKind.DECISION, decision_outcome="refused"))
     silent = format_event(_event())

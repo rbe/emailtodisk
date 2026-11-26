@@ -346,11 +346,11 @@ def is_not_document(path: Path | str) -> bool:
 
 
 def is_generated_markdown(
-        name: str,
-        sibling_names: Iterable[str] = (),
-        translation_languages: Iterable[str] = (),
-        recorded_names: Iterable[str] = (),
-        input_names: Iterable[str] = (),
+    name: str,
+    sibling_names: Iterable[str] = (),
+    translation_languages: Iterable[str] = (),
+    recorded_names: Iterable[str] = (),
+    input_names: Iterable[str] = (),
 ) -> bool:
     """True when a Markdown file in an email folder is pipeline output, not input.
 
@@ -420,16 +420,18 @@ def is_generated_markdown(
 
     base, separator, _suffix = stem.rpartition("_")
     source = f"{base}.md"
-    return bool(separator) and source in sibling_names and bool(
-        _sidecar_sources(source, sibling_names)
+    return (
+        bool(separator)
+        and source in sibling_names
+        and bool(_sidecar_sources(source, sibling_names))
     )
 
 
 def is_recorded_translation(
-        name: str,
-        text: str,
-        recorded_names: Iterable[str] = (),
-        input_names: Iterable[str] = (),
+    name: str,
+    text: str,
+    recorded_names: Iterable[str] = (),
+    input_names: Iterable[str] = (),
 ) -> bool:
     """True when a Markdown file says the translate stage wrote it (review RV3).
 
@@ -451,9 +453,9 @@ def is_recorded_translation(
 
 
 def carries_translation_record(
-        path: Path,
-        recorded_names: Iterable[str] = (),
-        input_names: Iterable[str] = (),
+    path: Path,
+    recorded_names: Iterable[str] = (),
+    input_names: Iterable[str] = (),
 ) -> bool:
     """``is_recorded_translation`` for a file not otherwise read: its head only."""
     if path.name in set(input_names) or path.name in set(recorded_names):
@@ -491,7 +493,9 @@ def _sidecar_sources(name: str, sibling_names: set[str]) -> set[str]:
         if not other.endswith(".md")
         and (
             other == stem
-            or (not is_audio_name(other) and Path(other).with_suffix(".md").name == name)
+            or (
+                not is_audio_name(other) and Path(other).with_suffix(".md").name == name
+            )
         )
     }
 
@@ -545,7 +549,9 @@ def _display_date(sent_at: str) -> str:
         return sent_at
 
 
-def _identify_message(folder_name: str, metadata: dict | None) -> tuple[str, str, str, str]:
+def _identify_message(
+    folder_name: str, metadata: dict | None
+) -> tuple[str, str, str, str]:
     """``(uid, subject, sent_at, date_str)``, preferring ``export_metadata.json``.
 
     The metadata file carries the authoritative uid, subject and date, so a
@@ -621,7 +627,9 @@ def _read_unit_kind(metadata: dict | None) -> UnitKind:
         return UnitKind.MAIL
 
 
-def _read_threading(metadata: dict | None) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
+def _read_threading(
+    metadata: dict | None,
+) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
     """``(message_id, in_reply_to, references)`` from ``export_metadata.json``.
 
     Absent for every archive exported before this field existed, and for any
@@ -705,9 +713,15 @@ def _read_addresses(
         return "", ()
     try:
         with eml_path.open("rb") as handle:
-            msg = BytesParser(policy=email.policy.default).parse(handle, headersonly=True)
+            msg = BytesParser(policy=email.policy.default).parse(
+                handle, headersonly=True
+            )
     except (OSError, ValueError) as e:
-        where = shown_path(eml_path, archive_root) if archive_root is not None else eml_path.name
+        where = (
+            shown_path(eml_path, archive_root)
+            if archive_root is not None
+            else eml_path.name
+        )
         print(f"Warning: failed to read headers from {where}: {e}")
         return "", ()
 

@@ -32,7 +32,6 @@ pipeline cannot tell the difference and should not pretend to.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from email_to_disk.analysis import review, store
 from email_to_disk.archive import time_frame
@@ -67,7 +66,9 @@ GRADE_ORDER = (
 # Why a finding might be an artifact of an incomplete archive rather than silence.
 # The strings are the user-facing reason; the index stores them on `threads`.
 UNCERTAIN_DANGLING_PARENT = "this message replies to something outside the archive"
-UNCERTAIN_MISSING_ANCESTORS = "this thread references messages the archive does not hold"
+UNCERTAIN_MISSING_ANCESTORS = (
+    "this thread references messages the archive does not hold"
+)
 
 
 def gap_reason(*, dangling_parent: bool, thread_incomplete: bool) -> str:
@@ -177,7 +178,9 @@ def build_conversations(
     return conversations
 
 
-def _uncertainty(graph: ThreadGraph, conversation: AnalysedConversation, message_key: str) -> str:
+def _uncertainty(
+    graph: ThreadGraph, conversation: AnalysedConversation, message_key: str
+) -> str:
     """Why "nothing came after this" might be an artifact rather than a fact."""
     link = graph.parents.get(message_key)
     dangling = link is not None and not link.present and bool(link.parent_id)
@@ -224,8 +227,10 @@ def unanswered_obligations(
                     Finding(
                         thread_id=conversation.thread_id,
                         message_key=message_key,
-                        subject=analysis.subject or (message.subject if message else ""),
-                        sent_at=analysis.sent_at or (message.sent_at if message else ""),
+                        subject=analysis.subject
+                        or (message.subject if message else ""),
+                        sent_at=analysis.sent_at
+                        or (message.sent_at if message else ""),
                         # .value, not the member: EventKind is a str-Enum, so an
                         # f-string or json.dumps of the member itself yields
                         # "EventKind.PAYMENT" rather than "payment".
@@ -238,13 +243,19 @@ def unanswered_obligations(
                         amount=event.amount,
                         currency=event.currency,
                         grade=grade.value,
-                        uncertain_because=_uncertainty(graph, conversation, message_key),
+                        uncertain_because=_uncertainty(
+                            graph, conversation, message_key
+                        ),
                         zone=message.zone if message else time_frame.DEFAULT_TIME_ZONE,
                     )
                 )
     return sorted(
         findings,
-        key=lambda f: (time_frame.instant_key(f.sent_at, f.zone), f.thread_id, f.description),
+        key=lambda f: (
+            time_frame.instant_key(f.sent_at, f.zone),
+            f.thread_id,
+            f.description,
+        ),
     )
 
 
@@ -278,7 +289,11 @@ def period_over(date: str | None, today: tuple[int, int, int]) -> bool:
     if stamp is None:
         return False
     year, month, day, _ = stamp
-    period = f"{year:04d}" + (f"-{month:02d}" if month else "") + (f"-{day:02d}" if day else "")
+    period = (
+        f"{year:04d}"
+        + (f"-{month:02d}" if month else "")
+        + (f"-{day:02d}" if day else "")
+    )
     after = parse_date(exclusive_after(period))
     return after is not None and after[:3] <= today
 
@@ -332,11 +347,15 @@ def format_absence(findings: list[Finding], *, limit: int = 15, as_of: str = "")
             "  grade to include records whose quote could not be confirmed.)\n"
         )
 
-    overdue = {id(f) for f in overdue_obligations(findings, as_of=as_of)} if as_of else set()
+    overdue = (
+        {id(f) for f in overdue_obligations(findings, as_of=as_of)} if as_of else set()
+    )
 
     lines = ["", f" Unanswered obligations: {len(findings)}"]
     if as_of:
-        lines.append(f" Of those, already past their own date as of {as_of}: {len(overdue)}")
+        lines.append(
+            f" Of those, already past their own date as of {as_of}: {len(overdue)}"
+        )
     lines.append(" " + "-" * 44)
     for finding in findings[:limit]:
         money = ""

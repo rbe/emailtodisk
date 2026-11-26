@@ -11,6 +11,7 @@ from tests.test_index_query import ANNA, corpus, event, unit
 
 
 def test_unit_detail_returns_gist_and_events(tmp_path):
+    """id: ADR-0008"""
     root = corpus(tmp_path)
     payload = unit_detail(root, "2024-01-15_0930_a_1001")
 
@@ -29,16 +30,18 @@ def test_unit_detail_returns_gist_and_events(tmp_path):
 
 
 def test_unit_detail_accepts_archive_storage(tmp_path):
+    """id: ADR-0008"""
     root = corpus(tmp_path)
     payload = unit_detail(ArchiveStorage(root), "2024-01-15_0930_a_1001")
     assert payload["gist"] == "a gist"
 
 
 def test_unit_detail_returns_body_and_capped_summary(tmp_path):
-    from tests.test_index_query import BODY
-
+    """id: ADR-0008"""
     folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
-    (folder / EMAIL_SUMMARY_FILENAME).write_text("S" * (EXCERPT_CAP + 50), encoding="utf-8")
+    (folder / EMAIL_SUMMARY_FILENAME).write_text(
+        "S" * (EXCERPT_CAP + 50), encoding="utf-8"
+    )
 
     payload = unit_detail(tmp_path, "2024-01-15_0930_a_1001")
 
@@ -48,6 +51,7 @@ def test_unit_detail_returns_body_and_capped_summary(tmp_path):
 
 
 def test_unit_detail_caps_a_long_body(tmp_path):
+    """id: ADR-0008"""
     from tests.test_index_query import BODY
 
     folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
@@ -60,7 +64,10 @@ def test_unit_detail_caps_a_long_body(tmp_path):
 
 
 def test_unit_detail_says_a_long_body_was_cut_and_where_the_rest_is(tmp_path):
-    """RW2: the cut used to be silent. The API now says it, and names the file."""
+    """RW2: the cut used to be silent. The API now says it, and names the file.
+
+    id: ADR-0008
+    """
     from tests.test_index_query import BODY
 
     folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
@@ -80,6 +87,7 @@ def test_unit_detail_says_a_long_body_was_cut_and_where_the_rest_is(tmp_path):
 
 
 def test_unit_detail_does_not_flag_a_short_or_exactly_capped_body(tmp_path):
+    """id: ADR-0008"""
     from tests.test_index_query import BODY
 
     folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
@@ -96,6 +104,7 @@ def test_unit_detail_does_not_flag_a_short_or_exactly_capped_body(tmp_path):
 
 
 def test_unit_detail_counts_characters_not_bytes(tmp_path):
+    """id: ADR-0008"""
     from tests.test_index_query import BODY
 
     folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
@@ -108,12 +117,17 @@ def test_unit_detail_counts_characters_not_bytes(tmp_path):
 
 
 def test_unit_detail_names_the_summary_when_it_is_the_excerpt(tmp_path):
-    """No body file text: the excerpt is the summary, and so is its path."""
+    """No body file text: the excerpt is the summary, and so is its path.
+
+    id: ADR-0008
+    """
     from tests.test_index_query import BODY
 
     folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
     (folder / BODY).write_text("", encoding="utf-8")
-    (folder / EMAIL_SUMMARY_FILENAME).write_text("S" * (EXCERPT_CAP + 50), encoding="utf-8")
+    (folder / EMAIL_SUMMARY_FILENAME).write_text(
+        "S" * (EXCERPT_CAP + 50), encoding="utf-8"
+    )
 
     payload = unit_detail(tmp_path, "2024-01-15_0930_a_1001")
 
@@ -124,6 +138,7 @@ def test_unit_detail_names_the_summary_when_it_is_the_excerpt(tmp_path):
 
 
 def test_unit_detail_has_no_excerpt_path_without_text(tmp_path):
+    """id: ADR-0008"""
     from tests.test_index_query import BODY
 
     folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
@@ -138,6 +153,7 @@ def test_unit_detail_has_no_excerpt_path_without_text(tmp_path):
 
 
 def test_unit_detail_refuses_a_path_that_escapes_the_archive(tmp_path):
+    """id: ADR-0008"""
     root = corpus(tmp_path)
     for bad in (
         "..",
@@ -154,6 +170,7 @@ def test_unit_detail_refuses_a_path_that_escapes_the_archive(tmp_path):
 
 
 def test_unit_detail_is_404_when_the_unit_is_missing(tmp_path):
+    """id: ADR-0008"""
     root = corpus(tmp_path)
     payload = unit_detail(root, "2024-01-15_0930_nope")
     assert payload["status"] == 404
@@ -161,6 +178,7 @@ def test_unit_detail_is_404_when_the_unit_is_missing(tmp_path):
 
 
 def test_unit_detail_includes_thread_mates(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -183,6 +201,7 @@ def test_unit_detail_includes_thread_mates(tmp_path):
 
 
 def test_unit_detail_lists_an_attachment(tmp_path):
+    """id: ADR-0008"""
     folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
     (folder / "invoice.pdf").write_bytes(b"%PDF-1.4 test")
     meta = json.loads((folder / "unit_metadata.json").read_text(encoding="utf-8"))
@@ -199,6 +218,7 @@ def test_unit_detail_lists_an_attachment(tmp_path):
 
 
 def test_unit_file_serves_bytes_inside_a_unit(tmp_path):
+    """id: ADR-0008"""
     folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
     (folder / "invoice.pdf").write_bytes(b"%PDF-1.4 test")
 
@@ -210,7 +230,10 @@ def test_unit_file_serves_bytes_inside_a_unit(tmp_path):
 
 
 def test_unit_file_carries_the_policy_the_handler_must_send(tmp_path):
-    """RW1/RW3: the header rides in the result, because http.py copies only what it is given."""
+    """RW1/RW3: the header rides in the result, because http.py copies only what it is given.
+
+    id: ADR-0008
+    """
     folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
     (folder / "invoice.pdf").write_bytes(b"%PDF-1.4 test")
 
@@ -229,6 +252,8 @@ def test_unit_file_strips_the_tags_a_policy_cannot_stop(tmp_path):
     host - which is the "opened, and from where" the policy exists to withhold.
     The preview drops every `<link>` and every `<meta http-equiv>`; the file on
     disk is untouched, and a `<meta charset>` stays so the text still decodes.
+
+    id: ADR-0008
     """
     folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
     original = (
@@ -252,7 +277,10 @@ def test_unit_file_strips_the_tags_a_policy_cannot_stop(tmp_path):
 
 
 def test_unit_file_names_the_charset_only_where_the_pipeline_wrote_it(tmp_path):
-    """The exporter writes both body files as UTF-8; an attachment's bytes are the sender's."""
+    """The exporter writes both body files as UTF-8; an attachment's bytes are the sender's.
+
+    id: ADR-0008
+    """
     folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
     (folder / "message_body.html").write_text("<p>Grüße</p>", encoding="utf-8")
     (folder / "notiz.txt").write_bytes("Grüße".encode("latin-1"))
@@ -267,12 +295,14 @@ def test_unit_file_names_the_charset_only_where_the_pipeline_wrote_it(tmp_path):
 
 
 def test_unit_file_refuses_a_path_that_escapes_the_archive(tmp_path):
+    """id: ADR-0008"""
     unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
     payload = unit_file(tmp_path, "../secret.pdf")
     assert payload["status"] == 400
 
 
 def test_unit_file_refuses_a_file_that_is_not_in_a_unit(tmp_path):
+    """id: ADR-0008"""
     unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
     (tmp_path / "people.json").write_text("{}", encoding="utf-8")
     payload = unit_file(tmp_path, "people.json")

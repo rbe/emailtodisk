@@ -98,11 +98,13 @@ def refusal(path: Path) -> str:
 def test_a_real_word97_letter_reads_as_its_text():
     # The empty cell stays a cell: in the text a row end and an empty cell are
     # both 0x07, and only the paragraph properties tell them apart.
+    """id: ADR-0006"""
     assert text_of(FILES / "letter.doc") == LETTER
 
 
 def test_the_same_letter_as_rtf_reads_the_same(tmp_path):
     # RTF names the comment's author, which the Word file keeps elsewhere.
+    """id: ADR-0006"""
     expected = LETTER.replace("[^c1]: Bitte prüfen.", "[^c1]: A. Prüfer: Bitte prüfen.")
     rtf = write(tmp_path, (FILES / "letter.rtf").read_bytes())
 
@@ -115,12 +117,14 @@ def test_the_same_letter_as_rtf_reads_the_same(tmp_path):
 
 
 def test_compressed_text_is_windows_1252(tmp_path):
+    """id: ADR-0006"""
     doc = write(tmp_path, word97([("„Kaution“ – 1.500 € für Müller", True)]))
 
     assert text_of(doc) == "„Kaution“ – 1.500 € für Müller"
 
 
 def test_pieces_read_in_text_order_whatever_order_they_are_stored_in(tmp_path):
+    """id: ADR-0006"""
     doc = write(
         tmp_path,
         word97(
@@ -133,30 +137,48 @@ def test_pieces_read_in_text_order_whatever_order_they_are_stored_in(tmp_path):
 
 
 def test_a_character_beyond_the_basic_plane_survives(tmp_path):
+    """id: ADR-0006"""
     doc = write(tmp_path, word97([("Daumen 👍 hoch", False)]))
 
     assert text_of(doc) == "Daumen 👍 hoch"
 
 
 def test_paragraph_marks_become_blocks_and_specials_their_meaning(tmp_path):
+    """id: ADR-0006"""
     doc = write(
         tmp_path,
-        word97([("Eins\rZwei\x0cDrei\rZeile\x0bneu\x1eGeschütz\x1fter\xa0Raum\x01\x08", True)]),
+        word97(
+            [
+                (
+                    "Eins\rZwei\x0cDrei\rZeile\x0bneu\x1eGeschütz\x1fter\xa0Raum\x01\x08",
+                    True,
+                )
+            ]
+        ),
     )
 
     assert text_of(doc) == "Eins\n\nZwei\n\nDrei\n\nZeile\nneu-Geschützter Raum"
 
 
 def test_a_field_shows_its_result_not_its_instruction(tmp_path):
+    """id: ADR-0006"""
     doc = write(
         tmp_path,
-        word97([('Stand: \x13 DATE \\@ "dd.MM.yyyy" \x1405.10.2018\x15 \x13 SEQ Abb \x15fertig', True)]),
+        word97(
+            [
+                (
+                    'Stand: \x13 DATE \\@ "dd.MM.yyyy" \x1405.10.2018\x15 \x13 SEQ Abb \x15fertig',
+                    True,
+                )
+            ]
+        ),
     )
 
     assert text_of(doc) == "Stand: 05.10.2018 fertig"
 
 
 def test_a_link_keeps_its_address_and_a_bookmark_link_does_not(tmp_path):
+    """id: ADR-0006"""
     doc = write(
         tmp_path,
         word97(
@@ -174,9 +196,17 @@ def test_a_link_keeps_its_address_and_a_bookmark_link_does_not(tmp_path):
 
 
 def test_a_nested_field_shows_only_the_outer_result(tmp_path):
+    """id: ADR-0006"""
     doc = write(
         tmp_path,
-        word97([('Antwort: \x13 IF \x13 MERGEFIELD x \x14wert\x15 = 1 "ja" "nein" \x14ja\x15.', True)]),
+        word97(
+            [
+                (
+                    'Antwort: \x13 IF \x13 MERGEFIELD x \x14wert\x15 = 1 "ja" "nein" \x14ja\x15.',
+                    True,
+                )
+            ]
+        ),
     )
 
     assert text_of(doc) == "Antwort: ja."
@@ -185,6 +215,7 @@ def test_a_nested_field_shows_only_the_outer_result(tmp_path):
 def test_cells_without_paragraph_properties_stay_together(tmp_path):
     # Without the property pages a row end cannot be told from an empty cell,
     # so the cells are kept on one line rather than split into wrong rows.
+    """id: ADR-0006"""
     doc = write(tmp_path, word97([("Kopf\rA\x07B\x07\x07C\x07D\x07\x07Ende", True)]))
 
     assert text_of(doc) == "Kopf\n\nA | B |  | C | D |\n\nEnde"
@@ -196,18 +227,21 @@ def test_cells_without_paragraph_properties_stay_together(tmp_path):
 
 
 def test_a_password_protected_document_is_refused_by_name(tmp_path):
+    """id: ADR-0006"""
     doc = write(tmp_path, word97([("geheim", True)], encrypted=True))
 
     assert "password-protected" in refusal(doc)
 
 
 def test_an_unknown_word_version_is_refused(tmp_path):
+    """id: ADR-0006"""
     doc = write(tmp_path, word97([("Text", True)], nfib=0x0070))
 
     assert "unknown Word version" in refusal(doc)
 
 
 def test_a_compound_file_with_no_word_text_says_what_it_holds(tmp_path):
+    """id: ADR-0006"""
     workbook = write(tmp_path, compound_file({"Workbook": b"\x09\x08" * 100}))
 
     message = refusal(workbook)
@@ -216,6 +250,7 @@ def test_a_compound_file_with_no_word_text_says_what_it_holds(tmp_path):
 
 
 def test_stream_names_are_matched_without_case(tmp_path):
+    """id: ADR-0006"""
     data = word97([("Kleinbuchstaben", True)])
     for name in ("WordDocument", "1Table"):
         encoded = name.encode("utf-16-le")
@@ -225,6 +260,7 @@ def test_stream_names_are_matched_without_case(tmp_path):
 
 
 def test_a_piece_table_outside_its_stream_is_a_failure(tmp_path):
+    """id: ADR-0006"""
     data = bytearray(word97([("Text", True)]))
     fib = data.find(struct.pack("<HH", 0xA5EC, 0x00C1))
     struct.pack_into("<I", data, fib + 154 + 8 * 33 + 4, 0x7FFFFF)  # lcbClx
@@ -233,6 +269,7 @@ def test_a_piece_table_outside_its_stream_is_a_failure(tmp_path):
 
 
 def test_a_sector_chain_that_loops_fails_instead_of_hanging(tmp_path):
+    """id: ADR-0006"""
     data = bytearray(word97([("Text", True)]))
     fat_sector = struct.unpack_from("<I", data, 0x4C)[0]
     # Sector 1 is the WordDocument stream's first: point it back at itself.
@@ -242,12 +279,14 @@ def test_a_sector_chain_that_loops_fails_instead_of_hanging(tmp_path):
 
 
 def test_a_truncated_file_fails_cleanly(tmp_path):
+    """id: ADR-0006"""
     data = (FILES / "letter.doc").read_bytes()
 
     refusal(write(tmp_path, data[:1500]))
 
 
 def test_damaged_files_are_a_failure_never_an_exception(tmp_path):
+    """id: ADR-0006"""
     original = (FILES / "letter.doc").read_bytes()
     rng = random.Random(20181005)
     for trial in range(150):
@@ -264,12 +303,14 @@ def test_damaged_files_are_a_failure_never_an_exception(tmp_path):
 
 
 def test_word6_text_is_read(tmp_path):
+    """id: ADR-0006"""
     doc = write(tmp_path, word6("Grüße aus Word 6.\rZweiter Absatz.".encode("cp1252")))
 
     assert text_of(doc) == "Grüße aus Word 6.\n\nZweiter Absatz."
 
 
 def test_word6_text_in_a_cyrillic_font_is_read_in_its_code_page(tmp_path):
+    """id: ADR-0006"""
     fonts = (("Times New Roman", 0), ("Symbol", 2), ("Times New Roman Cyr", 204))
     doc = write(tmp_path, word6("Установка программы.".encode("cp1251"), fonts=fonts))
 
@@ -279,6 +320,7 @@ def test_word6_text_in_a_cyrillic_font_is_read_in_its_code_page(tmp_path):
 def test_an_east_asian_font_does_not_turn_western_text_into_another_script(tmp_path):
     # Word lists fonts of every installed script; an English or German document
     # with a Japanese font in its table is still Windows-1252.
+    """id: ADR-0006"""
     fonts = (("Times New Roman", 0), ("MS Mincho", 128), ("Arial CE", 238))
     doc = write(tmp_path, word6("Grüße, schön.".encode("cp1252"), fonts=fonts))
 
@@ -287,12 +329,14 @@ def test_an_east_asian_font_does_not_turn_western_text_into_another_script(tmp_p
 
 def test_an_east_asian_word95_document_is_refused_rather_than_cut_wrongly(tmp_path):
     # Two bytes for some characters: a character position is not a byte offset.
+    """id: ADR-0006"""
     doc = write(tmp_path, word6("中文 text".encode("cp950"), extended_characters=True))
 
     assert "East Asian" in refusal(doc)
 
 
 def test_a_fast_saved_word6_document_reads_its_pieces_in_order(tmp_path):
+    """id: ADR-0006"""
     stored = "Ende.Anfang, Mitte, ".encode("cp1252")  # pieces out of reading order
     doc = write(tmp_path, word6(stored, pieces=[(5, 8), (13, 7), (0, 5)]))
 
@@ -305,6 +349,7 @@ def test_a_fast_saved_word6_document_reads_its_pieces_in_order(tmp_path):
 
 
 def test_html_named_doc_is_read_as_html(tmp_path):
+    """id: ADR-0006"""
     page = (
         '<html xmlns:o="urn:schemas-microsoft-com:office:office"><head>'
         '<meta charset="windows-1252"></head><body><p>Sehr geehrter Herr Müller,</p>'
@@ -318,15 +363,19 @@ def test_html_named_doc_is_read_as_html(tmp_path):
 
 
 def test_a_single_file_web_page_named_doc_is_read_as_html(tmp_path):
+    """id: ADR-0006"""
     message = EmailMessage(policy=email.policy.default)
     message["MIME-Version"] = "1.0"
-    message.set_content("<html><body><p>Web-Archiv für Müller</p></body></html>", subtype="html")
+    message.set_content(
+        "<html><body><p>Web-Archiv für Müller</p></body></html>", subtype="html"
+    )
     message.make_related()
 
     assert "Web-Archiv für Müller" in text_of(write(tmp_path, message.as_bytes()))
 
 
 def test_a_renamed_docx_is_read_as_docx(tmp_path):
+    """id: ADR-0006"""
     docx = make_docx(["Absatz aus einem umbenannten docx."], heading="Brief")
 
     text = text_of(write(tmp_path, docx))
@@ -335,6 +384,7 @@ def test_a_renamed_docx_is_read_as_docx(tmp_path):
 
 
 def test_a_zip_that_is_not_a_word_document_is_refused(tmp_path):
+    """id: ADR-0006"""
     import io
     import zipfile
 
@@ -346,16 +396,21 @@ def test_a_zip_that_is_not_a_word_document_is_refused(tmp_path):
 
 
 def test_plain_text_named_doc_is_read_as_text(tmp_path):
-    doc = write(tmp_path, "Nur Text, als .doc gespeichert.\nZweite Zeile.".encode("cp1252"))
+    """id: ADR-0006"""
+    doc = write(
+        tmp_path, "Nur Text, als .doc gespeichert.\nZweite Zeile.".encode("cp1252")
+    )
 
     assert text_of(doc) == "Nur Text, als .doc gespeichert.\nZweite Zeile."
 
 
 def test_word_2_is_refused_by_name(tmp_path):
+    """id: ADR-0006"""
     assert "Word 2.0" in refusal(write(tmp_path, b"\xdb\xa5" + bytes(range(256)) * 4))
 
 
 def test_random_bytes_are_refused(tmp_path):
+    """id: ADR-0006"""
     rng = random.Random(7)
     noise = bytes(rng.randrange(256) for _ in range(4096))
 
@@ -364,10 +419,12 @@ def test_random_bytes_are_refused(tmp_path):
 
 def test_a_run_of_printable_high_bytes_is_not_taken_for_text(tmp_path):
     # Every one of these is a printable character in Windows-1252 ("¥").
+    """id: ADR-0006"""
     assert "unrecognised content" in refusal(write(tmp_path, b"\xa5" * 4096))
 
 
 def test_an_empty_file_is_refused(tmp_path):
+    """id: ADR-0006"""
     assert refusal(write(tmp_path, b"")) == "The file is empty"
 
 
@@ -377,6 +434,7 @@ def test_an_empty_file_is_refused(tmp_path):
 
 
 def test_a_doc_inside_a_zip_is_read_by_the_same_reader(tmp_path, settings_for):
+    """id: ADR-0006"""
     import zipfile
 
     path = tmp_path / "Unterlagen.zip"
@@ -395,6 +453,7 @@ def test_a_doc_inside_a_zip_is_read_by_the_same_reader(tmp_path, settings_for):
 def test_convert_reads_doc_ics_and_zip_and_no_longer_counts_them_unreadable(
     tmp_path, settings_for
 ):
+    """id: ADR-0006"""
     import zipfile
 
     folder = tmp_path / "2018-06-07" / "2018-06-07_1000_Termin_1"
@@ -414,7 +473,9 @@ def test_convert_reads_doc_ics_and_zip_and_no_longer_counts_them_unreadable(
 
     assert history.unreadable == []
     assert history.converted == 3 and history.failed == 0
-    assert "Kündigung des Mietvertrags" in (folder / "Brief.doc.md").read_text(encoding="utf-8")
+    assert "Kündigung des Mietvertrags" in (folder / "Brief.doc.md").read_text(
+        encoding="utf-8"
+    )
     assert "## Übergabe" in (folder / "invite.ics.md").read_text(encoding="utf-8")
     sidecar = (folder / "Anlagen.zip.md").read_text(encoding="utf-8")
     assert "Bitte unterschreiben." in sidecar

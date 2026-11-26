@@ -139,7 +139,11 @@ def _read(html: str) -> _Metadata:
 def _json(block: str) -> object:
     """A JSON-LD block, or None. Tolerates the comment and CDATA wrappers old pages put round it."""
     text = block.strip()
-    for opening, closing in (("<!--", "-->"), ("//<![CDATA[", "//]]>"), ("<![CDATA[", "]]>")):
+    for opening, closing in (
+        ("<!--", "-->"),
+        ("//<![CDATA[", "//]]>"),
+        ("<![CDATA[", "]]>"),
+    ):
         if text.startswith(opening) and text.endswith(closing):
             text = text[len(opening) : -len(closing)].strip()
     try:
@@ -225,7 +229,9 @@ def _json_ld_values(nodes: list[dict], key: str) -> list[str]:
 # --------------------------------------------------------------------------
 
 
-def _meta_values(found: _Metadata, keys: tuple[str, ...], *, names: bool = False) -> list[str]:
+def _meta_values(
+    found: _Metadata, keys: tuple[str, ...], *, names: bool = False
+) -> list[str]:
     values: list[str] = []
     for key, content in found.meta:
         if key in keys:
@@ -298,10 +304,17 @@ def _iso(value: str) -> Moment | None:
     try:
         day = datetime.strptime(match["date"], "%Y-%m-%d")
         if match["hour"] is None:
-            return Moment(stamp=day.date().isoformat(), precision="day", evidence=_PAGE, text=value)
+            return Moment(
+                stamp=day.date().isoformat(),
+                precision="day",
+                evidence=_PAGE,
+                text=value,
+            )
         precision = "second" if match["second"] is not None else "minute"
         moment = day.replace(
-            hour=int(match["hour"]), minute=int(match["minute"]), second=int(match["second"] or 0)
+            hour=int(match["hour"]),
+            minute=int(match["minute"]),
+            second=int(match["second"] or 0),
         )
         if match["offset"]:
             zone = _offset(match["offset"])
@@ -312,7 +325,10 @@ def _iso(value: str) -> Moment | None:
         return Moment(evidence=_PAGE, text=value)
     spec = "seconds" if precision == "second" else "minutes"
     return Moment(
-        stamp=moment.isoformat(timespec=spec), precision=precision, evidence=_PAGE, text=value
+        stamp=moment.isoformat(timespec=spec),
+        precision=precision,
+        evidence=_PAGE,
+        text=value,
     )
 
 
@@ -337,7 +353,9 @@ def _said_at(found: _Metadata, nodes: list[dict]) -> Moment | None:
         *([found.time] if found.time else []),
     ]
     moments = [_moment(value) for value in stated[:50]]
-    return next((moment for moment in moments if moment.stamp), moments[0] if moments else None)
+    return next(
+        (moment for moment in moments if moment.stamp), moments[0] if moments else None
+    )
 
 
 def page_envelope(html: str, *, url: str) -> Envelope:

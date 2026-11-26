@@ -39,16 +39,22 @@ def onto_disk(path: Path, *, store_as: str) -> Path:
     resolved = Path(path.anchor)
     for part in path.parts[1:]:
         try:
-            match = {_folded(name): name for name in os.listdir(resolved)}.get(_folded(part))
+            match = {_folded(name): name for name in os.listdir(resolved)}.get(
+                _folded(part)
+            )
         except OSError:
             match = None
         if match is None:
-            match = part if store_as == "keep" else unicodedata.normalize(store_as, part)
+            match = (
+                part if store_as == "keep" else unicodedata.normalize(store_as, part)
+            )
         resolved = resolved / match
     return resolved
 
 
-def fold(monkeypatch, *, store_as: str = "keep", fail_rename_into: str | None = None) -> None:
+def fold(
+    monkeypatch, *, store_as: str = "keep", fail_rename_into: str | None = None
+) -> None:
     """Make ``Path.mkdir`` and ``Path.rename`` behave as on a folding file system.
 
     ``fail_rename_into`` makes a rename whose target lies under that name fail
@@ -63,7 +69,8 @@ def fold(monkeypatch, *, store_as: str = "keep", fail_rename_into: str | None = 
         if fail_rename_into is not None and fail_rename_into in Path(target).parts:
             raise PermissionError(13, "Permission denied", str(target))
         return real_rename(
-            onto_disk(self, store_as=store_as), onto_disk(Path(target), store_as=store_as)
+            onto_disk(self, store_as=store_as),
+            onto_disk(Path(target), store_as=store_as),
         )
 
     monkeypatch.setattr(Path, "mkdir", mkdir)
@@ -97,12 +104,17 @@ def listings_for(tmp_path: Path, monkeypatch, periods: int) -> int:
         patch.setattr(os, "listdir", listdir)
         moved, collisions = run(archive, *pairs)
     assert len(moved) == 2 * periods and not collisions
-    assert not any(archive.glob("2020-*")), "every root period folder was emptied and removed"
+    assert not any(archive.glob("2020-*")), (
+        "every root period folder was emptied and removed"
+    )
     return len(calls)
 
 
 def test_listings_do_not_grow_with_the_number_of_period_folders(tmp_path, monkeypatch):
-    """Each directory is listed once per run, however many periods are emptied."""
+    """Each directory is listed once per run, however many periods are emptied.
+
+    id: ADR-0012
+    """
     few = listings_for(tmp_path, monkeypatch, 5)
     many = listings_for(tmp_path, monkeypatch, 60)
 
@@ -113,6 +125,7 @@ def test_listings_do_not_grow_with_the_number_of_period_folders(tmp_path, monkey
 def test_a_name_this_run_made_still_catches_a_later_move_that_folds_onto_it(
     tmp_path, monkeypatch
 ):
+    """id: ADR-0012"""
     fold(monkeypatch)
     archive = tmp_path / "archive"
 
@@ -122,7 +135,9 @@ def test_a_name_this_run_made_still_catches_a_later_move_that_folds_onto_it(
         ("2024-03-02/u2", "whatsapp/anna/2024-03-02/u2"),
     )
 
-    assert os.listdir(archive / "whatsapp") == ["Anna"], "the simulation folded the move"
+    assert os.listdir(archive / "whatsapp") == ["Anna"], (
+        "the simulation folded the move"
+    )
     assert [move.new for move in moved] == [
         "whatsapp/Anna/2024-03-01/u1",
         "whatsapp/Anna/2024-03-02/u2",
@@ -135,6 +150,8 @@ def test_an_exact_name_still_wins_over_one_this_run_made(tmp_path):
     On one that folds case (APFS) the second move lands in the ``Anna`` this
     run made and is recorded so: on a real volume, what the simulated test
     above asserts.
+
+    id: ADR-0012
     """
     folding = folds_case(tmp_path)
     archive = tmp_path / "archive"
@@ -159,8 +176,13 @@ def test_an_exact_name_still_wins_over_one_this_run_made(tmp_path):
     ]
 
 
-def test_a_new_name_is_read_as_a_normalising_file_system_stored_it(tmp_path, monkeypatch):
-    """A name made after its parent was listed is not assumed to keep the plan's form."""
+def test_a_new_name_is_read_as_a_normalising_file_system_stored_it(
+    tmp_path, monkeypatch
+):
+    """A name made after its parent was listed is not assumed to keep the plan's form.
+
+    id: ADR-0012
+    """
     fold(monkeypatch, store_as="NFD")
     archive = tmp_path / "archive"
     composed = unicodedata.normalize("NFC", "Anna-Müller")
@@ -177,7 +199,10 @@ def test_a_new_name_is_read_as_a_normalising_file_system_stored_it(tmp_path, mon
 
 
 def test_a_name_a_failed_move_left_behind_is_listed_afresh(tmp_path, monkeypatch):
-    """A rename that fails after ``mkdir`` leaves a directory the cache never saw made."""
+    """A rename that fails after ``mkdir`` leaves a directory the cache never saw made.
+
+    id: ADR-0012
+    """
     fold(monkeypatch, fail_rename_into="u2")
     archive = tmp_path / "archive"
 
@@ -189,7 +214,9 @@ def test_a_name_a_failed_move_left_behind_is_listed_afresh(tmp_path, monkeypatch
     )
 
     assert [move.old for move in collisions] == ["2024-03-02/u2"]
-    assert (archive / "2024-03-02/u2").is_dir(), "the failed move left its source in place"
+    assert (archive / "2024-03-02/u2").is_dir(), (
+        "the failed move left its source in place"
+    )
     assert [move.new for move in moved] == [
         "whatsapp/Bob/2024-03-01/u1",
         "whatsapp/Anna/2024-03-03/u3",
@@ -200,7 +227,10 @@ def test_a_name_a_failed_move_left_behind_is_listed_afresh(tmp_path, monkeypatch
 def test_a_period_folder_emptied_and_made_again_is_spelt_as_made(
     tmp_path, monkeypatch, case_insensitive
 ):
-    """Removing ``Anna`` drops it from the root's listing, so a later ``anna`` is new."""
+    """Removing ``Anna`` drops it from the root's listing, so a later ``anna`` is new.
+
+    id: ADR-0012
+    """
     if case_insensitive:
         fold(monkeypatch)
     archive = tmp_path / "archive"
