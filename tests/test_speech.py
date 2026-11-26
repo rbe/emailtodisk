@@ -560,6 +560,40 @@ def test_no_environment_variable_and_no_binary_path_is_a_setting(tmp_path):
 # ---------------------------------------------------------------------------
 
 
+def _why_not_in_the_hub_cache(reference: str) -> str:
+    """Which step of the cache lookup failed, for the skip line of the opt-in test.
+
+    A developer's own diagnosis on his own machine, so it names real paths;
+    the pipeline's reasons never do.
+    """
+    from email_to_disk.convert.speech import hub_cache
+
+    if not hub_cache.is_reference(reference):
+        return ""
+    located = hub_cache.locate(reference)
+    if located.problem == hub_cache.MALFORMED:
+        return ": not a hf:ORG/NAME/FILE reference"
+    root = hub_cache.cache_root()
+    if root is None:
+        return ": the cache folder cannot be worked out from the environment"
+    repo = root / f"models--{located.org}--{located.name}"
+    try:
+        if not repo.is_dir():
+            return f": no folder {repo}"
+        if repo.resolve() != root.resolve() / repo.name:
+            return f": {repo} is a link to {repo.resolve()}, outside the cache folder"
+        ref = repo / "refs" / "main"
+        if not ref.is_file():
+            return f": no file {ref}"
+        commit = ref.read_text(encoding="utf-8", errors="replace").strip()
+        file = repo / "snapshots" / commit / located.file
+        if not file.is_file():
+            return f": {ref} names {commit!r}, and there is no file {file}"
+        return f": {file} is there, and links to {file.resolve()}, outside the repository's folder"
+    except OSError as error:
+        return f": {error}"
+
+
 @pytest.mark.asr
 def test_synthesised_german_speech_is_transcribed_the_same_twice(
     tmp_path, settings_for, request
@@ -573,7 +607,7 @@ def test_synthesised_german_speech_is_transcribed_the_same_twice(
     reference = model
     resolved = speech_base.model_path(model)
     if resolved is None or not resolved.is_file():
-        pytest.skip(f"no model file for {reference}")
+        pytest.skip(f"no model file for {reference}{_why_not_in_the_hub_cache(reference)}")
     model = reference
     for program in ("ffmpeg", "whisper-cli"):
         if shutil.which(program) is None:
