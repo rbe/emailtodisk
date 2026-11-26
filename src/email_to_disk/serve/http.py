@@ -234,7 +234,7 @@ _LIST_KEYS = frozenset(
     }
 )
 #: Payload keys read as a whole number; empty means the handler's default.
-_NUMBER_KEYS = frozenset({"limit", "offset", "before", "after"})
+_NUMBER_KEYS = frozenset({"limit", "offset", "before", "after", "passages"})
 #: Payload keys read as an object, itself checked by these rules.
 _OBJECT_KEYS = frozenset({"spec"})
 
@@ -570,7 +570,10 @@ def _handle_query_get(root: Path) -> ServeResponse:
     return _json_ok({"names": names, "queries": queries})
 
 
-def _handle_query_post(root: Path, parsed, payload: dict, *, near_miss_threshold: float) -> ServeResponse:
+def _handle_query_post(
+    root: Path, parsed, payload: dict, *, near_miss_threshold: float, word_list: str = ""
+) -> ServeResponse:
+    """``word_list`` is the operator's setting (a local file); a request or a saved question never names one."""
     path = parsed.path.rstrip("/") or "/"
     if path == "/api/query/save":
         handle = canonical_name(str(payload.get("name") or ""))
@@ -617,6 +620,7 @@ def _handle_query_post(root: Path, parsed, payload: dict, *, near_miss_threshold
             near_miss_threshold=near_miss_threshold,
             limit=limit,
             offset=offset,
+            **_shown(payload),
         )
     else:
         limit, offset = _page(payload)
@@ -625,10 +629,12 @@ def _handle_query_post(root: Path, parsed, payload: dict, *, near_miss_threshold
             near_miss_threshold=near_miss_threshold,
             limit=limit,
             offset=offset,
+            **_shown(payload),
         )
     refusal = date_refusal(spec) or combination_refusal(spec)
     if refusal:
         return _json_error(400, refusal)
+    spec = replace(spec, word_list=word_list)
     conn = open_index(root, quiet=True)
     if conn is None:
         return _json_error(404, index_unavailable(root))
@@ -649,6 +655,18 @@ def _page(payload: dict) -> tuple[int, int]:
     except (TypeError, ValueError):
         offset = 0
     return limit, offset
+
+
+def _shown(payload: dict) -> dict:
+    """``passages`` and ``by_relevance``: invocation settings beside ``limit``, never saved."""
+    shown: dict = {"by_relevance": bool(payload.get("by_relevance"))}
+    # As `_page` reads limit: anything blank or unreadable is the default. 0 is
+    # a real answer here (show none), so it is not read through ``or``.
+    try:
+        shown["passages"] = max(0, int(payload["passages"]))
+    except (KeyError, TypeError, ValueError):
+        pass
+    return shown
 
 
 def _handle_index_post(root: Path, settings=None) -> ServeResponse:
@@ -1044,19 +1062,35 @@ def _route(
         return _json_ok(detail)
     if method == "GET" and path == "/api/file":
         token = (parse_qs(parsed.query).get("path") or [""])[0]
-        payload = unit_file(root, token)
+        payload = unit_file(root, token, _header(request, "Range"))
         if payload.get("error"):
             return _json_error(int(payload.get("status") or 404), str(payload["error"]))
+        headers = {
+            "Content-Disposition": str(payload.get("disposition") or "inline"),
+            "Cache-Control": "no-store",
+            # Never fall back to no policy: a result without one is still confined.
+            "Content-Security-Policy": str(payload.get("csp") or FILE_CSP),
+        }
+        if payload.get("accept_ranges"):
+            headers["Accept-Ranges"] = "bytes"
+        if payload.get("unsatisfiable"):
+            headers["Content-Range"] = f"bytes */{payload['size']}"
+            return ServeResponse(
+                416,
+                b"",
+                content_type=str(payload.get("content_type") or "application/octet-stream"),
+                extra_headers=headers,
+            )
+        status = 200
+        if payload.get("range"):
+            start, end, size = payload["range"]
+            headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+            status = 206
         return ServeResponse(
-            200,
+            status,
             payload["body"],
             content_type=str(payload.get("content_type") or "application/octet-stream"),
-            extra_headers={
-                "Content-Disposition": str(payload.get("disposition") or "inline"),
-                "Cache-Control": "no-store",
-                # Never fall back to no policy: a result without one is still confined.
-                "Content-Security-Policy": str(payload.get("csp") or FILE_CSP),
-            },
+            extra_headers=headers,
         )
     if method == "POST" and path in {"/api/query", "/api/query/save"}:
         payload, err = _read_json(request)
@@ -1064,7 +1098,11 @@ def _route(
             return err
         assert payload is not None
         return _handle_query_post(
-            root, parsed, payload, near_miss_threshold=near_miss_threshold
+            root,
+            parsed,
+            payload,
+            near_miss_threshold=near_miss_threshold,
+            word_list=settings.search.word_list if settings is not None else "",
         )
     if method == "POST" and path == "/api/index":
         return _handle_index_post(root, settings)

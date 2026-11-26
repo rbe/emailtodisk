@@ -27,6 +27,7 @@ from email_to_disk.archive.body_outcome import BodyOutcome
 from email_to_disk.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,
+    TranscriptRecord,
     render_manifest,
 )
 from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
@@ -830,3 +831,72 @@ def test_duplicates_reach_the_json_report_too(tmp_path):
     store.save(d, analysis(events=[same, same], folder=d.name))
 
     assert render_json(build_report([d]))["provenance"]["duplicates"]["records"] == 1
+
+
+def _transcript_unit(tmp_path):
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    (d / "audio_1.ogg").write_bytes(b"x")
+    (d / "audio_1.ogg.md").write_text("we meet on friday", encoding="utf-8")
+    (d / "archive.zip.md").write_text("zipped words", encoding="utf-8")
+    (d / "letter.pdf.md").write_text("clean text layer", encoding="utf-8")
+    (d / "scan.pdf.md").write_text("<!-- Page 1 (OCR) -->\nscanned", encoding="utf-8")
+    (d / SIDECAR_MANIFEST_NAME).write_text(
+        render_manifest(
+            {
+                "audio_1.ogg.md": SidecarRecord(source_file="audio_1.ogg", transcribed=True),
+                # A ZIP's row stays transcribed=False; its members are not split out.
+                "archive.zip.md": SidecarRecord(
+                    source_file="archive.zip",
+                    transcribed_members=(TranscriptRecord(member="voice.ogg"),),
+                ),
+            }
+        ),
+        encoding="utf-8",
+    )
+    store.save(
+        d,
+        analysis(
+            events=[
+                event(source=SourceRef(file="audio_1.ogg.md", quote="q")),
+                event(source=SourceRef(file="archive.zip.md", quote="q")),
+                event(source=SourceRef(file="letter.pdf.md", quote="q")),
+                event(source=SourceRef(file="scan.pdf.md", quote="q")),
+            ],
+            folder=d.name,
+        ),
+    )
+    return d
+
+
+def test_transcript_records_are_counted_apart_from_the_text_layer(tmp_path):
+    data = build_report([_transcript_unit(tmp_path)])
+
+    assert data.records_from_transcript == 1
+    assert data.records_from_ocr == 1
+    # The ZIP sidecar counts as text layer, with the letter.
+    assert data.records_from_text_layer == 2
+    assert render_json(data)["verification"]["records_from_transcript"] == 1
+
+
+def test_the_source_percentages_share_one_denominator(tmp_path):
+    text = render_text(build_report([_transcript_unit(tmp_path)]))
+
+    assert "-- from a transcript" in text
+    assert "(25.0% - machine-heard speech, not the audio itself)" in text
+    assert "-- from OCR text" in text and "(25.0% - a noisier source" in text
+    assert "1 record from ZIP sidecars with audio inside: ZIP members are not split out" in text
+
+
+def test_a_sibling_audio_file_makes_its_sidecar_a_transcript_without_a_row(tmp_path):
+    d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
+    (d / "note.m4a").write_bytes(b"x")
+    (d / "note.m4a.md").write_text("words", encoding="utf-8")
+    store.save(
+        d,
+        analysis(events=[event(source=SourceRef(file="note.m4a.md", quote="q"))], folder=d.name),
+    )
+
+    data = build_report([d])
+
+    assert data.records_from_transcript == 1
+    assert data.records_from_text_layer == 0

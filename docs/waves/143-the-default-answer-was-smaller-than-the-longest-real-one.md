@@ -1,6 +1,6 @@
 # The default answer was smaller than the longest real one
 
-Wave 131: [bug 99](../bugs/config-cli.md) fixed from the owner's archive run, by raising the
+Wave 143: [bug 99](../bugs/config-cli.md) fixed from the owner's archive run, by raising the
 built-in `llm.num_predict` from 4096 and `analysis.response_reserve_tokens` from 1024, both to
 8192. Part of the development log split described in [`docs/waves/README.md`](README.md).
 

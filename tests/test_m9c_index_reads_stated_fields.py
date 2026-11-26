@@ -112,8 +112,8 @@ def test_the_fields_are_read_by_kind_and_anything_else_is_unstated():
     assert stated_columns(SimpleNamespace(kind=EventKind.PAYMENT)) == ("unstated", "unstated", "")
 
 
-def test_the_index_is_version_sixteen():
-    assert INDEX_VERSION == 16
+def test_the_index_is_version_nineteen():
+    assert INDEX_VERSION == 19
 
 
 # ---------------------------------------------------------------------------

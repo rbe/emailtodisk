@@ -44,7 +44,12 @@ commands without `--process`.
 a pasted log ([feature 36](../../../docs/features/36-a-diagnostic-bundle-instead-of-a-paste.md)).
 `scripts/probe FILE` runs a throwaway script from the repo root whatever your
 current directory is, which is the only reason a scratch probe fails to import
-`email_to_disk` or `tests`.
+`email_to_disk` or `tests`. An engine of `convert/speech/` shows its own facts in the bundle through
+the optional `Transcriber.facts(settings, which, run)` (label and value pairs, none by default; a
+value never holds a path or the program's own text, and `diag` sets the 5 s time-out by wrapping
+`state.runner`); `diag/machine.py` names no engine. whisper.cpp keeps the version pattern
+(`VERSION_NUMBER`, `version_number()`) in `whisper_cpp.py`, and the same number is what
+`engine_version` stores in a transcript's `.sidecars.json` row.
 
 ## Operating a long run
 
@@ -94,7 +99,7 @@ Config and env cannot open the gate. Not a fallback.
 documents, events, actors, participants, reply edges, human off-channel notes,
 who said each record, FTS5. It reads and never
 writes the mailbox (asserted). Disposable: delete it and rebuild. `INDEX_VERSION`
-is 16, and `query` refuses an index of another version. **Rebuild it with
+is 17, and `query` refuses an index of another version. **Rebuild it with
 `index.build.build_index_for(settings, storage=None, *, destination=None)`, never a bare
 `build_index`:** it is what `index`, `nest`, `reorganize`, `refile` and the workshop run,
 and it passes the zone, translation languages, `owner_addresses` and the current
@@ -118,6 +123,37 @@ party: speaker, addressee, passed_on_by, signer, about). `PersonResolver`
 (`index/people.py`) resolves them by the rule mentions use, without making them
 mentions. `index` prints a coverage block, the owner's first measurement. A
 quote from someone else's text is attributed to its own author or to nobody.
+
+Every sentence of every source file is a *passage* ([feature 42](../../../docs/features/42-voice-messages-and-every-sentence-findable.md)):
+`passages` and `passage_roles`, cut at `index` time and never stored in `analysis.json`, found by
+`query --text` through two contentless FTS5 tables keyed by `passages.id`. `passages_fts`
+(unicode61, `ß` folded to `ss`) is the first pass: ANDed prefixes within one row. `passages_trigram`
+(`index/trigram.py`, `INDEX_VERSION` 17) is the second: a bare word lying inside a longer one, for
+passages the first pass did not find, with every other term still holding by `passages_fts`
+(`TextMatch.inside_passages`). A word is eligible by `trigram.eligible` on its *folded* length
+(`folded_length`, the shorter of the two foldings, at least 3) and not a stop word: a trigram MATCH
+of fewer than three characters matches every row, so `words()` and `match_expression` never emit
+one, and `others()` keeps such a word as a whole-word term in the word table. A function word
+(`index/stop_words.py`, `is_stop_word`, German and English, stored folded with `match_fold`, so
+`für` also stops `fur`) is treated the same way, so it still has to hold as a word. A word is in
+the list only if it is a function word *and* a reader would not type it to find a compound that
+holds it (`waren`, `wohl`, `soll`, `laut` stay out: "when in doubt, leave a word out"; its test has
+a deny-list). `trigram.stopped(query)` names the ones skipped, each folded word once as first typed,
+and `query._text_rows` turns them into one note, not said on the records-only path or without the
+trigram table. `trigram.asks(query)` says whether the query holds a bare word of three folded
+characters at all, stop word or not: `TextMatch.wants_trigram` uses it (so the "No trigram
+tokenizer" note still says so for a text of only stop words), while `inside_passages()` also needs a
+word that is not a stop word. The list acts at query time, so changing it needs no `INDEX_VERSION`
+bump or rebuild. Highlights follow the same split:
+`shown_passages(inside=True)` passes `inside_terms=trigram.words(query)` to `snippet`, so only those
+terms are marked inside words. `--passages N` is the total under a unit (first-pass rows, then
+inside rows while room remains); the counts are complete. `text_query._cleaned` drops category Cs
+(lone surrogates) with Cc and Cf. It is made only where SQLite has the
+`trigram` tokenizer (probed, like `has_fts5`), with `remove_diacritics 1` where accepted and Python's
+`match_fold` where not; `trigram.mode` reads which from the table's own definition. Only `MATCH` is
+used on it. In the output a second-pass passage is `PassageHit.inside_word`: JSON
+`inside_a_longer_word` per passage and `matched_passages_inside_a_longer_word` for the count, which
+`matched_passages` does not include. The shapes are pinned in `tests/test_query_inside_words.py`.
 
 `annotations.json` is human-authored per unit. `annotate` writes it (no model
 calls); `index` reads it. A note closes the obligation with its
@@ -191,7 +227,21 @@ no query surface.
 the timeline shards, worked out from the unit's own files by the same
 `unit_spans` and `attribute` (no index, no person model: names are as stated).
 `summarize` writes it into each summary, but its end-of-run timeline lacks it;
-`render` adds it. The workshop shows the same from the index: Query takes Said
+`render` adds it. The same goes for `derived`
+([wave 132](../../../docs/waves/132-a-record-read-from-a-transcript-did-not-say-so.md)): `render` stays
+pure and is handed a mapping of cited file to `transcript` (`DERIVED_TRANSCRIPT`; the folder is read
+by `pipeline._derived_in` with `attribution.source_of`, never by `render`), and a `DerivedFiles`,
+keyed by analysis object as `WhoSaid` is, for the timeline; a record citing one ends its `source:`
+line "machine transcript of" the audio. `summarize`'s end-of-run timeline passes `derived` too (a
+`DerivedFiles`, filled by the local `keep(unit_dir, analysis)`), not `said`. A ZIP sidecar whose row
+lists `transcribed_members` is a third state: `attribution.heard_inside` (`source_of` is
+unchanged), `DERIVED_CONTAINS_TRANSCRIPT`, `may_be_transcript` in the unit view, timeline and query
+JSON, and `documents.transcribed = 2` (`TRANSCRIBED_MIXED`): test `== 1` for "is a transcript".
+`report` counts the same rule as `records_from_transcript`, and the ZIP case as
+`records_from_zip_with_audio` (the note prints only above 0). `/api/file` answers a single
+`Range: bytes=` with 206 or 416 (`unit_file(..., range_header)`, `parse_byte_range`: ASCII digits,
+at most 18, else no range; the 416 carries the file's content type), and `_file_kind` knows `audio` (`AUDIO_TYPES`). The workshop shows the same
+from the index: Query takes Said
 by / Said to / About (names separated by `;`), Said since / until and "show
 quoted copies"; timeline cards and a unit's events carry the line; `who.js`
 escapes every value, since every name in it came from a stranger's file. The

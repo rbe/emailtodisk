@@ -88,6 +88,6 @@ largest in the archive, or a representative chat block when the archive has none
 
 **What shipped, later.** The mismatch this page opens with came back in the built-in defaults, not
 the code: with no `config.json` the first two checks failed ([bug 99](../bugs/config-cli.md)).
-[Wave 131](../waves/131-the-default-answer-was-smaller-than-the-longest-real-one.md) raised
+[Wave 143](../waves/143-the-default-answer-was-smaller-than-the-longest-real-one.md) raised
 `llm.num_predict` and `analysis.response_reserve_tokens` to 8192 each, chosen from the response
 sizes of the owner's archive run, and both checks pass on the defaults.

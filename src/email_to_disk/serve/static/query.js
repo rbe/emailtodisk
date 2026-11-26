@@ -17,6 +17,7 @@ import {
   correctionFields,
   correctionsList,
   reviewActions,
+  passageBadges,
   reviewBadges,
   reviewClick,
   reviewSubmit,
@@ -64,12 +65,26 @@ function asksRecords(body) {
 // without a word; anything else is refused here and nothing is asked.
 const QUERY_DATE = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/;
 
+// "Since" and "Until" bound the date a record is about: a passage found by its
+// text has none, so they are named for records (feature 42 §5). When it was
+// said, record or passage, is "Said since" and "Said until".
+// The said fields also take a time of day, to the second (a chat line is said
+// at a second): YYYY-MM-DDTHH, THH:MM or THH:MM:SS, a space for the T allowed.
 const DATE_FIELDS = [
-  ["since", "q-since", "Since"],
-  ["until", "q-until", "Until"],
-  ["said_since", "q-said-since", "Said since"],
-  ["said_until", "q-said-until", "Said until"],
+  ["since", "q-since", "Records dated since"],
+  ["until", "q-until", "Records dated until"],
+  ["said_since", "q-said-since", "Said since", true],
+  ["said_until", "q-said-until", "Said until", true],
 ];
+const QUERY_TIME = /^(\d{4}-\d{2}-\d{2})[T ](\d{2})(?::(\d{2})(?::(\d{2}))?)?$/;
+
+function isQueryTime(text) {
+  const match = QUERY_TIME.exec(text);
+  if (!match) return false;
+  const [, day, hour, minute, second] = match;
+  if (!isQueryDate(day)) return false;
+  return Number(hour) <= 23 && Number(minute || 0) <= 59 && Number(second || 0) <= 59;
+}
 
 function isQueryDate(text) {
   const match = QUERY_DATE.exec(text);
@@ -85,9 +100,13 @@ function isQueryDate(text) {
 }
 
 // "" for an empty or readable date; otherwise what to write instead.
-export function badQueryDate(value, label) {
+export function badQueryDate(value, label, withTime = false) {
   const text = String(value || "").trim();
   if (!text || isQueryDate(text)) return "";
+  if (withTime) {
+    if (isQueryTime(text)) return "";
+    return `${label}: “${text}” is not a date or time this archive reads. Write YYYY, YYYY-MM, YYYY-MM-DD or a time such as 2024-03-05T14:41:30 (seconds and minutes optional). Nothing was asked.`;
+  }
   return `${label}: “${text}” is not a date this archive reads. Write YYYY, YYYY-MM or YYYY-MM-DD (for example 2024-03-05). Nothing was asked.`;
 }
 
@@ -95,9 +114,9 @@ export function badQueryDate(value, label) {
 // that cannot be read: an unreadable date is never sent as if it filtered.
 export function checkedDates(values) {
   const dates = {};
-  for (const [key, , label] of DATE_FIELDS) {
+  for (const [key, , label, withTime] of DATE_FIELDS) {
     const text = String((values && values[key]) || "").trim();
-    const problem = badQueryDate(text, label);
+    const problem = badQueryDate(text, label, withTime === true);
     if (problem) {
       const error = new Error(problem);
       error.field = key;
@@ -369,12 +388,27 @@ function hitHeading(hit) {
   return subject || "Message";
 }
 
-function hitBlurb(hit) {
+// With a text, the hit's first matching passage is the blurb: the words that
+// were asked for, not the gist (feature 42 §5). Its who-line goes beside the
+// caption, never inside it: the blurb is plain text.
+export function hitBlurb(hit) {
+  const passage = (hit.passages || [])[0];
+  if (passage && passage.snippet) return clipText(String(passage.snippet), 220);
   const gist = String(hit.gist || "").trim();
   if (gist) return clipText(gist, 220);
   const record = (hit.records || []).find((row) => row.description);
   if (record) return clipText(record.description, 220);
   return "";
+}
+
+// Which file the blurb's passage is in, and who said it: the record's who-line.
+export function passageWho(hit) {
+  const passage = (hit.passages || [])[0];
+  if (!passage || !passage.snippet) return "";
+  const file = `<p class="caption path">${escapeHtml(String(passage.file || ""))}</p>`;
+  // A hit found only inside a longer word is the weaker match: say so (feature 42, decision 2a).
+  const weaker = passage.inside_a_longer_word ? `<p class="caption">inside a longer word</p>` : "";
+  return file + weaker + whoLine(passage) + passageBadges(passage);
 }
 
 function viewerFiles(files) {
@@ -405,7 +439,7 @@ function matchedRecords(hit) {
   const items = (hit.records || [])
     .map((record) => {
       const mark = record.verified === false ? "~ " : "";
-      return `<li><span class="kind">${escapeHtml(recordLabel(record))}</span> ${escapeHtml(mark + (record.description || "Record"))}${whoLine(record)}${obligationLines(record)}</li>`;
+      return `<li><span class="kind">${escapeHtml(recordLabel(record))}</span> ${escapeHtml(mark + (record.description || "Record"))}${whoLine(record)}${obligationLines(record)}${reviewBadges(record)}</li>`;
     })
     .join("");
   return items ? `<ul class="records hit-records">${items}</ul>` : "";
@@ -423,6 +457,7 @@ function renderUnitHits(hits, withRecords) {
         <h3>${escapeHtml(heading)}</h3>
         ${when ? `<p class="stamp">${escapeHtml(when)}</p>` : ""}
         ${blurb ? `<p class="caption">${escapeHtml(blurb)}</p>` : ""}
+        ${passageWho(hit)}
         ${withRecords ? matchedRecords(hit) : ""}
       </article>`;
     })
@@ -452,6 +487,7 @@ function renderRecordHits(hits, withQuote) {
         ${when ? `<p class="stamp">${escapeHtml(when)}</p>` : ""}
         ${whoLine(record)}
         ${quote}
+        ${reviewBadges(record)}
         ${obligationLines(record)}
         <p class="caption">${escapeHtml(row.subject)}</p>
       </article>`;
@@ -752,6 +788,21 @@ function showFile(row) {
     stage.innerHTML = `<iframe class="preview-frame" title="${escapeHtml(name)}" src="${escapeHtml(href)}"></iframe>`;
     return;
   }
+  if (kind === "audio") {
+    // Ranges are served by /api/file, so the player can seek. Where the browser
+    // cannot decode the codec the error event shows the download link instead.
+    stage.innerHTML = `<audio class="preview-audio" controls preload="metadata" src="${escapeHtml(href)}"></audio>`
+      + `<p class="muted preview-audio-note">${escapeHtml(name)} · <a href="${escapeHtml(href)}" download="${escapeHtml(name)}">download</a></p>`;
+    const player = stage.querySelector("audio");
+    const note = stage.querySelector(".preview-audio-note");
+    player.addEventListener("error", () => {
+      // A player replaced by another file may still report late: not its note to touch.
+      if (!player.isConnected) return;
+      if (note) note.insertAdjacentText("afterbegin", "This browser cannot play this audio. ");
+      player.remove();
+    });
+    return;
+  }
   if (kind === "html") {
     stage.innerHTML = `<iframe class="preview-frame" title="${escapeHtml(name)}" src="${escapeHtml(href)}" sandbox=""></iframe>`;
     return;
@@ -876,11 +927,15 @@ async function openUnit(path, { tab = "", note = "", scrollTop = null } = {}) {
   // marks events; an action item is marked by the same rule, from the files.
   const editedNames = (detail.files || []).filter((row) => row.edited).map((row) => row.filename);
   const editedSet = new Set(editedNames);
+  const heardSet = new Set((detail.files || []).filter((row) => row.transcribed).map((row) => row.filename));
   const actionItems = (detail.action_items || []).map((row) => ({
     ...row,
     from_edited_text: row.from_edited_text != null
       ? Boolean(row.from_edited_text)
       : editedSet.has(((row.source || {}).file) || ""),
+    from_transcript: row.from_transcript != null
+      ? Boolean(row.from_transcript)
+      : heardSet.has(((row.source || {}).file) || ""),
   }));
   const files = viewerFiles(detail.files);
   const bodyText = String(detail.body || "").trim();
@@ -1106,4 +1161,4 @@ export function bindQuery() {
   });
 }
 
-export { hitHeading, openUnit, formatWhen };
+export { hitHeading, openUnit, formatWhen, showFile, renderRecordHits, matchedRecords };

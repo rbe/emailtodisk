@@ -383,7 +383,10 @@ make diag ARGS="--log path/to/server.log"
 ```
 
 `diag` writes `.bench/diag/diag-<timestamp>.md`: the machine and its power state,
-the five numbers `budget` checks, how much of the archive is analysed, and — the
+the five numbers `budget` checks, how much of the archive is analysed, the transcription
+engine's facts (the engine names its own; for whisper.cpp whether `whisper-cli` and ffmpeg are found, `whisper-cli`'s version number
+(asked with a 5 s time-out, otherwise "unknown"), the speech model's file name and size, voice
+activity detection as on, off or model not found; no paths) and — the
 part worth having — the local model server's log reduced rather than reproduced.
 
 It finds `~/.omlx/logs/server.log` and `~/.ollama/logs/server.log` on its own;
@@ -535,8 +538,24 @@ longer holds the file keeps a reconstructed link and prints `Kept N reconstructe
 the refresh added, removed or moved a line of that burst: then the link is dropped. A recording
 sent as a file (Telegram's `<audio file>`, or anything that is not a voice note by name) is passed
 on by the line's speaker, not said by them. The
-stamp in the file name is not yet checked against the line's time. A file two lines could have
+stamp in the file name (the local time of sending, read on the declared zone's clock) must have
+the line's own minute, with no tolerance, and no other speaker may have a line in that minute, or
+the file stays unlinked and is counted as awaiting the export
+([wave 135](docs/waves/135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)).
+A `--refresh` drops a stored reconstructed link that now fails either test. Two costs: a reply by
+another speaker in the same minute as a voice note costs that note's link, and an export made on
+another zone's clock than `time_zone` has every reconstructed link refused; the file is found
+again with `import-chat --refresh --from EXPORT`. Whose clock a real export writes is unverified. A file two lines could have
 carried stays unlinked.
+Where the export gives the second (Telegram always, WhatsApp's iOS form), an import stores each
+line's second as `line_seconds` in `unit_metadata.json`, and the reconstruction then decides by the
+second ([wave 136](docs/waves/136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)):
+the file name's stamp must equal the line's second, and another line refuses only if its own stored
+second is that very second, so a reply in the same minute no longer costs the link (a line that is
+only a photo, video, animation or sticker placeholder never refuses; a `(system)` line always can). A
+line with no stored second, or a unit with none, is judged by the minute rule above, unchanged;
+`--backfill-media-lines` cannot add one, `import-chat --refresh --from EXPORT` does. A stamp one
+second off the line's refuses the link. The body still shows the minute only.
 The flag is refused with `--refresh`, `--reparse`, `--process`, `--from` and
 `--backfill-fingerprints`.
 
@@ -707,6 +726,217 @@ uv run corpus query --to bob@example.test --source-kind chat
 uv run corpus query --said-by anna@example.test --kind commitment --said-since 2018-06-01
 ```
 
+**Searching for words.** `--text` looks in every passage of every source file (a message body, an
+attachment, an imported file, a page, a transcript), in each record's description and quote, and in
+an analysed unit's subject and gist. It is lexical, not semantic: a hit can be shown and checked.
+
+```bash
+uv run corpus query --text Zahlung                         # also finds "Zahlungen"
+uv run corpus query --text "Kosten Schule"                 # finds "Kosten der Schule"
+uv run corpus query --text '"Kosten der Schule"'           # exactly these words in this order
+uv run corpus query --text 1.840,00                        # a number is a phrase of its parts
+uv run corpus query --said-by anna@example.test --text Miete --said-since 2021-01
+uv run corpus query --text Kündigung --passages 5 --by-relevance
+```
+
+- Bare words are ANDed, and each is a **prefix**, inside one row: one passage, or one record's
+  description or quote, never half in one place and half in another. A word under three letters is
+  matched whole, so `zu` is not every word starting with "zu". `ß` and `ss` are the same.
+- A bare word that is three characters or more **once folded** (case, accents and `ß` removed; a
+  letter with a combining mark that has no single-character form counts as one) is also looked for
+  **inside longer words**, in passages: `Zahlung` finds "Mietzahlung". A bare word that folds to
+  fewer than three characters is matched as a whole word, as a short word is, and never widens the
+  search. Those passages are listed apart under each unit, after the others,
+  headed "inside a longer word:", counted separately in the summary line ("+ N inside a longer
+  word"), and marked `inside_a_longer_word` in `--json`, with the count
+  `matched_passages_inside_a_longer_word`. A unit found only this way is a match. The same
+  `--said-by`, `--said-to`, `--said-since` and `--said-until` rules apply to them. Expect noise
+  from other short words, which the second pass finds inside accent-folded words (`ü` is `u`);
+  a longer word is the remedy. Common function words, German and English (`der`, `und`, `ich`,
+  `the`, `and`; the list is `src/email_to_disk/index/stop_words.py`), get **no** second pass:
+  `der` finds "der", never "fordert". Such a word still has to hold as a word, in the same
+  passage, and `query` says which words it did not search inside longer words ("Not searched
+  inside longer words, as common function words: der, und (each still has to hold as a word)").
+  The note names each such word once and is not said when only records are searched. The list
+  (408 forms) is not configurable, and it is not complete: `laut` is left out, as is `fuer` for
+  `für`. Only passages are
+  searched this way, not a record's description or quote, nor a subject or gist; a short word or a
+  phrase in the same query must still hold as a whole word in the same passage, and only the words
+  that were searched inside words are highlighted inside words (the short word or phrase is
+  highlighted as in the first pass). "Schule" is not found in "Schulkosten" (the
+  joining form drops the "e"). `index` builds the table for this (about 13% more disk); an SQLite
+  without the trigram tokenizer says so once and searches without it.
+- **A word list tells a compound part from a coincidence.** Letters alone cannot: `ende` is inside
+  "übersendet" as much as `frist` is inside "Kündigungsfrist". Set `search.word_list` in
+  `config.json` to a file of German words and the second pass is sorted into three lists, never
+  mixed: the passages where the word is a whole word or a prefix (unchanged); "inside a compound,
+  as a part (by the word list)"; and "inside a longer word, by letters only". The last two add up to
+  what "inside a longer word" was. A longer word counts as a compound when the list can account for
+  all of it: pieces that are list words (of four letters or more, or of three when they are no
+  function word), a noun without its final "e" or a verb without "en" (`Lieferplan`, `Wohnzimmer`),
+  a linking `s`, `es`, `n`, `en`, `e` or `er`, a prefix such as `ab` or `zu` before a typed word of
+  six letters or more (`Nebenkostenabrechnung` for `rechnung`; `Aufwand` is not a part of `wand`),
+  an inflection ending (Kündigungsfrist*en*), "ae", "oe",
+  "ue" for an umlaut, and the typed word as one piece (`tag` in "Freitag" counts, deliberately). Some
+  look-alikes are refused by rule: a participle (`Reisende` is no part of `ende`), a suffix that is
+  also a word when it closes the word (`-bar`, `-haft`, `-los`, `-schaft`, so `Milchbar` and
+  `sichtbar` are both letters-only), and a few more; five words are refused by hand (`Legende`,
+  `Dividende`, `Spende`, `Etage`, `insgesamt`). The by-letters-only passages are **counted and the
+  words named**, not dropped: "Inside longer words by letters only, 2553 passage(s): übersendet 2553,
+  senden 2, …" (with "and at least N more word(s)" when more than a thousand words were counted);
+  add `--letters-only` to list them under each unit, after the compound parts. A unit that matched
+  only that way stays in the answer and says so: "found only inside a longer word, by letters:
+  übersendet". `--passages N` still caps all the lists together. A word the list does not hold (a
+  name, a new compound) stays in the by-letters-only list, so a missing word is a missing label,
+  never a missing hit. The rule cannot always tell a compound from a look-alike (it confirms
+  `Arbeitsamt` for `samt` and `Sektor` for `tor`, and refuses `Sonntag` for `tag` and `Ausland` for
+  `land`); a wrong refusal is the cheaper error.
+  `--json` keeps `matched_passages_inside_a_longer_word` as the total and adds
+  `matched_passages_inside_a_longer_word_as_a_part`, `…_by_letters_only`,
+  `inside_by_letters_only_words`, `inside_by_letters_only_more_words` (and `…_capped`), `word_list`
+  (path, SHA-256, word count), `found_only_by_letters` on each unit and `inside_kind` on each
+  passage; `--letters-only` is a setting of this run and is not saved by `--save`.
+  - **Without a list** (none set, a missing, empty or unusable file, an index whose SQLite cannot
+    read its vocabulary) `query` prints what it printed before plus one note naming the reason, only
+    when something was found inside a longer word, and every such passage is listed by letters only.
+    A value containing `://` is refused without being opened: the list is a local file, never an
+    address. Only a regular file of at most 8 MiB, valid UTF-8 (a BOM and `\r\n`, `\r` or `\n` line
+    ends are fine), is read; any other bytes, Latin-1 included, give the note "is not UTF-8 text"; a
+    directory, a pipe or a device is not opened.
+  - **`--synonyms` lists other words that mean the same, apart.** With `--text` and a word list in the
+    OpenThesaurus format (one set of synonyms per line, terms divided by `;`), `query --synonyms`
+    also searches each typed word's synonyms from that file and shows the passages holding one in a
+    list of its own, after the others: "by a synonym, Faktura for rechnung", the synonym highlighted,
+    and under a unit found only that way "found only by a synonym: Faktura for rechnung". A synonym
+    is found as a whole word or at the start of a longer word (`Date` also finds "Dateinamen"), not
+    inside longer words. A passage already in an earlier list is **counted, not repeated**
+    ("N more passage(s) holding a synonym are already listed above"): on a normal index `Rechnung`
+    already finds "Abrechnung" as a compound part, so the synonym list adds words that share no
+    letters with it (`Faktura`, `Kalkulation`). `--passages` caps all lists together. Units found only
+    by a synonym come after the units the typed word found, and count in the unit totals.
+    The list says what it cannot do, in notes: **no sense is chosen**, so a word in several sets
+    gets the synonyms of all of them ("is in 10 synonym sets, and no sense is chosen"); a stop word,
+    a phrase, a term with a digit or a word of fewer than three letters gets none, each with its
+    reason; multi-word and hyphenated terms are left out and counted; at most 25 synonyms per typed
+    word are searched, in the file's order, and a cut says "the bound of 25 synonyms per word left out
+    N" and names them; **a synonym with an accent or umlaut is left out and named only when
+    searching it would find another word**: the index folds accents, so it is left out when the list
+    also holds a term that folds the same ("Zählung (searched as zahlung; the list also spells
+    Zahlung)") or when this archive holds a word of another spelling under that fold ("this archive
+    holds Kalkulationsblatt" for Kalkül); the archive is read through the passages that hold the word,
+    at most 2,000 per word and 20,000 per run, and a word not read to the end is left out with "its
+    spelling in this archive was not checked to the end", never guessed. Other accented synonyms are
+    searched as any other. A typed word with an accent gets a warning under the same rules
+    ("zählung is searched as zahlung ... the list also spells Zahlung, so a hit may be that word"),
+    never a removal; two typed words that are each other's synonyms are named. Synonyms are found in passages only,
+    not in a record's description, subject or gist. A list without sets (one word per line) or none
+    at all gives one note and no synonym. The synonyms come only from the local file: no network, no
+    model, and without the flag the output is what it was. The flag is a setting of this run and is
+    not saved by `--save`; the workshop does not take it. `--json` adds, only with the flag,
+    `matched_passages_by_synonym`, `matched_passages_by_synonym_listed_above`, a `synonyms` object
+    (`searched`, `word_list`, `bound`, per word the reason, set count, synonyms used with passage
+    counts, those left out, `ambiguous` with `ambiguous_why`, `searched_as`, `same_fold_as`,
+    `same_fold_where`, plus `passage_copies_hidden` and the pairs),
+    `found_only_by_synonym` on each unit and `synonyms` on each synonym passage. A synonym that is
+    no synonym of the sense you meant is still listed, with its name: read the heading.
+  - **`--forms` lists other forms of the same word, apart.** With `--text` and a word forms file
+    (`search.word_forms`, below), `query --forms` also searches the other forms of each typed word
+    (`zahlen` finds a passage holding only "zahlte" and one holding only "gezahlt") and its lemma
+    (typed `gezahlt` finds "zahlen" and "zahlte"). The file has one `lemma<TAB>form` pair per line,
+    further columns ignored (the UniMorph shape `lemma form features`; a BOM and CRLF are fine; a
+    line without a tab, with an empty field or with a space or hyphen in a field is skipped, and
+    the skips are counted in a note only if nothing usable remains). The typed word is folded as
+    the index folds it and looked up both as a lemma and as a form; every form of every lemma it
+    belongs to is searched **as a whole word**, never inside a longer one ("bezahlte" does not hold
+    "zahlte"). Those passages are a list of their own, after the others: "by another form: zahlte
+    (zahlen)" ("by another form: zahlen (the lemma)" for a lemma), the form highlighted, and under
+    a unit found only that way "found only by another form: zahlte (zahlen)". They are **never in
+    the first list and never counted as a hit for the typed word**; a passage already in the list of
+    words found inside longer words is counted there, not repeated. **A form with several lemmas expands to all of them** and each
+    is named ("leitet (leiten, geleiten)"); no lemma is chosen. A form that starts with the typed
+    word, or a function word, is not searched again; at most 40 forms per typed word are searched,
+    in the file's order, and a cut says "the bound of 40 forms per word left out N". **A form is
+    left out and named only when its spelling really collides**, as for synonyms: the index folds
+    umlauts, so a form with an accent is left out when the file also spells a term with that fold
+    ("zählte (searched as zahlte; the file also spells zahlte)"), and any form with an accent or a
+    twin in the file, or none, is left out when this archive holds another spelling under that fold ("trägt
+    (searched as tragt; this archive holds tragt)"; the archive is read only for a form another spelling
+    could fold onto, that is one with an accent or holding a, o, u or ss, since the file may not know the
+    twin; a form like "gingen" is searched without a scan and spends no reading budget); a typed word with
+    an accent, or with `ß`, is that spelling only (`zählte` is a form of `zählen`; `Straße` is not given the
+    family of the lemma `Strass`, whose form is `Strasse`) and a note says it is searched as its fold when the file or the archive holds another spelling of that fold, or the scan could not finish (a word typed with `ß` takes forms only from the lines that write its own lemma spelling, not from lines stated only under the `ss` twin, also when the word has an umlaut or accent, as `grüßen` does, and a capital `ẞ` counts as `ß`); a plain typed word stands for its fold, and a lemma reached only through that fold is named as
+    such ("the index's fold of zahlen also reaches the lemma zählen"), never as one the word is listed
+    under (ß and ss are treated like the diacritic fold here: `strasse` is not said to be a lemma of
+    `Straße`, nor a form of a lemma the file lists only under its ß twin). Each form is named by the spelling its own line writes, with the lemma spelling written on that
+    line, so `Zahlen` (the noun) and `zahlen` (the verb) are named apart and looked up as one. The index also
+    folds case, so a form the file also spells with another case (`stand`, a form of `stehen`, beside the
+    noun `Stand`) is left out and named ("stand (searched as stand; the file also spells Stand)"): it would
+    find the noun. A unit found by both a synonym and another form says "found only by a synonym and by
+    another form" once. A form whose spelling in the archive could not be read
+    to the end (held in more than 2000 passages, or the run's reading budget of 20000 passages spent) is
+    left out in a group of its own with that reason, never guessed. It
+    works beside `--synonyms` and `--letters-only` without either changing the other's list (a
+    passage holding a synonym and a form is in both lists; the summary says how many are in both and
+    the honesty counts count it once). The flag is per run, not saved by
+    `--save`, and not taken by the workshop. `--json` adds, only with the flag,
+    `matched_passages_by_form`, `matched_passages_by_form_listed_above`,
+    `matched_passages_in_synonym_and_form_lists` (with `--synonyms` too, and only when it is not zero), a `forms` object
+    (`searched`, `word_forms` with path, digest, pairs and lemmas, `bound`, per word the lemmas,
+    `lemmas_by_fold`, the forms used with passage counts, those left out by the bound, `ambiguous` with
+    `ambiguous_why`, `unchecked` with `unchecked_why`, `in_archive` (the number of other forms of the file
+    the archive holds, whether they were searched or left out: a collision, an unchecked form) and `searched`
+    (how many of them were searched), and for an accented typed word `searched_as`,
+    `same_fold_as` and `same_fold_where`, plus `passage_copies_hidden` and the pairs), `found_only_by_form` on each unit and `forms` on each
+    form passage. Derivation (Zahlung from zahlen) is not done.
+  - **Where to get a list.** The project ships none and fetches none. The OpenThesaurus download
+    (openthesaurus.de, "about/download") is the format it was written for, and a plain text file with
+    one word per line works as well. **Its licence is yours to read for your use**: the file's own
+    notice is the LGPL 2.1 and its `LICENSE.txt` offers the LGPL 2.1 or CC BY-SA 4.0; this project
+    gives no legal reading of either.
+  - **Limits.** Nothing leaves the machine and no index change is needed: the list is read when
+    `query` runs, so a command-line `query` with a list pays the load (a fraction of a second for the
+    OpenThesaurus file) on every run. The workshop (`corpus serve`) uses the same configured list.
+    Searching an inflected word (`zahlungen`) is not confirmed, because the typed word itself must be
+    in the list. Whether this separates well on your archive has not been measured: the project's
+    only numbers are from a template-generated one and three hand-labelled pair fixtures (precision
+    0.98, 0.91 and 0.92, recall 0.91, 0.85 and 0.90), and an independent check of the cold-load time
+    found a median 0.307 s added, just over the feature page's proposed 0.3 s. Named limits: rare
+    short list words are accepted as pieces (`Sektor`), a word with two readings (`Arbeitsamt` for
+    `samt`) is accepted, and
+    suffix words (`Weinbar`) and short compounds after a prefix (`Ausland`) are letters only.
+- `"Quoted words"` are an exact phrase, with no prefix. A token with a digit or punctuation
+  (`1.840,00`, `4711/23`) is a phrase of its parts. `AND`, `OR`, `NOT` and `NEAR` are ordinary words
+  here, not operators. Stemming is not done: "Haus" does not find "Häuser".
+- With `--said-by`, `--said-to`, `--said-since` or `--said-until`, the row that holds the words
+  must itself satisfy them: `--said-by anna --text Miete` is Anna saying Miete, not Miete in a unit
+  Anna also spoke in. A passage is judged by its own speaker, addressees and time; a unit's subject
+  or gist has none, so it selects nothing then. A chat line that names no addressee counts as said
+  to the rest of its conversation. A PDF someone forwarded is not that person's words.
+- `--about` asks about records only, and `--kind`, `--since`, `--until`, `--date-check`,
+  `--verified-only` and `--unanswered` too: a passage hit does not satisfy them alone, and a note
+  says so. With one of those **and** a person or said-at filter, one record must satisfy everything:
+  passages are not searched, and a note says so. So a passage of Anna's holding the word, next to a
+  record of hers that does not hold it, is not found then. `--since` and `--until` are the date a
+  record is about; `--said-since` and `--said-until` are when it was said, for a passage as well.
+  A passage holding the text with no known said time cannot match those two; it is counted in a
+  note, not dropped silently.
+- The words are read in NFC, and control and invisible format characters (a soft hyphen, a
+  zero-width space) and lone surrogates (what an invalid byte in the argument becomes) in them are
+  dropped. A term of any length is accepted.
+- Without FTS5 the words are matched inside words too, so that run may find more than one with
+  FTS5, never less.
+- Under each unit, up to `--passages N` matching passages are shown **in total** (default 3, `0`
+  none), in file order, each with who said it and a snippet around the hit; those inside a longer
+  word come after the others while room remains, so a unit with N first-pass passages shows none
+  of them (the counts in the summary line and in `--json` stay complete). `--by-relevance` lists
+  units by their best passage instead of newest first; a unit matched only through a record, or
+  only inside a longer word, follows, newest first. Both are settings of this run and are not saved by `--save`. Without `--text`,
+  `--by-relevance` is ignored and says so.
+- A quoted copy of a message that is itself in the archive is left out, and counted, for records
+  and passages alike; `--with-quoted-copies` lists it.
+- A saved question's `text` is read by these rules when it is loaded (see
+  [`UPDATING_ARCHIVE.md`](UPDATING_ARCHIVE.md)).
+
 **Who said it, to whom, about whom, and when.** `--person`, `--from` and `--to` select whole
 *units*, so `--person Anna --kind commitment` also lists the owner's own commitment on a message
 to Anna. `--said-by`, `--said-to` and `--about` select *records*. `index` cuts every file a
@@ -717,8 +947,14 @@ the record under the stretch its quote lies in. No model is called and nothing i
 
 - A reply's quoted history is its original author's, never the replier's. When that original
   message is in the archive, the quoted copy is hidden and counted; `--with-quoted-copies` shows it.
-- `--said-since` and `--said-until` filter on when the record was said, by its day in `time_zone`.
-  A record nothing dates cannot match, and is counted.
+- `--said-since` and `--said-until` filter on when the record was said, in `time_zone`: by its
+  day, or to the second where the source stated one (a chat line whose export gives seconds, after
+  `import-chat --refresh --from EXPORT`; `index` version 18,
+  [wave 139](docs/waves/139-a-chat-line-is-said-at-the-second-the-export-stated.md)). A bound may be a
+  year, a month, a day or a time (`2024-03-12T14:41:30`, `T` or a space, seconds and minutes
+  optional). A time that states only its minute or day is kept by any bound that falls in that
+  minute or day, so a bound finer than a time's precision never drops it. `query` prints the second
+  where it is known. A record nothing dates cannot match, and is counted.
 - Every role filter says how many records in scope it could not judge, and why. Every hit says
   how each party was known: `headers`, `forwarded`, `quoted-header`, `letter`, `page`,
   `named-in-text`, `conversation` or `unknown`.
@@ -743,7 +979,7 @@ no model, and a unit whose files cannot be read or cut is rendered without the l
 does not carry it: `render`, the last step of the run order, gives the shards theirs.
 
 `corpus serve` shows the same from the index. Query has **Said by**, **Said to** and **About**
-(several names, separated by `;`), **Said since** and **Said until**, and **show quoted copies**.
+(several names, separated by `;`), **Said since** and **Said until**, and **show quoted copies**. The date fields **Records dated since** and **Records dated until** bound the date a record is about. With a text, each hit shows its first matching passage with its file and who said it.
 Each record carries one line saying who said it, to whom, about whom and when, each with how it
 was known, and the role denominators and the number of hidden quoted copies sit above the hits.
 The timeline's record cards and an open unit's events carry the line too. A quoted copy stays on
@@ -1069,7 +1305,8 @@ brew install ollama tesseract tesseract-lang poppler
 ollama pull gemma4:12b
 ```
 
-`make check-deps` verifies these. A preflight check confirms Ollama is reachable and
+`make check-deps` verifies these, and ffmpeg and `whisper-cli` for audio (see *Transcribing
+audio*). A preflight check confirms Ollama is reachable and
 the model is present before a batch starts, so a typo in the model name fails in the
 first second rather than on message 200.
 
@@ -1084,7 +1321,8 @@ brew install whisper.cpp ffmpeg
 ```
 
 Then download a speech model file yourself and name it in `config.json`. The setting is a path
-to a local file; a URL is refused.
+to a local file, or `hf:ORG/NAME/FILE` for a file in your local Hugging Face cache (below); a URL
+is refused.
 
 ```json
 "extraction": {
@@ -1097,6 +1335,21 @@ to a local file; a URL is refused.
 - `asr_model`: the model file. Empty by default, and then nothing is transcribed.
   `ggml-large-v3-turbo.bin` (about 1.5 GiB, from whisper.cpp's model list) is the suggestion;
   its accuracy on German voice notes has not been measured here.
+- Both model settings (and `--asr-model`) also take `hf:ORG/NAME/FILE`, for example
+  `hf:ggerganov/whisper.cpp/ggml-large-v3-turbo.bin` or
+  `hf:ggml-org/whisper-vad/ggml-silero-v6.2.0.bin`: the file `FILE` of the repository `ORG/NAME`
+  as the Hugging Face cache on this machine holds it at revision `main`. No snapshot id is
+  written down, so a newer download is picked up by the name. The cache is found from
+  `HF_HUB_CACHE`, else `HUGGINGFACE_HUB_CACHE`, else `$HF_HOME/hub`, else
+  `$XDG_CACHE_HOME/huggingface/hub`, else `~/.cache/huggingface/hub` (a leading `~` is expanded,
+  `$VAR` inside the value is not, and a blank variable counts as unset). **Nothing is downloaded**:
+  a file that is not in the cache is a counted failure whose reason names the command to run
+  yourself, `hf download ORG/NAME FILE`. If `refs/main` is missing, or its snapshot lacks the file,
+  that fails too (the hub library would look for a folder literally named `main`; this does not);
+  no other snapshot is tried. `FILE` may name a file in a subfolder; `..`, absolute and backslash
+  parts, control characters, and `--` in `ORG` or `NAME` are refused. A value that begins with
+  `hf:` is always read as a hub reference, with surrounding spaces ignored, so a plain file
+  literally named `hf:model.bin` must be written with a directory (`./hf:model.bin`).
 - `asr_vad_model`: optional voice-activity model (`ggml-silero-v6.2.0.bin`). Without it, silence
   can come back as words such as "Untertitel im Auftrag des ZDF". `convert` says so once per
   run, flags the phrases it recognises in `.sidecars.json` (`suspect`), and refuses a recording
@@ -1105,7 +1358,28 @@ to a local file; a URL is refused.
 - `asr_lang`: `auto`, or a code such as `de` to pin the language. Nothing is ever translated.
 - `asr_engine` (`whisper.cpp`, the only engine so far), `asr_threads` (4), and
   `asr_max_minutes` (60): a longer recording is refused, not transcribed.
-- Per run: `--asr-model PATH`, `--asr-lang CODE`, `--asr-engine NAME`.
+- Per run: `--asr-model PATH` (or `hf:ORG/NAME/FILE`), `--asr-lang CODE`, `--asr-engine NAME`.
+
+The word list for `query --text` is a setting of its own, a path to a local file you supply
+(the `query --text` notes under Commands say what it does):
+
+```json
+"search": { "word_list": "~/lists/openthesaurus.txt" }
+```
+
+It is empty by default, has no command-line option or environment variable, and a value containing
+`://` is refused.
+
+`query --forms` reads the forms of a word from a second file you supply, a setting of its own:
+
+```json
+"search": { "word_forms": "~/lists/unimorph-deu.tsv" }
+```
+
+One `lemma<TAB>form` pair per line (UniMorph German is 19 MB; the cap is 64 MiB, a larger file is
+refused with a note naming the cap). The project ships none and fetches none; what licence the file
+carries is yours to read. Empty by default, no command-line option or environment variable, and a
+value containing `://` is refused.
 
 The programs are found on `PATH`; no setting names one. A transcript is a machine's hearing, as
 OCR is a machine's reading: a record "verified" against it says what the transcript says. Which
@@ -1114,10 +1388,205 @@ transcription run, `summarize --redo-changed-sources` re-analyses the units that
 transcript.
 
 `query --text` now also finds the text of source files, a transcript's sentences among them
-(rebuild the index first: `corpus index`). It still matches one literal phrase, so there is no
-prefix matching yet, and nothing marks a hit as coming from a transcript. `ß` and `ss` are the
-same. A quoted copy of a mail that is itself in the archive is left out unless you give
+(rebuild the index first: `corpus index`). Words match as prefixes (see *Searching for words*
+above). A record read from a transcript is marked `from a transcript` in the text output, and a
+passage's line ends `· from a transcript`, plus `· possibly not speech` where it holds a segment
+the manifest flagged; the JSON carries `from_transcript` and `suspect`, and the workshop shows
+the same as badges. `unit_summary.md` and the timeline shards end such a record's `source:` line
+with "machine transcript of" the audio file's name. A ZIP's sidecar that holds machine-heard members
+is marked "may be a machine transcript" there and "may be from a transcript" in `query` and the
+workshop (`may_be_transcript` in the JSON). `report`
+counts records from a transcript on a line of their own, apart from OCR and the text layer (a
+ZIP's sidecar stays text layer: its members are not split out, and a note says how many such
+records the text layer holds, only when there are any). The workshop plays an audio file
+with a player and a download link, where the browser can decode it; whether a given browser plays
+a given codec (Ogg Opus in Safari, for one) was not checked. `ß` and `ss` are the same. A quoted copy of a mail that is itself in the archive is left out unless you give
 `--with-quoted-copies`.
+
+### Transcribing the voice messages of an archive you already have
+
+Step by step, for an archive whose WhatsApp or Telegram chats were imported before the transcriber
+existed. Run the steps in order; add `--archive-dir PATH` to every `corpus` command if your archive
+is not the one `config.json` names. Steps 1 to 6 and 8 call no model for analysis and no network;
+**step 7 costs inference**. [UPDATING_ARCHIVE.md](UPDATING_ARCHIVE.md) holds every other step an
+older archive may need; this is the path for the audio alone.
+
+**1. Back up, and use the current code.**
+
+```bash
+rsync -a /path/to/archive/ /path/to/archive-backup-YYYY-MM-DD/
+```
+
+```bash
+git pull
+```
+
+```bash
+make setup
+```
+
+**2. Install the engine and download a model.** The pipeline never downloads one.
+
+```bash
+brew install whisper.cpp ffmpeg
+```
+
+Download the speech model file, and the voice-activity model if you want silence filtered
+(*Transcribing audio* above says what each does). These are the addresses whisper.cpp's own
+download scripts (`models/download-ggml-model.sh`, `models/download-vad-model.sh`) fetch from; both
+answered on 25 November 2026, with 1,624,555,275 and 885,098 bytes:
+
+```bash
+mkdir -p ~/models
+```
+
+```bash
+curl -L --fail -o ~/models/ggml-large-v3-turbo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
+```
+
+```bash
+curl -L --fail -o ~/models/ggml-silero-v6.2.0.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin
+```
+
+`ls -l ~/models` should show those two sizes; a file of a few hundred bytes is an error page, not a
+model.
+
+*Or, with the Hugging Face tool instead of `curl`*: the `hf` command comes with the
+`huggingface_hub` package (`uvx --from huggingface_hub hf download ...` runs it without installing
+anything). It keeps the files in its own cache, which the pipeline reads and never fills:
+
+```bash
+uvx --from huggingface_hub hf download ggerganov/whisper.cpp ggml-large-v3-turbo.bin
+```
+
+```bash
+uvx --from huggingface_hub hf download ggml-org/whisper-vad ggml-silero-v6.2.0.bin
+```
+
+These two commands were **not run to completion where this was written**: on 25 November 2026 the
+network there refused the Hub's storage host, and only `hf download --help` (version 2.4.0) was
+run. Check that the command ends without an error before you go on.
+
+**3. Name the model in `config.json`.**
+
+```json
+"extraction": {
+  "asr_model": "~/models/ggml-large-v3-turbo.bin",
+  "asr_vad_model": "~/models/ggml-silero-v6.2.0.bin",
+  "asr_lang": "auto"
+}
+```
+
+If you used `hf download` in step 2, name the files by repository and file instead, with no
+snapshot id:
+
+```json
+"extraction": {
+  "asr_model": "hf:ggerganov/whisper.cpp/ggml-large-v3-turbo.bin",
+  "asr_vad_model": "hf:ggml-org/whisper-vad/ggml-silero-v6.2.0.bin",
+  "asr_lang": "auto"
+}
+```
+
+A reference the cache cannot answer is counted as failed with a reason that says so and names the
+`hf download` command; the pipeline does not fetch it.
+
+**4. Check the install on one synthesised sentence.**
+
+```bash
+make test-asr ASR_MODEL=~/models/ggml-large-v3-turbo.bin
+```
+
+Read the last line. `1 passed` means the engine heard the sentence, twice the same. **`1 skipped`
+means nothing was transcribed**, and the line above it says why: `no model file at PATH`,
+`whisper-cli is not installed`, `ffmpeg is not installed`, or `no speech synthesiser (say or
+espeak-ng)`. Mend that and run it again before going on; a skipped check has checked nothing.
+
+**5. Refresh each chat from its export**, once per export folder, if you still have it:
+
+```bash
+uv run corpus import-chat --from /path/to/export-folder --refresh
+```
+
+This records which chat line carried each file (`media_lines`), which is what later gives a
+transcript its speaker and its time, and adds the second a line was sent at where the export states
+one (Telegram and WhatsApp on iOS do; WhatsApp on Android states the minute). It re-analyses
+nothing. A run over a chat that needs nothing else ends like this:
+
+```
+Finished. Imported 0, refreshed 0 body/bodies and 692 metadata-only, skipped 0 already present, copied 0 media file(s).
+  Recorded the line that carried 870 file(s) (media_lines); 5 reference(s) stay unlinked: not in the export, refused, or named by two lines.
+```
+
+`refreshed 0 body/bodies` means no unit's text moved, so nothing here needs `summarize`. A
+reference counted as unlinked gets no speaker and no line; where its file is in the archive, step 6
+still transcribes it. If
+the run is refused as "a different conversation", see step 6 of
+[UPDATING_ARCHIVE.md](UPDATING_ARCHIVE.md).
+
+For a chat whose export is gone, link what the stored bodies alone allow. Preview, then write:
+
+```bash
+uv run corpus import-chat --backfill-media-lines --dry-run
+```
+
+```bash
+uv run corpus import-chat --backfill-media-lines
+```
+
+`Would link 0 file(s) in 0 unit(s)` with every unit counted as "already had a map" means step 5 has
+done all there is to do, and the second command can be left out.
+
+**6. Transcribe.** On this machine, no network. Try one unit first (the folder name of a chat unit
+that holds a voice message), read its transcript, then run the archive:
+
+```bash
+uv run corpus convert --unit FOLDER-NAME
+```
+
+```bash
+uv run corpus convert
+```
+
+A plain run touches only files that have no sidecar yet, so it can be stopped and started again. The
+transcript is written next to the recording as `NAME.opus.md`: the words, no timestamps. A recording
+longer than `asr_max_minutes` (60) is refused and counted as failed, with the reason; `-v` lists
+each failed file by its path. A voice message **inside a ZIP** converted earlier is not reached by
+the plain run and needs:
+
+```bash
+uv run corpus convert --force --only zip
+```
+
+**7. Re-analyse the units that gained a transcript.** This calls the model, once per such unit:
+
+```bash
+uv run corpus summarize --redo-changed-sources
+```
+
+**8. Render, then rebuild the index.**
+
+```bash
+uv run corpus render
+```
+
+```bash
+uv run corpus index
+```
+
+**9. Look at the result.**
+
+```bash
+uv run corpus query --text WORD
+```
+
+A passage heard in a voice message ends `· from a transcript`, with the speaker and the time of
+the chat line that carried the file where step 5 linked it. `uv run corpus report` counts records
+from a transcript on a line of their own.
+
+What this was checked on: a synthetic voice and generated archives, on Linux. Nobody has run these
+steps on a real export or on a Mac, and the suggested model's accuracy on German voice messages is
+not measured. A transcript is a machine's hearing; read the ones that matter.
 
 ## Development
 

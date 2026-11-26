@@ -809,6 +809,8 @@ NON_DEFAULT_VALUES = {
     "analysis.prompt_overhead_tokens": 500,
     "analysis.response_reserve_tokens": 2048,
     "analysis.chunk_overlap_tokens": 64,
+    "search.word_list": "/words/openthesaurus.txt",
+    "search.word_forms": "/words/unimorph-deu.tsv",
 }
 
 
@@ -826,6 +828,7 @@ def _flatten(settings: PipelineSettings) -> dict:
         ("extraction", settings.extraction),
         ("translation", settings.translation),
         ("analysis", settings.analysis),
+        ("search", settings.search),
     ):
         for key, value in asdict(section).items():
             flat[f"{name}.{key}"] = value

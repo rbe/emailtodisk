@@ -4,17 +4,39 @@ One design idea proposed by the project owner, part of the set indexed in
 [`docs/features/README.md`](README.md) — read that first for how these ideas rank against each
 other.
 
-**Status: PARTLY BUILT.** Modules 1 and 2, the audio converter, shipped in
+**Status: BUILT, with module 9 closed by decision.** On 22 November 2026 the owner decided that the
+feature is complete with whisper.cpp as its one engine; further engines are a matter of
+extensibility only (see [Decided](#decisions-for-the-owner) under *Engines on demand* and
+*What shipped*). Stemming is not built. Modules 1 and 2, the audio converter, shipped in
 [wave 125](../waves/125-a-voice-message-is-heard-on-this-machine.md) (21 November 2026); module 3,
 the file-to-line map, in [wave 126](../waves/126-a-voice-note-belongs-to-the-line-that-carried-it.md)
 and, with the Telegram reconstruction, in
 [wave 127](../waves/127-a-lone-voice-note-is-found-again-without-its-export.md); module 4,
 attribution, in [wave 128](../waves/128-a-transcript-belongs-to-whoever-spoke-the-line.md); module 5,
 passages in the index, in
-[wave 129](../waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md). See
-[What shipped](#what-shipped). Modules 6 to 9 are not built: the query over passages (6), the
-marks and the player (7), words inside compounds (8), and other engines (9, only when the owner
-names one). Three choices were the owner's and are recorded under [Decided](#decided); all seven
+[wave 129](../waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md); module 6,
+asking for text, in
+[wave 131](../waves/131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)
+(committed as `f052b2b`); module 7, the marks and the player, in
+[wave 132](../waves/132-a-record-read-from-a-transcript-did-not-say-so.md) (committed as
+`eabdb1e`); module 8, words inside compounds, in
+[wave 133](../waves/133-a-word-inside-a-compound-was-never-found.md) (committed as `433d93e`),
+with the stop list for its second pass, decided on 22 November, in
+[wave 134](../waves/134-a-common-word-no-longer-searches-inside-other-words.md) (committed as
+`111b940`). The filename-stamp check left open in module 3 was built afterwards, after the
+owner's answer of 22 November, in
+[wave 135](../waves/135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md). With
+it the feature has no part left waiting on the owner. The owner then asked for the second wherever
+an export gives one, built in
+[wave 136](../waves/136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md):
+the line's second is stored as `line_seconds` and decides the reconstruction. Its known limits, none
+of them undecided: an export made on another zone's clock than the archive's gets no reconstructed
+Telegram link; a reply in the same minute as a voice note still costs that note's link in a unit with
+no stored second, and, where seconds are stored, a line sent in the very same second does
+([wave 135](../waves/135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md),
+"What it still does not solve"); the second is not in the index (`said_at` is the minute); stemming is not built; module 9 is closed by decision; no real
+transcription or export was run where it was built ([What shipped](#what-shipped)). Module 9, other engines, is not built and is closed
+by the owner's decision: whisper.cpp only, with the engine boundary checked for extensibility. Three choices were the owner's and are recorded under [Decided](#decided); all seven
 numbered decisions are settled under [Decisions for the owner](#decisions-for-the-owner).
 
 Code references are `path:line` at commit `0dbf826` (wave 97), relative to
@@ -281,7 +303,7 @@ unchanged.
 |---|---|---|
 | `transcribed` | `bool = False` | true for a transcript; the twin of `used_ocr` |
 | `engine` | `str = ""` | `whisper.cpp`, … |
-| `engine_version` | `str = ""` | `whisper-cli --version`'s output, e.g. `whisper.cpp version: 1.9.5` |
+| `engine_version` | `str = ""` | the version number `whisper-cli --version` prints, e.g. `1.9.5` (never the line, which can carry a build path); `unknown` when it does not say; compared by nothing (since [wave 134](../waves/134-a-common-word-no-longer-searches-inside-other-words.md); a row written earlier keeps the whole line) |
 | `engine_sha256` | `str = ""` | digest of the binary. The binary alone does not identify the code that ran: Homebrew links libwhisper and the separate `ggml` formula as shared libraries, so the version is recorded beside it |
 | `model` | `str = ""` | the model's file name, not its path |
 | `model_sha256` | `str = ""` | computed once per run and cached by path, size and mtime |
@@ -548,6 +570,63 @@ The Python engines would be the project's first optional runtime dependencies. T
 extras such as `asr-mlx`, imported lazily, and a missing package is a failure with the install
 command. Adding them is the owner's call at module 9.
 
+**Decided:** module 9 is closed (22 November 2026), in the owner's words (translated): "OK to regard
+module 9 as implemented with whisper.cpp only; further engines should be considered only in the
+sense of extensibility." The feature is complete with whisper.cpp as its one engine, and the table
+above is a record of options, not a queue. What a verify agent's extensibility check found, on a
+synthetic archive with a fake ffmpeg and no whisper-cli or model:
+
+- **The registry takes a second engine without touching convert, index or query.** A 10-line
+  `Transcriber` registered with one `register()` call, set as `extraction.asr_engine`, went through
+  `run_extraction`, the `.sidecars.json` row (`"engine": "probe.asr"`, `"local": true`), `index` and
+  `query --text` (found, "from a transcript"), and `report`. `register()` still refuses an engine
+  whose `local` is not true. The ffmpeg protocol and format whitelists run before any engine.
+- **Adding one is two lines in `convert/speech/__init__.py`** (an import and a `register(X)`): there
+  is no plugin or entry-point discovery. A new engine needs its own fake program in the tests
+  (`tests/fixtures/speech.py` is whisper-cli shaped).
+- **No test registers a second local engine and runs it.** The four registry tests prove the refusal
+  of a non-local engine, the default name, an unknown engine stopping the run, and that no binary
+  path or environment variable is a setting. Extensibility was claimed in this page before; it is now
+  measured once, by a probe that is not in the repository.
+- **Obstacle, closed in the wave 134 follow-up: `diag` was hard-coded for whisper.cpp.**
+  `diag/machine.py` probed `whisper-cli` and its version in an
+  `if extraction.asr_engine == "whisper.cpp"` branch, and the `Transcriber` contract had no hook
+  for such facts, so a second engine showed only `Transcription engine=<name>`, ffmpeg and the
+  model. It now has one: an optional `Transcriber.facts(settings, which, run)` that defaults to
+  nothing, implemented by whisper.cpp in `whisper_cpp.py`; `diag` asks `engine_for(settings)` and
+  names no engine. A test registers a second fake engine and shows `diag` printing its facts. The
+  seam is checked with fakes only, not with a real second engine.
+- **Shared post-processing assumes Whisper's shape.** `convert/audio.py` line 110 prints the no-VAD
+  notice, which names `extraction.asr_vad_model`, whenever the record says no VAD, even for an
+  engine without that setting (the probe's run printed it). The Whisper phantom-phrase list is
+  applied to every engine, and its fixed reason `ONLY_PHANTOMS` says "phrases Whisper produces";
+  that text is stored in rows, so rewording it changes stored text. Neither stopped the probe
+  engine: its row and text came out correct. The shared `asr_model`, `asr_vad_model` and
+  `asr_threads` settings assume one model file and degrade to empty fields for an engine without one.
+- **Whisper wording remains outside `whisper_cpp.py`:** the `--asr-engine` help names only the default,
+  the settings error says "e.g. whisper.cpp", `make check-deps` checks only `whisper-cli`, and the
+  README says "the only engine so far". Wording only.
+- **Side finding, not about extensibility: `whisper_cpp._version` stores the whole `--version` line**
+  as `engine_version` in every transcript's `.sidecars.json` row, where `diag` deliberately keeps
+  only the number because the line can carry a build path or a user name. The check fed it
+  `whisper.cpp version: 1.7.5 (built from /opt/builds/alice-private/whisper.cpp)` and the full line,
+  path included, came back. What a real `whisper-cli --version` prints was not checked.
+  **Fixed in the wave 134 follow-up:** nothing compares `engine_version` (`_made_otherwise` reads
+  `engine`, `model` and `model_sha256`; the field is only written and read back), so the row now
+  stores the version number only (the pattern `diag` uses, defined once in `whisper_cpp.py`),
+  `unknown` when the output does not say or the command fails, and `""` with no binary. A row
+  written earlier keeps its whole line.
+- **Diag hook (wave 134 follow-up):** `Transcriber.facts(settings, which, run)` returns
+  (label, value) pairs, none by default; the 5 s time-out on a probe stays `diag`'s, set by
+  wrapping `state.runner`. What remains of the extensibility findings: the `audio.py` ones (the
+  no-VAD notice naming `extraction.asr_vad_model` for every engine, the Whisper phantom list applied
+  to every engine with its reason stored in rows; ENGINE-F2 of the wave), not fixed, with the
+  wording-only items above, and no entry-point discovery (an engine is an import and a `register()`
+  line).
+
+Not checked: any real second engine; the workshop and `serve` paths (read to catch `UnknownEngine`
+only); a ZIP holding audio under a second engine; the full suite on the probe's tree.
+
 ### 3. A voice note belongs to the line that carried it
 
 **At import, record which file each line carried.** The map is stored as `media_lines` in
@@ -652,6 +731,33 @@ listed twice (`importer.py:704-708`). A file map makes that a correctness bug. T
      stamp in is unverified, so an early check could refuse every correct link. Once the owner
      confirms it on one real export and records it here, a stamp that disagrees with the line's
      minute refuses the link.
+
+     **Decided:** on 22 November 2026 the owner, asked which clock the stamp is on, answered "Es
+     ist die Ortszeit des Sendens", the local time of sending. This was not confirmed on a real
+     export, and the answer does not say whose local time. The stamp is read as wall clock on the
+     declared zone, the clock of the line's minute. It must have the line's own minute and date,
+     with no tolerance (the line is the send time floored to the minute, so an honest stamp has
+     exactly that minute), and no other speaker may have an own line in that minute (a captioned
+     voice note reads as a text line, and a minute-only line cannot tell the two apart), or the
+     link is refused and the file counted as awaiting the export. A `--refresh` drops a stored
+     reconstructed link that now fails either test; a link the export stated is never dropped by
+     them ([wave 135](../waves/135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)).
+     The first build allowed a minute of tolerance and checked only the stamp; an adversarial review
+     showed that still linked the wrong speaker within about two minutes, and the second rule and
+     the removal of the tolerance answer it. Costs, not solved: an export made on another zone's
+     clock than the declared one has every reconstructed link refused (whose clock a real export
+     writes is unverified), and a reply by another speaker in the same minute costs that note's
+     link.
+
+     **Decided:** on 22 November 2026 the owner, told that the body's line has only the minute,
+     answered (translated): "Since we want to attribute statements in conversations correctly and make
+     them evaluable, the comment in the code is possibly wrong or comes from the past: where possible,
+     of course attribute to the second!" A Telegram voice file's name carries `HH-MM-SS`. Where the
+     export states the second (Telegram always, WhatsApp iOS), it is stored as `line_seconds` in
+     `unit_metadata.json`, and the stamp must equal the line's second; another line refuses only in
+     that very second. The body and the fingerprint stay minute-precise, because a digest rebuilt from
+     the stored body must equal one from a fresh export. A line with no stored second keeps the minute
+     rule above ([wave 136](../waves/136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)).
 
    Anything else stays unlinked and counted. These links have `how: reconstructed`.
 
@@ -973,12 +1079,16 @@ asserts it. Passages resolve people by the same rule as records.
 
 - **`--about` asks about records only.** Passages carry no `about` (below). With `--about` and
   `--text`, text hits come from records, and a note says so.
-- **Record-only filters** are `--kind`, `--since`, `--until`, `--verified-only`, `--unanswered`
-  and `--grade`.
+- **Record-only filters** are `--kind`, `--since`, `--until`, `--date-check`, `--verified-only` and
+  `--unanswered` (as built: `_RECORD_ONLY_FLAGS`; `--grade` is not among them).
   - They ask about records, and `--since`/`--until` about the date a record is *about*
     (`query.py:645-661`).
-  - A passage hit does not satisfy them alone, and a note says so when `--text` is combined with
-    one.
+  - Beside `--text` alone, a passage hit does not satisfy them: the unit must also hold a record
+    that does, and a note says so.
+  - Beside `--text` **and** a person or said-at filter, one record must satisfy everything
+    (`_records_alone`): passages are not searched, and a note says so. A hit is lost by design: a
+    passage of Anna's holding the word, next to a record of hers that does not hold it, is not
+    found when a record-only filter is set.
   - `--said-since`/`--said-until` bound passages by when they were said. The workshop sends
     `since`/`until` with a text (`serve/static/query.js:90-91`), so its date fields are labelled
     accordingly.
@@ -1014,8 +1124,9 @@ says "Matched literally" and is rewritten.
 ```
 
 **Snippets and highlighting.** A helper `search_fold_display(text)` returns the folded text and a
-map back to the original. It is used for both the snippet's highlight and the LIKE fallback, so
-both apply the token rule: casefold, diacritics removed, `ß→ss`.
+map back to the original. It is used for the snippet's highlight; the no-FTS5 fallback reads text
+through `match_fold` as well, so both apply the token rule: casefold, diacritics removed, `ß→ss`
+(an approximation of `unicode61`: see the fallback below).
 
 **The summary line** adds passages and their honesty notes:
 `3 unit(s) matched · 2 record(s) · 7 passage(s) (12 quoted copies hidden; 1 with no known speaker; 1 from a transcript flagged as possibly not speech)`.
@@ -1048,13 +1159,24 @@ their matching passages.
 - they are accepted with `--load` (`query.py:2041-2047`);
 - the workshop's payload carries them beside `limit` and `offset` (`serve/http.py`'s `_page`).
 
-**Without FTS5,** the LIKE fallback (`query.py:610-619`) gives no folding: SQLite's `LIKE` folds
-ASCII case only. Instead:
-- `search_fold` is registered with `conn.create_function`, applying casefold, NFKD diacritic
-  stripping and `ß→ss`.
-- Each bare word becomes `search_fold(column) LIKE '%' || fold(word) || '%'`, ANDed, over
-  records and passages alike.
-- The note says the fallback matches inside words and is slower.
+**Without FTS5,** as built (`index/text_match.py`), no `LIKE`: SQLite's `LIKE` folds ASCII case
+only and has a pattern-length limit. Instead:
+- `match_tokens` and `passage_tokens` are registered with `conn.create_function`. Each reads a row
+  as the tokens FTS5 would index (a passage through `passages.indexed_text`), folded by
+  `match_fold`.
+- Each term is matched with `instr` over those tokens, ANDed, over records, analysed units'
+  subject and gist (`analysis_state = 'analysed'`, as FTS5 indexes them) and passages alike.
+- It matches inside words and is slower, so it can find more than FTS5, never less; a note says so.
+  `match_fold` approximates `unicode61`: NFKD also folds compatibility forms (the ligature "ﬁ",
+  full-width digits) and every combining mark is stripped.
+- Narrowed, not exact: it reads `units.subject`, which prefers the metadata subject, where FTS5
+  holds `analysis.subject`; closing that needs a stored column.
+
+**The query text** is read in NFC, and control (Cc) and format (Cf) characters that are not
+whitespace are dropped before it is parsed; a term of any length is accepted.
+`QueryResult.passages_said_at_unknown` counts the passages holding the text, and satisfying every
+other filter, that have no `said_at` under `--said-since`/`--said-until`; a note and a summary
+clause report it. In the records-alone case the unresolved-person note counts no passages.
 
 **The workshop.** When a text is given, the hit's blurb becomes the first passage's snippet,
 instead of the gist (`serve/static/query.js:252-258`). The blurb is escaped as plain text
@@ -1108,7 +1230,8 @@ The wave and README say both, and nothing is migrated.
     Ogg Opus was not checked.
 - **`diag`** adds the engine's facts next to the provider's (`diag/machine.py:74-114`):
   - the engine, and whether its binary and ffmpeg are found;
-  - `whisper-cli --version`;
+  - `whisper-cli --version` (as built; since wave 134 these two facts come from the engine's own
+    `facts()` hook, so any registered engine names its own);
   - the model's file name and size;
   - VAD on or off.
 
@@ -1165,9 +1288,23 @@ trigram tokenizer exists with `has_fts5`'s method, and degrades to (b) where it 
 **Decided:** a (21 November 2026). Words inside compounds are found with a trigram table, after
 measuring its size and build time, as module 8 does.
 
-**Open note, not a decision:** the owner also asked whether a German dictionary (c) would help in
-any case. It is not built. Whether it is worth its dependency and data file is weighed after
-module 8's measurements.
+The owner had also asked whether a German dictionary (c) would help in any case. Module 8's
+measurements are in [wave 133](../waves/133-a-word-inside-a-compound-was-never-found.md): the
+second list was noisy for common words.
+
+**Decided:** a stop list (22 November 2026), in the owner's words (translated): "Of course Zahlung
+must also find Mietzahlung. Frequent German words such as articles (der) should not be searched, by
+a list of stop words, as indexing systems like Elasticsearch use." So 2a stands as built in [wave 133](../waves/133-a-word-inside-a-compound-was-never-found.md)
+and its second pass skips function words, built in
+[wave 134](../waves/134-a-common-word-no-longer-searches-inside-other-words.md): a word in
+`index/stop_words.py` still has to hold as a word and is named in a note. Option c, the
+dictionary, is **not built**, and no minimum length was added. What it would address is measured in
+wave 134: among content words `ende` (2,556 unrelated inside passages) and `tag` (2,224) stay
+noisy. Whether that was worth a dictionary the owner then answered on 22 November 2026 ("Ja, als
+Feature 43"): it is proposed as
+[feature 43](43-a-word-list-tells-a-compound-part-from-a-coincidence.md), with eleven decisions for
+the owner. Modules 1, 4 and 5 of it are built; modules 6 and 7 are not, by the owner's decision of
+24 November 2026.
 
 ### 3. `--said-by` with `--text` (module 6)
 
@@ -1405,7 +1542,7 @@ builds on their recommendations unless the owner has decided otherwise.
    - The collision walk, and the refresh comparison.
    - `_write_metadata` keeping a stored map.
    - `--backfill-media-lines`: WhatsApp from all three marker forms; Telegram per decision 4,
-     without the stamp until the owner confirms its clock.
+     without the stamp (built afterwards, [wave 135](../waves/135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)).
    - **Fixtures:**
      - a WhatsApp voice note. None exists: `tests/fixtures/chat.py` writes only
        `<angehängt: NAME>` lines for pictures and PDFs;
@@ -1458,7 +1595,7 @@ builds on their recommendations unless the owner has decided otherwise.
    - Copy records no longer selecting through `--text`.
    - Text and JSON output in the record role shape.
    - `--passages` and `--by-relevance` as invocation settings.
-   - The folded LIKE fallback, `search_fold_display`, and notes in `result.notes`.
+   - The no-FTS5 fallback (`instr` over folded tokens), `search_fold_display`, and notes in `result.notes`.
    - The workshop blurb and who-line, and its date-field labels.
    - The recall tests from *Measuring it*, and the `AND OR` input test.
    - **Docs:**
@@ -1485,7 +1622,8 @@ builds on their recommendations unless the owner has decided otherwise.
 8. **Inside compounds** (decision 2). The trigram table and its second pass, if (a). Its size and
    build time go in the wave. It was to be `INDEX_VERSION` 14, unless decided before module 5, in
    which case it joined 13. Module 5 shipped at 16 without it ([wave 129](../waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md)),
-   so this module bumps to 17.
+   so this module bumps to 17. **Built** in
+   [wave 133](../waves/133-a-word-inside-a-compound-was-never-found.md); see *What shipped*.
    - **Docs:** `.claude/skills/develop/reference.md` and `artifacts.md` (the index version).
 9. **Other engines, on demand.** One module per engine the owner asks for, from §2's table. Each
    needs:
@@ -1504,11 +1642,28 @@ builds on their recommendations unless the owner has decided otherwise.
   5. Run `summarize --redo-changed-sources`, so the units that gained a transcript are
      re-analysed (`analysis/pipeline.py:235-247`).
 - **After module 3:** `import-chat --backfill-media-lines`, or `--refresh` where the export still
-  exists. Then confirm the Telegram stamp's clock on one real export, if Telegram chats are in
-  the archive.
+  exists. The Telegram stamp's clock was given by the owner on 22 November 2026 (see the
+  decision under module 3); no real export has checked it, and one that did, for a Telegram chat in
+  the archive, would settle whose clock it is. A reconstructed link made before
+  [wave 135](../waves/135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md) is not
+  re-derived by `--backfill-media-lines`; `import-chat --refresh --from EXPORT`, which the owner
+  runs, restates it, and a refresh drops one that fails the stamp or second-speaker test. The same
+  `--refresh` adds `line_seconds` to a unit written before
+  [wave 136](../waves/136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md);
+  `--backfill-media-lines` cannot, as the stored body has no seconds.
 - **After module 5:** `index`, then read the coverage block.
 
 ## What shipped
+
+**A model named by repository and file**, in [wave 142](../waves/142-a-speech-model-can-be-named-by-repository-and-file.md)
+(25 November 2026, the owner's "Ja, `hf:...` bauen"): `extraction.asr_model`, `extraction.asr_vad_model`
+and `--asr-model` also take `hf:ORG/NAME/FILE`, the file of that repository in the local Hugging Face
+cache at revision `main`, with no snapshot id in the config. Nothing is downloaded and a file that is
+not cached is a counted failure naming `hf download ORG/NAME FILE`; no fallback to another snapshot,
+no new field in the row. A value that begins with `hf:` is always a hub reference (a plain file named
+`hf:...` needs a `./`), and a part with a control character, or `--` in the organisation or name, is
+refused. The wave records two reviews and two limits left alone. **Not verified:** a real
+`hf download`, the owner's machine, and the real-engine test (`make test-asr`) with an `hf:` value.
 
 **Modules 1 and 2**, in [wave 125](../waves/125-a-voice-message-is-heard-on-this-machine.md)
 (21 November 2026): the engine boundary with whisper.cpp, the `audio` converter, and the record
@@ -1546,7 +1701,7 @@ from all three marker forms. The logic is in `acquire/chat/media_lines.py`.
 and 4b share was built: a Telegram unit's map was written by `--refresh` with the export present,
 and path 3 was a seam returning `[]`. The owner chose 4a on 21 November 2026 and
 [wave 127](../waves/127-a-lone-voice-note-is-found-again-without-its-export.md) filled it (below).
-The filename-stamp check is still not built.
+The filename-stamp check was built later (below, wave 135).
 
 Where the build differs from §3: the page's `_unique_capped_path` is `attachments._destination`
 (its order is now `collision_candidates`); `_write_metadata`'s argument is `media_map`; each
@@ -1564,10 +1719,36 @@ keeps such a link when the export no longer names the file (`carried_forward`), 
 from the links the export made; after a rewritten body only when no own line was added, removed
 or moved, else the link is dropped. Where the build differs from §3: a listed audio file the folder
 lost, and an audio file the folder holds that `documents` does not list, each refuse the link.
-**Not built:** the filename-stamp check, `stamp_contradicts`, an unread seam until the owner
-confirms on one real export which clock Telegram writes the stamp in. Until then a captioned
-Telegram voice note beside another speaker's `<voice message>` line whose file the unit lacks can
-be linked to the wrong speaker (the wave states it).
+**The filename-stamp check, built after module 3** ([wave 135](../waves/135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)):
+`stamp_contradicts` is read by the reconstruction. The owner confirmed on 22 November 2026 that the
+stamp is the local time of sending; it is compared with the line's minute as wall clock in the
+declared zone, and must have exactly the line's minute and date (no tolerance). A link is also
+refused where another speaker has any own line in that minute, so a captioned voice note beside
+another speaker's `<voice message>` line is not linked to that speaker at any gap the review
+tried. `carried_forward` drops a stored reconstructed link that fails either test; a stated link is
+kept. The first build, with a minute of slack and no second-speaker rule, still made the wrong link
+within about two minutes; the page records that review. **Costs, not solved:** a reply by another
+speaker in the same minute (a `(system)` note too) costs the note's link. **Not verified:** against
+a real export, the zone the stamp is on when the export was made elsewhere (it would refuse every
+correct link, as would a stamp one hour off), and whether a stamp can lag the message.
+
+**The second, built after the stamp check** ([wave 136](../waves/136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)):
+`ChatMessage.second_stated` says whether the export gave the second, and `import-chat` stores
+`line_seconds` (`ordinal`, `time` to the second on the declared zone) in `unit_metadata.json`,
+read back by `carrying_line.line_seconds` only where the body still agrees. Where a line has a stored
+second and the stamp's second is readable, `reconstruction_refused` requires the stamp to equal it and
+lets another line refuse only if its own stored second is that very second, which also tells a
+captioned carrier from the same speaker's lost `<voice message>` line; without a stored second (a
+unit not refreshed, or another line with none) wave 135's minute rule applies unnarrowed, as before.
+Only where both lines have a stored second, a bare photo, video, animation, sticker or video-message
+line is not a candidate; a `(system)` line always is, because a captioned voice note opening a
+Telegram page has no sender and is written `(system): <caption>` (the review's F1: narrowing it away
+linked a file to another speaker's line), and another speaker's `<voice message, not included in the
+export>` still is. `carried_forward` decides the same way. The body, fingerprint and identity are
+unchanged. **Costs, not solved:** a stamp one second off the title is refused where a second is
+stored; two lines in the same second refuse; a unit not refreshed has no seconds and gains nothing. The second in the index (`said_at`, `INDEX_VERSION` 17 to 18) was left to
+[wave 139](../waves/139-a-chat-line-is-said-at-the-second-the-export-stated.md), below.
+**Not verified:** against a real export, whether the stamp's second equals the title's.
 
 **Module 4**, in [wave 128](../waves/128-a-transcript-belongs-to-whoever-spoke-the-line.md):
 `index` reads `media_lines`. In a chat unit a transcript is one `voice` span with the envelope of
@@ -1595,7 +1776,8 @@ not cut or cut short.
 
 Where the build differs from this page:
 - the version is 16, not 13: the page was written at 12, and later waves took the index to 15;
-- no trigram table, so module 8 needs its own bump to 17 (the seam is commented in `FTS_SCHEMA`);
+- no trigram table, so module 8 needed its own bump to 17 (the seam is commented in `FTS_SCHEMA`);
+  it shipped in [wave 133](../waves/133-a-word-inside-a-compound-was-never-found.md);
 - a transcript is labelled `transcript` wherever it lies, an imported audio file's included;
 - raw inputs are chosen by the index's input role, as the retired knowledge path did;
 - `## ` headings start a new part and stay in it, and a forwarded block loses its header lines
@@ -1640,4 +1822,215 @@ not built, and module 6 goes ahead.
 **Not verified:** the gate on the owner's own archive; the SQLite-without-FTS5 path is written and not exercised; nothing
 was run on a real export, a real transcript or a large archive.
 
-**Not built:** modules 6 to 9.
+**Module 6**, in [wave 131](../waves/131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)
+(decision 3a): `query --text` is parsed by `index/text_query.py` (bare words ANDed, each a prefix,
+within one row; a word under three letters whole; `"quoted"` an exact phrase; a token with a digit
+or punctuation a phrase of its parts; `AND`, `OR`, `NOT`, `NEAR` are words) and selected row by row
+by `index/text_match.py`. With `--said-by`, `--said-to`, `--said-since` or `--said-until` the record
+or passage holding the words must itself satisfy them; an analysed unit's subject or gist then selects
+nothing. A chat line naming no addressee matches `--said-to` through its conversation's members,
+read at query time (`index/conversation_members.py`). `--passages N` (default 3) and
+`--by-relevance` are invocation settings, never saved; passages are shown with the record's role
+shape and snippets (`index/passage_hits.py`); `--with-quoted-copies` governs passages as well as
+records. The workshop shows the first passage as the blurb, and its date labels are now "Records
+dated since" and "Records dated until". No `INDEX_VERSION` change (16).
+
+Where the build differs from this page:
+- the no-FTS5 fallback registers `match_tokens` and `passage_tokens` (not `search_fold`), which fold
+  with `match_fold`: the existing `search_fold` folds only `ß`, and `match_fold` also casefolds and
+  removes diacritics, approximating the tokenizer; terms are matched with `instr`, not `LIKE`;
+- with a record-only filter beside a person or said-at filter, one record must satisfy everything
+  and passages are not searched (`_records_alone`, found by the first review);
+- a passage with no `said_at` under a said-at filter is counted (`passages_said_at_unknown`), the
+  query text is NFC-normalised with Cc and Cf characters dropped, and the unit subject or gist is
+  only an analysed unit's (see wave 131, *What the review found*);
+- the workshop page does not show `passages_said_at_unknown`; its note reaches the meta line;
+- `_RoleFilter.clause(target, members)` and `_said_at_clause(spec, target)` take `"event"` or
+  `"passage"` rather than a table name and key;
+- `_units_for_text` is replaced by `_text_rows`, which returns the event ids, the units matched by
+  subject or gist, and the passage clause;
+- `--said-to` on a chat passage matches through the conversation's members only when the line has a
+  speaker and no addressee or passer-on, and never when the person asked about is its speaker;
+- `--by-relevance` without `--text` is not an error: the query runs newest first and says the flag
+  was ignored;
+- passage counts reach `result.notes` only where they admit something (hidden copies, no known
+  speaker, possibly not speech), and the JSON has one extra top-level key, `passages_suspect`;
+- text output does not print the "from a transcript" or "possibly not speech" marks on a passage's
+  line: the JSON carries `from_transcript` and `suspect`, and the marks are module 7.
+
+**Not verified:** the no-FTS5 path, tested only by patching `has_fts5` to false; `--said-to` through
+`people.json` merges across conversations; the workshop script in a browser (a node harness ran it);
+anything on a real archive.
+
+**Not built after module 6:** modules 7 to 9, and stemming (RQ12 stays partly open as
+[bug 122](../bugs/index-and-chat.md)). Module 7 followed (below).
+
+**Module 7**, in [wave 132](../waves/132-a-record-read-from-a-transcript-did-not-say-so.md): where a
+sentence came from is said, and the workshop plays audio. No `INDEX_VERSION` change (16) and no
+change to the extraction prompt.
+
+- `report` counts `records_from_transcript` apart from the text layer; the percentages share one
+  denominator of OCR, transcript and text layer, and a note says the text layer includes N records
+  from ZIP sidecars with audio inside, printed only when N is above 0. The JSON has
+  `verification.records_from_transcript` and `verification.records_from_zip_with_audio`.
+- `unit_summary.md` and the timeline shards end a transcript record's `source:` line with "machine
+  transcript of" the audio file. `render` stays pure: `pipeline._derived_in` reads the folder by
+  attribution's `source_of` and passes a `derived` mapping (cited file to `transcript`) to
+  `render_email_summary`, and a `DerivedFiles` to `render_timeline_document` and `render_shard`.
+- `query` and the workshop mark a record "from a transcript" and a passage with `· from a
+  transcript`, and `· possibly not speech` where a transcript passage is `suspect`;
+  `from_transcript` is set in `unit_detail` (read from the folder) and the timeline (from
+  `documents.transcribed`).
+- `_file_kind` returns `audio`; `unit_file` maps the ten audio suffixes; `/api/file` answers a single
+  byte range with 206, or 416 past the end (in the file's own content type, an empty body; a header
+  longer than 18 digits, non-ASCII or otherwise malformed is no range); `showFile` renders `<audio controls>` with a download
+  link and a message where the browser cannot play it.
+- `diag` has a "Transcription" block (engine, binaries found, `whisper-cli` version as a number
+  only, asked with a 5 s time-out and "unknown" on any failure, model file name and size, VAD "on"
+  only if its file exists, else "off" or "model not found") and no paths.
+- A review of the module found seven defects and spec gaps and six nits, fixed but two (M7-5, the
+  query hit list badges only the first passage; M7-HTTP-4, a range without an end still reads its
+  window into memory); see the wave. `check-deps` already listed `whisper-cli`.
+
+Where the build differs from §6:
+- the mark names the audio file in a code span, ``— machine transcript of `audio_1.ogg` ``, not bare,
+  because a file name is sender-controlled and the `source:` line already sets such names as code;
+- the name is the cited sidecar's name without `.md`; it is not read from the manifest's
+  `source_file`;
+- the timeline takes a `DerivedFiles` keyed by analysis object, as `WhoSaid` is, not a plain mapping,
+  since two units can share a folder and file name; `format_event` and `format_action_item` take the
+  audio name as `transcript_of`;
+- `summarize`'s end-of-run timeline carries the mark (the review's M7-2: `derived` is cheap, the
+  manifest only) but no `said:` line; `render` gives the shards theirs;
+- a ZIP sidecar whose row lists `transcribed_members` has a third state, "may be a machine
+  transcript (audio inside `voices.zip`)" in summaries and the timeline and "may be from a
+  transcript" in the unit view, query and workshop (`may_be_transcript`, from `heard_inside`;
+  `documents.transcribed = 2`, `TRANSCRIBED_MIXED`; a passage keeps its label `attachment`). An
+  index built earlier shows it only after `index` is rerun;
+- the report's text line is padded like the OCR line, not at the page's spacing;
+- `unit_file` takes the raw `range_header` and parses it itself (`parse_byte_range`); a malformed or
+  multi-range header is no range, and `bytes=-0` is unsatisfiable;
+- `Accept-Ranges: bytes` is sent on every file but HTML, not only on audio; HTML is left out because
+  its bytes are rewritten before they are sent;
+- the diag facts are a separate "Transcription" block, not merged into the Machine block, and
+  `whisper-cli` and its version are asked for only for the `whisper.cpp` engine;
+- the query hit list in the workshop badges only the first passage, the one it shows; the record
+  lists badge every record (M7-1).
+
+**Not verified:** nothing by the builders in a browser; a reviewer's headless Chromium played a WAV,
+seeked and fell back on a broken mp3, and only Chromium (not Safari or Firefox, not a codec that
+fails after its metadata has loaded, not the CSS); whether Safari plays Ogg Opus; a real `whisper-cli --version`; `make check-deps`;
+`unit_detail`'s speed on a unit with very many files; anything on a real archive.
+
+**Module 8**, in [wave 133](../waves/133-a-word-inside-a-compound-was-never-found.md): decision 2a,
+the trigram table and a second pass. `INDEX_VERSION` 17 and no change to the extraction prompt.
+
+- `index/trigram.py` (new): `passages_trigram`, a contentless FTS5 table keyed by `passages.id`,
+  `tokenize='trigram remove_diacritics 1'` where the probe accepts it (SQLite 3.45.0 and later),
+  plain `trigram` with Python's `match_fold` on the text and the query where not. The mode is read
+  back from the table's own definition, so there is no meta row. Only `MATCH` is used. Where SQLite
+  has no trigram tokenizer the table is not made and the search degrades to option b, with one note.
+- `TextMatch.inside_passages()` is the second pass, over passages only: every bare word of three
+  characters or more must be in the trigram table, every other term must hold by the word table in
+  the same passage, and a row the first pass finds is excluded. The said-by, said-to, said-since
+  and said-until filters apply to it as to the first pass. A unit found only by it is matched. A
+  hidden quoted copy and the no-`said_at` count cover either pass.
+- Output: a heading "inside a longer word:" in the text, a summary suffix, the JSON key
+  `matched_passages_inside_a_longer_word` and `inside_a_longer_word` on each passage, and a caption
+  in the workshop.
+
+Where the build differs from §2 and §5:
+- the second pass is passages only: a record's description or quote and a unit's subject or gist
+  are not searched inside words;
+- a term with no second pass (a short word, a phrase, a digit token) must still hold by the word
+  table in the same passage, so `Zahlung ab` can match "Mietzahlung ab"; a query with no bare word
+  of three characters has no second pass;
+- `--passages N` is the total under a unit (changed in the review, REVIEW-F2: it first applied to
+  each list): first-pass passages come first in one flat list, inside ones after them while room
+  remains; `matched_passages` stays first-pass only and the inside count is separate, both
+  complete, while the speaker-unknown and suspect counts include both;
+- a bare word is eligible for the second pass on its *folded* length (three or more; the shorter of
+  the tokenizer's and Python's fold, so "qb" with a combining mark is two): FTS5's trigram
+  tokenizer matches every row for a string under three characters, which had let such a word
+  widen the search (REVIEW-F1). A word that folds shorter holds as a whole word by the word table;
+- on an inside-word hit only the words the second pass searched are highlighted inside words; a
+  short word or phrase is highlighted as in the first pass (REVIEW-F3);
+- `--text` drops lone surrogates, so an invalid byte in the argument is no crash (REVIEW-F5);
+- `--by-relevance` ranks the first-pass units, and units found only by the second pass follow,
+  newest first;
+- the tokenizer removes diacritics inside a word as well, so `und` finds "Kündigungsfrist": the
+  page's "letter for letter" holds for the letters, not for their accents;
+- the workshop shows the first passage per hit as its blurb and renders no separate inside list.
+
+**Measured** (the verify agent's runs on the gate archive; the table is in the wave): the table is
+6.1 MB, 12.7% of the index, and the build 22.4 s per 10,000 units against 21.8 s at the previous
+commit; the reviewer's own copy: 47.1 MB to 53.3 MB (+13.1%), build no different above the noise.
+The second list is noisy: all 12 function words that got any hit got only unrelated ones.
+
+**Review:** two reviews and four fixes are in the wave's "What the review found". Left to the owner
+then: diacritics folded inside words (`und` finds "Kündigungsfrist") and the lack of a stop list or a
+longer minimum (MEASURE-F1, MEASURE-F2). The stop list followed (below); the fold of diacritics
+inside words is unchanged.
+
+**Not verified:** an SQLite older than 3.45, or one without the tokenizer, except by patching the
+probe; the workshop in a browser beyond the caption (a reviewer rendered `passageWho` in
+Chromium); timing through the command line; anything on a real or large archive.
+
+**Not built at module 8:** module 9; stemming; and a decompounding dictionary, a stop list or a
+longer minimum for the second pass. The owner then decided on 22 November: the stop list below, and
+module 9 closed.
+
+**The stop list**, in [wave 134](../waves/134-a-common-word-no-longer-searches-inside-other-words.md):
+decision 2's remedy for the noise, by the owner's decision of 22 November 2026. No `INDEX_VERSION`
+change (it acts at query time), no configuration key, no step for an existing archive, nothing under
+`prompts/`.
+
+- `index/stop_words.py` (new): `STOP_WORDS` and `is_stop_word()`. Hand-written function words, 278
+  German and 138 English forms, 408 after folding with `match_fold` (so `für` is stored as `fur`);
+  a word is in only if it is a function word and a reader would not type it to find a compound
+  that holds it (`waren`, `wohl`, `soll`, `laut` are out; `das`, `dass`, `mal`, `eben`, `halt`,
+  `pro` and `statt` are in). Counts as of the review follow-up in
+  [wave 134](../waves/134-a-common-word-no-longer-searches-inside-other-words.md), which lists the
+  entries kept on purpose and what the three checks found.
+- `trigram.eligible()` is false for a stop word, so it is not sent to the trigram `MATCH`; like a
+  short word it must still hold as a word by the word table in the same passage, and the first
+  pass is unchanged. `trigram.stopped(query)` names the words skipped, each folded word once as
+  first typed; `trigram.asks(query)` says whether the query holds a bare word long enough for a
+  second pass, which is what `wants_trigram` means (so the no-trigram note is still said for a text
+  of only stop words).
+- `query` adds one note when a word was skipped, the trigram table exists and the query is not
+  records-only: "Not searched inside longer words, as common function words: der, und (each still
+  has to hold as a word)." The `--text` help says so.
+
+Where the build leaves something open:
+- the list is not complete: it was measured only on the gate archive, `laut` is left out on
+  purpose, and a missing function word costs a few unrelated hits. Entries a reader might want to
+  see inside compounds (`haben`, `over`, `down`, `würde`) are kept; the wave names them;
+- `fuer` and `ueber` are not caught, because the index fold does not map `ue` to `u`;
+- the owner's example, `Zahlung` finding "Mietzahlung", is covered by a test, and not shown on the
+  gate archive, which holds no such compound.
+
+**Measured** (the verify agent's runs on the gate archive; the table is in the wave): the inside lists
+of the 15 stop words that had any hit went from 15,363 passages to 0; first lists, content words and
+the units of `der Vertrag` are identical before and after; queries on a stop word are up to about 8
+times faster and the standard 20 are unchanged. Left among content words, for a dictionary to judge:
+`ende` 2,556 unrelated inside passages, `tag` 2,224, `amt` 1, `laut` 2,457.
+
+The figures above are of the first list (381 forms); nothing was re-measured after the review
+follow-up grew it to 408.
+
+**Not verified:** a real or large archive, `ruff` on `trigram.py` and `query.py`, the list entry by
+entry beyond the 98 words measured, a re-measurement after the follow-up, and a real
+`whisper-cli --version` output.
+
+**Module 9** is closed by the owner's decision of 22 November 2026 (see *Engines on demand*): the
+feature is complete with whisper.cpp as its one engine. The extensibility check found a second local
+engine goes through convert, the sidecar row, `index` and `query` with one registry entry, and found
+obstacles that a later engine would meet. Closed in the wave 134 follow-up: `diag` was hard-coded for
+whisper.cpp (now `Transcriber.facts()`), and `whisper_cpp._version` stored the whole `--version`
+line in each transcript's row (now the number only; rows written earlier keep the line). **What
+remains** (ENGINE-F2): the no-VAD notice and the Whisper phantom list in `convert/audio.py` apply to
+every engine, and the phantom reason stored in rows says "Whisper"; a new engine is an import and a
+`register()` line, with no discovery. **Not built:** stemming and a decompounding dictionary.
+
+**The second in the index**, in [wave 139](../waves/139-a-chat-line-is-said-at-the-second-the-export-stated.md), the owner's "where possible, of course attribute to the second" of 22 November 2026 applied to `query`. `archive/chat_seconds.with_seconds` puts the second [wave 136](../waves/136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md) stored (`line_seconds`, believed only through `carrying_line.line_seconds`) on the line's own time at the one body cut in `analysis/attribution`, so a chat passage, a record quoted from the line and a voice transcript linked to the line (this feature's modules 3 and 4) get `said_at` to the second, precision `second`, exactly where they took the minute before; a forward takes it in `passed_on_at`. A line without a believed second stays at its minute, and so does a malformed list. `INDEX_VERSION` 18 (no DDL change; `corpus index` rebuilds, `query` refuses 17). `query` shows the second where the precision is second, and `--said-since` / `--said-until` take a time with seconds and compare by the period a time states (`index/said_bounds.py`): a minute-precise passage is kept by a bound with seconds that falls in its minute and dropped outside it. A record whose same-minute lines carry different seconds keeps the shared minute. Body, `conversation_fingerprint` and message identity are untouched. **Not built, named limits:** a context-only line shows the minute; a forward's second has no precision column; the period rule differs from HEAD for a bound finer than a passage's precision, which the owner has not decided. **Not verified:** a real export or archive; the fixed state was not re-measured.

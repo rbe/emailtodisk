@@ -600,13 +600,13 @@ def test_a_file_that_fails_to_cut_costs_only_its_own_records(tmp_path, monkeypat
 # ---------------------------------------------------------------------------
 
 
-def test_the_index_is_version_sixteen_and_records_its_folding_and_rules(tmp_path):
+def test_the_index_is_version_nineteen_and_records_its_folding_and_rules(tmp_path):
     mail(tmp_path, "2018-06-08_0900_plain_0001", body="Ein Satz.\n")
 
     conn = indexed(tmp_path)
     meta = dict(conn.execute("SELECT key, value FROM meta").fetchall())
 
-    assert INDEX_VERSION == 16
+    assert INDEX_VERSION == 19
     assert (meta["search_fold"], meta["passage_rules"]) == ("ss", "1")
     columns = [r[1] for r in conn.execute("PRAGMA table_info(documents)")]
     assert "transcribed" in columns

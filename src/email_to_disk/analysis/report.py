@@ -32,6 +32,7 @@ from typing import Any
 
 from email_to_disk.analysis import review, store
 from email_to_disk.analysis.analyzers.structured import action_key, event_key
+from email_to_disk.analysis.attribution import heard_inside, source_of
 from email_to_disk.analysis.quoted_readings import marker_free_readings
 from email_to_disk.archive import corrections
 from email_to_disk.archive.body_outcome import (
@@ -89,7 +90,13 @@ class ReportData:
     records_verified: int = 0
     grade_counts: Counter = field(default_factory=Counter)
     records_from_ocr: int = 0
+    #: Records citing a machine transcript of audio (feature 42). A ZIP's
+    #: sidecar is not one: its members are not split out, so it counts below.
+    records_from_transcript: int = 0
     records_from_text_layer: int = 0
+    #: Of those, the records citing a ZIP's sidecar that holds machine-heard
+    #: members beside written text: counted as text layer, but possibly speech.
+    records_from_zip_with_audio: int = 0
     # One entry per message that had at least one record to verify - messages
     # with none are excluded here (they are already visible as
     # messages_zero_events) so they cannot masquerade as a perfect 0% score.
@@ -312,7 +319,14 @@ def build_report(
             data.messages_unreadable += 1
             continue
         data.messages_with_analysis += 1
-        _fold_analysis(data, analysis, near_miss_threshold, _ocr_derived_sources(unit_dir))
+        _fold_analysis(
+            data,
+            analysis,
+            near_miss_threshold,
+            _ocr_derived_sources(unit_dir),
+            _transcript_sources(unit_dir, analysis),
+            _zip_heard_sources(unit_dir, analysis),
+        )
         _fold_review(data, unit_dir, analysis, tuple(translation_languages), archive_root)
 
     return data
@@ -395,11 +409,43 @@ def _ocr_derived_sources(unit_dir: Path) -> set[str]:
     return ocr
 
 
+def _transcript_sources(unit_dir: Path, analysis: EmailAnalysis) -> set[str]:
+    """Normalised names of the cited sidecars that are a machine transcript of audio.
+
+    The rule is attribution's (`source_of`): a row that says ``transcribed``,
+    or a source with an audio suffix. A ZIP's row is neither, so a ZIP sidecar
+    is not in this set.
+    """
+    found: set[str] = set()
+    for record in (*analysis.events, *analysis.action_items):
+        name = record.source.file
+        if normalise_filename(name) in found:
+            continue
+        if source_of(unit_dir, name)[1]:
+            found.add(normalise_filename(name))
+    return found
+
+
+def _zip_heard_sources(unit_dir: Path, analysis: EmailAnalysis) -> set[str]:
+    """Normalised names of the cited sidecars that mix machine-heard speech with written text.
+
+    A ZIP's sidecar whose row lists ``transcribed_members`` (`heard_inside`).
+    """
+    found: set[str] = set()
+    for record in (*analysis.events, *analysis.action_items):
+        name = record.source.file
+        if normalise_filename(name) not in found and heard_inside(unit_dir, name):
+            found.add(normalise_filename(name))
+    return found
+
+
 def _fold_analysis(
     data: ReportData,
     analysis: EmailAnalysis,
     near_miss_threshold: float,
     ocr_sources: set[str] | None = None,
+    transcript_sources: set[str] | None = None,
+    zip_heard_sources: set[str] | None = None,
 ) -> None:
     if not analysis.events:
         data.messages_zero_events += 1
@@ -411,11 +457,17 @@ def _fold_analysis(
         data.drop_rates.append(summary.drop_rate)
 
     ocr_sources = ocr_sources or set()
+    transcript_sources = transcript_sources or set()
     for record in (*analysis.events, *analysis.action_items):
-        if normalise_filename(record.source.file) in ocr_sources:
+        cited = normalise_filename(record.source.file)
+        if cited in transcript_sources:
+            data.records_from_transcript += 1
+        elif cited in ocr_sources:
             data.records_from_ocr += 1
         else:
             data.records_from_text_layer += 1
+            if cited in (zip_heard_sources or ()):
+                data.records_from_zip_with_audio += 1
         data.grade_counts[
             grade_for(
                 record.verified,
@@ -688,13 +740,26 @@ def render_text(data: ReportData) -> str:
     else:
         for kind, count in data.source_kinds.most_common():
             lines.append(f"  {kind:<24}{count:>6}")
-        attributed = data.records_from_ocr + data.records_from_text_layer
+        attributed = (
+            data.records_from_ocr + data.records_from_transcript + data.records_from_text_layer
+        )
         if attributed:
             lines.append(
                 f"  {'-- from OCR text':<24}{data.records_from_ocr:>6}  "
                 f"({100 * data.records_from_ocr / attributed:.1f}% - a noisier source "
                 f"than a real text layer)"
             )
+            lines.append(
+                f"  {'-- from a transcript':<24}{data.records_from_transcript:>6}  "
+                f"({100 * data.records_from_transcript / attributed:.1f}% - machine-heard "
+                f"speech, not the audio itself)"
+            )
+            if data.records_from_zip_with_audio:
+                n = data.records_from_zip_with_audio
+                lines.append(
+                    f"     (text layer includes {n} {'record' if n == 1 else 'records'} from "
+                    "ZIP sidecars with audio inside: ZIP members are not split out)"
+                )
 
     lines += ["", "Provenance", "-" * 60]
     versions = ", ".join(str(v) for v in sorted(data.schema_versions))
@@ -859,7 +924,9 @@ def render_json(data: ReportData) -> dict[str, Any]:
             "drop_rate_histogram": {label: hist[label] for label, _pred in DROP_RATE_BUCKETS},
             "grades": {grade.value: data.grade_counts.get(grade.value, 0) for grade in VerificationGrade},
             "records_from_ocr": data.records_from_ocr,
+            "records_from_transcript": data.records_from_transcript,
             "records_from_text_layer": data.records_from_text_layer,
+            "records_from_zip_with_audio": data.records_from_zip_with_audio,
         },
         "event_kinds": {
             "counts": {kind.value: data.kind_counts.get(kind.value, 0) for kind in EventKind},

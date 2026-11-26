@@ -6,8 +6,13 @@ those questions on disk in the same shape the command already uses. One JSON
 object at the archive root, next to ``people.json``: the operator names a
 question, ``--load`` asks it again.
 
-Limit, offset and ``near_miss_threshold`` stay invocation settings, not part of
-the saved question. Filters intersect at run time the same way they do on the
+Limit, offset, ``passages``, ``by_relevance`` and ``near_miss_threshold`` stay
+invocation settings, not part of the saved question.
+
+A saved ``text`` is read by today's syntax (feature 42 §5): bare words as
+prefixes, ANDed; with ``said_by``, ``said_to``, ``said_since`` or
+``said_until`` the text must be that person's, or said then, row by row. Nothing
+stored is migrated, so an old question can find more, or fewer, units. Filters intersect at run time the same way they do on the
 CLI; loading a spec does not combine with a second set of filters.
 
 [Feature 17](../../../docs/features/17-query-and-navigation-ui.md).
@@ -80,6 +85,8 @@ def spec_from_payload(
     near_miss_threshold: float,
     limit: int,
     offset: int = 0,
+    passages: int = QuerySpec.passages,
+    by_relevance: bool = False,
 ) -> QuerySpec:
     def many(name: str) -> tuple[str, ...]:
         raw = payload.get(name) or ()
@@ -116,6 +123,8 @@ def spec_from_payload(
         near_miss_threshold=near_miss_threshold,
         limit=limit,
         offset=max(0, int(offset or 0)),
+        passages=max(0, int(passages)),
+        by_relevance=bool(by_relevance),
     )
 
 

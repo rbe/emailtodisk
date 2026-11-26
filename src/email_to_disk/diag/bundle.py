@@ -126,6 +126,7 @@ def build_bundle(settings: PipelineSettings, log_path: str | None = None) -> str
     lines += _facts_block(
         "Machine", machine.host_facts() + machine.provider_facts(settings.llm.provider)
     )
+    lines += _facts_block("Transcription", machine.speech_facts(settings))
     lines += _facts_block("Settings that govern a run", machine.settings_facts(settings))
     lines += _facts_block("Archive", archive_facts(settings.output_dir))
     lines += _log_block(digest)

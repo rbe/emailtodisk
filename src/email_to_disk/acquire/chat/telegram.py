@@ -340,6 +340,8 @@ class _MessageParser(HTMLParser):
                 # to defend against a one-node cycle.
                 reply_to="" if self._reply_to == self._id else self._reply_to,
                 forwarded_from=self._forwarded_from,
+                # ``_TITLE_STAMP`` requires ``HH:MM:SS``: every title states it.
+                second_stated=True,
             )
         )
 

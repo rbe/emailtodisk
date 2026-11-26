@@ -354,6 +354,7 @@ def parse_chat(
     conversation = ChatConversation(name=name, platform=layout.WHATSAPP)
     pending: list[str] = []
     stamp: datetime | None = None
+    with_seconds = False
     sender = ""
 
     def flush() -> None:
@@ -367,6 +368,7 @@ def parse_chat(
                 sender=sender,
                 text=text,
                 attachments=attachments,
+                second_stated=with_seconds,
             )
         )
 
@@ -379,6 +381,8 @@ def parse_chat(
 
         flush()
         stamp, pending = parsed, []
+        # iOS writes ``14:32:11``; Android and the twelve-hour forms ``14:32``.
+        with_seconds = header.time.count(":") == 2
         who = _SENDER.match(header.body)
         if who is None or is_system_clause(who.group("sender")):
             sender, first = "", header.body

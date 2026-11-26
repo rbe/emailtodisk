@@ -46,7 +46,7 @@ measured with a local model on the owner's machine. The owner's archive run come
 measurement, once, because modules 3 and 9 each make part of that run happen again. A choice the owner made on 9 November is written into
 the module it governs, and moves to the wave that builds it. Details live on the linked pages; this
 list only says what comes next, in order.
-Open: none; raised: #31. #35 (feature 42's seven) was settled on 21 November and is recorded on
+Open: [nothing is listed](#open); raised: #31. Feature 43 left the list on 24 November 2026, when the owner closed it ("Ja, dann fertig"); every decision of it is recorded on [its page](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md#decisions-for-the-owner). #35 (feature 42's seven) was settled on 21 November and is recorded on
 [the feature's page](features/42-voice-messages-and-every-sentence-findable.md#decisions-for-the-owner).
 #11 was settled on 9 November and is recorded on
 [feature 14](features/14-scale-sqlite-state-and-sharding.md); #37 on 13 November, and was built
@@ -129,7 +129,7 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    - [bug 119](bugs/index-and-chat.md): no received payment listed as unanswered;
    - [bug 99](bugs/config-cli.md) is done, by the owner's decision of 23 November:
      the built-in `num_predict` and `response_reserve_tokens` are both 8192,
-     [wave 131](waves/131-the-default-answer-was-smaller-than-the-longest-real-one.md);
+     [wave 143](waves/143-the-default-answer-was-smaller-than-the-longest-real-one.md);
    - then [bug 39](bugs/analysis.md) is re-measured, from the archive run.
 
 ### The owner's archive run: once, after module 9's measurement
@@ -149,24 +149,42 @@ What is left once the above is done is the feature list.
 - **[Feature 42](features/42-voice-messages-and-every-sentence-findable.md)**: voice messages,
   and search over every source text. Prefix matching, `ß → ss` and the passages are its modules
   5–6. The passages are the message bodies [RQ12](AUDIT-2026-09-28.md#rq12) found missing, so both
-  parts of RQ12 close there except stemming. Compounds are module 8, with the trigram table
-  decided; whether a German dictionary would help as well is weighed after module 8's measurements.
-  Audio is modules 1–4, with its marks and player in module 7. Modules 1 to 5 are built
+  parts of RQ12 close there except stemming. Compounds are module 8, the trigram table. Audio is
+  modules 1–4, with its marks and player in module 7. Modules 1 to 8 are built
   ([wave 125](waves/125-a-voice-message-is-heard-on-this-machine.md),
   [126](waves/126-a-voice-note-belongs-to-the-line-that-carried-it.md),
   [127](waves/127-a-lone-voice-note-is-found-again-without-its-export.md),
   [128](waves/128-a-transcript-belongs-to-whoever-spoke-the-line.md),
-  [129](waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md)); module 5 put the
-  passages in the index and `query --text` finds them by the literal-phrase rule, so prefix
-  matching and the new syntax are module 6. Modules 6 to 8 are next and all their decisions are
-  made; module 8 needs its own `INDEX_VERSION` bump (to 17, the index being at 16). Module 5's
+  [129](waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md),
+  [131](waves/131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md),
+  [132](waves/132-a-record-read-from-a-transcript-did-not-say-so.md),
+  [133](waves/133-a-word-inside-a-compound-was-never-found.md)); module 5
+  put the passages in the index, module 6 reads `query --text` as ANDed prefixes within one row
+  and, with a person or a said-at bound, row by row, module 7 says where a sentence came from
+  and plays audio in the workshop (committed as `f052b2b` and `eabdb1e`), and module 8 (committed
+  as `433d93e`) also looks for a word inside longer words, at `INDEX_VERSION` 17.
+  The second list was noisy for common words; the owner decided on 22 November 2026 on a stop list,
+  built in [wave 134](waves/134-a-common-word-no-longer-searches-inside-other-words.md). A German
+  dictionary for the noise left among content words (`ende`, `tag`) is proposed as
+  [feature 43](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md), whose module 1
+  is built ([wave 137](waves/137-a-word-list-can-say-a-compound-part-and-a-coincidence-apart.md)):
+  with a word list the owner supplies, the second list is split into compound parts and letters-only
+  coincidences (reviewed and fixed in the same wave; the workshop uses the configured list), and
+  module 4, `query --synonyms`, is built too ([wave 138](waves/138-a-synonym-is-listed-apart-and-names-the-word-it-stands-for.md)).
+  It was built under the page's recommendations for decisions 8, 9 and 11, which the
+  owner confirmed as built on 23 November 2026; module 6 (`query --expand`) is not built, by his
+  decision of 24 November 2026, and module 7 with it.
+  Module 5's
   build-time gate trips on its own archive too (1.4 times the earlier build, but 28 to 30 s per
   10,000 units against a bound of 10, which was already broken before module 5).
   [Wave 130](waves/130-a-rebuild-compared-every-obligation-with-every-unit.md) removed the
   largest costs without a cache (tier 2 of `derive_relations` among them): a rebuild is now 1.09
   times the build before module 5, and 21 s per 10,000 units, where it was 20 s before. The owner accepted that
-  build time on 21 November; the per-unit cache is not built. Module
-  9 (another engine) only when the owner names one.
+  build time on 21 November; the per-unit cache is not built. Module 8 measured 22.4 s per 10,000
+  units against 21.8 s on the same machine at the previous commit. Module 9 (another engine) is
+  closed by the owner's decision of 22 November 2026: whisper.cpp only, further engines as
+  extensibility (the check, with its obstacles, is on the feature page). Feature 42 no longer
+  waits on a decision; stemming is its one open part.
 - **Review Phase 4: asking and handing over.** A person timeline and an evidence export.
   Natural-language questions, answered as a visible `QuerySpec`. The missing sources: Signal/SMS,
   `.msg`, mbox. `convert` already counts the attachments of these kinds it cannot read
@@ -176,9 +194,16 @@ What is left once the above is done is the feature list.
 
 ## Open
 
-None. The last two are settled: #11 on [feature 14](features/14-scale-sqlite-state-and-sharding.md),
-#37 by [wave 116](waves/116-what-each-module-left-was-still-on-the-list.md). A new open
-question gets a row here with `# | decision | options | recommendation | blocked by`.
+Nothing is open. [Feature 43](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md#decisions-for-the-owner)
+was the last entry; the owner closed it on 24 November 2026 ("Ja, dann fertig"), and each of its
+decisions is on the feature page with its **Decided:** paragraph, not here. What the page does not
+decide, because it is a fact rather than a call, is on the page too (its named limits and
+[Not established by anyone](features/43-a-word-list-tells-a-compound-part-from-a-coincidence.md#not-established-by-anyone):
+no real mail was measured, and the cost of the case-twin rule on real forms is unknown).
+
+Settled and no longer listed: #11 on [feature 14](features/14-scale-sqlite-state-and-sharding.md), #37
+by [wave 116](waves/116-what-each-module-left-was-still-on-the-list.md), and feature 43's decisions 1
+to 11. A new open question gets a row here with `# | decision | options | recommendation | blocked by`.
 
 ## Batched: a prompt change (next)
 

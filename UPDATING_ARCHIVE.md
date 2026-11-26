@@ -255,7 +255,7 @@ Send that line back to the session. It is the real distribution the defaults of 
 floor.
 
 **The built-in defaults are now 8192 for both**
-([wave 131](docs/waves/131-the-default-answer-was-smaller-than-the-longest-real-one.md), bug 99),
+([wave 143](docs/waves/143-the-default-answer-was-smaller-than-the-longest-real-one.md), bug 99),
 chosen from that distribution (largest answer seen about 6,995 tokens). Both values are part of an
 analysis's prompt fingerprint, together with `num_ctx`. An archive whose `config.json` sets
 `llm.num_predict` and `analysis.response_reserve_tokens` explicitly, as the owner's does at 6144,
@@ -279,8 +279,14 @@ uv run corpus index
 - a `said:` line under each record of every `unit_summary.md` and timeline shard;
 - an event whose quote contradicts its date moves to `timeline/undated.md`.
 
-**What `index` changes.** The index rebuilds at version 16; `query` refuses an older one. Version 16
-adds the passages ([wave 129](docs/waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md),
+**What `index` changes.** The index rebuilds at version 19; `query` refuses an older one. Version 19
+([wave 141](docs/waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md), *After wave
+141* below) changes nothing stored (it separates an index built on this branch before the merge with
+main from one built after). Version 18
+([wave 139](docs/waves/139-a-chat-line-is-said-at-the-second-the-export-stated.md), *After wave 139*
+below) changes no table: it writes a chat line's second where the unit stores one. Version 17
+adds the trigram table ([wave 133](docs/waves/133-a-word-inside-a-compound-was-never-found.md),
+*After wave 133* below). Version 16 adds the passages ([wave 129](docs/waves/129-a-sentence-in-a-source-file-is-found-where-it-was-written.md),
 *After wave 129* below). Version 15
 ([wave 117](docs/waves/117-the-example-contradicted-the-schema-and-a-paid-payment-stayed-owed.md))
 reads what a payment or a decision states about itself. Run it after step 7: before that, every
@@ -413,9 +419,33 @@ Run it per chat:
    contradicts it ([wave 127](docs/waves/127-a-lone-voice-note-is-found-again-without-its-export.md)):
    the burst's one `<voice message>` line and its one listed audio file. It prints how many it
    reconstructed; every other Telegram file is counted as awaiting the export. Keep the export if
-   you want those attributed. The stamp in the file name is not checked yet, so a captioned
-   voice note beside another speaker's `<voice message>` line whose file the unit lacks can be
-   linked to the wrong speaker.
+   you want those attributed. The stamp in the file name must have the line's own minute, read on
+   the declared zone's clock, with no tolerance, and no other speaker may have a line in that
+   minute ([wave 135](docs/waves/135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)).
+   Otherwise the file stays unlinked and is counted as awaiting the export. Two costs: a reply by
+   another speaker in the same minute as a voice note costs that note's link, and an export made on
+   another zone's clock than the archive's `time_zone` gets no reconstructed link (whose clock a
+   real export uses is unverified). A unit that already holds a map is left alone by this command,
+   so a wrong link made earlier stays; `import-chat --refresh --from EXPORT` restates it from the
+   export, and a refresh whose export lost the file drops a stored reconstructed link that fails
+   these tests. That command is on the do-not-run list for agents: you run it yourself, per chat,
+   and only if you still have the export.
+4. **After wave 136: give the units their seconds.** A chat unit imported earlier has no
+   `line_seconds` ([wave 136](docs/waves/136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)),
+   so the reconstruction in step 3 still decides by the minute for it. `--backfill-media-lines`
+   cannot add the seconds, because the stored body has none. Only a refresh from the export does,
+   per chat:
+
+   ```bash
+   uv run corpus import-chat --refresh --from ./export
+   ```
+
+   It adds `line_seconds` to the metadata without touching the body, re-analysing anything or spending
+   inference, and restates or drops reconstructed links by the second; a second refresh changes
+   nothing. WhatsApp exports that show only minutes (Android) give no seconds. `import-chat` is on the
+   do-not-run list for agents, so this is yours to run, and only where you still have the export.
+   Since [wave 139](docs/waves/139-a-chat-line-is-said-at-the-second-the-export-stated.md) `index`
+   reads the seconds too, so run the index rebuild below after this step (*After wave 139*).
 
 Then rebuild the index, so it reads the map
 ([wave 128](docs/waves/128-a-transcript-belongs-to-whoever-spoke-the-line.md)):
@@ -456,9 +486,61 @@ What changes in a search:
   where it was first written. `--with-quoted-copies` searches it too.
 - A knowledge unit's files are read to 2,000,000 characters each, not 80,000.
 
-Prefix matching and the new syntax are not built yet. The time and size of this build on a large
-archive are unmeasured: if `index` is much slower than before, or `.index.sqlite3` much larger,
-say so.
+Prefix matching and the new syntax came with
+[wave 131](docs/waves/131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md),
+below. The time and size of this build on a large archive are unmeasured: if `index` is much slower
+than before, or `.index.sqlite3` much larger, say so.
+
+## After wave 131: saved questions with a text read differently
+
+`query --text` now reads bare words as prefixes, ANDed within one row, and, with a person or a
+said-at bound, row by row
+([wave 131](docs/waves/131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)).
+The index is unchanged (still version 16), so **no rebuild is needed** and nothing in
+`queries.json` is rewritten. What changes is what a saved question finds when it is loaded
+(`query --load NAME`, or the workshop's query screen). `--passages` and `--by-relevance` are
+settings of one run and are never saved.
+
+- A saved `text` alone finds **more**: each word is now a prefix, ANDed within one row, over every
+  source text, so "Zahlung" finds "Zahlungen" and two words need not be a phrase.
+- A saved `text` together with `said_by`, `said_to`, `said_since` or `said_until` can find
+  **fewer** units, because the words were in someone else's record or passage, and **more**,
+  because the person's own words in a passage now count. The row that holds the words must itself
+  satisfy the person and the date.
+- A unit whose only hit is a quoted copy of a message that is in the archive is no longer selected
+  unless `--with-quoted-copies` is given.
+
+To compare, run an old question before and after, and read the notes `query` prints. A question
+that must stay an exact phrase needs its words in quotes: `"Kosten der Schule"`.
+
+## After wave 132: say which records came from a transcript
+
+`report`, `unit_summary.md`, the timeline, `query` and the workshop now say where a sentence came
+from ([wave 132](docs/waves/132-a-record-read-from-a-transcript-did-not-say-so.md)). The index is
+unchanged (still version 16), nothing is re-analysed and nothing calls a model, so **no `convert`
+or `summarize` is needed**, and a rebuilt `index` only for the ZIP mark below. Two things need one
+command:
+
+```bash
+uv run corpus render
+```
+
+- `render` rewrites every `unit_summary.md` and timeline shard from the stored analyses, so a record
+  citing a transcript ends its `source:` line "machine transcript of" the audio file. An existing
+  summary does not gain the mark until `render` has run (a new `summarize` writes it for the units
+  it analyses, and its end-of-run timeline carries it too; only the `said:` lines wait for
+  `render`). A ZIP sidecar with machine-heard members reads "may be a machine transcript" there.
+- `query` and the workshop mark such a ZIP's records and passages "may be from a transcript" only
+  from an index that holds `documents.transcribed = 2`; an index built before this change does not,
+  so run `uv run corpus index` (the version stays 16, so it does not force one) if you want that
+  mark in `query` now. The unit view reads the folder and needs nothing.
+- `query` and the workshop read the marks from the index and the files you already have; `report`
+  counts from the stored analyses. Run `report` again to see the new line. Its percentages now
+  have a denominator of OCR, transcript and text-layer records: records citing a transcript no
+  longer count as text layer, so in an archive with transcripts the text-layer count falls by
+  that number and the transcript line shows it; the three shares add up as before.
+
+The workshop's player needs nothing: it plays an audio file from the folder.
 
 ## After module 9: optional
 
@@ -532,3 +614,112 @@ a Mac.
   full re-run re-analyses it.
 - **Parts with no name that an earlier export dropped.** They come back only with a re-export
   (`import-imap --full`). That is your call, not a step here.
+
+## After wave 133: rebuild the index for words inside longer words
+
+`query --text` now also looks for a bare word of three letters or more inside longer words, so
+`Zahlung` finds "Mietzahlung", listed apart as "inside a longer word"
+([wave 133](docs/waves/133-a-word-inside-a-compound-was-never-found.md)). The index is at version
+17, so `query` and the workshop refuse the index you have (version 16) until it is rebuilt; the
+workshop says "The index is out of date … Rebuild it". The bump is what forces the rebuild: the new
+table is filled at `index` time, from the files, and nothing is re-analysed, so **no `convert`,
+`summarize` or `render` is needed**, and no model is called:
+
+```bash
+uv run corpus index
+```
+
+The workshop's Rebuild button does the same. A rebuild also gives you the ZIP mark of
+[wave 132](docs/waves/132-a-record-read-from-a-transcript-did-not-say-so.md) (`documents.transcribed
+= 2`), so the `index` step in that section is covered by this one.
+
+What changes:
+
+- `.index.sqlite3` grows by about 13% (6.1 MB on a 49 MB gate index) and `index` takes about 3% longer;
+  both are measured on a generated archive, so if either is much larger on yours, say so.
+- A saved question's `text` is unchanged in format and can now find **more** units: each result a
+  word inside a compound adds is marked "inside a longer word". It never finds fewer than before.
+  Common function words (`der`, `und`) were noisy there ("fordert"); the stop list of
+  [wave 134](docs/waves/134-a-common-word-no-longer-searches-inside-other-words.md) now skips them,
+  at query time, so it needs no step from you: no rebuild beyond the one above.
+  A word counts for this only if it has three characters or more after folding (accents and case
+  removed); a shorter one is matched whole and never widens the search. `--passages N` is the total
+  shown under a unit, the "inside a longer word" ones last, while the counts stay complete.
+- An SQLite without the trigram tokenizer builds the index without the table and says once that
+  words inside longer words were not searched; `query` still works as it did.
+
+## After wave 139: rebuild the index for the second of a chat line
+
+`query` and the workshop now carry the second a chat line was sent at, where the unit stores one
+(`line_seconds`, [wave 136](docs/waves/136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md);
+[wave 139](docs/waves/139-a-chat-line-is-said-at-the-second-the-export-stated.md)). The index is at
+version 18 from this wave (19 from wave 141, *After wave 141* below), so `query` and the workshop
+refuse the index you have (version 17 or lower) until it is rebuilt;
+nothing is re-analysed and no model is called, so **no `convert`, `summarize` or `render` is
+needed**:
+
+```bash
+uv run corpus index
+```
+
+The workshop's Rebuild button does the same.
+
+**An index at version 18 needs the rebuild too: see *After wave 141* below.**
+
+In run order:
+
+1. **Seconds first, where you want them.** A chat unit imported before wave 136 has no
+   `line_seconds`, and `--backfill-media-lines` cannot add them. Only a refresh from the export does,
+   per chat, which you run yourself and only where you still have the export (item 4 of
+   *After wave 126* above is the same command):
+
+   ```bash
+   uv run corpus import-chat --refresh --from ./export
+   ```
+
+   Telegram and WhatsApp iOS exports state seconds; WhatsApp Android and the twelve-hour forms do not,
+   and keep the minute.
+2. **Then the rebuild**, the command above. Running it before the refresh is safe: it is refused-and-
+   rebuilt like any bump, and gives every line its minute; run it again after the refresh to get the
+   seconds.
+
+What changes:
+
+- A chat line with a stored second has `said_at` to the second (`said_at_precision` `second`): in
+  `query` text and JSON, in its passages, in the records quoted from it and in a voice note linked to
+  it. A line with none stays at its minute. `render` re-run also shows the second in a `said:` line
+  (a unit with `line_seconds` only); run it only if you want that, it needs no model.
+- `--said-since` and `--said-until` take a time such as `2024-03-12T14:41:30` (`T` or a space; seconds
+  and minutes optional), and a time that states only its minute or day is kept by any bound that
+  falls inside that minute or day. A bound that is a day or a month behaves as before. A bound finer
+  than a time's precision, and a space-separated since-bound, now keep what the old string comparison
+  dropped; saved questions with such a bound can find more records, never fewer.
+- An archive with no `line_seconds` reads the same after the rebuild, apart from `meta.built_at` and
+  `meta.index_version`; its size and build time are measured unchanged on the gate archive. With seconds
+  the index grows slightly (81,920 bytes with a second on every line of a 54.8 MB index, in a
+  fabricated test; the build 6.7% slower).
+
+## After wave 141: rebuild the index once more (version 19)
+
+[Wave 141](docs/waves/141-another-form-of-a-word-is-listed-apart-and-names-its-lemma.md) raised the
+index from version 18 to 19. **Version 19 stores nothing new.** Its only job is to tell two indexes
+apart that both said 18: one built on the branch `feature-42-audio-converter` before it took in main's
+waves 122 and 123, and one built after. Those two waves changed what `index` stores (the payment
+direction's values `sender_receives` and `sender_pays`, and the reply that reports a request done as a
+candidate for `relate`) without a version of their own, so the earlier index read as current and was
+not. With 19 the program asks for the rebuild itself: `query` and the workshop refuse an index at
+version 18 or lower with "Rebuild it:  corpus index".
+
+If `query` says the index is out of date, run it; nothing is re-analysed and no model is called, so
+**no `convert`, `summarize` or `render` is needed**:
+
+```bash
+uv run corpus index
+```
+
+The workshop's Rebuild button does the same. If you already rebuilt at version 19, there is nothing to
+do.
+
+**The new `query --forms` needs no step.** It reads a file you supply, named by `search.word_forms` in
+`config.json` (one `lemma<TAB>form` pair per line; the project ships none and fetches none), at query
+time. Nothing stored depends on it, so setting, changing or removing it never makes the index stale.

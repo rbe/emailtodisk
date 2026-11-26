@@ -72,9 +72,20 @@ from email_to_disk.analysis.schema import (
 )
 from email_to_disk.archive import time_frame
 from email_to_disk.archive.display import shown_path
+from email_to_disk.index.conversation_members import LINE_KINDS, member_units
 from email_to_disk.index.dates import UNCHECKED, date_problem, date_problem_text
+from email_to_disk.index.passage_hits import (
+    PassageHit,
+    count_in,
+    count_passages,
+    passage_json,
+    shown_passages,
+)
 from email_to_disk.index.people import normalise
-from email_to_disk.index.search_fold import search_fold
+from email_to_disk.index.said_bounds import said_at_bounds
+from email_to_disk.index import form_hits, synonym_hits, trigram
+from email_to_disk.index.text_match import TextMatch, ranked, text_match
+from email_to_disk.index.text_query import marked, parse
 from email_to_disk.index.relations import (
     CLOSING_DERIVATIONS,
     DERIVATION_HEURISTIC,
@@ -90,7 +101,7 @@ from email_to_disk.index.relations import (
     closed_by_relation_sql,
     closes_itself,
 )
-from email_to_disk.index.schema import index_zone, show_hidden
+from email_to_disk.index.schema import TRANSCRIBED_MIXED, index_zone, show_hidden
 from email_to_disk.index.stated import OWNER_SIDE_WORDS
 
 
@@ -137,6 +148,24 @@ class QuerySpec:
     #: Also the records a human correction hid (feature 41). Like
     #: ``verified_only``, it widens or narrows a question and is not one alone.
     include_hidden: bool = False
+    #: How many matching passages to show under each unit, and whether units
+    #: are ordered by their best passage. Invocation settings like ``limit``:
+    #: never saved with the question (feature 42 §5).
+    passages: int = 3
+    by_relevance: bool = False
+    #: Feature 43: the word list's path (``search.word_list``, set by the command
+    #: from settings, never by a saved question or a request) and whether to list
+    #: the passages that hold the word inside a longer one by letters only.
+    word_list: str = ""
+    letters_only: bool = False
+    #: Feature 43, module 4: also search the typed words' synonyms, read from the same list.
+    #: Per run, like ``letters_only``: never saved with a question.
+    synonyms: bool = False
+    #: Feature 43, module 5: the word forms file's path (``search.word_forms``, set by the command
+    #: from settings, never by a saved question or a request) and whether to also search the
+    #: other forms of the typed words. Per run: never saved with a question.
+    word_forms: str = ""
+    forms: bool = False
 
     @property
     def uses_mentions(self) -> bool:
@@ -337,6 +366,10 @@ class EventHit:
     review: str = ""
     review_was: dict = field(default_factory=dict)
     from_edited_text: bool = False
+    #: The file its quote is in is a machine transcript of audio (`documents.transcribed`).
+    from_transcript: bool = False
+    #: ... or a ZIP's sidecar that mixes machine-heard members with written text.
+    may_be_transcript: bool = False
     #: `index/dates.py`: the date that files it ('' = undated), the stored
     #: date check, and why a date it has files it as undated.
     date_filed: str = ""
@@ -392,6 +425,17 @@ class UnitHit:
     matched_by_send_date: bool = False
     #: It holds no record at all: a text hit, a knowledge unit, an unanalysed one.
     no_records: bool = False
+    #: With ``--text``: up to ``--passages N`` of its passages that matched, in file order.
+    passages: list[PassageHit] = field(default_factory=list)
+    #: With a word list (feature 43): the words, as written, that are the only reason this
+    #: unit matched, because it holds the typed word only inside them and the list does not
+    #: explain them. Empty for any other unit and where no list sorted.
+    found_only_by_letters: list[str] = field(default_factory=list)
+    #: With ``--synonyms``: the ``(typed word, synonym)`` pairs that are the only reason this
+    #: unit matched. Empty for any other unit.
+    found_only_by_synonym: list[tuple[str, str]] = field(default_factory=list)
+    #: With ``--forms``: the ``(form, lemmas, is a lemma)`` that are the only reason this unit matched.
+    found_only_by_form: list[tuple[str, tuple[str, ...], bool]] = field(default_factory=list)
 
 
 @dataclass
@@ -490,6 +534,47 @@ class QueryResult:
     possibly_answered: int = 0
     outcome_not_stated: int = 0
     rejected_open: int = 0
+    #: ``--text``: passages that matched in the matched units, the quoted
+    #: copies among them left out, those naming no speaker, and those from a
+    #: transcript holding a segment flagged as possibly not speech.
+    matched_passages: int = 0
+    #: Further passages the trigram pass found ("inside a longer word"): not in `matched_passages`.
+    matched_passages_inside: int = 0
+    #: Feature 43, with a usable word list: `matched_passages_inside` split in two that
+    #: add up to it. Compounds the list explains; the rest, by letters only.
+    matched_passages_as_part: int = 0
+    matched_passages_by_letters_only: int = 0
+    #: The words behind the letters-only count, each in the spelling of a passage that
+    #: holds it with the passages that do, most first; and how many more there are.
+    letters_only_words: list[tuple[str, int]] = field(default_factory=list)
+    letters_only_more_words: int = 0
+    #: True when the words were counted up to a cap: "more words" is then a floor.
+    letters_only_more_capped: bool = False
+    #: The list that sorted them (path as set, digest, word count); None where none did.
+    word_list: dict | None = None
+    #: The two clauses over ``passages p`` the listing reads; None where no list sorted.
+    inside_split: "_InsideSplit | None" = field(default=None, repr=False)
+    #: ``--synonyms`` (feature 43, module 4): the passages found by a synonym of a typed word,
+    #: in a list of their own, not in any count above; and how many more holding a synonym an
+    #: earlier list already shows.
+    matched_passages_by_synonym: int = 0
+    matched_passages_synonym_listed_above: int = 0
+    synonym_rows: synonym_hits.Rows | None = field(default=None, repr=False)
+    synonym_counts: synonym_hits.Counts | None = field(default=None, repr=False)
+    #: ``--forms`` (feature 43, module 5): the same, for the other forms of a typed word.
+    matched_passages_by_form: int = 0
+    #: With both flags: the passages in the synonym list and the forms list alike (each list counts
+    #: them, the totals do not add them twice to the honesty counts).
+    matched_passages_in_synonym_and_form_lists: int = 0
+    matched_passages_form_listed_above: int = 0
+    form_rows: synonym_hits.Rows | None = field(default=None, repr=False)
+    form_counts: synonym_hits.Counts | None = field(default=None, repr=False)
+    passage_copies_hidden: int = 0
+    passages_speaker_unknown: int = 0
+    passages_suspect: int = 0
+    #: ``--text`` with ``--said-since``/``--said-until``: passages that hold the
+    #: text and satisfy every other filter, dropped for having no `said_at`.
+    passages_said_at_unknown: int = 0
 
 
 def _people_for(conn: sqlite3.Connection, value: str) -> list[int]:
@@ -619,10 +704,10 @@ class _RoleFilter:
     #: The value normalised, matched against a row the person model left unresolved.
     key: str
 
-    def clause(self) -> tuple[str, list]:
-        roles = ROLE_FILTERS[self.flag]
-        params: list = list(roles)
+    def _matches(self) -> tuple[str, list]:
+        """Whether a role row ``r`` names this value; '' when nothing could."""
         matches: list[str] = []
+        params: list = []
         if self.people:
             matches.append(f"r.person_id IN ({','.join('?' * len(self.people))})")
             params.extend(self.people)
@@ -633,14 +718,38 @@ class _RoleFilter:
                 "(r.person_id IS NULL AND (r.normalised = ? OR lower(trim(r.address)) = ?))"
             )
             params.extend([self.key, self.key])
-        if not matches:
+        return " OR ".join(matches), params
+
+    def clause(self, target: str = "event", members: Sequence[int] = ()) -> tuple[str, list]:
+        """The filter on a record (``events``) or, with ``target='passage'``, on a passage ``p``.
+
+        A passage carries no ``about``, so ``--about`` matches none. ``members``
+        is, for ``--said-to`` on passages, the chat units whose conversation has
+        this person as a member: a chat line that names no addressee is said
+        to everyone else there (feature 42 §4, remedy 1), never to its speaker.
+        """
+        roles = ROLE_FILTERS[self.flag]
+        names, name_params = self._matches()
+        if not names or (target == "passage" and self.flag == "about"):
             return "0", []
-        return (
-            "EXISTS (SELECT 1 FROM record_roles r "
-            "WHERE r.record_kind = 'event' AND r.record_id = events.id "
-            f"AND r.role IN ({','.join('?' * len(roles))}) AND ({' OR '.join(matches)}))",
-            params,
-        )
+        if target == "passage":
+            row = "passage_roles r WHERE r.passage_id = p.id"
+        else:
+            row = "record_roles r WHERE r.record_kind = 'event' AND r.record_id = events.id"
+        sql = f"EXISTS (SELECT 1 FROM {row} AND r.role IN ({','.join('?' * len(roles))}) AND ({names}))"
+        params: list = [*roles, *name_params]
+        if target == "passage" and self.flag == "said_to" and members:
+            sql = (
+                f"({sql} OR (p.span_kind IN ({','.join('?' * len(LINE_KINDS))}) "
+                "AND p.unit_id IN (SELECT value FROM json_each(?)) "
+                "AND EXISTS (SELECT 1 FROM passage_roles r WHERE r.passage_id = p.id AND r.role = 'speaker') "
+                "AND NOT EXISTS (SELECT 1 FROM passage_roles r WHERE r.passage_id = p.id "
+                "AND r.role IN ('addressee', 'passed_on_by')) "
+                "AND NOT EXISTS (SELECT 1 FROM passage_roles r WHERE r.passage_id = p.id "
+                f"AND r.role = 'speaker' AND ({names}))))"
+            )
+            params.extend([*LINE_KINDS, json.dumps(list(members)), *name_params])
+        return sql, params
 
 
 def _role_filter_for(
@@ -663,6 +772,11 @@ def _role_filter_for(
     if not spec.with_quoted_copies:
         where += f" AND NOT {_IS_A_COPY}"
     matched = conn.execute(f"SELECT count(*) FROM events WHERE {where}", params).fetchone()[0]
+    # With --text a passage is a match too (feature 42 §5), counted beside the records.
+    in_passages = _literal_passages(conn, spec, found)
+    counted = f"{matched} record(s)"
+    if in_passages is not None:
+        counted += f" and {in_passages} passage(s)"
     noun = _ROLE_NOUNS[flag]
     topic = _topic_kind_for(conn, value)
     shared = conn.execute(
@@ -671,21 +785,41 @@ def _role_filter_for(
     if topic:
         notes.append(
             f"'{value}' is a {TOPIC_LABELS.get(topic, topic)} in people.json, not a person. "
-            f"Matched {matched} record(s) naming it as {noun} on the literal string."
+            f"Matched {counted} naming it as {noun} on the literal string."
         )
     elif shared is not None:
         where_on = f" all on {shared[1]}" if shared[1] else ""
         notes.append(
             f"'{value}' is a display name on {shared[0]} different addresses{where_on}, "
-            f"so it names no one person. Matched {matched} record(s) naming it as {noun} "
+            f"so it names no one person. Matched {counted} naming it as {noun} "
             "on the literal string."
         )
-    elif matched:
+    elif matched or in_passages:
         notes.append(
-            f"'{value}' is not a resolved person; matched {matched} record(s) "
+            f"'{value}' is not a resolved person; matched {counted} "
             "on the literal string only. `people.json` can merge it."
         )
     return found
+
+
+def _literal_passages(conn: sqlite3.Connection, spec: QuerySpec, found: _RoleFilter) -> int | None:
+    """With ``--text``, the passages whose own role rows name this string; None without.
+
+    Only the stated rows: a chat line's conversation members are not rows, so
+    `--said-to` may reach more lines than this counts.
+    """
+    if not spec.text or _records_alone(spec):
+        # Beside a record-only filter passages are not searched (`_records_alone`).
+        return None
+    where, params = found.clause("passage")
+    if where == "0":
+        return 0
+    if not spec.with_quoted_copies:
+        where += " AND p.copy_of_unit IS NULL"
+    try:
+        return int(conn.execute(f"SELECT count(*) FROM passages p WHERE {where}", params).fetchone()[0])
+    except sqlite3.OperationalError:
+        return None
 
 
 def _role_filters(
@@ -699,30 +833,26 @@ def _role_filters(
     }
 
 
-def _said_at_clause(spec: QuerySpec) -> tuple[str, list]:
-    """``--said-since``/``--said-until`` on the declared zone's wall clock, as ``--since`` compares.
+def _said_at_clause(spec: QuerySpec, target: str = "event") -> tuple[str, list]:
+    """``--said-since``/``--said-until`` on the declared zone's wall clock, by `said_bounds`' rule.
 
-    A record with no statement row, or one whose time nothing stated, has no
+    A time matches a bound when any instant of the period its precision states
+    could (a minute-precise line is not dropped by a bound with seconds). A record with no statement row, or one whose time nothing stated, has no
     `said_at` and so matches neither bound - counted in `search`, not guessed.
+    With ``target='passage'`` the bounds apply to the passage ``p``'s own
+    `said_at`, the same shape `statements` keeps.
     """
-    bounds: list[str] = []
-    params: list = []
-    if spec.said_since:
-        bounds.append("s.said_at >= ?")
-        params.append(spec.said_since)
-    if spec.said_until:
-        bound = exclusive_after(spec.said_until)
-        if bound is None:
-            bounds.append("s.said_at <= ?")
-            params.append(spec.said_until)
-        else:
-            bounds.append("s.said_at < ?")
-            params.append(bound)
+    alias = "p" if target == "passage" else "s"
+    bounds, params = said_at_bounds(
+        f"{alias}.said_at", f"{alias}.said_at_precision", spec.said_since, spec.said_until
+    )
     if not bounds:
         return "", []
+    if target == "passage":
+        return bounds, params
     return (
         "EXISTS (SELECT 1 FROM statements s WHERE s.record_kind = 'event' "
-        f"AND s.record_id = events.id AND {' AND '.join(bounds)})",
+        f"AND s.record_id = events.id AND {bounds})",
         params,
     )
 
@@ -759,58 +889,334 @@ def _has_record_roles(conn: sqlite3.Connection) -> bool:
     return names == {"statements", "record_roles"}
 
 
-def _fts_phrase(text: str) -> str:
-    """A literal phrase FTS5 will accept, whatever punctuation the user typed."""
-    return '"' + text.replace('"', '""') + '"'
+#: The record-only filters: a passage hit does not satisfy them alone (feature 42 §5).
+_RECORD_ONLY_FLAGS = (
+    ("kinds", "--kind"),
+    ("since", "--since"),
+    ("until", "--until"),
+    ("date_checks", "--date-check"),
+    ("verified_only", "--verified-only"),
+    ("unanswered", "--unanswered"),
+)
 
 
-def _units_for_text(
-    conn: sqlite3.Connection, text: str, notes: list[str], *, with_copies: bool = False
-) -> set[int]:
-    """Units whose records or passages hold ``text`` as one literal phrase.
+def _asks_rows(spec: QuerySpec) -> bool:
+    """Whether ``--text`` must be said by, to, or when the filters name, row by row (decision 3a)."""
+    return bool(spec.text) and (spec.uses_roles or spec.uses_said_at)
 
-    Feature 42, module 5: the passages (every sentence of every source file)
-    are searched beside the records, folded as they were indexed
-    (`search_fold`). A passage that is a quoted copy of an original in the
-    archive selects nothing unless ``with_copies``. Module 6 replaces this
-    with row-level selection and the new syntax.
+
+def _record_only_flags(spec: QuerySpec) -> list[str]:
+    return [flag for name, flag in _RECORD_ONLY_FLAGS if getattr(spec, name)]
+
+
+def _records_alone(spec: QuerySpec) -> bool:
+    """Whether only a record can answer ``--text`` here: row filters and a record-only filter together.
+
+    One record must then hold the text and satisfy every filter itself: who
+    said it, when, its kind, its dates, its verification. A passage has none
+    of the last three, so it selects nothing, and adding ``--text`` never
+    finds a unit the same query without it would not.
     """
-    names = {
-        str(row[0])
-        for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE name IN ('fts', 'passages_fts', 'passages')"
-        )
-    }
-    copies = "" if with_copies else " AND p.copy_of_unit IS NULL"
-    if "fts" in names:
-        phrase = _fts_phrase(search_fold(text))
-        rows = conn.execute("SELECT DISTINCT unit_id FROM fts WHERE fts MATCH ?", (phrase,)).fetchall()
-        units = {int(r[0]) for r in rows}
-        if "passages_fts" in names:
-            rows = conn.execute(
-                "SELECT DISTINCT p.unit_id FROM passages_fts f JOIN passages p ON p.id = f.rowid "
-                f"WHERE passages_fts MATCH ?{copies}",
-                (phrase,),
-            ).fetchall()
-            units.update(int(r[0]) for r in rows)
-        return units
+    return _asks_rows(spec) and bool(_record_only_flags(spec))
 
-    notes.append("No FTS5 in this SQLite: text matched with LIKE, which is slower.")
-    like = f"%{text}%"
-    rows = conn.execute(
-        """
-        SELECT DISTINCT unit_id FROM events WHERE description LIKE ? OR quote LIKE ?
-        UNION SELECT id FROM units WHERE subject LIKE ? OR gist LIKE ?
-        """,
-        (like, like, like, like),
-    ).fetchall()
-    units = {int(r[0]) for r in rows}
-    if "passages" in names:
-        rows = conn.execute(
-            f"SELECT DISTINCT p.unit_id FROM passages p WHERE p.text LIKE ?{copies}", (like,)
-        ).fetchall()
-        units.update(int(r[0]) for r in rows)
-    return units
+
+def _without_row_filters(spec: QuerySpec) -> QuerySpec:
+    """``spec`` with who said it and when left to the text rows, so no unit is asked twice."""
+    return replace(spec, said_by=(), said_to=(), about=(), said_since="", said_until="")
+
+
+def _only_row_filters(spec: QuerySpec) -> QuerySpec:
+    return QuerySpec(
+        said_by=spec.said_by,
+        said_to=spec.said_to,
+        about=spec.about,
+        said_since=spec.said_since,
+        said_until=spec.said_until,
+        with_quoted_copies=spec.with_quoted_copies,
+    )
+
+
+@dataclass(frozen=True)
+class _TextRows:
+    """What ``--text`` selected, row by row, and the clauses that select it again.
+
+    ``records`` is a clause over ``events``: the description or quote holds the
+    words (and, when asked, the record's own roles and said-at satisfy the
+    filters). ``passages`` and ``copies`` are clauses over ``passages p``: the
+    visible matching passages that satisfy the same filters, and the quoted
+    copies among the matches that were left out.
+    """
+
+    match: TextMatch
+    units: frozenset[int]
+    records: tuple[str, list]
+    #: The records ``records`` selects, by event id: read once, not per unit.
+    record_ids: frozenset[int]
+    passages: tuple[str, list]
+    copies: tuple[str, list] | None
+    #: A clause over ``events``: the description or quote holds the words, no
+    #: other filter. The denominators add the filters they count beside it.
+    holds_text: tuple[str, list] = ("0", [])
+    #: Over ``passages p``: the visible passages holding the words that every
+    #: filter but ``--said-since``/``--said-until`` keeps, and that have no
+    #: `said_at` to compare; None when no said-at filter applies to passages.
+    said_at_unknown: tuple[str, list] | None = None
+    #: Over ``passages p``: the visible passages the trigram pass finds that the
+    #: word pass did not ("inside a longer word"), under the same filters;
+    #: None where there is no second pass.
+    inside: tuple[str, list] | None = None
+    #: The units a record or a unit field (subject, gist) selected, whatever the passages hold.
+    not_by_passage: frozenset[int] = frozenset()
+    #: ``--synonyms``: the synonym list's rows (None without the flag, or where it could not apply),
+    #: and the units that matched by it alone.
+    synonyms: "synonym_hits.Rows | None" = None
+    synonym_only_units: frozenset[int] = frozenset()
+    #: ``--forms``: the other-forms list's rows, and the units that matched by it alone.
+    forms: "synonym_hits.Rows | None" = None
+    form_only_units: frozenset[int] = frozenset()
+
+
+def _form_rows(
+    conn: sqlite3.Connection,
+    spec: QuerySpec,
+    match: TextMatch,
+    records_alone: bool,
+    scope: tuple[list[str], list],
+    second: tuple[str, list] | None,
+    notes: list[str],
+) -> "synonym_hits.Rows | None":
+    """The other-forms list for ``--forms``, or None with a note saying why there is none."""
+    from email_to_disk.index import word_forms
+
+    if records_alone:
+        notes.append("--forms: passages were not searched here, so no other form was added.")
+        return None
+    if not match.fts:
+        notes.append("--forms needs FTS5, which this SQLite lacks, so no other form was added.")
+        return None
+    if match.query.empty:
+        return None
+    loaded = word_forms.load(spec.word_forms)
+    shown = shown_path(loaded.path, _archive_root(conn)) if loaded.path else ""
+    return form_hits.search(conn, match.query, loaded, shown, scope, second, notes)
+
+
+def _synonym_rows(
+    conn: sqlite3.Connection,
+    spec: QuerySpec,
+    match: TextMatch,
+    records_alone: bool,
+    scope: tuple[list[str], list],
+    second: tuple[str, list] | None,
+    notes: list[str],
+) -> "synonym_hits.Rows | None":
+    """The synonym list for ``--synonyms``, or None with a note saying why there is none."""
+    from email_to_disk.index import word_list
+
+    if records_alone:
+        notes.append("--synonyms: passages were not searched here, so no synonym was added.")
+        return None
+    if not match.fts:
+        notes.append("--synonyms needs FTS5, which this SQLite lacks, so no synonym was added.")
+        return None
+    if match.query.empty:
+        return None
+    loaded = word_list.load(spec.word_list)
+    shown = shown_path(loaded.path, _archive_root(conn)) if loaded.path else ""
+    return synonym_hits.search(conn, match.query, loaded, shown, scope, second, notes)
+
+
+def _passage_filters(
+    conn: sqlite3.Connection,
+    spec: QuerySpec,
+    roles: Mapping[str, Sequence[_RoleFilter]],
+    *,
+    said_at: bool = True,
+) -> tuple[list[str], list]:
+    """The role and said-at clauses on a passage: one per value, as on records."""
+    clauses: list[str] = []
+    params: list = []
+    for flag in ROLE_FILTERS:
+        values = getattr(spec, flag)
+        if not values:
+            continue
+        resolved = tuple(roles.get(flag, ()))
+        if len(resolved) != len(values):
+            clauses.append("0")
+            continue
+        for role in resolved:
+            members = member_units(conn, role.people, role.key) if flag == "said_to" else ()
+            sql, role_params = role.clause("passage", members)
+            clauses.append(sql)
+            params.extend(role_params)
+    said_sql, said_params = _said_at_clause(spec, "passage") if said_at else ("", [])
+    if said_sql:
+        clauses.append(said_sql)
+        params.extend(said_params)
+    return clauses, params
+
+
+def _text_rows(
+    conn: sqlite3.Connection,
+    spec: QuerySpec,
+    roles: Mapping[str, Sequence[_RoleFilter]],
+    notes: list[str],
+    *,
+    statements: bool = True,
+) -> _TextRows:
+    """The rows ``--text`` selects, and the units that hold them (feature 42 §5).
+
+    A record selects its unit when its description or quote holds the words;
+    a unit's subject or gist does, unless a role or said-at filter is given
+    (they have no speaker); and so does a visible passage that holds them. A
+    quoted copy, record or passage, selects nothing unless asked for. With a
+    role or said-at filter each row must satisfy it itself: ``--said-by Anna
+    --text Miete`` is Anna saying Miete, never Miete in a unit Anna spoke in.
+    With a record-only filter beside those (`_records_alone`), one record must
+    hold the text and satisfy every filter, and passages select nothing.
+    """
+    match = text_match(conn, parse(spec.text))
+    if any("\ud800" <= c <= "\udfff" for c in spec.text or ""):
+        notes.append(
+            "--text held a byte that is not text; it was dropped and the words around it "
+            "were read as one."
+        )
+    if match.query.empty:
+        notes.append(f"--text {spec.text!r} holds no word to search for, so it matched nothing.")
+    if not match.fts:
+        notes.append(
+            "No FTS5 in this SQLite: each word of --text was matched as a folded substring, "
+            "which matches inside words too and is slower."
+        )
+    asks_rows = _asks_rows(spec)
+    records_alone = _records_alone(spec)
+
+    text_sql, text_params = match.records()
+    record_clauses, record_params = [text_sql], list(text_params)
+    if asks_rows:
+        # With a record-only filter too, the one record carries all of them.
+        row_spec = spec if records_alone else _only_row_filters(spec)
+        where, params = _event_clauses(row_spec, roles, statements=statements)
+        if where:
+            record_clauses.append(where)
+            record_params.extend(params)
+    elif not spec.with_quoted_copies:
+        record_clauses.append(f"NOT {_IS_A_COPY}")
+    records = (" AND ".join(record_clauses), record_params)
+    record_ids: set[int] = set()
+    units: set[int] = set()
+    for event_id, unit_id in conn.execute(f"SELECT id, unit_id FROM events WHERE {records[0]}", records[1]):
+        record_ids.add(int(event_id))
+        units.add(int(unit_id))
+    if not asks_rows:
+        sql, params = match.unit_fields()
+        units.update(int(row[0]) for row in conn.execute(sql, params))
+    not_by_passage = frozenset(units)
+
+    passage_sql, passage_params = (("0", []) if records_alone else match.passages())
+    visible = [] if spec.with_quoted_copies else ["p.copy_of_unit IS NULL"]
+    filters, filter_params = _passage_filters(conn, spec, roles) if asks_rows else ([], [])
+    if asks_rows and not statements:
+        filters, filter_params = ["0"], []
+    passages = (" AND ".join([passage_sql, *visible, *filters]), [*passage_params, *filter_params])
+    # The second pass (module 8): weaker matches, kept apart from the first pass's rows.
+    second = None if records_alone else match.inside_passages()
+    if second is None and not records_alone and match.fts and match.trigram is None and match.wants_trigram:
+        notes.append(
+            "No trigram tokenizer in this SQLite: words inside longer words (Zahlung in "
+            "Mietzahlung) were not searched."
+        )
+    skipped = trigram.stopped(match.query)
+    if skipped and not records_alone and match.fts and match.trigram is not None:
+        notes.append(
+            f"Not searched inside longer words, as common function words: {', '.join(skipped)} "
+            "(each still has to hold as a word)."
+        )
+    inside = None
+    if second is not None:
+        inside = (" AND ".join([second[0], *visible, *filters]), [*second[1], *filter_params])
+    if not records_alone:
+        for clause in (passages, inside):
+            if clause is not None:
+                units.update(
+                    int(row[0])
+                    for row in conn.execute(
+                        f"SELECT DISTINCT p.unit_id FROM passages p WHERE {clause[0]}", clause[1]
+                    )
+                )
+    synonym_rows = form_rows = None
+    synonym_only: frozenset[int] = frozenset()
+    form_only: frozenset[int] = frozenset()
+    found_by_words = frozenset(units)
+    if spec.synonyms:
+        synonym_rows = _synonym_rows(
+            conn, spec, match, records_alone, ([*visible, *filters], list(filter_params)), second, notes
+        )
+        if synonym_rows is not None:
+            # A unit the list adds says so under itself: it matched by nothing else.
+            synonym_only = frozenset(synonym_rows.units - found_by_words)
+            units.update(synonym_rows.units)
+    if spec.forms:
+        form_rows = _form_rows(
+            conn, spec, match, records_alone, ([*visible, *filters], list(filter_params)), second, notes
+        )
+        if form_rows is not None:
+            # The same, apart from the synonyms: neither list changes what the other says.
+            form_only = frozenset(form_rows.units - found_by_words)
+            units.update(form_rows.units)
+    # Either pass's hit: what a hidden copy or a missing said_at is counted over.
+    either_sql, either_params = passage_sql, list(passage_params)
+    if second is not None:
+        either_sql = f"(({passage_sql}) OR ({second[0]}))"
+        either_params = [*passage_params, *second[1]]
+    copies = None
+    if not spec.with_quoted_copies and not records_alone:
+        copies = (
+            " AND ".join([either_sql, "p.copy_of_unit IS NOT NULL", *filters]),
+            [*either_params, *filter_params],
+        )
+    unplaced = None
+    if spec.uses_said_at and statements and not records_alone:
+        others, other_params = _passage_filters(conn, spec, roles, said_at=False)
+        unplaced = (
+            " AND ".join([either_sql, *visible, *others, "p.said_at IS NULL"]),
+            [*either_params, *other_params],
+        )
+
+    if spec.about:
+        notes.append(
+            "--about asks about records only: passages carry no about, so the text hits "
+            "listed are records."
+        )
+    record_only = _record_only_flags(spec)
+    if records_alone:
+        notes.append(
+            f"{', '.join(record_only)} ask(s) about records, and a passage has no kind, date, "
+            "date check or verification: with --said-by, --said-to, --said-since or "
+            "--said-until beside them, passages were not searched. Each unit listed holds "
+            "a record that holds the text and satisfies every filter itself."
+        )
+    elif record_only:
+        notes.append(
+            f"{', '.join(record_only)} ask(s) about records: a passage hit does not satisfy "
+            "them alone, so each unit listed also holds a record that does."
+        )
+    return _TextRows(
+        match=match,
+        units=frozenset(units),
+        records=records,
+        record_ids=frozenset(record_ids),
+        passages=passages,
+        copies=copies,
+        holds_text=(text_sql, list(text_params)),
+        said_at_unknown=unplaced,
+        inside=inside,
+        not_by_passage=not_by_passage,
+        synonyms=synonym_rows,
+        synonym_only_units=synonym_only,
+        forms=form_rows,
+        form_only_units=form_only,
+    )
 
 
 #: Whether a record's unit holds a dated record (`events.date_filed`).
@@ -1226,16 +1632,27 @@ def _in_scope(
     ]
 
 
+def _with_text(where: str, params: list, text: tuple[str, list] | None) -> tuple[str, list]:
+    """``where`` and, when given, the clause that a record holds the text."""
+    if text is None:
+        return where, params
+    return " AND ".join(c for c in (where, text[0]) if c), [*params, *text[1]]
+
+
 def _role_coverage(
     conn: sqlite3.Connection,
     spec: QuerySpec,
     roles: Mapping[str, Sequence[_RoleFilter]],
     flag: str,
     units: set[int] | None,
+    text: tuple[str, list] | None = None,
 ) -> RoleCoverage:
-    """What `RoleCoverage` says for one record filter, over the records its siblings select."""
+    """What `RoleCoverage` says for one record filter, over the records its siblings select.
+
+    With ``text`` (a clause over ``events``), over the records that hold the text.
+    """
     others = replace(spec, **{flag: ()})
-    where, params = _event_clauses(others, roles, shown=True)
+    where, params = _with_text(*_event_clauses(others, roles, shown=True), text)
     names = ROLE_FILTERS[flag]
     # 0 resolved, then the reason a record nobody resolved falls in, first wins;
     # NULL when no row names anyone in the role.
@@ -1268,10 +1685,11 @@ def _count_said_at_unknown(
     spec: QuerySpec,
     roles: Mapping[str, Sequence[_RoleFilter]],
     units: set[int] | None,
+    text: tuple[str, list] | None = None,
 ) -> int:
     """Records the other filters select that have no `said_at` to compare."""
     others = replace(spec, said_since="", said_until="")
-    where, params = _event_clauses(others, roles, shown=True)
+    where, params = _with_text(*_event_clauses(others, roles, shown=True), text)
     unknown = (
         "NOT EXISTS (SELECT 1 FROM statements s WHERE s.record_kind = 'event' "
         "AND s.record_id = events.id AND s.said_at IS NOT NULL)"
@@ -1284,13 +1702,16 @@ def _count_quoted_copies(
     spec: QuerySpec,
     roles: Mapping[str, Sequence[_RoleFilter]],
     units: set[int] | None,
+    text: tuple[str, list] | None = None,
 ) -> int:
     """Quoted copies this query would list with ``--with-quoted-copies``."""
     if conn.execute(
         "SELECT 1 FROM statements WHERE duplicate_of IS NOT NULL LIMIT 1"
     ).fetchone() is None:
         return 0
-    where, params = _event_clauses(replace(spec, with_quoted_copies=True), roles, shown=True)
+    where, params = _with_text(
+        *_event_clauses(replace(spec, with_quoted_copies=True), roles, shown=True), text
+    )
     return len(_in_scope(conn, " AND ".join(c for c in (where, _IS_A_COPY) if c), params, units))
 
 
@@ -1611,6 +2032,391 @@ def _edited_documents(conn: sqlite3.Connection) -> set[int]:
         return set()
 
 
+def _transcribed_documents(conn: sqlite3.Connection) -> set[int]:
+    """Ids of the files that are a machine transcript of audio (feature 42); empty on an older index."""
+    try:
+        return {int(row[0]) for row in conn.execute("SELECT id FROM documents WHERE transcribed = 1")}
+    except sqlite3.OperationalError:
+        return set()
+
+
+def _mixed_documents(conn: sqlite3.Connection) -> set[int]:
+    """Ids of the ZIP sidecars that mix machine-heard members with written text; empty on an older index."""
+    try:
+        return {
+            int(row[0])
+            for row in conn.execute(
+                "SELECT id FROM documents WHERE transcribed = ?", (TRANSCRIBED_MIXED,)
+            )
+        }
+    except sqlite3.OperationalError:
+        return set()
+
+
+@dataclass(frozen=True)
+class _InsideSplit:
+    """The second pass's clauses over ``passages p``, sorted by a word list (feature 43)."""
+
+    part: tuple[str, list]
+    letters_only: tuple[str, list]
+    #: The `inside_parts.Split` behind them: its coincidences are the words left over.
+    split: object = None
+    #: Units whose every match is a letters-only passage.
+    only_units: frozenset[int] = frozenset()
+
+
+#: Said once beside an answer that has second-pass hits and no word list to sort them by.
+NO_WORD_LIST = (
+    "No word list is set (search.word_list), so a word found inside a longer one cannot be told "
+    "from a compound part: every such passage is listed by letters only."
+)
+#: What each kind of second-pass passage is listed under, by ``PassageHit.inside_kind``.
+_INSIDE_HEADINGS = {
+    "": "inside a longer word",
+    "part": "inside a compound, as a part (by the word list)",
+    "letters_only": "inside a longer word, by letters only",
+}
+NO_VOCABULARY = (
+    "The word list could not be applied: this index's vocabulary cannot be read ({error}), "
+    "so every word found inside a longer one is listed by letters only."
+)
+
+
+def _archive_root(conn: sqlite3.Connection):
+    from pathlib import Path
+
+    row = conn.execute("PRAGMA database_list").fetchone()
+    file = str(row[2] if row else "")
+    return Path(file).resolve().parent if file else Path(".")
+
+
+def _split_inside(
+    conn: sqlite3.Connection,
+    spec: QuerySpec,
+    result: QueryResult,
+    text_rows: _TextRows,
+    matched: set[int],
+) -> None:
+    """Sort the second pass's passages into compound parts and coincidences, or say why not.
+
+    Only called when the second pass found something: a query without such
+    hits costs nothing and carries no note. Without a usable list the answer
+    is today's, plus one note, and ``--letters-only`` has nothing to add.
+    """
+    from email_to_disk.index import inside_parts, word_list
+
+    loaded = word_list.load(spec.word_list)
+    root = _archive_root(conn)
+    split = None
+    problem = ""
+    if loaded.usable:
+        try:
+            split = inside_parts.split(conn, text_rows.match.query, loaded.words)
+        except inside_parts.VocabularyError as error:
+            problem = NO_VOCABULARY.format(error=error)
+    if split is None:
+        if not loaded.configured:
+            result.notes.append(NO_WORD_LIST)
+        elif not loaded.usable:
+            result.notes.append(loaded.note_for(shown_path(loaded.path, root)))
+        else:
+            result.notes.append(problem)
+        if spec.letters_only:
+            result.notes.append(
+                "--letters-only: no word list sorted the passages found inside longer words, "
+                "so every one is already listed."
+            )
+        return
+    inside_sql, inside_params = text_rows.inside
+    part = (f"{inside_sql} AND ({split.part[0]})", [*inside_params, *split.part[1]])
+    letters = (f"{inside_sql} AND NOT ({split.part[0]})", [*inside_params, *split.part[1]])
+    ids = sorted(matched)
+    result.matched_passages_as_part = count_passages(conn, ids, *part).matched
+    result.matched_passages_by_letters_only = (
+        result.matched_passages_inside - result.matched_passages_as_part
+    )
+    only_units: frozenset[int] = frozenset()
+    if result.matched_passages_by_letters_only:
+        (
+            result.letters_only_words,
+            result.letters_only_more_words,
+            result.letters_only_more_capped,
+        ) = inside_parts.name_coincidences(conn, split, ids, *letters)
+        only_units = _found_only_by_letters(conn, text_rows, part, letters) & matched
+    result.inside_split = _InsideSplit(part=part, letters_only=letters, split=split, only_units=only_units)
+    result.word_list = {
+        "path": shown_path(loaded.path, root),
+        "digest": loaded.digest,
+        "words": loaded.count,
+    }
+
+
+def _found_only_by_letters(
+    conn: sqlite3.Connection, text_rows: _TextRows, part: tuple[str, list], letters: tuple[str, list]
+) -> frozenset[int]:
+    """The units whose only match is a letters-only passage: no record, no field, no word, no part."""
+
+    def units_of(clause: tuple[str, list]) -> set[int]:
+        return {
+            int(row[0])
+            for row in conn.execute(f"SELECT DISTINCT p.unit_id FROM passages p WHERE {clause[0]}", clause[1])
+        }
+
+    return frozenset(
+        units_of(letters) - units_of(text_rows.passages) - units_of(part) - text_rows.not_by_passage
+    )
+
+
+def _name_units_found_only_by_letters(
+    conn: sqlite3.Connection, result: QueryResult, shown: list[tuple[int, UnitHit]]
+) -> None:
+    """Under each shown unit that matched only by letters, the words it holds (feature 43, review F6)."""
+    from email_to_disk.index import inside_parts
+
+    split = result.inside_split
+    if split is None or not split.only_units:
+        return
+    wanted = [unit_id for unit_id, _ in shown if unit_id in split.only_units]
+    words = inside_parts.unit_words(conn, split.split, wanted, *split.letters_only)
+    for unit_id, unit in shown:
+        unit.found_only_by_letters = words.get(unit_id, [])
+
+
+def _shown_inside(
+    conn: sqlite3.Connection,
+    result: QueryResult,
+    spec: QuerySpec,
+    text_rows: _TextRows,
+    shown_ids: list[int],
+    zone: str,
+) -> dict[int, list[PassageHit]]:
+    """The second pass's passages under each shown unit: parts, then (on request) letters only.
+
+    Without a word list there is one list, as before. Each list is asked for up
+    to ``--passages`` per unit and the caller cuts the three lists together.
+    """
+    if text_rows.inside is None:
+        return {}
+    split = result.inside_split
+    lists = (
+        [("", text_rows.inside)]
+        if split is None
+        else [("part", split.part)] + ([("letters_only", split.letters_only)] if spec.letters_only else [])
+    )
+    merged: dict[int, list[PassageHit]] = {}
+    for kind, clause in lists:
+        found = shown_passages(
+            conn,
+            shown_ids,
+            *clause,
+            most=max(0, spec.passages),
+            query=text_rows.match.query,
+            zone=zone,
+            inside=True,
+            inside_kind=kind,
+        )
+        for unit_id, hits in found.items():
+            merged.setdefault(unit_id, []).extend(hits)
+    return merged
+
+
+def _shown_synonyms(
+    conn: sqlite3.Connection,
+    spec: QuerySpec,
+    text_rows: _TextRows,
+    shown_ids: list[int],
+    zone: str,
+) -> dict[int, list[PassageHit]]:
+    """The synonym list's passages under each shown unit, grouped by the synonym they hold."""
+    rows = text_rows.synonyms
+    if rows is None or rows.new is None:
+        return {}
+    found = shown_passages(
+        conn,
+        shown_ids,
+        *rows.new,
+        most=max(0, spec.passages),
+        query=rows.expansion.highlight(),
+        zone=zone,
+        named=rows.expansion.found_in,
+    )
+    order = {(s.of, s.written): number for number, s in enumerate(rows.expansion.used)}
+    for hits in found.values():
+        # Stable: file order within a synonym, and one heading per synonym.
+        hits.sort(key=lambda hit: tuple(order.get(pair, 0) for pair in hit.synonyms))
+    return found
+
+
+def _name_units_found_only_by_synonym(
+    conn: sqlite3.Connection, text_rows: _TextRows, shown: list[tuple[int, UnitHit]]
+) -> None:
+    """Under each shown unit that matched only by a synonym, the synonyms it holds (every hit says why)."""
+    rows = text_rows.synonyms
+    if rows is None:
+        return
+    only = [unit_id for unit_id, _ in shown if unit_id in text_rows.synonym_only_units]
+    pairs = synonym_hits.unit_pairs(conn, rows, only)
+    for unit_id, unit in shown:
+        unit.found_only_by_synonym = pairs.get(unit_id, [])
+
+
+def _shown_forms(
+    conn: sqlite3.Connection,
+    spec: QuerySpec,
+    text_rows: _TextRows,
+    shown_ids: list[int],
+    zone: str,
+) -> dict[int, list[PassageHit]]:
+    """The other-forms list's passages under each shown unit, grouped by the form they hold."""
+    rows = text_rows.forms
+    if rows is None or rows.new is None:
+        return {}
+    found = shown_passages(
+        conn,
+        shown_ids,
+        *rows.new,
+        most=max(0, spec.passages),
+        query=rows.expansion.highlight(),
+        zone=zone,
+        named_forms=rows.expansion.found_in,
+    )
+    order = {form.named: number for number, form in enumerate(rows.expansion.used)}
+    for hits in found.values():
+        # Stable: file order within a form, and one heading per form.
+        hits.sort(key=lambda hit: tuple(order.get(one, 0) for one in hit.forms))
+    return found
+
+
+def _name_units_found_only_by_form(
+    conn: sqlite3.Connection, text_rows: _TextRows, shown: list[tuple[int, UnitHit]]
+) -> None:
+    """Under each shown unit that matched only by another form, the forms it holds (every hit says why)."""
+    rows = text_rows.forms
+    if rows is None:
+        return
+    only = [unit_id for unit_id, _ in shown if unit_id in text_rows.form_only_units]
+    named = synonym_hits.unit_pairs(conn, rows, only)
+    for unit_id, unit in shown:
+        unit.found_only_by_form = named.get(unit_id, [])
+
+
+def _count_text_passages(
+    conn: sqlite3.Connection,
+    result: QueryResult,
+    text_rows: _TextRows,
+    matched: set[int],
+    unit_scope: set[int] | None,
+    spec: QuerySpec,
+) -> None:
+    """The passages ``--text`` found in the matched units, and what each count admits.
+
+    The copies left out are counted where the unit-level filters reach, as the
+    records' copies are: a unit whose only hit is a copy is not matched.
+    """
+    counts = count_passages(conn, sorted(matched), *text_rows.passages)
+    result.matched_passages = counts.matched
+    result.passages_speaker_unknown = counts.speaker_unknown
+    result.passages_suspect = counts.suspect
+    if text_rows.inside is not None:
+        weaker = count_passages(conn, sorted(matched), *text_rows.inside)
+        result.matched_passages_inside = weaker.matched
+        result.passages_speaker_unknown += weaker.speaker_unknown
+        result.passages_suspect += weaker.suspect
+    if text_rows.synonyms is not None:
+        result.synonym_rows = text_rows.synonyms
+        found = synonym_hits.count(conn, text_rows.synonyms, sorted(matched))
+        result.synonym_counts = found
+        result.matched_passages_by_synonym = found.passages.matched
+        result.matched_passages_synonym_listed_above = found.listed_above
+        result.passages_speaker_unknown += found.passages.speaker_unknown
+        result.passages_suspect += found.passages.suspect
+        if text_rows.synonyms.copies is not None:
+            found.copies_hidden = count_in(
+                conn, None if unit_scope is None else sorted(unit_scope), *text_rows.synonyms.copies
+            )
+            if found.copies_hidden:
+                result.notes.append(
+                    f"{found.copies_hidden} passage(s) holding a synonym are quoted copies of "
+                    "a message that is in the archive, and are listed there rather than here. "
+                    "--with-quoted-copies shows them."
+                )
+    if text_rows.forms is not None:
+        result.form_rows = text_rows.forms
+        found = synonym_hits.count(conn, text_rows.forms, sorted(matched))
+        result.form_counts = found
+        result.matched_passages_by_form = found.passages.matched
+        result.matched_passages_form_listed_above = found.listed_above
+        result.passages_speaker_unknown += found.passages.speaker_unknown
+        result.passages_suspect += found.passages.suspect
+        if text_rows.forms.copies is not None:
+            found.copies_hidden = count_in(
+                conn, None if unit_scope is None else sorted(unit_scope), *text_rows.forms.copies
+            )
+            if found.copies_hidden:
+                result.notes.append(
+                    f"{found.copies_hidden} passage(s) holding another form are quoted copies of "
+                    "a message that is in the archive, and are listed there rather than here. "
+                    "--with-quoted-copies shows them."
+                )
+        if text_rows.synonyms is not None and text_rows.synonyms.new is not None and text_rows.forms.new is not None:
+            # Neither list changes the other's, so a passage holding both a synonym and a form is in
+            # both; it is counted in each list but must not be added twice to what is said of it.
+            both = count_passages(
+                conn,
+                sorted(matched),
+                f"({text_rows.synonyms.new[0]}) AND ({text_rows.forms.new[0]})",
+                [*text_rows.synonyms.new[1], *text_rows.forms.new[1]],
+            )
+            result.matched_passages_in_synonym_and_form_lists = both.matched
+            result.passages_speaker_unknown -= both.speaker_unknown
+            result.passages_suspect -= both.suspect
+    if text_rows.copies is not None:
+        result.passage_copies_hidden = count_in(
+            conn, None if unit_scope is None else sorted(unit_scope), *text_rows.copies
+        )
+    if result.passage_copies_hidden:
+        result.notes.append(
+            f"{result.passage_copies_hidden} passage(s) holding the text are quoted copies of "
+            "a message that is in the archive, and are listed there rather than here. "
+            "--with-quoted-copies shows them."
+        )
+    if result.passages_speaker_unknown:
+        result.notes.append(
+            f"{result.passages_speaker_unknown} passage(s) found name no speaker: nothing in "
+            "their file states who wrote them (an attachment, a document, a page)."
+        )
+    if result.passages_suspect:
+        result.notes.append(
+            f"{result.passages_suspect} passage(s) found are from a transcript holding a "
+            "segment flagged as possibly not speech."
+        )
+    if result.matched_passages_inside:
+        _split_inside(conn, spec, result, text_rows, matched)
+
+
+def _by_relevance(
+    conn: sqlite3.Connection, result: QueryResult, text_rows: _TextRows, order: list
+) -> list:
+    """Units by their best (lowest) passage ``bm25``; units matched only through a record follow, newest first.
+
+    A record's ``bm25`` (table ``fts``) is not compared with a passage's: the
+    tables differ in rows and lengths.
+    """
+    if not text_rows.match.fts:
+        result.notes.append("--by-relevance needs FTS5, which this SQLite lacks: newest first instead.")
+        return order
+    scores = ranked(conn, text_rows.match, *text_rows.passages)
+    position = {int(row["id"]): n for n, row in enumerate(order)}
+    return sorted(
+        order,
+        key=lambda row: (
+            0 if int(row["id"]) in scores else 1,
+            scores.get(int(row["id"]), 0.0),
+            position[int(row["id"])],
+        ),
+    )
+
+
 def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     """Every unit matching every filter, with the events that matched inside it.
 
@@ -1625,6 +2431,8 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     result = QueryResult(coverage=coverage(conn))
     statements = _has_record_roles(conn)
     edited_documents = _edited_documents(conn)
+    transcribed_documents = _transcribed_documents(conn)
+    mixed_documents = _mixed_documents(conn)
 
     # Unit-level filters, kept apart from the record-level ones: what they
     # select is the scope every record denominator below is counted in.
@@ -1636,12 +2444,6 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     for value in spec.recipient:
         selections.append(_units_for_role(conn, value, "recipient"))
     roles = _role_filters(conn, spec, result.notes) if statements else {}
-    if spec.text:
-        selections.append(
-            _units_for_text(
-                conn, spec.text, result.notes, with_copies=spec.with_quoted_copies
-            )
-        )
     if spec.source_kinds:
         selections.append(_units_for_source_kinds(conn, spec.source_kinds))
     if spec.registers:
@@ -1650,12 +2452,31 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
         result.attachments = _attachment_audit(conn)
         _note_attachment_denominator(result)
         selections.append(_units_says_attached(conn))
-    scope = set.intersection(*selections) if selections else None
-    from_events = _units_for_events(conn, spec, roles, statements=statements)
+    unit_scope = set.intersection(*selections) if selections else None
+    text_rows = (
+        _text_rows(conn, spec, roles, result.notes, statements=statements) if spec.text else None
+    )
+    # With --text and a role or said-at filter the text rows answer who said it
+    # (decision 3a): the record side asks only what records alone can answer.
+    # With a record-only filter too the text rows are records satisfying every
+    # filter, and the record side asks the whole question again: never wider.
+    record_spec = (
+        _without_row_filters(spec) if _asks_rows(spec) and not _records_alone(spec) else spec
+    )
+    # Every record denominator below is counted in this scope; when the text
+    # rows carry the role filter, over the records that hold the text instead
+    # (the text alone: each denominator adds the filters it counts beside it).
+    counted_text = text_rows.holds_text if text_rows is not None and _asks_rows(spec) else None
+    scope = unit_scope
+    if text_rows is not None:
+        selections.append(set(text_rows.units))
+        if counted_text is None:
+            scope = set(text_rows.units) if scope is None else scope & text_rows.units
+    from_events = _units_for_events(conn, record_spec, roles, statements=statements)
     if from_events is not None:
-        if spec.reaches_recordless_units:
+        if record_spec.reaches_recordless_units:
             # A unit with no record has no record to fail these filters on.
-            from_events |= _recordless_units(conn, spec)
+            from_events |= _recordless_units(conn, record_spec)
         selections.append(from_events)
 
     if selections:
@@ -1668,17 +2489,31 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     if statements:
         for flag in ROLE_FILTERS:
             if getattr(spec, flag):
-                result.role_coverage[flag] = _role_coverage(conn, spec, roles, flag, scope)
+                result.role_coverage[flag] = _role_coverage(
+                    conn, spec, roles, flag, scope, counted_text
+                )
         if spec.uses_said_at:
-            result.said_at_unknown = _count_said_at_unknown(conn, spec, roles, scope)
+            result.said_at_unknown = _count_said_at_unknown(conn, spec, roles, scope, counted_text)
             if result.said_at_unknown:
                 result.notes.append(
                     f"{result.said_at_unknown} record(s) in scope have no known said_at - "
                     "nothing states when they were said - and cannot match "
                     "--said-since or --said-until."
                 )
+        if text_rows is not None and text_rows.said_at_unknown is not None:
+            result.passages_said_at_unknown = count_in(
+                conn, None if unit_scope is None else sorted(unit_scope), *text_rows.said_at_unknown
+            )
+            if result.passages_said_at_unknown:
+                result.notes.append(
+                    f"{result.passages_said_at_unknown} passage(s) holding the text have no "
+                    "known said_at - a forward whose original time is unknown, an attachment's "
+                    "or a document's text - and cannot match --said-since or --said-until."
+                )
         if not spec.with_quoted_copies:
-            result.quoted_copies_hidden = _count_quoted_copies(conn, spec, roles, scope)
+            result.quoted_copies_hidden = _count_quoted_copies(
+                conn, spec, roles, scope, counted_text
+            )
             if result.quoted_copies_hidden:
                 result.notes.append(
                     f"{result.quoted_copies_hidden} record(s) are quoted copies of a "
@@ -1689,7 +2524,10 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     obligations: dict[int, _Obligation] = {}
     if spec.unanswered:
         _note_absence_denominator(conn, result)
-        obligations = _obligations_in_scope(conn, spec, roles, scope, statements=statements)
+        in_scope = scope
+        if text_rows is not None:
+            in_scope = set(text_rows.units) if scope is None else scope & text_rows.units
+        obligations = _obligations_in_scope(conn, spec, roles, in_scope, statements=statements)
         _tally_obligations(result, obligations)
         result.refused = _refused_hits(
             conn, spec, obligations, edited_documents, statements=statements
@@ -1712,6 +2550,23 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     if spec.uses_dates:
         _note_undated(conn, result)
 
+    if text_rows is not None:
+        _count_text_passages(conn, result, text_rows, matched, unit_scope, spec)
+    elif spec.by_relevance:
+        result.notes.append("--by-relevance orders what --text found; without --text it was ignored.")
+    if text_rows is None and spec.letters_only:
+        result.notes.append(
+            "--letters-only lists what --text found inside longer words; without --text it was ignored."
+        )
+    if text_rows is None and spec.synonyms:
+        result.notes.append(
+            "--synonyms searches the typed words' synonyms; without --text it was ignored."
+        )
+    if text_rows is None and spec.forms:
+        result.notes.append(
+            "--forms searches the other forms of the typed words; without --text it was ignored."
+        )
+
     # The same note can come from two flags naming one string (--person Anna
     # --said-by Anna); it is one fact, said once.
     result.notes = list(dict.fromkeys(result.notes))
@@ -1725,14 +2580,23 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
         f"""
         SELECT id, path, date, date_original, subject, source_kind, gist, conversation,
                attachment_claim FROM units
-        WHERE id IN ({','.join('?' * len(matched))})
+        WHERE id IN (SELECT value FROM json_each(?))
         ORDER BY COALESCE(instant, '') DESC, path DESC
         """,
-        sorted(matched),
+        (json.dumps(sorted(matched)),),
     ).fetchall()
     zone = index_zone(conn)
+    if text_rows is not None and spec.by_relevance:
+        order = _by_relevance(conn, result, text_rows, order)
+    if text_rows is not None and (text_rows.synonym_only_units or text_rows.form_only_units):
+        # A unit only a synonym or another form found never pushes one the typed word found off a page.
+        added = text_rows.synonym_only_units | text_rows.form_only_units
+        order = sorted(order, key=lambda row: int(row["id"]) in added)
 
     where, params = _event_clauses(spec, roles, shown=True, statements=statements)
+    # Under a unit, only the records that hold the text and satisfy the filters
+    # themselves; read from the ids found once, not by a full-text match per unit.
+    listed_only = text_rows.record_ids if counted_text is not None else None
     # Within a unit by the record's own date; an undated one by when it was
     # said, so it keeps its place in time instead of sorting first.
     order_by = (
@@ -1744,8 +2608,8 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     with_records = {
         int(r[0])
         for r in conn.execute(
-            f"SELECT DISTINCT unit_id FROM events WHERE unit_id IN ({','.join('?' * len(matched))})",
-            sorted(matched),
+            "SELECT DISTINCT unit_id FROM events WHERE unit_id IN (SELECT value FROM json_each(?))",
+            (json.dumps(sorted(matched)),),
         )
     }
     uncertain_by_unit: dict[int, str] = {}
@@ -1758,6 +2622,7 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
         }
     offset = spec.offset if spec.offset > 0 else 0
     position = -1
+    shown_ids: list[int] = []
     for row in order:
         position += 1
         events = conn.execute(
@@ -1769,8 +2634,12 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
         shown = position >= offset and len(result.units) < spec.limit
         hits: list[EventHit] = []
         located: list[tuple[int, EventHit]] = []
+        if listed_only is not None:
+            events = [e for e in events if int(e["id"]) in listed_only]
         for e in events:
             hit = _event_hit(e, spec, edited_documents)
+            hit.from_transcript = _column(e, "document_id", None) in transcribed_documents
+            hit.may_be_transcript = _column(e, "document_id", None) in mixed_documents
             hit.uncertain_because = uncertain_by_unit.get(int(row["id"]), "")
             hit.overdue = spec.unanswered and _is_overdue(hit.date_filed, spec.as_of)
             obligation = obligations.get(int(e["id"]))
@@ -1812,7 +2681,32 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
                     no_records=unit_id not in with_records,
                 )
             )
+            shown_ids.append(unit_id)
     result.shown_units = len(result.units)
+    if text_rows is not None:
+        found = shown_passages(
+            conn,
+            shown_ids,
+            *text_rows.passages,
+            most=max(0, spec.passages),
+            query=text_rows.match.query,
+            zone=zone,
+            inside_words=not text_rows.match.fts,
+        )
+        weaker = _shown_inside(conn, result, spec, text_rows, shown_ids, zone)
+        synonymous = _shown_synonyms(conn, spec, text_rows, shown_ids, zone)
+        formy = _shown_forms(conn, spec, text_rows, shown_ids, zone)
+        _name_units_found_only_by_letters(conn, result, list(zip(shown_ids, result.units)))
+        _name_units_found_only_by_synonym(conn, text_rows, list(zip(shown_ids, result.units)))
+        _name_units_found_only_by_form(conn, text_rows, list(zip(shown_ids, result.units)))
+        for unit_id, unit in zip(shown_ids, result.units):
+            # --passages N is the total under a unit: the first pass's rows, then
+            # the weaker ones, then the synonyms', then the other forms', while room remains.
+            first = found.get(unit_id, [])
+            room = max(0, spec.passages) - len(first)
+            unit.passages = first + (
+                weaker.get(unit_id, []) + synonymous.get(unit_id, []) + formy.get(unit_id, [])
+            )[:room]
     if result.matched_by_send_date:
         result.notes.append(
             f"{result.matched_by_send_date} unit(s) hold no dated record and were matched "
@@ -1977,8 +2871,8 @@ def _parties_text(parties: Sequence[PartyHit], most: int = 4) -> str:
     return text
 
 
-def _who_line(hit: EventHit) -> str:
-    """Who said a record, to whom and when, and how each was known: one line."""
+def _who_line(hit: EventHit | PassageHit) -> str:
+    """Who said a record or a passage, to whom and when, and how each was known: one line."""
     reason = f" ({hit.location})" if hit.location in _UNLOCATED else ""
     said_by = f"by {_parties_text(hit.party('speaker')) or 'unknown' + reason}"
     if hit.party("signer"):
@@ -2066,6 +2960,27 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
             lines.append(f"             claims: \"{unit.attachment_claim}\" - nothing recorded")
         if unit.matched_by_send_date:
             lines.append("             matched by its send date: no record in it is dated")
+        if unit.found_only_by_letters:
+            lines.append(
+                "             found only inside a longer word, by letters: "
+                + ", ".join(unit.found_only_by_letters)
+            )
+        if unit.found_only_by_synonym and unit.found_only_by_form:
+            # Found by both: neither "only" is true of one alone.
+            lines.append(
+                "             found only by a synonym and by another form: "
+                + synonym_hits.pair_names(unit.found_only_by_synonym)
+                + "; "
+                + form_hits.pair_names(unit.found_only_by_form)
+            )
+        elif unit.found_only_by_synonym:
+            lines.append(
+                "             found only by a synonym: " + synonym_hits.pair_names(unit.found_only_by_synonym)
+            )
+        elif unit.found_only_by_form:
+            lines.append(
+                "             found only by another form: " + form_hits.pair_names(unit.found_only_by_form)
+            )
         if spec.verified_only and unit.no_records:
             # Kept: --verified-only narrows records, and this hit has none.
             lines.append("             no records: found by its own text or metadata")
@@ -2111,6 +3026,21 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
             marks = _review_marks(hit)
             if marks:
                 lines.append(f"             {marks[:width - 13]}")
+        weaker_heading: str | None = None
+        for passage in unit.passages:
+            if passage.by_synonym:
+                shown_heading = synonym_hits.heading(passage.synonyms) if passage.synonyms else "by a synonym"
+            elif passage.by_form:
+                shown_heading = form_hits.heading(passage.forms) if passage.forms else "by another form"
+            elif passage.inside_word:
+                shown_heading = _INSIDE_HEADINGS[passage.inside_kind]
+            else:
+                shown_heading = None
+            if shown_heading is not None and shown_heading != weaker_heading:
+                lines.append(f"  {shown_heading}:")
+                weaker_heading = shown_heading
+            lines.append(f"  » {passage.file} · {_who_line(passage)}{_passage_marks(passage)}")
+            lines.append(f"    \"{marked(passage.snippet, passage.highlights)}\"")
         lines.append("")
 
     if result.refused:
@@ -2123,7 +3053,52 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
             paging += f", --offset {spec.offset}"
         summary += f", {result.shown_units} shown ({paging})"
     summary += f" · {result.matched_events} record(s)"
+    if spec.text:
+        summary += f" · {result.matched_passages} passage(s)"
+        if result.inside_split is not None:
+            for count, words in (
+                (result.matched_passages_as_part, "as a compound part"),
+                (result.matched_passages_by_letters_only, "inside a longer word by letters only"),
+            ):
+                if count:
+                    summary += f" + {count} {words}"
+        elif result.matched_passages_inside:
+            summary += f" + {result.matched_passages_inside} inside a longer word"
+        if result.matched_passages_by_synonym:
+            summary += f" + {result.matched_passages_by_synonym} by a synonym"
+        if result.matched_passages_by_form:
+            summary += f" + {result.matched_passages_by_form} by another form"
+        if result.matched_passages_in_synonym_and_form_lists:
+            summary += (
+                f" ({result.matched_passages_in_synonym_and_form_lists} of them in both the synonym list "
+                "and the forms list, counted in each)"
+            )
+        honesty = [
+            f"{count} {words}"
+            for count, words in (
+                (result.passage_copies_hidden, "quoted copies hidden"),
+                (result.passages_speaker_unknown, "with no known speaker"),
+                (result.passages_suspect, "from a transcript flagged as possibly not speech"),
+                (result.passages_said_at_unknown, "left out with no known said_at"),
+            )
+            if count
+        ]
+        if honesty:
+            summary += f" ({'; '.join(honesty)})"
     lines.append(summary)
+    if spec.text and result.matched_passages_by_letters_only:
+        named = ", ".join(f"{word} {count}" for word, count in result.letters_only_words)
+        if result.letters_only_more_words:
+            floor = "at least " if result.letters_only_more_capped else ""
+            named += f" and {floor}{result.letters_only_more_words} more word(s)"
+        lines.append(
+            f"Inside longer words by letters only, {result.matched_passages_by_letters_only} "
+            f"passage(s): {named}." + ("" if spec.letters_only else " --letters-only lists them.")
+        )
+    if spec.text and spec.synonyms and result.synonym_counts is not None:
+        lines += _synonym_lines(result)
+    if spec.text and spec.forms and result.form_counts is not None:
+        lines += _form_lines(result)
     if spec.says_attached:
         audit = result.attachments
         lines.append(
@@ -2151,6 +3126,53 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
     for note in result.notes:
         lines.append(f"note: {note}")
     return "\n".join(lines).rstrip()
+
+
+def _synonym_lines(result: QueryResult) -> list[str]:
+    """The synonym list's count, each synonym's share, and what an earlier list already shows."""
+    lines: list[str] = []
+    counts = result.synonym_counts
+    new = result.matched_passages_by_synonym
+    above = result.matched_passages_synonym_listed_above
+    if new:
+        named = ", ".join(f"{written} (for {of}) {number}" for of, written, number in counts.by_synonym)
+        overlap = sum(number for _, _, number in counts.by_synonym) > new
+        lines.append(
+            f"By a synonym, {new} passage(s): {named}."
+            + (" (a passage holding more than one is counted under each)" if overlap else "")
+        )
+    if above:
+        lead = "" if new else "By a synonym, none that no earlier list holds. "
+        more = "more " if new else ""
+        lines.append(
+            f"{lead}{above} {more}passage(s) holding a synonym are already listed above, in the list of "
+            "words found inside longer words, and not repeated."
+        )
+    return lines
+
+
+def _form_lines(result: QueryResult) -> list[str]:
+    """The other-forms list's count, each form's share, and what an earlier list already shows."""
+    lines: list[str] = []
+    counts = result.form_counts
+    new = result.matched_passages_by_form
+    above = result.matched_passages_form_listed_above
+    if new:
+        by_name = {(form.of, form.written): form for form in result.form_rows.expansion.used}
+        named = ", ".join(f"{by_name[(of, written)].label} {number}" for of, written, number in counts.by_synonym)
+        overlap = sum(number for _, _, number in counts.by_synonym) > new
+        lines.append(
+            f"By another form, {new} passage(s): {named}."
+            + (" (a passage holding more than one is counted under each)" if overlap else "")
+        )
+    if above:
+        lead = "" if new else "By another form, none that no earlier list holds. "
+        more = "more " if new else ""
+        lines.append(
+            f"{lead}{above} {more}passage(s) holding another form are already listed above, in the list of "
+            "words found inside longer words, and not repeated."
+        )
+    return lines
 
 
 #: Where a refusal was found, by the derivation of the relation that carries it.
@@ -2218,7 +3240,25 @@ def _review_marks(hit: EventHit) -> str:
         marks.append(f"amended by review (was: {was})" if was else "amended by review")
     if hit.from_edited_text:
         marks.append("from hand-corrected text")
+    if hit.from_transcript:
+        marks.append("from a transcript")
+    elif hit.may_be_transcript:
+        marks.append("may be from a transcript")
     return " · ".join(marks)
+
+
+def _passage_marks(passage: PassageHit) -> str:
+    """`` · from a transcript`` (and `` · possibly not speech``) after a passage's who-line."""
+    marks = []
+    if passage.from_edited_text:
+        marks.append("from hand-corrected text")
+    if passage.from_transcript:
+        marks.append("from a transcript")
+        if passage.suspect:
+            marks.append("possibly not speech")
+    elif passage.may_be_transcript:
+        marks.append("may be from a transcript")
+    return "".join(f" · {mark}" for mark in marks)
 
 
 def _roles_json(hit: EventHit) -> dict[str, list[dict]]:
@@ -2309,6 +3349,8 @@ def _record_json(hit: EventHit, spec: QuerySpec) -> dict:
         "review": hit.review,
         "review_was": dict(hit.review_was),
         "from_hand_corrected_text": hit.from_edited_text,
+        "from_transcript": hit.from_transcript,
+        "may_be_transcript": hit.may_be_transcript,
     }
     if spec.unanswered:
         # Only on an absence answer: elsewhere an empty list would read as
@@ -2366,15 +3408,72 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
                 "matched_by_send_date": unit.matched_by_send_date,
                 "no_records": unit.no_records,
                 "records": [_record_json(hit, spec) for hit in unit.events],
+                "passages": [passage_json(passage) for passage in unit.passages],
+                # Feature 43: only where a word list sorted the second pass.
+                **(
+                    {"found_only_by_letters": list(unit.found_only_by_letters)}
+                    if result.inside_split is not None
+                    else {}
+                ),
+                # Feature 43, module 4: only on a run that asked for synonyms.
+                **(
+                    {"found_only_by_synonym": [{"of": of, "synonym": written} for of, written in unit.found_only_by_synonym]}
+                    if spec.synonyms and spec.text
+                    else {}
+                ),
+                # Feature 43, module 5: only on a run that asked for other forms.
+                **(
+                    {
+                        "found_only_by_form": [
+                            {"form": written, "lemmas": list(lemmas), "is_lemma": is_lemma}
+                            for written, lemmas, is_lemma in unit.found_only_by_form
+                        ]
+                    }
+                    if spec.forms and spec.text
+                    else {}
+                ),
             }
             for unit in result.units
         ],
         "with_quoted_copies": spec.with_quoted_copies,
         "quoted_copies_hidden": result.quoted_copies_hidden,
+        "matched_passages": result.matched_passages,
+        "matched_passages_inside_a_longer_word": result.matched_passages_inside,
+        "passage_copies_hidden": result.passage_copies_hidden,
+        "passages_speaker_unknown": result.passages_speaker_unknown,
+        "passages_suspect": result.passages_suspect,
+        "passages_said_at_unknown": result.passages_said_at_unknown,
         "include_hidden": spec.include_hidden,
         "hidden_left_out": result.hidden_left_out,
         "matched_by_send_date": result.matched_by_send_date,
     }
+    if result.inside_split is not None:
+        # Feature 43: only where a word list sorted the second pass; the three keys sum
+        # as the first one says.
+        payload["matched_passages_inside_a_longer_word_as_a_part"] = result.matched_passages_as_part
+        payload["matched_passages_inside_a_longer_word_by_letters_only"] = (
+            result.matched_passages_by_letters_only
+        )
+        payload["inside_by_letters_only_words"] = [
+            {"word": word, "passages": count} for word, count in result.letters_only_words
+        ]
+        payload["inside_by_letters_only_more_words"] = result.letters_only_more_words
+        payload["inside_by_letters_only_more_words_capped"] = result.letters_only_more_capped
+        payload["word_list"] = dict(result.word_list or {})
+    if spec.synonyms and spec.text:
+        # Module 4: counted apart, never inside the totals above.
+        payload["matched_passages_by_synonym"] = result.matched_passages_by_synonym
+        payload["matched_passages_by_synonym_listed_above"] = result.matched_passages_synonym_listed_above
+        payload["synonyms"] = synonym_hits.report(result.synonym_rows, result.synonym_counts)
+    if spec.forms and spec.text:
+        # Module 5: counted apart, never inside the totals above.
+        payload["matched_passages_by_form"] = result.matched_passages_by_form
+        payload["matched_passages_by_form_listed_above"] = result.matched_passages_form_listed_above
+        payload["forms"] = form_hits.report(result.form_rows, result.form_counts)
+        if spec.synonyms and result.matched_passages_in_synonym_and_form_lists:
+            payload["matched_passages_in_synonym_and_form_lists"] = (
+                result.matched_passages_in_synonym_and_form_lists
+            )
     if spec.uses_roles:
         payload["role_coverage"] = {
             flag: {
@@ -2562,6 +3661,10 @@ def combination_refusal(spec: QuerySpec) -> str:
 
 
 _QUERY_DATE = re.compile(r"\d{4}(?:-\d{2}(?:-\d{2})?)?")
+#: ``--said-since``/``--said-until`` also take a time of day, to the second
+#: (``said_bounds``): a chat line is said at a second, not only on a day.
+_QUERY_TIME = re.compile(r"\d{4}(?:-\d{2}(?:-\d{2}(?:[T ]\d{2}(?::\d{2}(?::\d{2})?)?)?)?)?")
+_TIME_FLAGS = ("said_since", "said_until")
 _DATE_FLAGS = (
     ("since", "--since"),
     ("until", "--until"),
@@ -2581,6 +3684,16 @@ def date_refusal(spec: QuerySpec) -> str:
     """
     for name, flag in _DATE_FLAGS:
         value = str(getattr(spec, name) or "").strip()
+        # Second 60 (a leap second, which parse_date allows) is no time a bound can be built from.
+        timed = name in _TIME_FLAGS and value and _QUERY_TIME.fullmatch(value) and not value.endswith(":60")
+        if timed and parse_date(value) is not None:
+            continue
+        if name in _TIME_FLAGS and value:
+            return (
+                f"{flag} {value!r} is not a date or time this archive reads. Write YYYY, "
+                "YYYY-MM, YYYY-MM-DD or a time such as 2024-03-05T14:41:30 "
+                "(seconds and minutes optional). Nothing was asked."
+            )
         if value and (_QUERY_DATE.fullmatch(value) is None or parse_date(value) is None):
             return (
                 f"{flag} {value!r} is not a date this archive reads. Write YYYY, "
@@ -2620,7 +3733,17 @@ def spec_from_args(args, *, near_miss_threshold: float = 0.8) -> QuerySpec:
         limit=int(getattr(args, "limit", 25) or 25),
         offset=max(0, int(getattr(args, "offset", 0) or 0)),
         include_hidden=bool(getattr(args, "include_hidden", False)),
+        passages=_passages_shown(getattr(args, "passages", None)),
+        by_relevance=bool(getattr(args, "by_relevance", False)),
+        letters_only=bool(getattr(args, "letters_only", False)),
+        synonyms=bool(getattr(args, "synonyms", False)),
+        forms=bool(getattr(args, "forms", False)),
     )
+
+
+def _passages_shown(value) -> int:
+    """``--passages``: how many to show under a unit; absent is the default, never below 0."""
+    return QuerySpec.passages if value is None else max(0, int(value))
 
 
 def open_index(archive_root, *, quiet: bool = False) -> sqlite3.Connection | None:
@@ -2760,9 +3883,14 @@ def run_query(settings, args=None) -> None:
             near_miss_threshold=settings.analysis.near_miss_threshold,
             limit=flags.limit,
             offset=flags.offset,
+            passages=flags.passages,
+            by_relevance=flags.by_relevance,
         )
+        spec = replace(spec, letters_only=flags.letters_only, synonyms=flags.synonyms, forms=flags.forms)
     else:
         spec = flags
+    # The files are the owner's settings, never a question's: a saved query holds none.
+    spec = replace(spec, word_list=settings.search.word_list, word_forms=settings.search.word_forms)
 
     # A date that is not one is an error, not an answer (bug 128): nothing is
     # run or saved, and the exit status says so to a script.

@@ -451,7 +451,9 @@ uv run corpus query --said-by anna@example.test --kind commitment --said-since 2
   intersects. `--person`, `--from` and `--to` keep their unit-level meaning, by design.
 - **When.** `--said-since` and `--said-until` compare `said_at`, the declared zone's wall clock, by
   its day, as `--since` and `--until` compare a record's own date; a partial date includes the period
-  it names. A record nothing dates cannot match and is counted in a note.
+  it names. (Since [wave 139](../waves/139-a-chat-line-is-said-at-the-second-the-export-stated.md) a
+  chat line's `said_at` can be to the second and the bounds take a time; a time is kept by any bound
+  that falls in the period it states.) A record nothing dates cannot match and is counted in a note.
 - **Copies.** A record read from quoted history whose original is in the archive is hidden by
   default, in `--unanswered` too, and counted in a note. `--with-quoted-copies` shows it, marked
   as a copy of the original (`<unit path>#<ordinal>`).
@@ -654,7 +656,8 @@ one reader of written dates.
 **11. Query.** The role filters intersect. A party the person model left unresolved matches its
 literal value. The denominators are counted per role over what the other filters select. Copies are
 hidden by default, in `--unanswered` too. `--said-since` and `--said-until` compare `said_at` by
-its day in the declared zone, which for a mail's own text is the day of its `Date` and for quoted
+its day in the declared zone (to the second for a chat line that states one, since
+[wave 139](../waves/139-a-chat-line-is-said-at-the-second-the-export-stated.md)), which for a mail's own text is the day of its `Date` and for quoted
 history or a letter is when that text was written. [Wave 87](../waves/87-a-day-belonged-to-whoever-ran-the-import.md)
 expected these flags to filter on `units.date`; they filter on the record's own time.
 

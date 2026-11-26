@@ -49,6 +49,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from email_to_disk.analysis import review, store
+from email_to_disk.analysis.attribution import heard_inside, source_of
 from email_to_disk.analysis.serde import action_item_to_dict, event_to_dict
 from email_to_disk.archive import corrections
 from email_to_disk.archive import time_frame
@@ -142,11 +143,29 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
         if isinstance(storage_or_root, ArchiveStorage)
         else Path(storage_or_root)
     ).resolve()
-    edited = hand_edited_sidecars(root / payload["path"])
+    unit_dir = root / payload["path"]
+    edited = hand_edited_sidecars(unit_dir)
+    # Whether a file is a machine transcript is read from the folder too, by
+    # the rule attribution uses (a manifest row that says so, or an audio source).
+    heard = {
+        item["filename"] for item in payload["files"] if source_of(unit_dir, item["filename"])[1]
+    }
+    # A ZIP's sidecar that mixes machine-heard members with written text: not a
+    # transcript, but possibly one (`heard_inside`).
+    mixed = {
+        item["filename"]
+        for item in payload["files"]
+        if item["filename"] not in heard and heard_inside(unit_dir, item["filename"])
+    }
     for item in payload["files"]:
         item["edited"] = item["filename"] in edited
+        item["transcribed"] = item["filename"] in heard
+        item["may_be_transcript"] = item["filename"] in mixed
     for record in (*payload["events"], *payload["action_items"]):
-        record["from_edited_text"] = (record.get("source") or {}).get("file") in edited
+        cited = (record.get("source") or {}).get("file")
+        record["from_edited_text"] = cited in edited
+        record["from_transcript"] = cited in heard
+        record["may_be_transcript"] = cited in mixed
     return payload
 
 
@@ -335,8 +354,16 @@ def _attach_statements(conn: sqlite3.Connection, unit_id: int, events: list[dict
     return ROLES_STALE_NOTE
 
 
-def unit_file(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict:
+def unit_file(
+    storage_or_root: ArchiveStorage | Path | str,
+    path: str,
+    range_header: str | None = None,
+) -> dict:
     """Bytes for one file inside a unit, or ``error`` / ``status``.
+
+    A single ``Range: bytes=`` header yields just that window (``range`` is
+    ``(start, end, size)``, read by seeking, not by loading the file);
+    ``unsatisfiable`` marks a window past the end.
 
     The path is archive-relative. ``..``, absolute paths, and files that are
     not inside a unit folder are refused. The handler maps this onto HTTP;
@@ -365,25 +392,108 @@ def unit_file(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict:
         return {"error": f"No file at {relative!r}.", "status": 404}
     if _unit_dir_for(root, target) is None:
         return {"error": "File is not inside a unit.", "status": 404}
-    guessed, _encoding = mimetypes.guess_type(target.name)
-    content_type = guessed or "application/octet-stream"
+    content_type = AUDIO_TYPES.get(target.suffix.lower())
+    if content_type is None:
+        guessed, _encoding = mimetypes.guess_type(target.name)
+        content_type = guessed or "application/octet-stream"
     disposition = content_disposition(target.name)
-    try:
-        body = target.read_bytes()
-    except OSError:
-        return {"error": f"No file at {relative!r}.", "status": 404}
-    if content_type == "text/html":
-        body = _PREVIEW_FETCHERS.sub(b"", body)
-    if target.name in _UTF8_WRITTEN or target.name in written_sidecars(target.parent):
-        content_type = f"{content_type}; charset=utf-8"
-    return {
-        "body": body,
+    result = {
         "content_type": content_type,
         "disposition": disposition,
         "csp": FILE_CSP,
         "filename": target.name,
         "path": str(target.relative_to(root)),
     }
+    # HTML is rewritten before it is sent, so its bytes are not the file's:
+    # a range over them would not mean what the client thinks.
+    if content_type != "text/html":
+        result["accept_ranges"] = "bytes"
+        try:
+            size = target.stat().st_size
+        except OSError:
+            return {"error": f"No file at {relative!r}.", "status": 404}
+        window = parse_byte_range(range_header, size)
+        if window == "unsatisfiable":
+            return {"unsatisfiable": True, "size": size, **result}
+        if window is not None:
+            start, end = window
+            try:
+                with target.open("rb") as handle:
+                    handle.seek(start)
+                    body = handle.read(end - start + 1)
+            except OSError:
+                return {"error": f"No file at {relative!r}.", "status": 404}
+            return {
+                **result,
+                "body": body,
+                "range": (start, end, size),
+                "content_type": _with_charset(target, content_type),
+            }
+    try:
+        body = target.read_bytes()
+    except OSError:
+        return {"error": f"No file at {relative!r}.", "status": 404}
+    if content_type == "text/html":
+        body = _PREVIEW_FETCHERS.sub(b"", body)
+    return {**result, "body": body, "content_type": _with_charset(target, content_type)}
+
+
+def _with_charset(target: Path, content_type: str) -> str:
+    if target.name in _UTF8_WRITTEN or target.name in written_sidecars(target.parent):
+        return f"{content_type}; charset=utf-8"
+    return content_type
+
+
+#: Audio the workshop plays. Spelled out because the platform's table differs
+#: between machines (.opus, .amr and .caf are often missing from it).
+AUDIO_TYPES = {
+    ".ogg": "audio/ogg",
+    ".oga": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".m4a": "audio/mp4",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".aac": "audio/aac",
+    ".flac": "audio/flac",
+    ".amr": "audio/amr",
+    ".caf": "audio/x-caf",
+}
+
+#: ASCII digits only (a number longer than 18 digits is no range, not an
+#: error) and only space or tab as whitespace, as the HTTP grammar has it.
+_RANGE = re.compile(
+    r"[ \t]*bytes[ \t]*=[ \t]*([0-9]{0,18})[ \t]*-[ \t]*([0-9]{0,18})[ \t]*",
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def parse_byte_range(header: str | None, size: int) -> tuple[int, int] | str | None:
+    """One ``Range: bytes=`` window as inclusive ``(start, end)``.
+
+    ``None`` means serve the whole file: no header, a malformed one, or several
+    ranges (a player that needs a multipart answer is not one we serve).
+    ``"unsatisfiable"`` means the window lies past the end (answer 416).
+    """
+    if not header:
+        return None
+    found = _RANGE.fullmatch(header)
+    if not found:
+        return None
+    first, last = found.groups()
+    if not first and not last:
+        return None
+    if not first:  # bytes=-n: the last n bytes
+        length = int(last)
+        if length == 0 or size == 0:
+            return "unsatisfiable"
+        return max(size - length, 0), size - 1
+    start = int(first)
+    end = int(last) if last else size - 1
+    if last and end < start:
+        return None
+    if start >= size:
+        return "unsatisfiable"
+    return start, min(end, size - 1)
 
 
 def _safe_relative(path: str) -> tuple[str, str, int]:
@@ -490,6 +600,8 @@ def _file_kind(name: str, role: str) -> str:
     suffix = Path(name).suffix.lower()
     if suffix in _IMAGE_SUFFIXES:
         return "image"
+    if suffix in AUDIO_TYPES:
+        return "audio"
     if suffix == ".pdf":
         return "pdf"
     if role == "sidecar" or suffix == ".md":

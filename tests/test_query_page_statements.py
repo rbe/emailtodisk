@@ -279,6 +279,25 @@ def test_any_other_date_is_refused_with_the_form_it_wants(value):
     assert "YYYY, YYYY-MM or YYYY-MM-DD" in out["one"]
 
 
+@pytest.mark.parametrize(
+    "value", ["2024-03-12T14", "2024-03-12T14:41", "2024-03-12T14:41:30", "2024-03-12 14:41:30", "2024-03-12"]
+)
+def test_the_said_fields_take_a_time_to_the_second(value):
+    out = _js({"one": ["checkedDates", [{"said_since": value, "said_until": value}]]})
+    assert out["one"] == {"said_since": value, "said_until": value}
+
+
+@pytest.mark.parametrize("value", ["2024-03-12T25:00", "2024-03-12T14:61", "2024-03-12T14:41:61", "2024-03-12T14:41:60", "2024-02-30T10:00", "14:41"])
+def test_the_said_fields_refuse_a_time_that_is_not_one(value):
+    out = _js({"one": ["checkedDates", [{"said_until": value}]]})
+    assert out["one"]["thrown"].startswith("Said until: ") and value in out["one"]["thrown"]
+
+
+def test_since_and_until_stay_days():
+    out = _js({"one": ["checkedDates", [{"since": "2024-03-12T14:41"}]]})
+    assert out["one"]["thrown"].startswith("Records dated since: ")
+
+
 def test_an_unreadable_date_is_never_sent_as_a_filter():
     out = _js(
         {
@@ -287,7 +306,8 @@ def test_an_unreadable_date_is_never_sent_as_a_filter():
         }
     )
     assert out["good"] == {"since": "2024-03", "said_since": "2024"}
-    assert "Until: " in out["bad"]["thrown"] and "05.03.2024" in out["bad"]["thrown"]
+    # Named for records since feature 42 §5: a passage has no date it is about.
+    assert "Records dated until: " in out["bad"]["thrown"] and "05.03.2024" in out["bad"]["thrown"]
     # The payload is built through the check, and nowhere else reads the date fields.
     source = (STATIC_DIR / "query.js").read_text(encoding="utf-8")
     body = re.search(r"function queryPayload\(\) \{(.*?)\n\}", source, re.S)

@@ -7,6 +7,7 @@ from typing import Callable
 
 from email_to_disk.analysis.report import run_report
 from email_to_disk.index.build import run_index
+from email_to_disk.index import form_hits
 from email_to_disk.index.adjudicate import run_relate
 from email_to_disk.index.query import run_query
 from email_to_disk.index.people_draft import run_people
@@ -998,9 +999,10 @@ def _add_extraction_options(parser: argparse.ArgumentParser) -> None:
         "--asr-model",
         type=str,
         default=None,
-        metavar="PATH",
+        metavar="PATH|hf:ORG/NAME/FILE",
         help=(
-            "Speech model file for this run (default: extraction.asr_model in "
+            "Speech model file, or hf:ORG/NAME/FILE from the local Hugging Face "
+            "cache, for this run (default: extraction.asr_model in "
             "config.json; with neither, audio is not transcribed)"
         ),
     )
@@ -1334,13 +1336,84 @@ def build_parser() -> argparse.ArgumentParser:
         "--text",
         type=str,
         default=None,
-        metavar="PHRASE",
+        metavar="WORDS",
         help=(
-            "Units whose subject, gist, a record's description, a verified "
-            "quote, or a knowledge unit's converted text contains this phrase. "
-            "Matched literally, not semantically - "
-            "a lexical hit can be shown and checked, which is the standard the "
-            "rest of this pipeline holds itself to"
+            "Units holding these words in one row: a passage of any source file "
+            "(body, attachment, transcript, imported file, page), a record's "
+            "description or quote, or the unit's subject or gist. Bare words are "
+            "ANDed, each as a prefix (Zahlung finds Zahlungen; a word under three "
+            "letters is matched whole); a passage holding a word of three or more "
+            "characters only inside a longer one (Zahlung in Mietzahlung) is found "
+            "by a second pass and listed as \"inside a longer word\" (common function "
+            "words such as der, und, the get no second pass); \"quoted words\" are an exact phrase; a "
+            "token with digits or punctuation (1.840,00) is a phrase of its parts. "
+            "AND, OR, NOT and NEAR are words. With --said-by, --said-to, "
+            "--said-since or --said-until the row itself must satisfy them: that "
+            "person said the text. Lexical, not semantic: a hit can be shown and checked"
+        ),
+    )
+    sub["query"].add_argument(
+        "--passages",
+        type=int,
+        default=None,
+        metavar="N",
+        help=(
+            "With --text, show up to N matching passages in total under each unit, in "
+            "file order, those inside a longer word after the others while room "
+            "remains (default 3; 0 shows none). Not saved with --save"
+        ),
+    )
+    sub["query"].add_argument(
+        "--by-relevance",
+        dest="by_relevance",
+        action="store_true",
+        default=False,
+        help=(
+            "With --text, order units by their best-matching passage (bm25) instead "
+            "of newest first; units found only through a record or only inside a "
+            "longer word follow, newest first. Not saved with --save"
+        ),
+    )
+    sub["query"].add_argument(
+        "--letters-only",
+        dest="letters_only",
+        action="store_true",
+        default=False,
+        help=(
+            "With --text and a word list (search.word_list), also list the passages "
+            "that hold the word inside a longer one by letters only (übersendet for "
+            "ende); by default they are counted and the words named. Listed after the "
+            "compound parts, within --passages. Not saved with --save"
+        ),
+    )
+    sub["query"].add_argument(
+        "--synonyms",
+        dest="synonyms",
+        action="store_true",
+        default=False,
+        help=(
+            "With --text and a word list (search.word_list) in the OpenThesaurus format "
+            "(one synonym set per line), also search each typed word's synonyms from "
+            "that file, as whole words or their prefixes, and list those passages apart "
+            "with the synonym named (Abrechnung for Rechnung). No sense is chosen: the "
+            "synonyms of every set holding the word are used, at most 25 per word, "
+            "and a note says what was cut. Nothing leaves this machine. Not saved with --save"
+        ),
+    )
+    sub["query"].add_argument(
+        "--forms",
+        dest="forms",
+        action="store_true",
+        default=False,
+        help=(
+            "With --text and a word forms file (search.word_forms: one lemma<TAB>form pair "
+            "per line, the UniMorph shape), also search the other forms of each typed word "
+            "(zahlen: zahlte, gezahlt) and its lemma, as whole words, and list those "
+            "passages apart with the form and its lemma named. A form with several lemmas "
+            "expands to all of them. A form the index cannot tell from another word "
+            "(zählte beside zahlte) is left out and named; "
+            f"at most {form_hits.MAXIMUM_FORMS} per word, and a note "
+            "says what was cut. Nothing leaves this machine. Not saved with --save"
         ),
     )
     sub["query"].add_argument(
@@ -1376,8 +1449,9 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="ISO",
         help=(
             "Records said on or after this: when the text holding the quote was "
-            "written or sent, by its day in the declared time zone. A record "
-            "nothing dates cannot match, and is counted"
+            "written or sent, by its day, or its time to the second where the "
+            "source states one (2024-03-12T14:41:30), in the declared time zone. "
+            "A record nothing dates cannot match, and is counted"
         ),
     )
     sub["query"].add_argument(
@@ -1436,8 +1510,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help=(
             "Also list records read from a reply's quoted history whose original "
-            "message is in the archive. Hidden by default, and counted: the "
-            "original is listed where it was said"
+            "message is in the archive, and, with --text, passages of quoted history "
+            "whose original is. Both are hidden by default and counted apart, "
+            "records and passages: the original is listed where it was said"
         ),
     )
     sub["query"].add_argument(

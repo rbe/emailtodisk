@@ -269,7 +269,7 @@ instead of a short, actionable error message.
 
 Current source wraps `resolve()` in `except ValueError` and calls
 `raise SystemExit(f"Error: {e}")` — one line, exit 1. The other callers were a named leftover
-and are closed as [bug 81](#81). Pinned by
+and are closed as [bug 81](#81-per-module-__main__-entry-points-still-dumped-a-traceback-on-a-bad-config-value). Pinned by
 `test_main_turns_a_bad_config_value_into_an_error_exit` in `tests/test_cli.py`. Closed as
 [wave 42](../waves/42-the-unload-returned-before-the-stop.md) (audit C5).
 
@@ -338,7 +338,7 @@ Current source is `resolve_or_exit` in `settings.py`. `cli.main` uses it too. Sc
 
 #### 99. The built-in defaults fail two of `budget`'s own checks
 
-**Severity:** Medium · **Status:** Fixed ([wave 131](../waves/131-the-default-answer-was-smaller-than-the-longest-real-one.md)) · **Location:** `src/email_to_disk/settings.py` — `LLMSettings.num_predict` and `AnalysisSettings.response_reserve_tokens` (and the same two values in the defaults table); the checks are in `src/email_to_disk/llm/budget.py` — found on 15 November while closing the 2 November review's N12 ([wave 108](../waves/108-the-hosted-provider-inherited-a-verdict-about-a-request-it-never-makes.md)), and filed from there
+**Severity:** Medium · **Status:** Fixed ([wave 143](../waves/143-the-default-answer-was-smaller-than-the-longest-real-one.md)) · **Location:** `src/email_to_disk/settings.py` — `LLMSettings.num_predict` and `AnalysisSettings.response_reserve_tokens` (and the same two values in the defaults table); the checks are in `src/email_to_disk/llm/budget.py` — found on 15 November while closing the 2 November review's N12 ([wave 108](../waves/108-the-hosted-provider-inherited-a-verdict-about-a-request-it-never-makes.md)), and filed from there
 
 With no `config.json`, `corpus budget --no-measure` against an empty archive (no model call) printed:
 

@@ -32,7 +32,7 @@ from pathlib import Path
 
 from email_to_disk.index.dates import date_problem, known_to, period_key
 from email_to_disk.index.query import HIT_ROLES, index_unavailable, open_index, said_at_shown
-from email_to_disk.index.schema import index_zone
+from email_to_disk.index.schema import TRANSCRIBED_MIXED, index_zone
 
 DEFAULT_BEFORE = 8
 DEFAULT_AFTER = 8
@@ -240,6 +240,15 @@ def _materialize(
     edited = {
         int(found[0]) for found in conn.execute("SELECT id FROM documents WHERE edited = 1")
     }
+    transcribed = {
+        int(found[0]) for found in conn.execute("SELECT id FROM documents WHERE transcribed = 1")
+    }
+    mixed = {
+        int(found[0])
+        for found in conn.execute(
+            "SELECT id FROM documents WHERE transcribed = ?", (TRANSCRIBED_MIXED,)
+        )
+    }
     records = []
     for row in rows:
         key = (row["path"], int(row["ordinal"]))
@@ -277,6 +286,8 @@ def _materialize(
                 "review": row["review"] or "",
                 "review_was": _json_object(row["review_was"]),
                 "from_edited_text": row["document_id"] in edited,
+                "from_transcript": row["document_id"] in transcribed,
+                "may_be_transcript": row["document_id"] in mixed,
                 **stated[int(row["id"])],
             }
         )

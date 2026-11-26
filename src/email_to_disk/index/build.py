@@ -34,6 +34,7 @@ from email_to_disk.analysis.attribution import (
     SpanIndex,
     attribute,
     conversation_members,
+    heard_inside,
     source_of,
     source_spans,
 )
@@ -45,6 +46,7 @@ from email_to_disk.index import passage_rows, record_roles
 from email_to_disk.index.passage_copies import mark_copies
 from email_to_disk.index.passages import PASSAGE_RULES
 from email_to_disk.index.raw_inputs import raw_inputs
+from email_to_disk.index import trigram
 from email_to_disk.index.search_fold import SEARCH_FOLD, search_fold
 from email_to_disk.index.dates import CONTRADICTED, UNREADABLE, date_problem, filed_date
 from email_to_disk.index.attachment_claim import attachment_claim
@@ -60,6 +62,7 @@ from email_to_disk.index.relations import RelationStats, derive_relations
 from email_to_disk.index.stated import stated_columns
 from email_to_disk.index.schema import (
     INDEX_VERSION,
+    TRANSCRIBED_MIXED,
     create_schema,
     index_path,
 )
@@ -434,11 +437,14 @@ def _transcribed_column(unit_dir: Path, name: str, role: str) -> int | None:
     """``documents.transcribed``: by feature 42 §3 step 1's rule, so a kept transcript stays marked.
 
     NULL for anything that is not a sidecar, and for a sidecar whose source
-    file is not known.
+    file is not known. 2 (`TRANSCRIBED_MIXED`) for a ZIP's sidecar whose row
+    lists transcribed members.
     """
     if role != ROLE_SIDECAR:
         return None
     source, transcribed = source_of(unit_dir, name)
+    if source and not transcribed and heard_inside(unit_dir, name):
+        return TRANSCRIBED_MIXED
     return int(transcribed) if source else None
 
 
@@ -975,6 +981,7 @@ def build_index(
     conn = sqlite3.connect(building)
     try:
         stats.fts_available = create_schema(conn)
+        trigram_mode = trigram.mode(conn)
         unit_ids: dict[str, int] = {}
         # Everyone in each chat conversation, from every burst: one pass over
         # the metadata before the walk, because a burst does not hold them all.
@@ -1049,6 +1056,7 @@ def build_index(
                     zone=storage.zone,
                     fts=stats.fts_available,
                     stats=stats.passages,
+                    trigram_mode=trigram_mode,
                 )
             record_ids: dict[tuple[str, int], int] = {}
             if analysis is not None:

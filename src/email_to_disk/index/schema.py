@@ -43,11 +43,24 @@ import sqlite3
 from pathlib import Path
 
 from email_to_disk.archive.time_frame import DEFAULT_TIME_ZONE
+from email_to_disk.index import trigram
 
 #: Bumped when the DDL below changes. A database built under an older version is
 #: rebuilt rather than migrated: it is derived, so migration would be work done
-#: to preserve something that costs seconds to recreate.
-INDEX_VERSION = 16
+#: to preserve something that costs seconds to recreate. 18: a chat line's
+#: passages, and the records and voice notes read from it, carry the second the
+#: export stated (`archive/chat_seconds.py`); the DDL did not change. 19: no change
+#: to what is stored; the number only separates an index built on the feature-42 branch
+#: before it took in main's waves 122 and 123 (which changed what `index` writes
+#: without a version of their own) from one built after, so `query` asks for the rebuild
+#: itself. The forms of feature 43 (module 5) are read at query time and add nothing.
+INDEX_VERSION = 19
+
+#: ``documents.transcribed`` for a ZIP's sidecar that mixes machine-heard
+#: members with written text (1 = a transcript, 0 = not, NULL = no source). A
+#: `= 1` test reads it as "not a transcript"; the marks read it as "possibly
+#: one". A value in an existing column, so no schema change.
+TRANSCRIBED_MIXED = 2
 
 #: A dotfile, for the same reason `.sidecars.json` is one: `is_pipeline_output`
 #: excludes every name starting with a dot, so the index cannot be mistaken for
@@ -384,7 +397,8 @@ CREATE TABLE statements (
     depth             INTEGER NOT NULL DEFAULT 0,
     reference_only    INTEGER NOT NULL DEFAULT 0,
     -- When it was said, in the three shapes `units` keeps a send time in: the
-    -- declared zone's wall clock (`[:10]` is the day `--said-since` compares),
+    -- declared zone's wall clock (`said_at_precision` says how much of it was
+    -- stated; `--said-since/--said-until` compare by that period),
     -- the UTC key every ordering uses, and the stamp as the source stated it,
     -- or its text when it did not parse - unknown is NULL, never a guess.
     said_at           TEXT,
@@ -509,8 +523,9 @@ CREATE VIRTUAL TABLE fts USING fts5(
 );
 
 -- rowid = passages.id; the text is folded (`search_fold`). Contentless: the
--- shown text is `passages.text`, so it is not stored twice. Module 8's
--- trigram table, for words inside compounds, goes here too.
+-- shown text is `passages.text`, so it is not stored twice. The trigram table
+-- for words inside compounds (`trigram.create_table`) is made beside it where
+-- this SQLite has that tokenizer.
 CREATE VIRTUAL TABLE passages_fts USING fts5(text, content='');
 """
 
@@ -561,5 +576,6 @@ def create_schema(conn: sqlite3.Connection) -> bool:
     fts = has_fts5(conn)
     if fts:
         conn.executescript(FTS_SCHEMA)
+        trigram.create_table(conn)
     conn.execute(f"PRAGMA user_version = {INDEX_VERSION}")
     return fts

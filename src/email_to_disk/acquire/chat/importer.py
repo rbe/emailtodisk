@@ -142,6 +142,7 @@ from email_to_disk.acquire.chat.state import (
     remember_fingerprint,
     replace_fingerprint,
 )
+from email_to_disk.archive.carrying_line import LINE_SECONDS
 from email_to_disk.archive.chat_spans import CHAT_LINE as _CHAT_LINE
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.identity import digest_text, identity_for_documents
@@ -371,6 +372,11 @@ def conversation_fingerprint(
     The minute is the declared ``zone``'s, the clock the body is written in, so
     a digest reconstructed from a stored body (naive, read in the zone) and one
     computed from a fresh parse agree, whichever zone the export's clock showed.
+
+    The second is not lost, only stored elsewhere: ``line_seconds`` in
+    ``unit_metadata.json`` keeps each line's time to the second where the export
+    gave it (``media_lines.second_lines``), because the body and this digest
+    must stay minute-precise to agree with each other.
     """
     triples = [
         f"{_wall(m.sent_at, zone):%Y-%m-%dT%H:%M}\n{m.sender}\n{m.text}"
@@ -566,6 +572,24 @@ def media_lines_for(
         plain = _line(message, by_id, zone, escape=False)
         renderings.append((message, (escaped,) if plain == escaped else (escaped, plain)))
     return media_lines.link_messages(renderings, body, destinations)
+
+
+def second_lines_for(
+    part: Segment, body: str, *, by_id: dict[str, ChatMessage] | None, zone: tzinfo | str
+) -> list[dict]:
+    """``line_seconds`` of ``part`` against ``body`` on disk: each own line the export gave a second for.
+
+    The time is the declared zone's wall clock to the second, written as the
+    body writes its minute (``_wall``); the body itself stays minute-precise.
+    """
+    renderings = []
+    for message in part.messages:
+        escaped = _line(message, by_id, zone)
+        plain = _line(message, by_id, zone, escape=False)
+        renderings.append((message, (escaped,) if plain == escaped else (escaped, plain)))
+    return media_lines.second_lines(
+        renderings, body, lambda message: f"{_wall(message.sent_at, zone):%Y-%m-%d %H:%M:%S}"
+    )
 
 
 def _rendered_messages(body: str) -> list[tuple[str, str]]:
@@ -890,6 +914,7 @@ def _metadata_needs_update(
     *, fingerprint: str = "", segment: int | None = None, total: int | None = None,
     platform: str = "", archive_root: Path | None = None,
     media_map: list[dict] | None = None,
+    seconds: list[dict] | None = None,
 ) -> bool:
     """Would rewriting this unit's metadata actually say anything new?
 
@@ -906,6 +931,9 @@ def _metadata_needs_update(
     """
     stored = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root) or {}
     if media_map is not None and stored.get(media_lines.MEDIA_LINES) != media_map:
+        return True
+    # Absent and empty say the same: an export that gave no second stores none.
+    if seconds is not None and (stored.get(LINE_SECONDS) or []) != seconds:
         return True
     if fingerprint and str(stored.get("conversation_fingerprint") or "") != fingerprint:
         return True
@@ -939,6 +967,7 @@ def _write_metadata(
     zone: tzinfo | str,
     source_zone: tzinfo | str,
     archive_root: Path | None = None,
+    seconds: list[dict] | None = None,
 ) -> None:
     """Write `unit_metadata.json`, keeping the document list when not restating it.
 
@@ -946,6 +975,9 @@ def _write_metadata(
     rewritten and no media were copied, so the stored list is the truth and
     regenerating it from a segment that copied nothing would drop every
     attachment the first import brought in.
+
+    ``seconds`` is ``line_seconds``: ``None`` keeps the stored list as ``None``
+    keeps the map, an empty list stores none.
 
     ``media_map`` is ``media_lines``, required at every call so no writer
     forgets it. ``None`` means it could not be computed, and the stored map
@@ -1004,6 +1036,13 @@ def _write_metadata(
     if media_map is not None:
         # Which line carried each file (feature 42 §3). Metadata, not identity.
         metadata[media_lines.MEDIA_LINES] = media_map
+    if seconds is None and LINE_SECONDS in stored:
+        seconds = stored[LINE_SECONDS]
+    if seconds:
+        # Each line's send time to the second, on the declared zone's clock. The
+        # body and the fingerprint stay minute-precise (``conversation_fingerprint``),
+        # so the second is kept here. An export that gave none stores none.
+        metadata[LINE_SECONDS] = seconds
     _store_metadata(unit_dir, metadata)
 
 
@@ -1108,19 +1147,24 @@ def import_segment(
             _known_destinations(part, source_root, stored.unit_dir, stored.metadata),
             by_id=by_id, zone=zone,
         )
-        lines = media_lines.carried_forward(computed, stored.metadata, on_disk, stored.unit_dir)
+        seconds = media_lines.seconds_carried_forward(
+            second_lines_for(part, on_disk, by_id=by_id, zone=zone), stored.metadata, on_disk
+        )
+        lines = media_lines.carried_forward(
+            computed, stored.metadata, on_disk, stored.unit_dir, seconds=seconds
+        )
         if not _metadata_needs_update(
             stored.unit_dir, unit_id, parents, edges,
             fingerprint=conversation_fingerprint(conversation.messages, zone),
             segment=index, total=total, platform=conversation.platform,
-            archive_root=storage.archive_root, media_map=lines,
+            archive_root=storage.archive_root, media_map=lines, seconds=seconds,
         ):
             return "already_present", stored.unit_dir
         # The identity stays the one of the body on disk, which is not rewritten.
         kept = str(stored.metadata.get("message_identity") or identity)
         _write_metadata(stored.unit_dir, conversation, part, index, total, source_root, kept,
                         unit_id, parents, edges, documents=None, media_map=lines,
-                        archive_root=storage.archive_root, **stamps)
+                        seconds=seconds, archive_root=storage.archive_root, **stamps)
         _count_links(part, computed, lines, report)
         return "metadata_refreshed", stored.unit_dir
 
@@ -1159,10 +1203,13 @@ def import_segment(
         shown_dir=storage.relative_dir(unit_dir),
     )
     computed = lines = media_lines_for(part, body, destinations, by_id=by_id, zone=zone)
+    seconds = second_lines_for(part, body, by_id=by_id, zone=zone)
     if stored is not None:
+        # A second an earlier export gave and this one does not, for a line that stayed.
+        seconds = media_lines.seconds_carried_forward(seconds, stored.metadata, body, before=replaced)
         # A reconstructed link the export no longer restates (feature 42 §3, path 3).
         lines = media_lines.carried_forward(
-            computed, stored.metadata, body, unit_dir, before=replaced
+            computed, stored.metadata, body, unit_dir, before=replaced, seconds=seconds
         )
     _count_links(part, computed, lines, report)
 
@@ -1182,7 +1229,7 @@ def import_segment(
         unit_dir, conversation, part, index, total, source_root, identity,
         unit_id, parents, edges,
         documents=documents,
-        media_map=lines, archive_root=storage.archive_root, **stamps,
+        media_map=lines, seconds=seconds, archive_root=storage.archive_root, **stamps,
     )
     known[identity] = storage.relative_dir(unit_dir)
     return status, unit_dir

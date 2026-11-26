@@ -1011,12 +1011,12 @@ def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
     return [row[1] for row in conn.execute(f"PRAGMA table_info({table})")]
 
 
-def test_a_fresh_index_is_version_sixteen_with_statements_and_record_roles():
+def test_a_fresh_index_is_version_nineteen_with_statements_and_record_roles():
     conn = sqlite3.connect(":memory:")
     create_schema(conn)
 
-    assert INDEX_VERSION == 16
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 16
+    assert INDEX_VERSION == 19
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 19
     assert _columns(conn, "statements") == [
         "record_kind",
         "record_id",
