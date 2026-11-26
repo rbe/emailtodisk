@@ -36,7 +36,9 @@ from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 from tests.test_chat_platform_settling import metadata, snapshot, units, write_metadata
 
 
-def conversation(kind: str, who: str, day: int, *, late: bool = False) -> ChatExportSpec:
+def conversation(
+    kind: str, who: str, day: int, *, late: bool = False
+) -> ChatExportSpec:
     """Three days of 'Anna', one burst a day: past the eight messages the fingerprint reads.
 
     ``late`` adds a reply two hours after each day's first exchange, so a one-hour
@@ -44,8 +46,10 @@ def conversation(kind: str, who: str, day: int, *, late: bool = False) -> ChatEx
     gaps does not.
     """
     lines: list[ChatLine] = []
-    steps = ((0, who), (2, "Ralf"), (120, who), (123, "Ralf")) if late else (
-        (0, who), (3, "Ralf"), (6, who)
+    steps = (
+        ((0, who), (2, "Ralf"), (120, who), (123, "Ralf"))
+        if late
+        else ((0, who), (3, "Ralf"), (6, who))
     )
     for offset in range(3):
         start = datetime(2024, 3, day + offset, 18, 0)
@@ -83,17 +87,23 @@ def fingerprint_of(source: Path) -> str:
 
 
 def read_state(settings) -> dict:
-    return json.loads((Path(settings.output_dir) / CHAT_STATE_FILENAME).read_text(encoding="utf-8"))
+    return json.loads(
+        (Path(settings.output_dir) / CHAT_STATE_FILENAME).read_text(encoding="utf-8")
+    )
 
 
 def write_state(settings, state: dict) -> None:
     Path(settings.output_dir).mkdir(parents=True, exist_ok=True)
-    (Path(settings.output_dir) / CHAT_STATE_FILENAME).write_text(json.dumps(state), encoding="utf-8")
+    (Path(settings.output_dir) / CHAT_STATE_FILENAME).write_text(
+        json.dumps(state), encoding="utf-8"
+    )
 
 
 def metadata_bytes(settings, created: list[str]) -> dict[str, bytes]:
     root = Path(settings.output_dir)
-    return {unit: (root / unit / UNIT_METADATA_FILENAME).read_bytes() for unit in created}
+    return {
+        unit: (root / unit / UNIT_METADATA_FILENAME).read_bytes() for unit in created
+    }
 
 
 @pytest.fixture
@@ -110,6 +120,7 @@ def settings(tmp_path, settings_for):
 def test_both_import_both_refresh_and_neither_mentions_the_other(
     tmp_path, settings, capsys, pair
 ):
+    """id: ADR-0005"""
     a, b = exports(tmp_path, pair)
 
     # 1-2. Both import, and the second derives its own threshold.
@@ -126,7 +137,11 @@ def test_both_import_both_refresh_and_neither_mentions_the_other(
     for source in (a, b):
         refreshed = run_chat_import(settings, source, refresh=True)
         assert refreshed.refresh_refused == 0
-        assert (refreshed.already_present, refreshed.refreshed, refreshed.imported) == (3, 0, 0)
+        assert (refreshed.already_present, refreshed.refreshed, refreshed.imported) == (
+            3,
+            0,
+            0,
+        )
     assert snapshot(settings) == before
     out = capsys.readouterr().out
     assert "Refusing" not in out
@@ -139,12 +154,17 @@ def test_both_import_both_refresh_and_neither_mentions_the_other(
         assert "match no burst" not in out
         assert fingerprint_of(other)[:12] not in out
         assert all(unit not in out for unit in created[theirs])
-        assert sorted(again.created) == [] and set(created[mine]) <= set(units(settings))
+        assert sorted(again.created) == [] and set(created[mine]) <= set(
+            units(settings)
+        )
     assert snapshot(settings) == before
 
 
 @pytest.mark.parametrize("pair", sorted(PAIRS))
-def test_each_conversation_has_its_own_entry_in_the_state_file(tmp_path, settings, pair):
+def test_each_conversation_has_its_own_entry_in_the_state_file(
+    tmp_path, settings, pair
+):
+    """id: ADR-0005"""
     a, b = exports(tmp_path, pair)
     run_chat_import(settings, a)
     run_chat_import(settings, b)
@@ -153,14 +173,20 @@ def test_each_conversation_has_its_own_entry_in_the_state_file(tmp_path, setting
 
     assert len(entries) == 2
     first = entries["Anna"]
-    [(key, second)] = [(key, record) for key, record in entries.items() if key != "Anna"]
+    [(key, second)] = [
+        (key, record) for key, record in entries.items() if key != "Anna"
+    ]
     assert key == f"Anna#{fingerprint_of(b)[:8]}" and second["conversation"] == "Anna"
     assert (first["conversation_fingerprint"], second["conversation_fingerprint"]) == (
         fingerprint_of(a),
         fingerprint_of(b),
     )
-    assert (first["platform"], second["platform"]) == tuple(kind for kind, _who in PAIRS[pair])
-    assert "conversation" not in first, "the first entry keeps the shape every version reads"
+    assert (first["platform"], second["platform"]) == tuple(
+        kind for kind, _who in PAIRS[pair]
+    )
+    assert "conversation" not in first, (
+        "the first entry keeps the shape every version reads"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -168,11 +194,15 @@ def test_each_conversation_has_its_own_entry_in_the_state_file(tmp_path, setting
 # ---------------------------------------------------------------------------
 
 
-def test_a_refresh_of_an_export_never_imported_is_still_refused(tmp_path, settings, capsys):
+def test_a_refresh_of_an_export_never_imported_is_still_refused(
+    tmp_path, settings, capsys
+):
     """Nothing of it is in the archive and another 'Anna' is: the collision is said, nothing written.
 
     The refusal's advice is now one that works: a plain import adds it as a
     conversation of its own, and after that its --refresh goes through.
+
+    id: ADR-0005
     """
     a, b = exports(tmp_path, "two-messengers")
     run_chat_import(settings, a)
@@ -192,7 +222,10 @@ def test_a_refresh_of_an_export_never_imported_is_still_refused(tmp_path, settin
 
 def test_a_re_parse_does_not_see_another_messenger_s_conversation(tmp_path, settings):
     """It used to be refused by the other 'Anna''s fingerprint, and could not have moved
-    a burst that records another messenger aside anyway: it is not this conversation."""
+    a burst that records another messenger aside anyway: it is not this conversation.
+
+    id: ADR-0005
+    """
     a, b = exports(tmp_path, "two-messengers")
     whatsapp = run_chat_import(settings, a).created
     run_chat_import(settings, b)
@@ -208,7 +241,10 @@ def test_a_re_parse_does_not_see_another_messenger_s_conversation(tmp_path, sett
 
 
 def test_a_burst_recording_no_fingerprint_stays_ambiguous(tmp_path, settings):
-    """No fingerprint and no platform: nothing says whose it is, so it is still counted."""
+    """No fingerprint and no platform: nothing says whose it is, so it is still counted.
+
+    id: ADR-0005
+    """
     a, b = exports(tmp_path, "two-messengers")
     for unit in run_chat_import(settings, a).created:
         recorded = metadata(settings, unit)
@@ -228,6 +264,8 @@ def test_the_refresh_guard_reads_this_conversation_s_burst_for_a_shared_segment(
 
     A burst recording no fingerprint, from another 'Anna', sorts before this
     conversation's: ``chat/`` before ``whatsapp/``.
+
+    id: ADR-0005
     """
     settings = settings_for(tmp_path / "archive")
     a, b = exports(tmp_path, "one-messenger")
@@ -235,7 +273,12 @@ def test_the_refresh_guard_reads_this_conversation_s_burst_for_a_shared_segment(
     elsewhere = settings_for(tmp_path / "elsewhere")
     [first, *_rest] = run_chat_import(elsewhere, b).created
     source = Path(elsewhere.output_dir) / first
-    stray = Path(settings.output_dir) / "chat" / "Anna" / Path(first).relative_to("whatsapp/Anna")
+    stray = (
+        Path(settings.output_dir)
+        / "chat"
+        / "Anna"
+        / Path(first).relative_to("whatsapp/Anna")
+    )
     stray.parent.mkdir(parents=True)
     source.rename(stray)
     recorded = json.loads((stray / UNIT_METADATA_FILENAME).read_text(encoding="utf-8"))
@@ -259,13 +302,20 @@ def as_written_by_name(settings, entry: dict) -> None:
     """``chat_state.json`` as every version before this one wrote it: one entry, under the name."""
     write_state(
         settings,
-        {"Anna": {key: entry[key] for key in entry if key not in ("platform", "conversation")}},
+        {
+            "Anna": {
+                key: entry[key]
+                for key in entry
+                if key not in ("platform", "conversation")
+            }
+        },
     )
 
 
 def test_a_name_keyed_entry_keeps_its_threshold_and_another_conversation_gets_its_own(
     tmp_path, settings
 ):
+    """id: ADR-0005"""
     a, b = exports(tmp_path, "two-messengers")
     run_chat_import(settings, a)
     legacy = dict(read_state(settings)["Anna"], threshold_seconds=7200.0)
@@ -290,8 +340,12 @@ def test_a_conversation_cut_at_the_name_s_threshold_keeps_it(tmp_path, settings)
     into six bursts; its own gaps would give three hours and three. Re-derived,
     its re-import would see three bursts where six are stored. It takes a copy
     instead, and the entry it copies from is left as it was.
+
+    id: ADR-0005
     """
-    whatsapp = write_chat_export(tmp_path / "a" / "Anna", conversation("whatsapp", "Anna", 12))
+    whatsapp = write_chat_export(
+        tmp_path / "a" / "Anna", conversation("whatsapp", "Anna", 12)
+    )
     telegram = write_chat_export(
         tmp_path / "b" / "Anna", conversation("telegram", "Anna B", 20, late=True)
     )
@@ -302,12 +356,19 @@ def test_a_conversation_cut_at_the_name_s_threshold_keeps_it(tmp_path, settings)
     run_chat_import(settings, whatsapp)
     as_written_by_name(settings, read_state(settings)["Anna"])
     by_name = read_state(settings)["Anna"]
-    assert adaptive_threshold(read_conversation(telegram).messages) == timedelta(hours=3)
+    assert adaptive_threshold(read_conversation(telegram).messages) == timedelta(
+        hours=3
+    )
 
     again = run_chat_import(settings, telegram)
 
     assert again.threshold == timedelta(hours=1) and again.threshold_was_frozen
-    assert (again.imported, again.changed, again.unmatched, again.already_present) == (0, 0, 0, 6)
+    assert (again.imported, again.changed, again.unmatched, again.already_present) == (
+        0,
+        0,
+        0,
+        6,
+    )
     state = read_state(settings)
     assert state["Anna"] == by_name
     copied = state[f"Anna#{fingerprint_of(telegram)[:8]}"]
@@ -316,6 +377,7 @@ def test_a_conversation_cut_at_the_name_s_threshold_keeps_it(tmp_path, settings)
 
 
 def test_the_backfill_does_not_give_a_conversation_a_second_entry(tmp_path, settings):
+    """id: ADR-0005"""
     state = {
         "Anna": {"threshold_seconds": 3600.0},
         "Anna#0123abcd": {

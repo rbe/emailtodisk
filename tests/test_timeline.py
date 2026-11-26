@@ -20,7 +20,11 @@ def _spine(root):
     unit(
         root,
         "2024-01-15_0930_a_1001",
-        events=[event(date="2024-01-20", description="January letter", quote="january quote")],
+        events=[
+            event(
+                date="2024-01-20", description="January letter", quote="january quote"
+            )
+        ],
         subject="January",
         date="2024-01-15T09:30:00",
     )
@@ -29,7 +33,9 @@ def _spine(root):
         "2024-06-02_0930_b_1002",
         events=[
             event(date="2024-06-02", description="June decision", quote="june quote"),
-            event(date="2024-08-01", description="August deadline", quote="august quote"),
+            event(
+                date="2024-08-01", description="August deadline", quote="august quote"
+            ),
         ],
         subject="June",
         date="2024-06-02T09:30:00",
@@ -62,6 +68,7 @@ def _spine(root):
 
 
 def test_latest_month_opens_and_the_rest_are_counts(tmp_path):
+    """id: ADR-0008"""
     body = timeline_window(_spine(tmp_path))
     opened = [month for month in body["months"] if month["open"]]
     closed = [month for month in body["months"] if not month["open"]]
@@ -73,13 +80,12 @@ def test_latest_month_opens_and_the_rest_are_counts(tmp_path):
 
 
 def test_centering_a_record_puts_earlier_and_later_ones_beside_it(tmp_path):
+    """id: ADR-0008"""
     body = timeline_window(
         _spine(tmp_path), path="2024-06-02_0930_b_1002", ordinal=0, before=8, after=8
     )
     shown = [
-        record["description"]
-        for month in body["months"]
-        for record in month["records"]
+        record["description"] for month in body["months"] for record in month["records"]
     ]
     assert shown == ["January letter", "June decision", "August deadline"]
     center = next(
@@ -99,6 +105,7 @@ def test_centering_a_record_puts_earlier_and_later_ones_beside_it(tmp_path):
 
 
 def test_a_collapsed_month_opens_on_its_own(tmp_path):
+    """id: ADR-0008"""
     body = timeline_window(_spine(tmp_path), month="2024-01")
     january = next(month for month in body["months"] if month["key"] == "2024-01")
     august = next(month for month in body["months"] if month["key"] == "2024-08")
@@ -109,15 +116,16 @@ def test_a_collapsed_month_opens_on_its_own(tmp_path):
 
 
 def test_workshop_timeline_returns_the_same_window(tmp_path):
+    """id: ADR-0008"""
     root = _spine(tmp_path)
     response = dispatch(
         root,
         ServeRequest(
             "POST",
             "/api/timeline",
-            json.dumps(
-                {"path": "2024-06-02_0930_b_1002", "ordinal": 0}
-            ).encode("utf-8"),
+            json.dumps({"path": "2024-06-02_0930_b_1002", "ordinal": 0}).encode(
+                "utf-8"
+            ),
             {"Host": "127.0.0.1:8765"},
             "127.0.0.1",
             8765,
@@ -149,7 +157,10 @@ def _annotate(root, payload):
 def _center(root, path):
     body = timeline_window(root, path=path, ordinal=0)
     return next(
-        record for month in body["months"] for record in month["records"] if record["center"]
+        record
+        for month in body["months"]
+        for record in month["records"]
+        if record["center"]
     )
 
 
@@ -160,7 +171,10 @@ def _annotation_files(root):
 def test_workshop_note_attaches_to_the_records_quote(tmp_path):
     """What the form sends reaches the card: the note, its date and its
     medium. The medium is not the default ``phone``, so a handler that
-    ignored it could not pass."""
+    ignored it could not pass.
+
+    id: ADR-0008
+    """
     root = _spine(tmp_path)
     response = _annotate(
         root,
@@ -182,6 +196,7 @@ def test_workshop_note_attaches_to_the_records_quote(tmp_path):
 
 
 def test_workshop_note_refuses_an_empty_note(tmp_path):
+    """id: ADR-0008"""
     root = _spine(tmp_path)
     response = _annotate(
         root,
@@ -193,7 +208,10 @@ def test_workshop_note_refuses_an_empty_note(tmp_path):
 def test_workshop_note_round_trips_what_the_timeline_hands_the_form(tmp_path):
     """The form posts back the path, file and quote the timeline gave it. A
     note keys on all three, so a payload that dropped ``source_file`` would
-    store the note and never show it on the card it was written from."""
+    store the note and never show it on the card it was written from.
+
+    id: ADR-0008
+    """
     root = _spine(tmp_path)
     center = _center(root, JANUARY)
     response = _annotate(
@@ -206,19 +224,29 @@ def test_workshop_note_round_trips_what_the_timeline_hands_the_form(tmp_path):
         },
     )
     assert response.status == 200, response.body
-    assert [n["note"] for n in _center(root, JANUARY)["notes"]] == ["Confirmed by phone."]
+    assert [n["note"] for n in _center(root, JANUARY)["notes"]] == [
+        "Confirmed by phone."
+    ]
 
 
 @pytest.mark.parametrize("quote", ["", "   "])
 def test_workshop_note_refuses_an_empty_quote_and_writes_nothing(tmp_path, quote):
     """A record that cites nothing cannot take a note. The form hides itself
     for one; this is the refusal behind it, and it must happen before a file
-    exists to be written."""
+    exists to be written.
+
+    id: ADR-0008
+    """
     root = _spine(tmp_path)
     before = _annotation_files(root)
     response = _annotate(
         root,
-        {"path": JANUARY, "source_file": BODY, "quote": quote, "note": "Agreed on the phone."},
+        {
+            "path": JANUARY,
+            "source_file": BODY,
+            "quote": quote,
+            "note": "Agreed on the phone.",
+        },
     )
     assert response.status == 400
     assert b"quote" in response.body
@@ -227,7 +255,10 @@ def test_workshop_note_refuses_an_empty_quote_and_writes_nothing(tmp_path, quote
 
 def test_workshop_note_splits_with_on_commas_and_semicolons(tmp_path):
     """The form sends "With" as one string. The handler splits it; a blank
-    between separators is not a person."""
+    between separators is not a person.
+
+    id: ADR-0008
+    """
     root = _spine(tmp_path)
     response = _annotate(
         root,
@@ -255,7 +286,10 @@ def test_workshop_note_status_for_a_path_that_names_no_unit(tmp_path, token, sta
     """The handler tells 404 from 400 by the wording of the lookup's message,
     so rewording ``find_unit_dir`` would quietly turn a missing unit into a
     bad request. The third case climbs out of the archive: the lookup only
-    matches units it enumerated, so it is a miss, and nothing is written."""
+    matches units it enumerated, so it is a miss, and nothing is written.
+
+    id: ADR-0008
+    """
     root = _spine(tmp_path)
     before = _annotation_files(root)
     response = _annotate(
@@ -269,14 +303,22 @@ def test_workshop_note_status_for_a_path_that_names_no_unit(tmp_path, token, sta
 
 def test_workshop_note_leaves_a_corrupt_annotations_file_untouched(tmp_path):
     """One click must not cost a hand-edited file. A corrupt annotations.json
-    is refused with its reason, byte for byte as it was."""
+    is refused with its reason, byte for byte as it was.
+
+    id: ADR-0008
+    """
     root = _spine(tmp_path)
     path = annotations_path(find_unit_dir(ArchiveStorage(root), JANUARY))
     corrupt = '{"annotations": [ {"quote": "january quote", "note": "typed by hand" }'
     path.write_text(corrupt, encoding="utf-8")
     response = _annotate(
         root,
-        {"path": JANUARY, "source_file": BODY, "quote": "january quote", "note": "New."},
+        {
+            "path": JANUARY,
+            "source_file": BODY,
+            "quote": "january quote",
+            "note": "New.",
+        },
     )
     assert response.status == 400
     assert b"not JSON" in response.body

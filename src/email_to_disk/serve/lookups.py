@@ -19,8 +19,12 @@ from email_to_disk.index.people_edit import (
 def workshop_lookups() -> dict:
     """JSON the workshop paints once at boot."""
     return {
-        "event_kinds": [{"value": member.value, "label": member.value} for member in EventKind],
-        "source_kinds": [{"value": member.value, "label": member.value} for member in UnitKind],
+        "event_kinds": [
+            {"value": member.value, "label": member.value} for member in EventKind
+        ],
+        "source_kinds": [
+            {"value": member.value, "label": member.value} for member in UnitKind
+        ],
         "registers": [{"value": value, "label": value} for value in REGISTERS],
         "topic_kinds": [
             {"value": kind, "label": TOPIC_BUTTON_LABELS.get(kind, kind)}

@@ -14,7 +14,11 @@ import json
 import pytest
 
 from email_to_disk.archive import storage as storage_module
-from email_to_disk.archive.storage import BODY_FILENAME, ArchiveStorage, analysable_inputs
+from email_to_disk.archive.storage import (
+    BODY_FILENAME,
+    ArchiveStorage,
+    analysable_inputs,
+)
 
 TEXT = "Größe: 12 €, fällig am 3. März"
 
@@ -29,15 +33,21 @@ def _unit(root, files: dict[str, bytes], documents=None):
     unit.mkdir(parents=True)
     for name, data in files.items():
         (unit / name).write_bytes(data)
-    metadata = {"kind": "directory", "documents": documents if documents is not None else list(files)}
+    metadata = {
+        "kind": "directory",
+        "documents": documents if documents is not None else list(files),
+    }
     (unit / "unit_metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
     return unit
 
 
 def test_a_cp1252_markdown_input_reads_exactly_and_says_so(tmp_path, capsys):
+    """id: ADR-0006"""
     unit = _unit(tmp_path, {"Notizen.md": TEXT.encode("cp1252")})
 
-    loaded = ArchiveStorage(tmp_path, zone="Europe/Berlin", archive_root=tmp_path).load_unit(unit)
+    loaded = ArchiveStorage(
+        tmp_path, zone="Europe/Berlin", archive_root=tmp_path
+    ).load_unit(unit)
 
     assert loaded is not None
     assert loaded.documents == {"Notizen.md": TEXT}
@@ -48,6 +58,7 @@ def test_a_cp1252_markdown_input_reads_exactly_and_says_so(tmp_path, capsys):
 
 
 def test_the_notice_is_said_once_per_file_not_on_every_load(tmp_path, capsys):
+    """id: ADR-0006"""
     unit = _unit(tmp_path, {"Notizen.md": TEXT.encode("cp1252")})
     store = ArchiveStorage(tmp_path, zone="Europe/Berlin", archive_root=tmp_path)
 
@@ -59,6 +70,7 @@ def test_the_notice_is_said_once_per_file_not_on_every_load(tmp_path, capsys):
 
 
 def test_a_utf8_markdown_reads_as_before_and_says_nothing(tmp_path, capsys):
+    """id: ADR-0006"""
     unit = _unit(tmp_path, {"Notizen.md": TEXT.encode("utf-8")})
 
     assert dict(analysable_inputs(unit)) == {"Notizen.md": TEXT}
@@ -66,6 +78,7 @@ def test_a_utf8_markdown_reads_as_before_and_says_nothing(tmp_path, capsys):
 
 
 def test_a_utf8_bom_is_utf8_and_says_nothing(tmp_path, capsys):
+    """id: ADR-0006"""
     unit = _unit(tmp_path, {"Notizen.md": b"\xef\xbb\xbf" + TEXT.encode("utf-8")})
 
     assert dict(analysable_inputs(unit)) == {"Notizen.md": TEXT}
@@ -73,8 +86,13 @@ def test_a_utf8_bom_is_utf8_and_says_nothing(tmp_path, capsys):
 
 
 def test_the_body_stays_utf8_and_drops_what_is_not(tmp_path, capsys):
-    """The pipeline writes ``message_body.txt`` itself, always as UTF-8."""
-    unit = _unit(tmp_path, {BODY_FILENAME: "ok ".encode() + "ä".encode("cp1252")}, documents=[])
+    """The pipeline writes ``message_body.txt`` itself, always as UTF-8.
+
+    id: ADR-0006
+    """
+    unit = _unit(
+        tmp_path, {BODY_FILENAME: "ok ".encode() + "ä".encode("cp1252")}, documents=[]
+    )
 
     assert dict(analysable_inputs(unit)) == {BODY_FILENAME: "ok "}
     assert capsys.readouterr().out == ""

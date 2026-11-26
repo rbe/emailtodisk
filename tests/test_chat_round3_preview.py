@@ -41,6 +41,7 @@ UNPROVEN_SAYS = (
 
 
 def test_a_refused_refresh_is_previewed_as_the_refusal(tmp_path, settings_for, capsys):
+    """id: ADR-0005"""
     settings = settings_for(tmp_path / "archive")
     drifted(tmp_path, settings)
     before = snapshot(settings)
@@ -50,12 +51,14 @@ def test_a_refused_refresh_is_previewed_as_the_refusal(tmp_path, settings_for, c
         settings, export_of(tmp_path, "whatsapp", days=4), refresh=True, dry_run=True
     )
     dry = capsys.readouterr().out
-    report = run_chat_import(settings, export_of(tmp_path, "whatsapp", days=4), refresh=True)
+    report = run_chat_import(
+        settings, export_of(tmp_path, "whatsapp", days=4), refresh=True
+    )
     real = capsys.readouterr().out
 
     assert snapshot(settings) == before
     assert report.refresh_refused == preview.refresh_refused == 3
-    refusal = real[real.index("\nRefusing --refresh for 'Anna'"):]
+    refusal = real[real.index("\nRefusing --refresh for 'Anna'") :]
     assert refusal in dry
     assert dry.rstrip().endswith("Dry run: the import would be refused as above.")
     assert "would import segment" not in dry
@@ -63,12 +66,17 @@ def test_a_refused_refresh_is_previewed_as_the_refusal(tmp_path, settings_for, c
     assert "two places" not in dry
 
 
-def test_a_refresh_that_stops_for_nest_previews_only_what_it_says(tmp_path, settings_for, capsys):
+def test_a_refresh_that_stops_for_nest_previews_only_what_it_says(
+    tmp_path, settings_for, capsys
+):
+    """id: ADR-0005"""
     settings = settings_for(tmp_path / "archive")
     whatsapp, telegram = two_annas_before_fingerprints(tmp_path, settings)
     capsys.readouterr()
 
-    run_chat_import(settings, export_of(tmp_path, "whatsapp", days=4), refresh=True, dry_run=True)
+    run_chat_import(
+        settings, export_of(tmp_path, "whatsapp", days=4), refresh=True, dry_run=True
+    )
     dry = capsys.readouterr().out
     with pytest.raises(RelocationRefused) as refused:
         run_chat_import(settings, export_of(tmp_path, "whatsapp", days=4), refresh=True)
@@ -89,9 +97,14 @@ def test_a_plain_import_that_stops_for_nest_previews_only_what_it_says(
     tmp_path, settings_for, capsys
 ):
     """chat/Anna/: this conversation stamped but recording no platform, and an
-    unproven same-named one beside it. The import records the platform and stops."""
+    unproven same-named one beside it. The import records the platform and stops.
+
+    id: ADR-0005
+    """
     settings = settings_for(tmp_path / "archive")
-    run_chat_import(settings, write_chat_export(tmp_path / "e" / "telegram" / "Anna", other_anna()))
+    run_chat_import(
+        settings, write_chat_export(tmp_path / "e" / "telegram" / "Anna", other_anna())
+    )
     run_chat_import(settings, export_of(tmp_path, "whatsapp"))
     stored = as_unsettled(settings, tmp_path / "gone")
     telegram = [relative for relative in stored if "/2024-05-" in relative]
@@ -105,7 +118,9 @@ def test_a_plain_import_that_stops_for_nest_previews_only_what_it_says(
     state_path.write_text(json.dumps(state), encoding="utf-8")
     capsys.readouterr()
 
-    preview = run_chat_import(settings, export_of(tmp_path, "whatsapp", days=4), dry_run=True)
+    preview = run_chat_import(
+        settings, export_of(tmp_path, "whatsapp", days=4), dry_run=True
+    )
     dry = capsys.readouterr().out
     with pytest.raises(RelocationRefused) as refused:
         run_chat_import(settings, export_of(tmp_path, "whatsapp", days=4))

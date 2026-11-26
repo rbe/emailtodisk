@@ -46,7 +46,9 @@ _URL = "is a URL"
 _TAG = re.compile(r"\([^)\n]*\)")
 _COMMENT = re.compile(r"^[^\S\n]*#.*$", re.MULTILINE)
 #: What the fold does to the German letters, done in one pass; anything else goes to `match_fold`.
-_GERMAN = str.maketrans({"ä": "a", "ö": "o", "ü": "u", "ß": "ss", "Ä": "A", "Ö": "O", "Ü": "U"})
+_GERMAN = str.maketrans(
+    {"ä": "a", "ö": "o", "ü": "u", "ß": "ss", "Ä": "A", "Ö": "O", "Ü": "U"}
+)
 
 
 @dataclass(frozen=True)
@@ -115,7 +117,9 @@ def parse(text: str) -> frozenset[str]:
     # The tagged terms go through the tag pattern together, in one pass.
     tagged = _TAG.sub("", "\n".join(term for term in terms if "(" in term))
     found.update(filter(str.isalpha, map(str.strip, tagged.split("\n"))))
-    words = {term.lower() for term in found if len(term) >= MINIMUM_WORD and term.isascii()}
+    words = {
+        term.lower() for term in found if len(term) >= MINIMUM_WORD and term.isascii()
+    }
     for term in found:
         if len(term) >= MINIMUM_WORD and not term.isascii():
             folded = term.translate(_GERMAN).lower()

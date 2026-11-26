@@ -21,19 +21,27 @@ from tests.test_index_query import event, unit as mail_unit
 
 
 def test_import_files_records_knowledge(tmp_path, settings_for):
+    """id: ADR-0008"""
     source = tmp_path / "docs"
     source.mkdir()
-    (source / "hours.md").write_text("Opening hours eight to sixteen.", encoding="utf-8")
+    (source / "hours.md").write_text(
+        "Opening hours eight to sixteen.", encoding="utf-8"
+    )
     run_import(settings_for(tmp_path / "archive"), source, register=REGISTER_KNOWLEDGE)
 
     storage = ArchiveStorage(tmp_path / "archive")
     metadata = json.loads(
-        (storage.list_unit_dirs()[0] / UNIT_METADATA_FILENAME).read_text(encoding="utf-8")
+        (storage.list_unit_dirs()[0] / UNIT_METADATA_FILENAME).read_text(
+            encoding="utf-8"
+        )
     )
     assert metadata["register"] == REGISTER_KNOWLEDGE
 
 
-def test_knowledge_summarize_does_not_open_a_provider(tmp_path, settings_for, monkeypatch):
+def test_knowledge_summarize_does_not_open_a_provider(
+    tmp_path, settings_for, monkeypatch
+):
+    """id: ADR-0008"""
     source = tmp_path / "docs"
     source.mkdir()
     (source / "hours.md").write_text(
@@ -56,7 +64,10 @@ def test_knowledge_summarize_does_not_open_a_provider(tmp_path, settings_for, mo
     assert "eight to sixteen" in analysis.gist
 
 
-def test_knowledge_text_is_queryable_without_events(tmp_path, settings_for, monkeypatch):
+def test_knowledge_text_is_queryable_without_events(
+    tmp_path, settings_for, monkeypatch
+):
+    """id: ADR-0008"""
     source = tmp_path / "docs"
     source.mkdir()
     (source / "hours.md").write_text("UNIQUEPHRASE opening hours.", encoding="utf-8")

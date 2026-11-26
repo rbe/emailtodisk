@@ -184,7 +184,9 @@ def model_reasons(
     reasons = [_problem(extraction.asr_model, "extraction.asr_model", NO_MODEL, env)]
     if extraction.asr_vad_model.strip():
         reasons.append(
-            _problem(extraction.asr_vad_model, "extraction.asr_vad_model", NO_VAD_MODEL, env)
+            _problem(
+                extraction.asr_vad_model, "extraction.asr_vad_model", NO_VAD_MODEL, env
+            )
         )
     return [reason for reason in reasons if reason]
 

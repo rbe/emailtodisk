@@ -163,7 +163,11 @@ def cap_filename_bytes(name: str, max_bytes: int = MAX_FILENAME_BYTES) -> str:
 
 
 def _holds(path: Path, payload: bytes) -> bool:
-    return path.is_file() and path.stat().st_size == len(payload) and path.read_bytes() == payload
+    return (
+        path.is_file()
+        and path.stat().st_size == len(payload)
+        and path.read_bytes() == payload
+    )
 
 
 def _destination(target_dir: Path, name: str, payload: bytes) -> tuple[Path, bool]:
@@ -239,7 +243,11 @@ def write_attachment(part: Message, target_dir: Path, index: int) -> str | None:
     as_named = cap_filename_bytes(name)
     name = cap_filename_bytes(clear_of_pipeline_names(name))
 
-    if name != as_named and is_sidecar_shaped(as_named) and _holds(target_dir / as_named, payload):
+    if (
+        name != as_named
+        and is_sidecar_shaped(as_named)
+        and _holds(target_dir / as_named, payload)
+    ):
         # An export before the sidecar rule wrote this part under its own name.
         # A second copy as `imported_<name>` would leave that one unrecorded
         # beside its namesake, where convert takes it for that file's text.

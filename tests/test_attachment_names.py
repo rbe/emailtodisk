@@ -78,7 +78,9 @@ class OneMessageMailbox:
         return "OK", [(envelope, self.raw), b")"]
 
 
-def export_once(storage: ArchiveStorage, raw: bytes, reuse_dir: str | None = None) -> Path:
+def export_once(
+    storage: ArchiveStorage, raw: bytes, reuse_dir: str | None = None
+) -> Path:
     unit_dir = process_single_email(
         OneMessageMailbox(raw),
         UID,
@@ -92,7 +94,9 @@ def export_once(storage: ArchiveStorage, raw: bytes, reuse_dir: str | None = Non
 
 
 def recorded_attachments(unit_dir: Path) -> list[str]:
-    metadata = json.loads((unit_dir / UNIT_METADATA_FILENAME).read_text(encoding="utf-8"))
+    metadata = json.loads(
+        (unit_dir / UNIT_METADATA_FILENAME).read_text(encoding="utf-8")
+    )
     assert metadata["kind"] == "mail"
     return metadata["attachments"]
 
@@ -104,6 +108,7 @@ def recorded_attachments(unit_dir: Path) -> list[str]:
 
 @pytest.mark.parametrize("name", MAIL_UNIT_NAMES)
 def test_an_attachment_named_like_a_pipeline_file_is_stored_as_imported(tmp_path, name):
+    """id: ADR-0005"""
     payload = f"the sender's own {name}".encode()
     target = tmp_path / "unit"
     target.mkdir()
@@ -117,14 +122,21 @@ def test_an_attachment_named_like_a_pipeline_file_is_stored_as_imported(tmp_path
 
 
 def test_a_pipeline_file_already_in_the_folder_is_left_alone(tmp_path):
-    """A re-export after summarize: the analysis is there before the attachment is."""
+    """A re-export after summarize: the analysis is there before the attachment is.
+
+    id: ADR-0005
+    """
     target = tmp_path / "unit"
     target.mkdir()
     (target / "analysis.json").write_text('{"events": []}', encoding="utf-8")
     (target / "annotations.json").write_text("[]", encoding="utf-8")
 
     result = extract_body_and_attachments(
-        parse(message([("analysis.json", b"ATTACHED-A"), ("annotations.json", b"ATTACHED-B")])),
+        parse(
+            message(
+                [("analysis.json", b"ATTACHED-A"), ("annotations.json", b"ATTACHED-B")]
+            )
+        ),
         target,
     )
 
@@ -137,8 +149,11 @@ def test_a_pipeline_file_already_in_the_folder_is_left_alone(tmp_path):
 
 
 def test_the_export_metadata_is_not_overwritten_by_an_attachment_and_lists_it(tmp_path):
+    """id: ADR-0005"""
     storage = ArchiveStorage(tmp_path / "archive")
-    raw = message([("unit_metadata.json", b'{"kind": "forged"}'), ("analysis.json", b"ATTACHED")])
+    raw = message(
+        [("unit_metadata.json", b'{"kind": "forged"}'), ("analysis.json", b"ATTACHED")]
+    )
 
     unit_dir = export_once(storage, raw)
 
@@ -146,23 +161,33 @@ def test_the_export_metadata_is_not_overwritten_by_an_attachment_and_lists_it(tm
         "imported_unit_metadata.json",
         "imported_analysis.json",
     ]
-    assert (unit_dir / "imported_unit_metadata.json").read_bytes() == b'{"kind": "forged"}'
+    assert (
+        unit_dir / "imported_unit_metadata.json"
+    ).read_bytes() == b'{"kind": "forged"}'
     assert (unit_dir / "imported_analysis.json").read_bytes() == b"ATTACHED"
     assert not (unit_dir / "analysis.json").exists()
 
 
 def test_a_reserved_name_in_another_case_is_also_renamed(tmp_path):
-    """APFS and NTFS are case-insensitive by default: ``Analysis.JSON`` there *is* ``analysis.json``."""
+    """APFS and NTFS are case-insensitive by default: ``Analysis.JSON`` there *is* ``analysis.json``.
+
+    id: ADR-0005
+    """
     target = tmp_path / "unit"
     target.mkdir()
 
-    result = extract_body_and_attachments(parse(message([("Analysis.JSON", b"ATTACHED")])), target)
+    result = extract_body_and_attachments(
+        parse(message([("Analysis.JSON", b"ATTACHED")])), target
+    )
 
     assert result.attachments == ["imported_Analysis.JSON"]
 
 
-@pytest.mark.parametrize("name", ["my_analysis.json", "analysis.json.pdf", "annotations.txt"])
+@pytest.mark.parametrize(
+    "name", ["my_analysis.json", "analysis.json.pdf", "annotations.txt"]
+)
 def test_a_name_that_only_resembles_a_pipeline_file_is_kept(tmp_path, name):
+    """id: ADR-0005"""
     target = tmp_path / "unit"
     target.mkdir()
 
@@ -177,11 +202,14 @@ def test_a_name_that_only_resembles_a_pipeline_file_is_kept(tmp_path, name):
 
 
 def test_a_reexport_adds_no_copy_of_same_named_attachments(tmp_path):
+    """id: ADR-0005"""
     raw = message([("scan.pdf", b"PAGE ONE"), ("scan.pdf", b"PAGE TWO")])
     target = tmp_path / "unit"
     target.mkdir()
 
-    runs = [extract_body_and_attachments(parse(raw), target).attachments for _ in range(3)]
+    runs = [
+        extract_body_and_attachments(parse(raw), target).attachments for _ in range(3)
+    ]
 
     assert runs == [["scan.pdf", "scan_2.pdf"]] * 3
     assert files_in(target) == ["message_body.txt", "scan.pdf", "scan_2.pdf"]
@@ -189,11 +217,20 @@ def test_a_reexport_adds_no_copy_of_same_named_attachments(tmp_path):
     assert (target / "scan_2.pdf").read_bytes() == b"PAGE TWO"
 
 
-def test_a_full_reexport_into_the_units_own_folder_records_the_same_attachments(tmp_path):
-    """``--full`` hands ``process_single_email`` the folder it wrote last time."""
+def test_a_full_reexport_into_the_units_own_folder_records_the_same_attachments(
+    tmp_path,
+):
+    """``--full`` hands ``process_single_email`` the folder it wrote last time.
+
+    id: ADR-0005
+    """
     storage = ArchiveStorage(tmp_path / "archive")
     raw = message(
-        [("scan.pdf", b"PAGE ONE"), ("scan.pdf", b"PAGE TWO"), ("analysis.json", b"ATTACHED")]
+        [
+            ("scan.pdf", b"PAGE ONE"),
+            ("scan.pdf", b"PAGE TWO"),
+            ("analysis.json", b"ATTACHED"),
+        ]
     )
 
     first = export_once(storage, raw)
@@ -209,12 +246,15 @@ def test_a_full_reexport_into_the_units_own_folder_records_the_same_attachments(
 
 
 def test_a_same_named_attachment_with_different_bytes_still_gets_its_own_file(tmp_path):
+    """id: ADR-0005"""
     target = tmp_path / "unit"
     target.mkdir()
     (target / "scan.pdf").write_bytes(b"EARLIER A")
     (target / "scan_2.pdf").write_bytes(b"EARLIER B")
 
-    result = extract_body_and_attachments(parse(message([("scan.pdf", b"NEW")])), target)
+    result = extract_body_and_attachments(
+        parse(message([("scan.pdf", b"NEW")])), target
+    )
 
     assert result.attachments == ["scan_3.pdf"]
     assert (target / "scan.pdf").read_bytes() == b"EARLIER A"
@@ -223,13 +263,18 @@ def test_a_same_named_attachment_with_different_bytes_still_gets_its_own_file(tm
 
 
 def test_an_identical_attachment_is_found_behind_its_collision_suffix(tmp_path):
-    """The match can sit at ``_2``; the walk must not stop at the first name that differs."""
+    """The match can sit at ``_2``; the walk must not stop at the first name that differs.
+
+    id: ADR-0005
+    """
     target = tmp_path / "unit"
     target.mkdir()
     (target / "scan.pdf").write_bytes(b"SOMETHING ELSE")
     (target / "scan_2.pdf").write_bytes(b"PAGE TWO")
 
-    result = extract_body_and_attachments(parse(message([("scan.pdf", b"PAGE TWO")])), target)
+    result = extract_body_and_attachments(
+        parse(message([("scan.pdf", b"PAGE TWO")])), target
+    )
 
     assert result.attachments == ["scan_2.pdf"]
     assert files_in(target) == ["message_body.txt", "scan.pdf", "scan_2.pdf"]

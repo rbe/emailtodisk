@@ -44,7 +44,10 @@ def _archive(tmp_path):
             {
                 "people": [
                     {"name": "Menu 1", "aliases": ["Menu 1"]},
-                    {"name": "die Sachbearbeiterin", "aliases": ["die Sachbearbeiterin"]},
+                    {
+                        "name": "die Sachbearbeiterin",
+                        "aliases": ["die Sachbearbeiterin"],
+                    },
                 ],
                 "review": [],
                 "ignore": [],
@@ -56,6 +59,7 @@ def _archive(tmp_path):
 
 
 def test_non_loopback_bind_is_refused():
+    """id: ADR-0009"""
     try:
         listen_address("0.0.0.0", 8765)
     except BindNotAllowed as exc:
@@ -77,6 +81,7 @@ def test_non_loopback_bind_is_refused():
 
 
 def test_foreign_host_header_is_forbidden(tmp_path):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     response = dispatch(
         root,
@@ -86,6 +91,7 @@ def test_foreign_host_header_is_forbidden(tmp_path):
 
 
 def test_cross_origin_post_is_forbidden(tmp_path):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     response = dispatch(
         root,
@@ -103,6 +109,7 @@ def test_cross_origin_post_is_forbidden(tmp_path):
 
 
 def test_people_queue_keep_and_ignore(tmp_path):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     listed = dispatch(root, _req("GET", "/api/people"))
     assert listed.status == 200
@@ -131,6 +138,7 @@ def test_people_queue_keep_and_ignore(tmp_path):
 
 
 def test_editor_saves_notes_and_moves_status(tmp_path):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     dispatch(root, _req("POST", "/api/people/keep", {"name": "Menu 1"}))
     saved = dispatch(
@@ -161,6 +169,7 @@ def test_editor_saves_notes_and_moves_status(tmp_path):
 
 
 def test_same_origin_post_is_allowed(tmp_path):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     response = dispatch(
         root,
@@ -175,6 +184,7 @@ def test_same_origin_post_is_allowed(tmp_path):
 
 
 def test_query_is_clickable_queryspec(tmp_path):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     response = dispatch(
         root,
@@ -197,6 +207,7 @@ def test_query_is_clickable_queryspec(tmp_path):
 
 
 def test_query_pages_and_opens_a_unit(tmp_path):
+    """id: ADR-0009"""
     from tests.test_index_query import corpus
 
     root = corpus(tmp_path)
@@ -222,6 +233,7 @@ def test_query_pages_and_opens_a_unit(tmp_path):
 
 
 def test_two_absence_questions_are_refused(tmp_path):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     response = dispatch(
         root,
@@ -255,6 +267,7 @@ def _workshop_js(root):
 
 
 def test_workshop_page_is_packaged(tmp_path):
+    """id: ADR-0009"""
     response = dispatch(tmp_path, _req("GET", "/"))
     assert response.status == 200
     assert b"People" in response.body
@@ -371,7 +384,9 @@ def test_workshop_page_is_packaged(tmp_path):
     assert b"nav-redo" in response.body
     assert b"btn-reanalyze" in response.body
     assert b"editor-status-line" in response.body
-    assert "90vw" in dispatch(tmp_path, _req("GET", "/static/app.css")).body.decode("utf-8")
+    assert "90vw" in dispatch(tmp_path, _req("GET", "/static/app.css")).body.decode(
+        "utf-8"
+    )
     redo = dispatch(tmp_path, _req("GET", "/redo"))
     assert redo.status == 200
     assert b"Convert" in redo.body
@@ -386,7 +401,10 @@ def test_workshop_page_is_packaged(tmp_path):
 
 
 def test_query_sender_is_the_header_not_a_mention(tmp_path):
-    """The people picker can ask sender/recipient; that is not the mention join."""
+    """The people picker can ask sender/recipient; that is not the mention join.
+
+    id: ADR-0009
+    """
     root = _archive(tmp_path)
     by_sender = dispatch(
         root, _req("POST", "/api/query", {"sender": "anna@example.test"})
@@ -401,6 +419,7 @@ def test_query_sender_is_the_header_not_a_mention(tmp_path):
 
 
 def test_empty_query_lists_the_shelf(tmp_path):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     response = dispatch(root, _req("POST", "/api/query", {}))
     assert response.status == 200, response.body
@@ -410,6 +429,7 @@ def test_empty_query_lists_the_shelf(tmp_path):
 
 
 def test_workshop_knowledge_register_hides_mail(tmp_path):
+    """id: ADR-0009"""
     from email_to_disk.archive.units import UNIT_METADATA_FILENAME
 
     root = _archive(tmp_path)
@@ -421,7 +441,9 @@ def test_workshop_knowledge_register_hides_mail(tmp_path):
     meta_path.write_text(json.dumps(payload), encoding="utf-8")
     build_index(ArchiveStorage(root))
     letters = json.loads(
-        dispatch(root, _req("POST", "/api/query", {"registers": ["correspondence"]})).body
+        dispatch(
+            root, _req("POST", "/api/query", {"registers": ["correspondence"]})
+        ).body
     )
     books = json.loads(
         dispatch(root, _req("POST", "/api/query", {"registers": ["knowledge"]})).body
@@ -432,14 +454,15 @@ def test_workshop_knowledge_register_hides_mail(tmp_path):
     assert books["units"][0]["subject"] == "Opening hours"
 
 
-def test_workshop_import_files_writes_only_inside_the_archive(
-    tmp_path, settings_for
-):
+def test_workshop_import_files_writes_only_inside_the_archive(tmp_path, settings_for):
+    """id: ADR-0009"""
     root = tmp_path / "archive"
     root.mkdir()
     source = tmp_path / "docs"
     source.mkdir()
-    (source / "hours.txt").write_text("Opening hours eight to sixteen.", encoding="utf-8")
+    (source / "hours.txt").write_text(
+        "Opening hours eight to sixteen.", encoding="utf-8"
+    )
     response = dispatch(
         root,
         _req(
@@ -468,6 +491,7 @@ def test_workshop_import_files_writes_only_inside_the_archive(
 
 
 def test_workshop_import_imap_uses_the_exporter(tmp_path, settings_for, monkeypatch):
+    """id: ADR-0009"""
     seen: list[str] = []
 
     def fake_export(settings):
@@ -492,6 +516,7 @@ def test_workshop_import_imap_uses_the_exporter(tmp_path, settings_for, monkeypa
 
 
 def test_lookups_are_the_python_vocabulary(tmp_path):
+    """id: ADR-0009"""
     from email_to_disk.analysis.schema import EventKind
     from email_to_disk.archive.units import REGISTERS, UnitKind
     from email_to_disk.index.people_edit import PERSON_STATUSES, TOPIC_KINDS
@@ -499,8 +524,12 @@ def test_lookups_are_the_python_vocabulary(tmp_path):
     response = dispatch(tmp_path, _req("GET", "/api/lookups"))
     assert response.status == 200
     body = json.loads(response.body)
-    assert [row["value"] for row in body["event_kinds"]] == [member.value for member in EventKind]
-    assert {row["value"] for row in body["source_kinds"]} == {member.value for member in UnitKind}
+    assert [row["value"] for row in body["event_kinds"]] == [
+        member.value for member in EventKind
+    ]
+    assert {row["value"] for row in body["source_kinds"]} == {
+        member.value for member in UnitKind
+    }
     assert [row["value"] for row in body["registers"]] == list(REGISTERS)
     assert "email" not in {row["value"] for row in body["source_kinds"]}
     assert [row["value"] for row in body["topic_kinds"]] == list(TOPIC_KINDS)
@@ -510,15 +539,21 @@ def test_lookups_are_the_python_vocabulary(tmp_path):
 
 
 def test_the_flag_is_wired_to_the_command():
+    """id: ADR-0009"""
     from email_to_disk.cli import build_parser
 
-    parsed = build_parser().parse_args(["serve", "--bind", "127.0.0.1", "--port", "9000"])
+    parsed = build_parser().parse_args(
+        ["serve", "--bind", "127.0.0.1", "--port", "9000"]
+    )
     assert parsed.bind_host == "127.0.0.1"
     assert parsed.bind_port == 9000
 
 
 def test_serve_bind_dest_is_not_llm_host():
-    """`--bind` must not clobber llm.host via CLI_ARG_MAPPING (the --force trap)."""
+    """`--bind` must not clobber llm.host via CLI_ARG_MAPPING (the --force trap).
+
+    id: ADR-0009
+    """
     from email_to_disk.cli import build_parser
     from email_to_disk.settings import CLI_ARG_MAPPING
 
@@ -556,13 +591,12 @@ def _review_archive(tmp_path):
 
 
 def test_review_attach_writes_one_person(tmp_path):
+    """id: ADR-0009"""
     root = _review_archive(tmp_path)
     listed = json.loads(dispatch(root, _req("GET", "/api/people")).body)
     assert listed["queue_items"][0]["kind"] == "review"
     assert any(row["status"] == "review" for row in listed["directory"])
-    card = json.loads(
-        dispatch(root, _req("GET", "/api/people/card?name=Anna")).body
-    )
+    card = json.loads(dispatch(root, _req("GET", "/api/people/card?name=Anna")).body)
     addresses = {row["address"] for row in card["identities"]}
     assert addresses == {"one@example.test", "two@example.test"}
     attached = dispatch(
@@ -581,6 +615,7 @@ def test_review_attach_writes_one_person(tmp_path):
 
 
 def test_keep_accepts_several_addresses(tmp_path):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     kept = dispatch(
         root,
@@ -596,12 +631,15 @@ def test_keep_accepts_several_addresses(tmp_path):
     )
     assert kept.status == 200
     payload = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
-    person = next(row for row in payload["people"] if row["name"] == "die Sachbearbeiterin")
+    person = next(
+        row for row in payload["people"] if row["name"] == "die Sachbearbeiterin"
+    )
     assert "one@example.test" in person["aliases"]
     assert "two@example.test" in person["aliases"]
 
 
 def test_detach_drops_an_alias_through_the_workshop(tmp_path):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     saved = dispatch(
         root,
@@ -625,12 +663,15 @@ def test_detach_drops_an_alias_through_the_workshop(tmp_path):
     )
     assert detached.status == 200
     payload = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
-    person = next(row for row in payload["people"] if row["name"] == "die Sachbearbeiterin")
+    person = next(
+        row for row in payload["people"] if row["name"] == "die Sachbearbeiterin"
+    )
     assert "Anna B" not in person["aliases"]
     assert any(row["name"] == "Anna B" for row in payload["people"])
 
 
 def test_review_distinct_leaves_the_spelling_unresolved(tmp_path):
+    """id: ADR-0009"""
     root = _review_archive(tmp_path)
     response = dispatch(
         root,
@@ -647,6 +688,7 @@ def test_review_distinct_leaves_the_spelling_unresolved(tmp_path):
 
 
 def test_review_merge_into_an_existing_person(tmp_path):
+    """id: ADR-0009"""
     root = _review_archive(tmp_path)
     payload = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
     payload["people"] = [{"name": "Anna B", "aliases": ["Anna B", "one@example.test"]}]
@@ -662,6 +704,7 @@ def test_review_merge_into_an_existing_person(tmp_path):
 
 
 def test_status_moves_review_to_a_stub_through_the_workshop(tmp_path):
+    """id: ADR-0009"""
     root = _review_archive(tmp_path)
     payload = json.loads((root / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
     payload["people"] = [{"name": "Anna B", "aliases": ["Anna B"], "kept": True}]
@@ -687,6 +730,7 @@ def test_status_moves_review_to_a_stub_through_the_workshop(tmp_path):
 
 
 def test_reanalyze_add_remove_and_convert(tmp_path, settings_for):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     selected = root / "2024-01-15_0930_a_1001"
     (selected / "scan.txt").write_text("ocr junk a", encoding="utf-8")
@@ -733,12 +777,14 @@ def test_reanalyze_add_remove_and_convert(tmp_path, settings_for):
 
 
 def test_reanalyze_refuses_dotdot(tmp_path):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     response = dispatch(root, _req("POST", "/api/reanalyze", {"path": "../outside"}))
     assert response.status == 400
 
 
 def test_reanalyze_summarize_passes_only_that_unit(tmp_path, settings_for, monkeypatch):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     seen: dict = {}
     monkeypatch.setattr(
@@ -758,6 +804,7 @@ def test_reanalyze_summarize_passes_only_that_unit(tmp_path, settings_for, monke
 
 
 def test_reanalyze_missing_unit_is_404(tmp_path, settings_for):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     response = dispatch(
         root,
@@ -770,6 +817,7 @@ def test_reanalyze_missing_unit_is_404(tmp_path, settings_for):
 def test_workshop_refile_knowledge_moves_the_unit_off_documents(
     tmp_path, settings_for, monkeypatch
 ):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     monkeypatch.setattr(
         "email_to_disk.analysis.pipeline.create_provider",
@@ -777,12 +825,20 @@ def test_workshop_refile_knowledge_moves_the_unit_off_documents(
     )
     refused = dispatch(
         root,
-        _req("POST", "/api/refile", {"path": "2024-01-15_0930_a_1001", "register": "knowledge"}),
+        _req(
+            "POST",
+            "/api/refile",
+            {"path": "2024-01-15_0930_a_1001", "register": "knowledge"},
+        ),
     )
     assert refused.status == 503
     response = dispatch(
         root,
-        _req("POST", "/api/refile", {"path": "2024-01-15_0930_a_1001", "register": "knowledge"}),
+        _req(
+            "POST",
+            "/api/refile",
+            {"path": "2024-01-15_0930_a_1001", "register": "knowledge"},
+        ),
         settings=settings_for(root),
     )
     assert response.status == 200, response.body
@@ -790,7 +846,9 @@ def test_workshop_refile_knowledge_moves_the_unit_off_documents(
     assert body["register"] == "knowledge"
     assert body["summarized"] is True
     letters = json.loads(
-        dispatch(root, _req("POST", "/api/query", {"registers": ["correspondence"]})).body
+        dispatch(
+            root, _req("POST", "/api/query", {"registers": ["correspondence"]})
+        ).body
     )
     books = json.loads(
         dispatch(root, _req("POST", "/api/query", {"registers": ["knowledge"]})).body
@@ -807,6 +865,7 @@ def test_workshop_refile_knowledge_moves_the_unit_off_documents(
 def test_workshop_refile_correspondence_queues_redo(
     tmp_path, settings_for, monkeypatch
 ):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     monkeypatch.setattr(
         "email_to_disk.analysis.pipeline.create_provider",
@@ -814,7 +873,11 @@ def test_workshop_refile_correspondence_queues_redo(
     )
     dispatch(
         root,
-        _req("POST", "/api/refile", {"path": "2024-01-15_0930_a_1001", "register": "knowledge"}),
+        _req(
+            "POST",
+            "/api/refile",
+            {"path": "2024-01-15_0930_a_1001", "register": "knowledge"},
+        ),
         settings=settings_for(root),
     )
     response = dispatch(
@@ -835,16 +898,20 @@ def test_workshop_refile_correspondence_queues_redo(
 
 
 def test_workshop_refile_missing_unit_is_404(tmp_path, settings_for):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     response = dispatch(
         root,
-        _req("POST", "/api/refile", {"path": "does_not_exist", "register": "knowledge"}),
+        _req(
+            "POST", "/api/refile", {"path": "does_not_exist", "register": "knowledge"}
+        ),
         settings=settings_for(root),
     )
     assert response.status == 404
 
 
 def test_place_status_leaves_the_queue_and_stays_queryable(tmp_path):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     response = dispatch(
         root,
@@ -868,6 +935,7 @@ def test_place_status_leaves_the_queue_and_stays_queryable(tmp_path):
 
 
 def test_open_unit_serves_an_attachment(tmp_path):
+    """id: ADR-0009"""
     folder = unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -899,13 +967,21 @@ _FILE_POLICY = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sa
     ("name", "content"),
     [
         ("message_body.html", b'<img src="http://127.0.0.1:9913/pixel.gif?open=1">'),
-        ("scan.svg", b'<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>'),
+        (
+            "scan.svg",
+            b'<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>',
+        ),
         ("invoice.pdf", b"%PDF-1.4 test"),
     ],
 )
-def test_api_file_forbids_remote_loads_and_scripts_on_every_file(tmp_path, name, content):
+def test_api_file_forbids_remote_loads_and_scripts_on_every_file(
+    tmp_path, name, content
+):
     """RW1/RW3: opening a mail must not tell the sender, and a file opened in its own tab
-    must not run script with the workshop's origin."""
+    must not run script with the workshop's origin.
+
+    id: ADR-0009
+    """
     folder = unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -914,7 +990,9 @@ def test_api_file_forbids_remote_loads_and_scripts_on_every_file(tmp_path, name,
     )
     (folder / name).write_bytes(content)
 
-    served = dispatch(tmp_path, _req("GET", f"/api/file?path=2024-01-15_0930_a_1001/{name}"))
+    served = dispatch(
+        tmp_path, _req("GET", f"/api/file?path=2024-01-15_0930_a_1001/{name}")
+    )
 
     assert served.status == 200
     assert served.body == content
@@ -928,15 +1006,25 @@ def test_api_file_forbids_remote_loads_and_scripts_on_every_file(tmp_path, name,
 
 
 def test_the_html_preview_frames_stay_sandboxed(tmp_path):
-    """The header stops loads; the attribute stops script. Both stay."""
+    """The header stops loads; the attribute stops script. Both stay.
+
+    id: ADR-0009
+    """
     text = _workshop_js(tmp_path)
     frames = [line for line in text.splitlines() if "<iframe" in line]
-    assert sum('sandbox=""' in line for line in frames) >= 2  # Message tab and Contents tab
-    assert not [line for line in frames if "sandbox=" in line and 'sandbox=""' not in line]
+    assert (
+        sum('sandbox=""' in line for line in frames) >= 2
+    )  # Message tab and Contents tab
+    assert not [
+        line for line in frames if "sandbox=" in line and 'sandbox=""' not in line
+    ]
 
 
 def test_unit_api_says_when_the_body_is_cut(tmp_path):
-    """RW2: a long body is cut for the Message tab, and the API says so and where the rest is."""
+    """RW2: a long body is cut for the Message tab, and the API says so and where the rest is.
+
+    id: ADR-0009
+    """
     folder = unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -968,7 +1056,10 @@ def test_unit_api_says_when_the_body_is_cut(tmp_path):
 
 def test_message_tab_marks_the_cut_and_links_to_the_full_text(tmp_path):
     """The suite does not run JS: pin that the note, its link and the fields it reads exist,
-    and that no slice cuts text without saying so."""
+    and that no slice cuts text without saying so.
+
+    id: ADR-0009
+    """
     text = _workshop_js(tmp_path)
     assert "text.slice(0, 8000)" not in text
     assert "slice(0, 8000)" not in text

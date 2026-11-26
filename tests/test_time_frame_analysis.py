@@ -70,7 +70,9 @@ def archive(root: Path, zone: str = "Europe/Berlin") -> ArchiveStorage:
             "in_reply_to": [] if name == "legacy" else ["<legacy@example.test>"],
             "references": [],
         }
-        (unit / UNIT_METADATA_FILENAME).write_text(json.dumps(metadata), encoding="utf-8")
+        (unit / UNIT_METADATA_FILENAME).write_text(
+            json.dumps(metadata), encoding="utf-8"
+        )
         store.save(unit, analysis(folder(name), stamp))
     return ArchiveStorage(root, zone=zone)
 
@@ -80,6 +82,7 @@ def messages_order(document: str) -> list[str]:
 
 
 def test_a_thread_is_ordered_by_the_instant_on_a_mixed_archive(tmp_path):
+    """id: ADR-0007"""
     storage = archive(tmp_path)
     graph = build_thread_graph(load_thread_messages(storage))
 
@@ -95,6 +98,7 @@ def test_a_thread_is_ordered_by_the_instant_on_a_mixed_archive(tmp_path):
 
 
 def test_the_messages_section_is_in_sending_order_with_the_senders_clock_where_it_differs():
+    """id: ADR-0007"""
     document = render_master_timeline([analysis(n, s) for n, s in STAMPS.items()])
 
     assert messages_order(document) == [
@@ -106,31 +110,46 @@ def test_the_messages_section_is_in_sending_order_with_the_senders_clock_where_i
 
 
 def test_another_declared_zone_moves_the_clock_it_is_shown_in():
+    """id: ADR-0007"""
     document = render_master_timeline(
         [analysis("utc", UTC_LATE)], zone="America/New_York"
     )
-    assert "### [2024-03-13 19:30:00 (sent 2024-03-13 23:30:00 +00:00)] about utc" in document
+    assert (
+        "### [2024-03-13 19:30:00 (sent 2024-03-13 23:30:00 +00:00)] about utc"
+        in document
+    )
 
 
 def test_the_unit_summary_says_when_in_the_declared_zone():
+    """id: ADR-0007"""
     summary = render_email_summary(analysis("utc", UTC_LATE))
-    assert "- **Sent:** 2024-03-14 00:30:00 (sent 2024-03-13 23:30:00 +00:00)" in summary
+    assert (
+        "- **Sent:** 2024-03-14 00:30:00 (sent 2024-03-13 23:30:00 +00:00)" in summary
+    )
     legacy = render_email_summary(analysis("legacy", LEGACY))
     assert "- **Sent:** 2024-03-13 23:40:00" in legacy
 
 
 def test_a_message_is_shelved_under_the_month_it_was_sent_in_the_declared_zone():
-    last_night_of_march = analysis("late", "2024-03-31T22:30:00+00:00")  # 00:30 on 1 April
+    """id: ADR-0007"""
+    last_night_of_march = analysis(
+        "late", "2024-03-31T22:30:00+00:00"
+    )  # 00:30 on 1 April
 
     berlin = {s.key: s for s in build_shards([last_night_of_march])}
-    new_york = {s.key: s for s in build_shards([last_night_of_march], zone="America/New_York")}
+    new_york = {
+        s.key: s for s in build_shards([last_night_of_march], zone="America/New_York")
+    }
 
     assert [k for k, s in berlin.items() if s.messages] == ["2024-04"]
     assert [k for k, s in new_york.items() if s.messages] == ["2024-03"]
 
 
 def test_the_prompt_shows_the_writers_own_clock_in_the_shape_it_always_had():
-    """It resolves "morgen": the sender's day, not the archive's."""
+    """It resolves "morgen": the sender's day, not the archive's.
+
+    id: ADR-0007
+    """
     mail = build_extraction_prompt(
         SimpleNamespace(subject="s", sent_at=UTC_LATE, date_str=""), "body.txt", "x"
     )
@@ -144,14 +163,18 @@ def test_the_prompt_shows_the_writers_own_clock_in_the_shape_it_always_had():
 
 
 def test_render_writes_summaries_in_the_configured_zone(tmp_path, settings_for):
+    """id: ADR-0007"""
     archive(tmp_path)
     render_mailbox(settings_for(tmp_path, time_zone="America/New_York"))
 
     summary = (tmp_path / folder("utc") / "unit_summary.md").read_text(encoding="utf-8")
-    assert "- **Sent:** 2024-03-13 19:30:00 (sent 2024-03-13 23:30:00 +00:00)" in summary
+    assert (
+        "- **Sent:** 2024-03-13 19:30:00 (sent 2024-03-13 23:30:00 +00:00)" in summary
+    )
 
 
 def test_the_machines_own_zone_changes_nothing(tmp_path, settings_for, monkeypatch):
+    """id: ADR-0007"""
     storage = archive(tmp_path)
     render_mailbox(settings_for(tmp_path))
     berlin_machine = (tmp_path / "MASTER_TIMELINE.md").read_text(encoding="utf-8")
@@ -167,6 +190,8 @@ def test_the_machines_own_zone_changes_nothing(tmp_path, settings_for, monkeypat
         monkeypatch.undo()
         time.tzset()
 
-    assert (tmp_path / "MASTER_TIMELINE.md").read_text(encoding="utf-8") == berlin_machine
+    assert (tmp_path / "MASTER_TIMELINE.md").read_text(
+        encoding="utf-8"
+    ) == berlin_machine
     assert sorted(p.name for p in (tmp_path / "timeline").iterdir()) == shards
     assert conversation.message_keys == [folder(name) for name in INSTANT_ORDER]

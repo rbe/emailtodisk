@@ -50,21 +50,32 @@ def ffmpeg_argv(ffmpeg: str, source: Path, wav: Path, max_minutes: int) -> list[
         ffmpeg,
         "-nostdin",
         "-hide_banner",
-        "-loglevel", "error",
+        "-loglevel",
+        "error",
         "-y",
-        "-protocol_whitelist", "file",
-        "-format_whitelist", DEMUXERS,
-        "-i", f"file:{source.resolve()}",
-        "-map", "0:a:0",
-        "-t", str(max_minutes * 60 + 1),
-        "-ar", str(SAMPLE_RATE),
-        "-ac", "1",
-        "-c:a", "pcm_s16le",
+        "-protocol_whitelist",
+        "file",
+        "-format_whitelist",
+        DEMUXERS,
+        "-i",
+        f"file:{source.resolve()}",
+        "-map",
+        "0:a:0",
+        "-t",
+        str(max_minutes * 60 + 1),
+        "-ar",
+        str(SAMPLE_RATE),
+        "-ac",
+        "1",
+        "-c:a",
+        "pcm_s16le",
         str(wav),
     ]
 
 
-def decode(source: Path, wav: Path, *, ffmpeg: str, max_minutes: int, run: Runner) -> float:
+def decode(
+    source: Path, wav: Path, *, ffmpeg: str, max_minutes: int, run: Runner
+) -> float:
     """Write ``wav`` from ``source`` and return its length in seconds.
 
     Raises ``SpeechError`` when ffmpeg cannot read it, when it holds no audio,

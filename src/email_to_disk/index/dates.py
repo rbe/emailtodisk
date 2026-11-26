@@ -86,5 +86,5 @@ def date_problem_text(date: str, problem: str) -> str:
     if problem == CONTRADICTED:
         return f"date {date} contradicts its quote - filed as undated"
     if problem == UNREADABLE:
-        return f"date \"{date}\" is not a date this archive reads - filed as undated"
+        return f'date "{date}" is not a date this archive reads - filed as undated'
     return ""

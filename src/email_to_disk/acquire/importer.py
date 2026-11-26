@@ -141,7 +141,11 @@ def _is_our_own_folder(directory: Path) -> bool:
     """
     return any(
         (directory / name).exists()
-        for name in (UNIT_METADATA_FILENAME, LEGACY_UNIT_METADATA_FILENAME, SIDECAR_MANIFEST_NAME)
+        for name in (
+            UNIT_METADATA_FILENAME,
+            LEGACY_UNIT_METADATA_FILENAME,
+            SIDECAR_MANIFEST_NAME,
+        )
     )
 
 
@@ -229,7 +233,9 @@ def plan_import(source_root: Path, max_files: int = MAX_FILES_PER_UNIT) -> Impor
             continue
         if entry.is_dir():
             files, links = _unit_files(entry)
-            plan.links.extend(link.relative_to(source_root).as_posix() for link in links)
+            plan.links.extend(
+                link.relative_to(source_root).as_posix() for link in links
+            )
             if not files:
                 continue
             if len(files) > max_files:
@@ -237,7 +243,9 @@ def plan_import(source_root: Path, max_files: int = MAX_FILES_PER_UNIT) -> Impor
                 continue
             plan.units.append(UnitPlan(title=entry.name, source=entry, files=files))
         elif entry.is_file() and _is_importable(
-            entry, frozenset(written_sidecars(source_root)), _is_our_own_folder(source_root)
+            entry,
+            frozenset(written_sidecars(source_root)),
+            _is_our_own_folder(source_root),
         ):
             plan.units.append(UnitPlan(title=entry.stem, source=entry, files=[entry]))
     return plan
@@ -253,9 +261,12 @@ def existing_identities(storage: ArchiveStorage) -> dict[str, str]:
     """
     found: dict[str, str] = {}
     for unit_dir in storage.list_unit_dirs():
-        metadata = ArchiveStorage.load_unit_metadata(
-            unit_dir, archive_root=storage.archive_root
-        ) or {}
+        metadata = (
+            ArchiveStorage.load_unit_metadata(
+                unit_dir, archive_root=storage.archive_root
+            )
+            or {}
+        )
         identity = str(metadata.get("message_identity", "") or "")
         if identity:
             found.setdefault(identity, storage.relative_dir(unit_dir))
@@ -307,7 +318,9 @@ def _fresh_unit_dir(
     folder is not.
     """
     token = identity[7:15] if identity.startswith("sha256:") else f"{sequence:04d}"
-    candidate = storage.create_unit_dir(unit.newest_mtime, unit.title, f"i{token}", tree=tree)
+    candidate = storage.create_unit_dir(
+        unit.newest_mtime, unit.title, f"i{token}", tree=tree
+    )
     suffix = 2
     while any(candidate.iterdir()):
         candidate = storage.create_unit_dir(
@@ -504,7 +517,9 @@ def run_import(
         else:
             imported += 1
             plan.created.append(storage.relative_dir(unit_dir))
-            print(f"  Imported {unit.title} -> {shown_path(unit_dir, storage.archive_root)}")
+            print(
+                f"  Imported {unit.title} -> {shown_path(unit_dir, storage.archive_root)}"
+            )
 
     print(
         f"\nFinished. Imported {imported}, skipped {already} already present, "

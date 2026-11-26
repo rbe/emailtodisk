@@ -8,7 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.imap import RelocationRefused, refuse_relocating_existing_mail
+from email_to_disk.acquire.imap import (
+    RelocationRefused,
+    refuse_relocating_existing_mail,
+)
 from email_to_disk.archive.acquisition import ACQUISITION_FILENAME
 from email_to_disk.archive.nest_mail import (
     classify_unit,
@@ -44,10 +47,17 @@ def nested_settings(root: Path) -> PipelineSettings:
     return PipelineSettings(output_dir=root, imap=PRIMARY, accounts=(SECOND,))
 
 
-def write_mail(root: Path, relative: str = MAIL_REL, *, uid: int = 12, kind: str | None = "mail") -> Path:
+def write_mail(
+    root: Path, relative: str = MAIL_REL, *, uid: int = 12, kind: str | None = "mail"
+) -> Path:
     unit = root / relative
     unit.mkdir(parents=True, exist_ok=True)
-    metadata: dict = {"uid": uid, "subject": "Vertrag", "date": "2024-01-15T09:30:00", "folder": "INBOX"}
+    metadata: dict = {
+        "uid": uid,
+        "subject": "Vertrag",
+        "date": "2024-01-15T09:30:00",
+        "folder": "INBOX",
+    }
     if kind is not None:
         metadata["kind"] = kind
     (unit / UNIT_METADATA_FILENAME).write_text(json.dumps(metadata), encoding="utf-8")
@@ -87,6 +97,7 @@ def write_store(
 
 
 def test_mixed_archive_moves_only_mail(tmp_path):
+    """id: ADR-0012"""
     write_mail(tmp_path)
     write_kind(tmp_path, CHAT_REL, "chat")
     write_kind(tmp_path, DOC_REL, "document")
@@ -117,6 +128,7 @@ def test_mixed_archive_moves_only_mail(tmp_path):
 
 
 def test_sqlite_sidecars_move_with_the_store(tmp_path):
+    """id: ADR-0012"""
     write_mail(tmp_path)
     write_store(tmp_path)
     wal = tmp_path / f"{ACQUISITION_FILENAME}-wal"
@@ -135,6 +147,7 @@ def test_sqlite_sidecars_move_with_the_store(tmp_path):
 
 
 def test_dry_run_writes_nothing(tmp_path):
+    """id: ADR-0012"""
     write_mail(tmp_path)
     write_kind(tmp_path, CHAT_REL, "chat")
     write_store(tmp_path)
@@ -153,7 +166,10 @@ def test_dry_run_writes_nothing(tmp_path):
 
 def test_single_stream_config_is_a_noop(tmp_path):
     """Once nested, a single stream is where it stays: one account and one
-    folder now has the <account>/<folder>/ tree every stream has."""
+    folder now has the <account>/<folder>/ tree every stream has.
+
+    id: ADR-0012
+    """
     settings = PipelineSettings(output_dir=tmp_path, imap=PRIMARY)
     dest = primary_stream_root(settings)
     write_mail(dest)
@@ -167,7 +183,10 @@ def test_single_stream_config_is_a_noop(tmp_path):
 def test_a_single_stream_archive_at_the_root_nests_too(tmp_path):
     """The old rule wrote one account exporting one folder into output_dir
     itself. The same configuration now puts it under <account>/<folder>/, so
-    the root hop applies with no second stream in sight."""
+    the root hop applies with no second stream in sight.
+
+    id: ADR-0012
+    """
     write_mail(tmp_path)
     write_store(tmp_path)
     write_kind(tmp_path, CHAT_REL, "chat")
@@ -184,6 +203,7 @@ def test_a_single_stream_archive_at_the_root_nests_too(tmp_path):
 
 
 def test_two_acquisition_stores_refuse_before_any_move(tmp_path):
+    """id: ADR-0012"""
     write_mail(tmp_path)
     write_store(tmp_path)
     settings = nested_settings(tmp_path)
@@ -200,6 +220,7 @@ def test_two_acquisition_stores_refuse_before_any_move(tmp_path):
 
 
 def test_relation_keys_gain_the_account_slug(tmp_path):
+    """id: ADR-0012"""
     from email_to_disk.index.adjudicate import read_verdicts
 
     write_mail(tmp_path)
@@ -235,6 +256,7 @@ def test_relation_keys_gain_the_account_slug(tmp_path):
 
 
 def test_pre_kind_mail_with_a_uid_still_moves(tmp_path):
+    """id: ADR-0012"""
     write_mail(tmp_path, kind=None)
     settings = nested_settings(tmp_path)
     nest_mail_archive(settings)
@@ -244,6 +266,7 @@ def test_pre_kind_mail_with_a_uid_still_moves(tmp_path):
 
 
 def test_a_folder_with_no_metadata_and_no_eml_is_left(tmp_path):
+    """id: ADR-0012"""
     mystery = tmp_path / "2024-01-15" / "2024-01-15_0930_Unknown_0"
     mystery.mkdir(parents=True)
     (mystery / "notes.txt").write_text("plain", encoding="utf-8")
@@ -256,6 +279,7 @@ def test_a_folder_with_no_metadata_and_no_eml_is_left(tmp_path):
 
 
 def test_recorded_chat_is_not_mail_even_with_an_eml(tmp_path):
+    """id: ADR-0012"""
     unit = write_kind(tmp_path, CHAT_REL, "chat")
     (unit / "email.eml").write_bytes(b"From: x\n\nnope\n")
     assert classify_unit(unit) == "chat"
@@ -267,6 +291,7 @@ def test_recorded_chat_is_not_mail_even_with_an_eml(tmp_path):
 
 
 def test_collision_leaves_the_source(tmp_path):
+    """id: ADR-0012"""
     write_mail(tmp_path)
     settings = nested_settings(tmp_path)
     dest = primary_stream_root(settings)
@@ -282,6 +307,7 @@ def test_collision_leaves_the_source(tmp_path):
 
 
 def test_plan_names_the_same_destination_the_refusal_uses(tmp_path):
+    """id: ADR-0012"""
     write_mail(tmp_path)
     settings = nested_settings(tmp_path)
     plan = plan_nest(settings)
@@ -292,7 +318,10 @@ def test_plan_names_the_same_destination_the_refusal_uses(tmp_path):
 
 def test_mail_under_the_account_slug_gains_the_folder(tmp_path):
     """Wave 52 nested to ``<account>/<period>/``. A second account with several
-    folders already used ``<account>/<folder>/<period>/``; hop the rest."""
+    folders already used ``<account>/<folder>/<period>/``; hop the rest.
+
+    id: ADR-0012
+    """
     account = tmp_path / PRIMARY_SLUG
     write_mail(account)
     write_store(account)
@@ -312,6 +341,7 @@ def test_mail_under_the_account_slug_gains_the_folder(tmp_path):
 
 
 def test_already_under_account_and_folder_is_a_noop(tmp_path):
+    """id: ADR-0012"""
     settings = nested_settings(tmp_path)
     dest = primary_stream_root(settings)
     write_mail(dest)
@@ -323,6 +353,7 @@ def test_already_under_account_and_folder_is_a_noop(tmp_path):
 
 
 def test_nest_mail_is_registered_with_dry_run():
+    """id: ADR-0012"""
     assert "nest-mail" in COMMANDS_BY_NAME
     assert "nest-mail" not in _NO_MAILBOX_COMMANDS
     parser = build_parser()
@@ -333,6 +364,7 @@ def test_nest_mail_is_registered_with_dry_run():
 
 
 def test_nothing_to_do_names_the_layout_not_a_single_stream(tmp_path):
+    """id: ADR-0012"""
     settings = PipelineSettings(output_dir=tmp_path, imap=PRIMARY)
     text = format_stats(nest_mail_archive(settings), dry_run=False)
     assert "<account>/<folder>/" in text
@@ -389,7 +421,10 @@ def write_relation(root: Path, unit_relative: str) -> None:
 
 def test_the_account_hop_needs_no_second_account(tmp_path):
     """Wave 53 gated the <account>/<period>/ hop on imap.accounts. Every stream
-    now has a folder level, so one account on its own takes the hop too."""
+    now has a folder level, so one account on its own takes the hop too.
+
+    id: ADR-0012
+    """
     account = tmp_path / PRIMARY_SLUG
     write_mail(account)
     write_store(account)
@@ -405,11 +440,16 @@ def test_the_account_hop_needs_no_second_account(tmp_path):
     refuse_relocating_existing_mail(settings)
 
 
-def test_a_folder_directory_gains_the_account_and_the_rest_waits_for_the_source_plan(tmp_path):
+def test_a_folder_directory_gains_the_account_and_the_rest_waits_for_the_source_plan(
+    tmp_path,
+):
     """One account exporting several folders wrote <folder>/ with no account
     level. Each folder's tree moves under the account, store included; the mail
     plan leaves chat and documents at the root to the source plan, so the guard
-    still refuses for the document until ``nest`` has filed it."""
+    still refuses for the document until ``nest`` has filed it.
+
+    id: ADR-0012
+    """
     from email_to_disk.index.adjudicate import read_verdicts
 
     for folder in ("INBOX", "Sent"):
@@ -449,11 +489,14 @@ def test_a_folder_directory_gains_the_account_and_the_rest_waits_for_the_source_
     nest_archive(settings)
 
     assert (tmp_path / "files" / "import" / DOC_REL / UNIT_METADATA_FILENAME).is_file()
-    assert (tmp_path / CHAT_REL).is_dir(), "a chat recording no conversation is named, not moved"
+    assert (tmp_path / CHAT_REL).is_dir(), (
+        "a chat recording no conversation is named, not moved"
+    )
     refuse_relocating_existing_mail(settings)
 
 
 def test_a_folder_hop_dry_run_writes_nothing(tmp_path):
+    """id: ADR-0012"""
     for folder in ("INBOX", "Sent"):
         write_mail(tmp_path / folder)
         write_store(tmp_path / folder, folder=folder)
@@ -475,7 +518,10 @@ def test_a_label_added_moves_the_tree_its_username_named(tmp_path):
     Given the label "job", that directory is no configured account's, and its
     store records the server and folder of job/INBOX/, which has none. The
     directory is what the account is called without its label: one login
-    under a new name, so it moves."""
+    under a new name, so it moves.
+
+    id: ADR-0012
+    """
     old = tmp_path / PRIMARY_SLUG / FOLDER_SLUG
     write_mail(old)
     write_store(old)
@@ -506,7 +552,10 @@ def test_a_label_changed_to_another_is_named_not_moved(tmp_path):
     job/INBOX/'s server and folder, but a store names no login, and an account
     removed while another was added on the same server and folder leaves the
     same shape. Nothing moves; giving the old label back settles it without a
-    move."""
+    move.
+
+    id: ADR-0012
+    """
     old = tmp_path / "work" / FOLDER_SLUG
     write_mail(old)
     write_store(old)
@@ -528,7 +577,9 @@ def test_a_label_changed_to_another_is_named_not_moved(tmp_path):
     assert (old / ACQUISITION_FILENAME).is_file()
     assert not (tmp_path / "job").exists()
 
-    relabelled = PipelineSettings(output_dir=tmp_path, imap=replace(RENAMED, label="work"))
+    relabelled = PipelineSettings(
+        output_dir=tmp_path, imap=replace(RENAMED, label="work")
+    )
     refuse_relocating_existing_mail(relabelled)
 
 
@@ -536,7 +587,10 @@ def test_an_account_replaced_on_the_same_server_and_folder_is_named_not_moved(tm
     """home@ was removed and user@ added, both exporting one server's INBOX.
     Moving home@'s tree under user@ would let user@'s export find another
     mailbox's UIDVALIDITY and set every unit aside. Named, not moved; keeping
-    home@ configured with no folders settles it."""
+    home@ configured with no folders settles it.
+
+    id: ADR-0012
+    """
     old = tmp_path / "home-example.invalid" / FOLDER_SLUG
     write_mail(old)
     write_store(old)
@@ -557,7 +611,10 @@ def test_an_account_replaced_on_the_same_server_and_folder_is_named_not_moved(tm
 
 def test_the_guard_and_a_dry_run_leave_a_renamed_tree_exactly_as_it_was(tmp_path):
     """Learning a store's server and folder must not write: even a read-only
-    SQLite connection leaves -wal and -shm beside a WAL database."""
+    SQLite connection leaves -wal and -shm beside a WAL database.
+
+    id: ADR-0012
+    """
     old = tmp_path / PRIMARY_SLUG / FOLDER_SLUG
     write_mail(old)
     write_store(old)
@@ -575,6 +632,7 @@ def test_the_guard_and_a_dry_run_leave_a_renamed_tree_exactly_as_it_was(tmp_path
 
 
 def test_a_store_a_killed_run_left_open_is_read_from_its_log_without_writing(tmp_path):
+    """id: ADR-0012"""
     from email_to_disk.archive.acquisition import AcquisitionStore
 
     old = tmp_path / "work" / FOLDER_SLUG
@@ -582,7 +640,9 @@ def test_a_store_a_killed_run_left_open_is_read_from_its_log_without_writing(tmp
     store = AcquisitionStore(old / ACQUISITION_FILENAME)
     store.replace(ExportState(server=PRIMARY.server, folder="INBOX", uidvalidity=1))
     try:
-        assert (old / f"{ACQUISITION_FILENAME}-wal").exists(), "the writer is still open"
+        assert (old / f"{ACQUISITION_FILENAME}-wal").exists(), (
+            "the writer is still open"
+        )
         before = sorted(p.name for p in old.iterdir())
         assert recorded_stream(old) == (PRIMARY.server, "INBOX")
         assert sorted(p.name for p in old.iterdir()) == before
@@ -591,6 +651,7 @@ def test_a_store_a_killed_run_left_open_is_read_from_its_log_without_writing(tmp
 
 
 def test_a_leftover_json_is_read_when_there_is_no_database(tmp_path):
+    """id: ADR-0012"""
     old = tmp_path / "work" / FOLDER_SLUG
     old.mkdir(parents=True)
     (old / "export_state.json").write_text(
@@ -601,7 +662,10 @@ def test_a_leftover_json_is_read_when_there_is_no_database(tmp_path):
 
 def test_an_unreadable_store_pairs_with_nothing(tmp_path):
     """No server and folder can be read, so it is no stream's candidate. It is
-    left exactly as it is; the stream it might belong to starts its own tree."""
+    left exactly as it is; the stream it might belong to starts its own tree.
+
+    id: ADR-0012
+    """
     old = tmp_path / "work" / FOLDER_SLUG
     old.mkdir(parents=True)
     (old / ACQUISITION_FILENAME).write_bytes(b"not a database")
@@ -613,6 +677,7 @@ def test_an_unreadable_store_pairs_with_nothing(tmp_path):
 
 
 def test_two_trees_that_fit_one_stream_are_named_and_neither_moves(tmp_path):
+    """id: ADR-0012"""
     for old in ("work", "office"):
         write_mail(tmp_path / old / FOLDER_SLUG)
         write_store(tmp_path / old / FOLDER_SLUG)
@@ -646,11 +711,16 @@ def test_two_trees_that_fit_one_stream_are_named_and_neither_moves(tmp_path):
 def test_one_tree_that_fits_two_streams_is_named_and_does_not_move(tmp_path):
     """A renamed account and a second account on the same server and folder,
     neither with a store yet, and a tree under a directory neither was ever
-    called: nothing says whose it is."""
+    called: nothing says whose it is.
+
+    id: ADR-0012
+    """
     old = tmp_path / "work" / FOLDER_SLUG
     write_mail(old)
     write_store(old)
-    settings = PipelineSettings(output_dir=tmp_path, imap=RENAMED, accounts=(HOME_INBOX,))
+    settings = PipelineSettings(
+        output_dir=tmp_path, imap=RENAMED, accounts=(HOME_INBOX,)
+    )
 
     with pytest.raises(RelocationRefused):
         refuse_relocating_existing_mail(settings)
@@ -668,11 +738,16 @@ def test_one_tree_that_fits_two_streams_is_named_and_does_not_move(tmp_path):
 
 def test_a_label_added_beside_a_fresh_account_follows_the_old_name(tmp_path):
     """The same shape, except the tree's directory is what the renamed account
-    was called before its label: its username. That is evidence, not a guess."""
+    was called before its label: its username. That is evidence, not a guess.
+
+    id: ADR-0012
+    """
     old = tmp_path / PRIMARY_SLUG / FOLDER_SLUG
     write_mail(old)
     write_store(old)
-    settings = PipelineSettings(output_dir=tmp_path, imap=RENAMED, accounts=(HOME_INBOX,))
+    settings = PipelineSettings(
+        output_dir=tmp_path, imap=RENAMED, accounts=(HOME_INBOX,)
+    )
 
     plan = plan_nest(settings)
 
@@ -684,8 +759,13 @@ def test_a_label_added_beside_a_fresh_account_follows_the_old_name(tmp_path):
 
 def test_a_fresh_account_on_the_same_server_and_folder_is_not_refused(tmp_path):
     """The existing tree's directory is a configured account's, so it is no
-    candidate for the newcomer, which starts its own tree from UID 1."""
-    settings = PipelineSettings(output_dir=tmp_path, imap=PRIMARY, accounts=(HOME_INBOX,))
+    candidate for the newcomer, which starts its own tree from UID 1.
+
+    id: ADR-0012
+    """
+    settings = PipelineSettings(
+        output_dir=tmp_path, imap=PRIMARY, accounts=(HOME_INBOX,)
+    )
     dest = primary_stream_root(settings)
     write_mail(dest)
     write_store(dest)
@@ -699,7 +779,10 @@ def test_a_fresh_account_on_the_same_server_and_folder_is_not_refused(tmp_path):
 
 def test_two_trees_bringing_state_into_one_stream_refuse_before_any_move(tmp_path):
     """The root and INBOX/ both claim to be the primary's INBOX: two UID maps
-    for one stream, which is the fork, so nothing moves."""
+    for one stream, which is the fork, so nothing moves.
+
+    id: ADR-0012
+    """
     later = "2024-01-16/2024-01-16_0930_Rechnung_13"
     write_mail(tmp_path)
     write_store(tmp_path)
@@ -730,7 +813,10 @@ def test_a_tree_whose_store_names_another_stream_is_named_not_moved(
 ):
     """The root goes to the primary's first folder, but this store says it is
     INBOX on its own server. Moved anyway, the export would find the store not
-    its own and replace it: the UID map the move was for, gone."""
+    its own and replace it: the UID map the move was for, gone.
+
+    id: ADR-0012
+    """
     write_mail(tmp_path)
     write_store(tmp_path, server=recorded_server)
     primary = ImapSettings(
@@ -753,7 +839,10 @@ def test_a_tree_whose_store_names_another_stream_is_named_not_moved(
 
 def test_a_directory_two_rules_send_to_different_streams_is_named(tmp_path):
     """An account labelled like one of its folders: Sent/ could be the account
-    directory (into Sent/INBOX/) or the folder directory (into Sent/Sent/)."""
+    directory (into Sent/INBOX/) or the folder directory (into Sent/Sent/).
+
+    id: ADR-0012
+    """
     labelled = ImapSettings(
         server="imap.example.invalid",
         username="user@example.invalid",
@@ -779,22 +868,29 @@ def test_a_directory_two_rules_send_to_different_streams_is_named(tmp_path):
 
 
 def test_reanalyze_entries_gain_the_account_slug(tmp_path):
-    """nest-mail moved units and left reanalyze.json naming the root folders."""
+    """nest-mail moved units and left reanalyze.json naming the root folders.
+
+    id: ADR-0012
+    """
     write_mail(tmp_path)
     write_store(tmp_path)
     (tmp_path / "reanalyze.json").write_text(
-        json.dumps({"units": [{"path": MAIL_REL, "reason": "scrambled"}]}), encoding="utf-8"
+        json.dumps({"units": [{"path": MAIL_REL, "reason": "scrambled"}]}),
+        encoding="utf-8",
     )
 
     stats = nest_mail_archive(nested_settings(tmp_path))
 
-    listed = json.loads((tmp_path / "reanalyze.json").read_text(encoding="utf-8"))["units"]
+    listed = json.loads((tmp_path / "reanalyze.json").read_text(encoding="utf-8"))[
+        "units"
+    ]
     assert listed == [{"path": f"{STREAM}/{MAIL_REL}", "reason": "scrambled"}]
     assert stats.reanalyze_rewritten == 1
     assert "reanalyze.json entries rewritten 1" in format_stats(stats, dry_run=False)
 
 
 def test_a_line_names_the_root_rather_than_a_dot(tmp_path, capsys):
+    """id: ADR-0012"""
     write_mail(tmp_path)
     settings = nested_settings(tmp_path)
 

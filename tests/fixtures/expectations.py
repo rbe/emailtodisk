@@ -427,7 +427,9 @@ def observe(analysis) -> Observed:
         amounts=frozenset(e.amount for e in events if e.amount is not None),
         currencies=frozenset(e.currency for e in events if e.currency),
         quotes=tuple(
-            r.source.quote for r in (*events, *analysis.action_items) if r.source and r.source.quote
+            r.source.quote
+            for r in (*events, *analysis.action_items)
+            if r.source and r.source.quote
         ),
         action_items=len(analysis.action_items),
         payment_directions=tuple(_field(e, "payment_direction") for e in payments),
@@ -437,7 +439,9 @@ def observe(analysis) -> Observed:
     )
 
 
-def _every(values: tuple[str, ...], wanted: str, field_name: str, kind: str) -> list[str]:
+def _every(
+    values: tuple[str, ...], wanted: str, field_name: str, kind: str
+) -> list[str]:
     """``wanted`` on every event of ``kind``, and at least one such event.
 
     **Fail, never skip, when the analysis has no such field.** The run that
@@ -469,9 +473,13 @@ def problems(expected: FactExpectation, seen: Observed) -> list[str]:
     if expected.amounts - seen.amounts:
         out.append(f"amounts missing {sorted(expected.amounts - seen.amounts)}")
     if expected.currencies - seen.currencies:
-        out.append(f"currencies missing {sorted(expected.currencies - seen.currencies)}")
+        out.append(
+            f"currencies missing {sorted(expected.currencies - seen.currencies)}"
+        )
     if expected.forbidden_amounts & seen.amounts:
-        out.append(f"forbidden amounts {sorted(expected.forbidden_amounts & seen.amounts)}")
+        out.append(
+            f"forbidden amounts {sorted(expected.forbidden_amounts & seen.amounts)}"
+        )
     cited = " ".join(seen.quotes)
     missing_quotes = sorted(f for f in expected.quoted if f not in cited)
     if missing_quotes:
@@ -480,12 +488,31 @@ def problems(expected: FactExpectation, seen: Observed) -> list[str]:
     if leaked:
         out.append(f"quoted from history {leaked}")
     if seen.action_items < expected.min_action_items:
-        out.append(f"{seen.action_items} action items, wanted at least {expected.min_action_items}")
-    if expected.max_action_items is not None and seen.action_items > expected.max_action_items:
-        out.append(f"{seen.action_items} action items, wanted at most {expected.max_action_items}")
-    out += _every(seen.payment_directions, expected.payment_direction, "payment_direction", "payment")
-    out += _every(seen.payment_states, expected.payment_state, "payment_state", "payment")
-    out += _every(seen.decision_outcomes, expected.decision_outcome, "decision_outcome", "decision")
+        out.append(
+            f"{seen.action_items} action items, wanted at least {expected.min_action_items}"
+        )
+    if (
+        expected.max_action_items is not None
+        and seen.action_items > expected.max_action_items
+    ):
+        out.append(
+            f"{seen.action_items} action items, wanted at most {expected.max_action_items}"
+        )
+    out += _every(
+        seen.payment_directions,
+        expected.payment_direction,
+        "payment_direction",
+        "payment",
+    )
+    out += _every(
+        seen.payment_states, expected.payment_state, "payment_state", "payment"
+    )
+    out += _every(
+        seen.decision_outcomes,
+        expected.decision_outcome,
+        "decision_outcome",
+        "decision",
+    )
     mentioned = [n.casefold() for r, n in seen.participants if r == "mentioned"]
     senders = [n.casefold() for r, n in seen.participants if r == "sender"]
     for fragment in sorted(expected.mentioned):

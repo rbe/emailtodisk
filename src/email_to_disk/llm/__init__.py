@@ -4,6 +4,7 @@ Kept as a package (rather than a single llm.py) so the concerns are
 separable, but `from email_to_disk.llm import X` keeps working for every name
 that existed on the old flat module plus the new factory/chunking additions.
 """
+
 from .base import BaseLLMProvider
 from .chunking import (
     compute_chunk_budget,

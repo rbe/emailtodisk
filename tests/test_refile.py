@@ -18,6 +18,7 @@ from tests.test_index_query import event, unit
 def test_refile_to_knowledge_clears_events_without_a_model(
     tmp_path, settings_for, monkeypatch
 ):
+    """id: ADR-0012"""
     root = tmp_path / "archive"
     unit(
         root,
@@ -51,6 +52,7 @@ def test_refile_to_knowledge_clears_events_without_a_model(
 
 
 def test_refile_to_correspondence_queues_redo(tmp_path, settings_for, monkeypatch):
+    """id: ADR-0012"""
     root = tmp_path / "archive"
     unit(root, "2024-02-01_handbook_k1", events=(), subject="Opening hours")
     monkeypatch.setattr(
@@ -84,6 +86,7 @@ def test_refile_to_correspondence_queues_redo(tmp_path, settings_for, monkeypatc
 
 
 def test_refile_refuses_a_missing_unit(tmp_path, settings_for):
+    """id: ADR-0012"""
     try:
         refile_unit(settings_for(tmp_path / "archive"), "nope", REGISTER_KNOWLEDGE)
     except RefileError as exc:
@@ -94,9 +97,12 @@ def test_refile_refuses_a_missing_unit(tmp_path, settings_for):
 
 
 def test_refile_refuses_an_unknown_register(tmp_path, settings_for):
+    """id: ADR-0012"""
     unit(tmp_path / "archive", "2024-01-15_0930_a_1001")
     try:
-        refile_unit(settings_for(tmp_path / "archive"), "2024-01-15_0930_a_1001", "mail")
+        refile_unit(
+            settings_for(tmp_path / "archive"), "2024-01-15_0930_a_1001", "mail"
+        )
     except RefileError as exc:
         assert exc.status == 400
     else:
@@ -104,6 +110,7 @@ def test_refile_refuses_an_unknown_register(tmp_path, settings_for):
 
 
 def test_run_refile_prints_the_filing(tmp_path, settings_for, monkeypatch, capsys):
+    """id: ADR-0012"""
     root = tmp_path / "archive"
     unit(root, "2024-01-15_0930_a_1001", events=[event()])
     monkeypatch.setattr(
@@ -116,6 +123,7 @@ def test_run_refile_prints_the_filing(tmp_path, settings_for, monkeypatch, capsy
     )
     out = capsys.readouterr().out
     assert "Filed 2024-01-15_0930_a_1001 as knowledge" in out
-    assert ArchiveStorage.load_unit_metadata(root / "2024-01-15_0930_a_1001")[
-        "register"
-    ] == REGISTER_KNOWLEDGE
+    assert (
+        ArchiveStorage.load_unit_metadata(root / "2024-01-15_0930_a_1001")["register"]
+        == REGISTER_KNOWLEDGE
+    )

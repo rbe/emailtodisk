@@ -51,8 +51,16 @@ _SKIPPED_ELEMENTS = frozenset({"script", "style", "head", "title"})
 _SKIP_CONTENT_MODEL: dict[str, frozenset[str]] = {
     "head": frozenset(
         {
-            "base", "basefont", "bgsound", "link", "meta", "noscript", "script",
-            "style", "template", "title",
+            "base",
+            "basefont",
+            "bgsound",
+            "link",
+            "meta",
+            "noscript",
+            "script",
+            "style",
+            "template",
+            "title",
         }
     ),
     "title": frozenset(),
@@ -77,18 +85,62 @@ _MAX_RECOVERY_DEPTH = 3
 # Void elements have no end tag, so handle_endtag never fires for them.
 _VOID_ELEMENTS = frozenset(
     {
-        "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
-        "meta", "param", "source", "track", "wbr",
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "param",
+        "source",
+        "track",
+        "wbr",
     }
 )
 
 # Elements that should start on a new line.
 _BLOCK_ELEMENTS = frozenset(
     {
-        "address", "article", "aside", "blockquote", "dd", "div", "dl", "dt",
-        "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3",
-        "h4", "h5", "h6", "header", "hr", "li", "main", "nav", "ol", "p", "pre",
-        "section", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "ul",
+        "address",
+        "article",
+        "aside",
+        "blockquote",
+        "dd",
+        "div",
+        "dl",
+        "dt",
+        "fieldset",
+        "figcaption",
+        "figure",
+        "footer",
+        "form",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "header",
+        "hr",
+        "li",
+        "main",
+        "nav",
+        "ol",
+        "p",
+        "pre",
+        "section",
+        "table",
+        "tbody",
+        "td",
+        "tfoot",
+        "th",
+        "thead",
+        "tr",
+        "ul",
     }
 )
 
@@ -335,7 +387,10 @@ def _normalise_whitespace(text: str) -> str:
         return f"\x00PRE{len(pre_blocks) - 1}\x00"
 
     text = re.sub(
-        f"{re.escape(_PRE_START)}(.*?){re.escape(_PRE_END)}", _stash, text, flags=re.DOTALL
+        f"{re.escape(_PRE_START)}(.*?){re.escape(_PRE_END)}",
+        _stash,
+        text,
+        flags=re.DOTALL,
     )
 
     text = re.sub(r"[^\S\n\t]+", " ", text)

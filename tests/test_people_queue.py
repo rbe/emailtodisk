@@ -25,6 +25,7 @@ from tests.test_index_query import event, unit
 
 
 def test_keep_removes_a_stub_from_the_queue_without_ignoring_it():
+    """id: ADR-0008"""
     document = {
         "people": [{"name": "Menu 1", "aliases": ["Menu 1"]}],
         "review": [],
@@ -39,6 +40,7 @@ def test_keep_removes_a_stub_from_the_queue_without_ignoring_it():
 
 
 def test_keep_refuses_an_ambiguous_review_row():
+    """id: ADR-0008"""
     document = {
         "people": [],
         "review": [{"value": "Anna", "resolution": "ambiguous", "mentions": 4}],
@@ -50,6 +52,7 @@ def test_keep_refuses_an_ambiguous_review_row():
 
 
 def test_ignore_moves_a_stub_and_a_review_row():
+    """id: ADR-0008"""
     document = {
         "people": [{"name": "family", "aliases": ["family"]}],
         "review": [{"value": "Anna", "resolution": "ambiguous"}],
@@ -65,6 +68,7 @@ def test_ignore_moves_a_stub_and_a_review_row():
 
 
 def test_merge_joins_aliases_and_drops_the_source():
+    """id: ADR-0008"""
     document = {
         "people": [
             {"name": "Anna B", "aliases": ["Anna B"]},
@@ -82,6 +86,7 @@ def test_merge_joins_aliases_and_drops_the_source():
 
 
 def test_merge_from_review_names_the_person():
+    """id: ADR-0008"""
     document = {
         "people": [{"name": "Anna B", "aliases": ["Anna B"]}],
         "review": [{"value": "Anna", "resolution": "ambiguous"}],
@@ -94,6 +99,7 @@ def test_merge_from_review_names_the_person():
 
 
 def test_kept_stubs_are_left_alone_by_ignore_below():
+    """id: ADR-0008"""
     document = {
         "people": [
             {"name": "Menu 1", "aliases": ["Menu 1"], "kept": True},
@@ -110,6 +116,7 @@ def test_kept_stubs_are_left_alone_by_ignore_below():
 
 
 def test_card_evidence_quotes_and_addresses(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -133,6 +140,7 @@ def test_card_evidence_quotes_and_addresses(tmp_path):
 
 
 def test_attach_makes_a_review_spelling_one_person():
+    """id: ADR-0008"""
     document = {
         "people": [],
         "review": [{"value": "Anna", "resolution": "ambiguous", "mentions": 4}],
@@ -148,6 +156,7 @@ def test_attach_makes_a_review_spelling_one_person():
 
 
 def test_keep_takes_every_named_mailbox():
+    """id: ADR-0008"""
     document = {
         "people": [{"name": "Anna B", "aliases": ["Anna B"]}],
         "review": [],
@@ -166,6 +175,7 @@ def test_keep_takes_every_named_mailbox():
 
 
 def test_attach_takes_every_named_mailbox():
+    """id: ADR-0008"""
     document = {
         "people": [],
         "review": [{"value": "Anna", "resolution": "ambiguous"}],
@@ -185,6 +195,7 @@ def test_attach_takes_every_named_mailbox():
 
 
 def test_attach_refuses_mailboxes_that_already_name_two_people():
+    """id: ADR-0008"""
     document = {
         "people": [
             {"name": "One", "aliases": ["One", "one@example.test"]},
@@ -203,6 +214,7 @@ def test_attach_refuses_mailboxes_that_already_name_two_people():
 
 
 def test_distinct_leaves_review_and_is_not_a_person():
+    """id: ADR-0008"""
     document = {
         "people": [],
         "review": [{"value": "Anna", "resolution": "ambiguous"}],
@@ -217,6 +229,7 @@ def test_distinct_leaves_review_and_is_not_a_person():
 
 
 def test_restore_puts_an_ignored_name_back_on_the_queue():
+    """id: ADR-0008"""
     document = {
         "people": [],
         "review": [],
@@ -230,6 +243,7 @@ def test_restore_puts_an_ignored_name_back_on_the_queue():
 
 
 def test_list_entries_covers_every_bucket():
+    """id: ADR-0008"""
     document = {
         "people": [
             {"name": "Kept", "aliases": ["Kept", "kept@example.test"], "kept": True},
@@ -238,7 +252,9 @@ def test_list_entries_covers_every_bucket():
         "review": [{"value": "Anna", "mentions": 3}],
         "ignore": ["family"],
         "distinct": ["Alex"],
-        "topics": [{"name": "Kindergarten", "aliases": ["Kindergarten"], "kind": "place"}],
+        "topics": [
+            {"name": "Kindergarten", "aliases": ["Kindergarten"], "kind": "place"}
+        ],
     }
     rows = list_entries(
         document,
@@ -258,6 +274,7 @@ def test_list_entries_covers_every_bucket():
 
 
 def test_card_evidence_skips_addresses_without_at(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -279,6 +296,7 @@ def test_card_evidence_skips_addresses_without_at(tmp_path):
 
 
 def test_card_evidence_lists_mailboxes_that_share_a_spelling(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -302,6 +320,7 @@ def test_card_evidence_lists_mailboxes_that_share_a_spelling(tmp_path):
 
 
 def test_card_evidence_groups_mailboxes_from_the_same_message(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -326,6 +345,7 @@ def test_card_evidence_groups_mailboxes_from_the_same_message(tmp_path):
 
 
 def test_save_person_notes_round_trip():
+    """id: ADR-0008"""
     document = {
         "people": [
             {
@@ -354,6 +374,7 @@ def test_save_person_notes_round_trip():
 
 
 def test_merge_names_preserves_notes_on_the_target():
+    """id: ADR-0008"""
     document = {
         "people": [
             {
@@ -362,7 +383,12 @@ def test_merge_names_preserves_notes_on_the_target():
                 "notes": "keep this",
                 "role": "target-only",
             },
-            {"name": "A. Beispiel", "aliases": ["A. Beispiel"], "notes": "source", "via": "ocr"},
+            {
+                "name": "A. Beispiel",
+                "aliases": ["A. Beispiel"],
+                "notes": "source",
+                "via": "ocr",
+            },
         ],
         "review": [],
         "ignore": [],
@@ -378,6 +404,7 @@ def test_merge_names_preserves_notes_on_the_target():
 
 
 def test_detach_alias_restores_a_name_as_a_stub():
+    """id: ADR-0008"""
     document = {
         "people": [
             {
@@ -401,6 +428,7 @@ def test_detach_alias_restores_a_name_as_a_stub():
 
 
 def test_detach_alias_drops_an_address_without_inventing_a_person():
+    """id: ADR-0008"""
     document = {
         "people": [
             {
@@ -420,6 +448,7 @@ def test_detach_alias_drops_an_address_without_inventing_a_person():
 
 
 def test_detach_alias_refuses_the_display_name():
+    """id: ADR-0008"""
     document = {
         "people": [{"name": "Anna B", "aliases": ["Anna B"], "kept": True}],
         "review": [],
@@ -431,6 +460,7 @@ def test_detach_alias_refuses_the_display_name():
 
 
 def test_set_status_ignore_then_kept():
+    """id: ADR-0008"""
     document = {
         "people": [{"name": "Menu 1", "aliases": ["Menu 1"], "kept": True}],
         "review": [],
@@ -449,6 +479,7 @@ def test_set_status_ignore_then_kept():
 
 
 def test_set_status_kept_then_ignore():
+    """id: ADR-0008"""
     document = {
         "people": [{"name": "Menu 1", "aliases": ["Menu 1"]}],
         "review": [],
@@ -464,6 +495,7 @@ def test_set_status_kept_then_ignore():
 
 
 def test_set_status_review_from_a_stub_removes_it_from_people():
+    """id: ADR-0008"""
     document = {
         "people": [{"name": "OCR junk", "aliases": ["OCR junk"]}],
         "review": [],
@@ -478,6 +510,7 @@ def test_set_status_review_from_a_stub_removes_it_from_people():
 
 
 def test_set_status_ignore_then_review():
+    """id: ADR-0008"""
     document = {
         "people": [],
         "review": [],
@@ -492,6 +525,7 @@ def test_set_status_ignore_then_review():
 
 
 def test_set_status_review_to_stub_puts_the_spelling_in_people():
+    """id: ADR-0008"""
     document = {
         "people": [{"name": "Anna B", "aliases": ["Anna B"], "kept": True}],
         "review": [{"value": "Anna", "mentions": 4}],
@@ -509,6 +543,7 @@ def test_set_status_review_to_stub_puts_the_spelling_in_people():
 
 
 def test_set_status_stub_clears_kept_and_keeps_aliases():
+    """id: ADR-0008"""
     document = {
         "people": [
             {
@@ -531,6 +566,7 @@ def test_set_status_stub_clears_kept_and_keeps_aliases():
 
 
 def test_save_person_rename_via_display_keeps_the_old_name_as_alias():
+    """id: ADR-0008"""
     document = {
         "people": [
             {"name": "Anna", "aliases": ["Anna", "anna@example.test"], "kept": True}
@@ -554,6 +590,7 @@ def test_save_person_rename_via_display_keeps_the_old_name_as_alias():
 
 
 def test_save_person_refuses_a_colliding_display_name():
+    """id: ADR-0008"""
     document = {
         "people": [
             {"name": "Anna B", "aliases": ["Anna B"]},

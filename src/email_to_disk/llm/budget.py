@@ -33,7 +33,10 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from email_to_disk.analysis.analyzers.structured import context_overhead_tokens, system_prompt_for
+from email_to_disk.analysis.analyzers.structured import (
+    context_overhead_tokens,
+    system_prompt_for,
+)
 from email_to_disk.analysis.schema import (
     MAX_ACTION_ITEMS,
     MAX_EVENTS,
@@ -317,7 +320,9 @@ def measure_throughput(settings: PipelineSettings) -> Throughput | Unmeasured:
         try:
             text = provider.generate(prompt, system_prompt="Answer directly.")
         except Exception as e:
-            return Unmeasured(f"The server answered the health check, but the probe call failed: {e}")
+            return Unmeasured(
+                f"The server answered the health check, but the probe call failed: {e}"
+            )
         elapsed = time.perf_counter() - started
 
     # The backend's own figure when it reports one: a cold model spends seconds
@@ -411,7 +416,7 @@ def build_checks(
             f"analysis.response_reserve_tokens is {reserve}, num_predict is {budget}",
             ""
             if reserved_enough
-            else f'set analysis.response_reserve_tokens to {budget} in config.json',
+            else f"set analysis.response_reserve_tokens to {budget} in config.json",
         )
     )
 
@@ -482,7 +487,9 @@ def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
     prompt_tokens = estimate_tokens(system_prompt_for(settings))
 
     provider_cls = PROVIDER_REGISTRY.get(settings.llm.provider, BaseLLMProvider)
-    print(f"Provider    {settings.llm.provider} ({settings.llm.model}) at {settings.llm.host}")
+    print(
+        f"Provider    {settings.llm.provider} ({settings.llm.model}) at {settings.llm.host}"
+    )
     mode, defeated = provider_cls.effective_constrained_decoding(settings.llm)
     declared = provider_cls.constrained_decoding
     # The effective mode, not the declared one. Printing the class's capability
@@ -493,8 +500,12 @@ def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
         f"Backend     constrained decoding: {shown}, "
         f"thinking channel: {provider_cls.thinking_channel}"
     )
-    print(f"Context     num_ctx {settings.llm.num_ctx}, system prompt {prompt_tokens} tokens")
-    print(f"Generation  num_predict {settings.llm.num_predict}, timeout {settings.llm.timeout}s")
+    print(
+        f"Context     num_ctx {settings.llm.num_ctx}, system prompt {prompt_tokens} tokens"
+    )
+    print(
+        f"Generation  num_predict {settings.llm.num_predict}, timeout {settings.llm.timeout}s"
+    )
     power = power_state()
     if power:
         print(f"Machine     {power}", flush=True)
@@ -506,8 +517,14 @@ def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
     # take a while - so the settings are on screen before it starts rather than
     # after, and the reader knows what is being waited for.
     event_tokens, action_tokens, sample = measure_record_sizes(settings.output_dir)
-    source = f"measured from {sample} stored records" if sample else "schema defaults, no archive to measure"
-    print(f"Records     event ~{event_tokens} tokens, action item ~{action_tokens} ({source})")
+    source = (
+        f"measured from {sample} stored records"
+        if sample
+        else "schema defaults, no archive to measure"
+    )
+    print(
+        f"Records     event ~{event_tokens} tokens, action item ~{action_tokens} ({source})"
+    )
     context_tokens, context_sample = measure_context_tokens(settings.output_dir)
     context_source = (
         f"largest of {context_sample} units with a carried block"
@@ -596,7 +613,9 @@ def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
 TYPICAL_ANSWER_TOKENS = 600
 
 
-def _print_estimate(settings: PipelineSettings, throughput: Throughput, needed: int) -> None:
+def _print_estimate(
+    settings: PipelineSettings, throughput: Throughput, needed: int
+) -> None:
     """Wall clock for the archive, from the sizes actually seen in it.
 
     Deliberately bracketed rather than given as one number. Response length is
@@ -610,7 +629,9 @@ def _print_estimate(settings: PipelineSettings, throughput: Throughput, needed: 
     """
     from email_to_disk.archive.storage import ArchiveStorage
 
-    count = len(ArchiveStorage(settings.output_dir, zone=settings.time_zone).list_unit_dirs())
+    count = len(
+        ArchiveStorage(settings.output_dir, zone=settings.time_zone).list_unit_dirs()
+    )
     if not count:
         return
     rate = throughput.tokens_per_second
@@ -621,7 +642,9 @@ def _print_estimate(settings: PipelineSettings, throughput: Throughput, needed: 
     # - the grammar leaves no room to deliberate in. So the probe's overhead is
     # applied only where sampling is not actually constrained; on a grammar
     # backend it would inflate this figure fourfold.
-    constrained = PROVIDER_REGISTRY.get(settings.llm.provider, BaseLLMProvider).constrained_decoding
+    constrained = PROVIDER_REGISTRY.get(
+        settings.llm.provider, BaseLLMProvider
+    ).constrained_decoding
     overhead = 1.0
     if constrained != "grammar" and throughput.hidden_share < 0.95:
         overhead = 1 / (1 - throughput.hidden_share)

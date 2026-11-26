@@ -194,7 +194,9 @@ class OMLXProvider(BaseLLMProvider):
     # -- public interface ---------------------------------------------------
 
     def generate(self, prompt: str, system_prompt: str = "") -> str:
-        return self._call(prompt, system_prompt, response_format=None, caller="generate").text
+        return self._call(
+            prompt, system_prompt, response_format=None, caller="generate"
+        ).text
 
     def generate_structured(
         self, prompt: str, system_prompt: str = "", schema: dict | None = None
@@ -208,7 +210,9 @@ class OMLXProvider(BaseLLMProvider):
             }
             try:
                 done = self._call(
-                    prompt, system_prompt, response_format=spec,
+                    prompt,
+                    system_prompt,
+                    response_format=spec,
                     caller="generate_structured[1/3 json_schema]",
                 )
                 return self._parsed_or_refuse(done)
@@ -216,13 +220,19 @@ class OMLXProvider(BaseLLMProvider):
                 # Remembered for the session: the server will keep rejecting it,
                 # and re-learning that on every chunk costs a request each time.
                 self._send_schema = False
-                print("   server does not support json_schema, falling back to JSON mode")
+                print(
+                    "   server does not support json_schema, falling back to JSON mode"
+                )
             except json.JSONDecodeError as e:
-                print(f"   schema-constrained output did not parse ({e}), retrying in JSON mode")
+                print(
+                    f"   schema-constrained output did not parse ({e}), retrying in JSON mode"
+                )
 
         try:
             done = self._call(
-                prompt, system_prompt, response_format={"type": "json_object"},
+                prompt,
+                system_prompt,
+                response_format={"type": "json_object"},
                 caller="generate_structured[2/3 json_object]",
             )
             return self._parsed_or_refuse(done)
@@ -232,7 +242,9 @@ class OMLXProvider(BaseLLMProvider):
             print(f"   JSON mode did not parse either ({e}), retrying free-form")
 
         done = self._call(
-            prompt, system_prompt, response_format=None,
+            prompt,
+            system_prompt,
+            response_format=None,
             caller="generate_structured[3/3 free-form]",
         )
         try:
@@ -250,14 +262,19 @@ class OMLXProvider(BaseLLMProvider):
         reader the opposite of the truth.
         """
         done = self._call(
-            prompt, system_prompt, response_format=None, think=True,
+            prompt,
+            system_prompt,
+            response_format=None,
+            think=True,
             caller="generate_explained",
         )
         if done.thinking or not done.text:
             return done
         return Completion(
-            text="", thinking=done.text,
-            done_reason=done.done_reason, eval_count=done.eval_count,
+            text="",
+            thinking=done.text,
+            done_reason=done.done_reason,
+            eval_count=done.eval_count,
         )
 
     def unload(self) -> str:
@@ -279,9 +296,7 @@ class OMLXProvider(BaseLLMProvider):
     def check_health(self) -> None:
         url = f"{self.host}/models"
         try:
-            with urlopen(
-                self._request(url), timeout=min(self.timeout, 10)
-            ) as response:
+            with urlopen(self._request(url), timeout=min(self.timeout, 10)) as response:
                 data = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
@@ -382,7 +397,10 @@ class OMLXProvider(BaseLLMProvider):
                     raise RuntimeError(
                         f"Model '{self.model}' not found at {self.host}: {body}"
                     ) from e
-                if e.code not in _RETRYABLE_HTTP_STATUSES or attempt == self.max_retries:
+                if (
+                    e.code not in _RETRYABLE_HTTP_STATUSES
+                    or attempt == self.max_retries
+                ):
                     raise RuntimeError(f"HTTP {e.code} from {url}: {body}") from e
                 last_exc = e
             except urllib.error.URLError as e:
@@ -410,7 +428,9 @@ class OMLXProvider(BaseLLMProvider):
 
             time.sleep(_backoff_delay(attempt))
 
-        raise RuntimeError(f"Request to {self.host} failed after {self.max_retries} retries") from last_exc
+        raise RuntimeError(
+            f"Request to {self.host} failed after {self.max_retries} retries"
+        ) from last_exc
 
     def _post(self, url: str, payload: dict) -> Completion:
         with urlopen(self._request(url, payload), timeout=self.timeout) as response:
@@ -465,7 +485,9 @@ class OMLXProvider(BaseLLMProvider):
 
     def _refuse_if_truncated(self, completion: Completion) -> None:
         """Same two-signal guard as ollama.py, for the same measured reason."""
-        hit_the_cap = bool(self.num_predict) and completion.eval_count >= self.num_predict
+        hit_the_cap = (
+            bool(self.num_predict) and completion.eval_count >= self.num_predict
+        )
         if completion.done_reason != "length" and not hit_the_cap:
             return
         # Both numbers, not just the configured one. The message used to name

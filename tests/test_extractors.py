@@ -38,7 +38,6 @@ from email_to_disk.archive.storage import (
     is_generated_markdown,
 )
 from email_to_disk.convert import driver as driver_mod
-from email_to_disk.convert import image as image_mod
 from email_to_disk.convert import orientation as orientation_mod
 from email_to_disk.convert import pdf as pdf_mod
 from email_to_disk.settings import PipelineSettings
@@ -102,7 +101,9 @@ class FakeTesseract:
     """
 
     def __init__(self, page_texts: list[str] | str):
-        self.page_texts = [page_texts] if isinstance(page_texts, str) else list(page_texts)
+        self.page_texts = (
+            [page_texts] if isinstance(page_texts, str) else list(page_texts)
+        )
         self.languages: list[str | None] = []
         self.call_count = 0
         #: Angle image_to_osd proposes; 0 means "upright", which is the default.
@@ -130,13 +131,17 @@ class FakeTesseract:
 def mock_pdf_ocr(monkeypatch):
     """Install a fake Tesseract + page rasteriser for the PDF extractor."""
 
-    def install(page_texts: list[str] | str, *, raises: Exception | None = None) -> FakeTesseract:
+    def install(
+        page_texts: list[str] | str, *, raises: Exception | None = None
+    ) -> FakeTesseract:
         fake = FakeTesseract(page_texts)
         n = len(fake.page_texts)
 
         if raises is not None:
+
             def boom(_path, **kwargs):
                 raise raises
+
             # A document too damaged to rasterise is also too damaged to
             # report a page count - "Unable to get page count" is pdfinfo's own
             # error. Both must fail, or the extractor sees zero pages and
@@ -152,10 +157,15 @@ def mock_pdf_ocr(monkeypatch):
             def rasterise(_path, first_page=None, last_page=None):
                 if first_page is None:
                     return [_FakePage(i) for i in range(n)]
-                return [_FakePage(i - 1) for i in range(first_page, (last_page or first_page) + 1)]
+                return [
+                    _FakePage(i - 1)
+                    for i in range(first_page, (last_page or first_page) + 1)
+                ]
 
             monkeypatch.setattr(pdf_mod, "convert_from_path", rasterise)
-            monkeypatch.setattr(pdf_mod, "pdfinfo_from_path", lambda _path: {"Pages": n})
+            monkeypatch.setattr(
+                pdf_mod, "pdfinfo_from_path", lambda _path: {"Pages": n}
+            )
 
         # Both extractors reach Tesseract through orientation.read_page now,
         # so that is the one place a fake has to stand in.
@@ -211,17 +221,22 @@ def write_png(path: Path, text: str = "scan") -> Path:
     ],
 )
 def test_registry_dispatches_by_suffix(filename, expected):
+    """id: ADR-0006"""
     extractor = default_registry().for_path(Path("/mailbox/2024-01/mail") / filename)
     assert extractor is not None
     assert extractor.name == expected
 
 
 def test_registry_returns_none_for_unknown_suffix():
+    """id: ADR-0006"""
     assert default_registry().for_path(Path("/mailbox/archive.7z")) is None
 
 
 def test_for_suffix_ignores_the_pipeline_output_rule():
-    """Inside a ZIP, ``notes.md`` is the sender's document, not our sidecar."""
+    """Inside a ZIP, ``notes.md`` is the sender's document, not our sidecar.
+
+    id: ADR-0006
+    """
     registry = default_registry()
     assert registry.for_path(Path("/mailbox/notes.md")) is registry.skip_converter
     assert registry.for_suffix(".md").name == "plain"
@@ -250,6 +265,7 @@ def test_for_suffix_ignores_the_pipeline_output_rule():
     ],
 )
 def test_registry_refuses_pipeline_outputs(filename):
+    """id: ADR-0006"""
     registry = default_registry()
     path = Path("/mailbox/2024-01/mail") / filename
     assert is_pipeline_output(path)
@@ -257,6 +273,7 @@ def test_registry_refuses_pipeline_outputs(filename):
 
 
 def test_skip_extractor_returns_a_skipped_result(tmp_path):
+    """id: ADR-0006"""
     registry = default_registry()
     path = tmp_path / "report.pdf.md"
     result = registry.for_path(path).to_markdown(path, make_settings(tmp_path))
@@ -266,6 +283,7 @@ def test_skip_extractor_returns_a_skipped_result(tmp_path):
 
 
 def test_registry_rejects_duplicate_name_and_suffix():
+    """id: ADR-0006"""
     registry = ConverterRegistry()
     registry.register(PdfConverter())
     with pytest.raises(ValueError, match="already registered"):
@@ -281,9 +299,18 @@ def test_registry_rejects_duplicate_name_and_suffix():
 
 
 def test_registry_suffixes_cover_every_registered_extractor():
+    """id: ADR-0006"""
     registry = build_default_registry()
     assert registry.names() == (
-        "audio", "calendar", "doc", "image", "office", "opendocument", "pdf", "plain", "zip"
+        "audio",
+        "calendar",
+        "doc",
+        "image",
+        "office",
+        "opendocument",
+        "pdf",
+        "plain",
+        "zip",
     )
     for extractor in (
         PdfConverter(),
@@ -300,6 +327,8 @@ def test_registry_suffixes_cover_every_registered_extractor():
 
 
 def test_registering_a_new_format_is_one_line():
+    """id: ADR-0006"""
+
     class RtfConverter(PdfConverter):
         name = "rtf"
         suffixes = (".rtf",)
@@ -318,7 +347,11 @@ def test_registering_a_new_format_is_one_line():
 def test_pdf_uses_text_layer_without_ocr(tmp_path, monkeypatch):
     """The rule is per page, not per document: a text layer on *some* page no
     longer excuses the others (see the mixed-PDF tests below). Every page here
-    has one, so nothing may be rasterised."""
+    has one, so nothing may be rasterised.
+
+    id: ADR-0006
+    """
+
     def fail(*_args, **_kwargs):
         raise AssertionError("OCR must not run when every page has a text layer")
 
@@ -337,11 +370,14 @@ def test_pdf_uses_text_layer_without_ocr(tmp_path, monkeypatch):
 
 
 def test_pdf_falls_back_to_ocr_when_text_layer_is_empty(tmp_path, mock_pdf_ocr):
+    """id: ADR-0006"""
     fake = mock_pdf_ocr(["Scanned page one MARKER-0001", "", "Scanned page three"])
 
     path = tmp_path / "scan.pdf"
     path.write_bytes(make_scanned_pdf("Scanned MARKER-0001"))
-    result = PdfConverter().to_markdown(path, make_settings(tmp_path, **{"extraction.ocr_lang": "fra"}))
+    result = PdfConverter().to_markdown(
+        path, make_settings(tmp_path, **{"extraction.ocr_lang": "fra"})
+    )
 
     assert result.ok
     assert result.used_ocr is True
@@ -355,6 +391,7 @@ def test_pdf_falls_back_to_ocr_when_text_layer_is_empty(tmp_path, mock_pdf_ocr):
 
 
 def test_pdf_reports_failure_when_ocr_finds_nothing(tmp_path, mock_pdf_ocr):
+    """id: ADR-0006"""
     mock_pdf_ocr(["   ", ""])
     path = tmp_path / "blank.pdf"
     path.write_bytes(make_scanned_pdf(" "))
@@ -366,6 +403,7 @@ def test_pdf_reports_failure_when_ocr_finds_nothing(tmp_path, mock_pdf_ocr):
 
 
 def test_corrupt_pdf_returns_failure_not_exception(tmp_path, mock_pdf_ocr):
+    """id: ADR-0006"""
     mock_pdf_ocr([], raises=RuntimeError("Unable to get page count"))
     path = tmp_path / "corrupt.pdf"
     path.write_bytes(make_corrupt_pdf())
@@ -376,6 +414,7 @@ def test_corrupt_pdf_returns_failure_not_exception(tmp_path, mock_pdf_ocr):
 
 
 def test_zero_byte_pdf_returns_failure_not_exception(tmp_path, mock_pdf_ocr):
+    """id: ADR-0006"""
     mock_pdf_ocr([], raises=RuntimeError("empty file"))
     path = tmp_path / "empty.pdf"
     path.write_bytes(make_zero_byte_file())
@@ -386,6 +425,7 @@ def test_zero_byte_pdf_returns_failure_not_exception(tmp_path, mock_pdf_ocr):
 
 
 def test_ocr_pdf_to_text_helper_keeps_its_signature(tmp_path, mock_pdf_ocr):
+    """id: ADR-0006"""
     mock_pdf_ocr(["one", "two"])
     text = pdf_mod.ocr_pdf_to_text(tmp_path / "any.pdf", lang="deu")
     assert text == "<!-- Page 1 (OCR) -->\none\n\n<!-- Page 2 (OCR) -->\ntwo"
@@ -418,7 +458,10 @@ def _spy_on_rasterising(monkeypatch) -> list[tuple[int | None, int | None]]:
     return calls
 
 
-def test_pdf_ocrs_the_pages_that_have_no_text_layer(tmp_path, mock_pdf_ocr, monkeypatch):
+def test_pdf_ocrs_the_pages_that_have_no_text_layer(
+    tmp_path, mock_pdf_ocr, monkeypatch
+):
+    """id: ADR-0006"""
     from tests.fixtures.documents import make_mixed_pdf
 
     # Page 1's fake OCR text must never appear: that page has a text layer.
@@ -427,7 +470,9 @@ def test_pdf_ocrs_the_pages_that_have_no_text_layer(tmp_path, mock_pdf_ocr, monk
 
     path = tmp_path / "letter.pdf"
     path.write_bytes(make_mixed_pdf(["Letter body MARKER-0001", None]))
-    result = PdfConverter().to_markdown(path, make_settings(tmp_path, **{"extraction.ocr_lang": "fra"}))
+    result = PdfConverter().to_markdown(
+        path, make_settings(tmp_path, **{"extraction.ocr_lang": "fra"})
+    )
 
     assert result.ok
     assert rasterised == [(2, 2)]
@@ -442,18 +487,27 @@ def test_pdf_ocrs_the_pages_that_have_no_text_layer(tmp_path, mock_pdf_ocr, monk
     assert provenance.OCR_MARKER.search(result.text)
 
 
-def test_ocrd_pages_follow_the_text_layer_in_page_order(tmp_path, mock_pdf_ocr, monkeypatch):
+def test_ocrd_pages_follow_the_text_layer_in_page_order(
+    tmp_path, mock_pdf_ocr, monkeypatch
+):
     """Appended after the text layer, not interleaved: MarkItDown's page
     separators are not reliable enough to find page 3's position, and the OCR
-    marker opens a section without closing it (see pdf.py)."""
+    marker opens a section without closing it (see pdf.py).
+
+    id: ADR-0006
+    """
     from tests.fixtures.documents import make_mixed_pdf
 
     mock_pdf_ocr(["", "Scanned MARKER-0002", "", "Scanned MARKER-0004"])
     rasterised = _spy_on_rasterising(monkeypatch)
-    monkeypatch.setattr(pdf_mod, "_annotation_texts", lambda _path, _shown: ["[page 3] a comment"])
+    monkeypatch.setattr(
+        pdf_mod, "_annotation_texts", lambda _path, _shown: ["[page 3] a comment"]
+    )
 
     path = tmp_path / "bundle.pdf"
-    path.write_bytes(make_mixed_pdf(["Text MARKER-0001", None, "Text MARKER-0003", None]))
+    path.write_bytes(
+        make_mixed_pdf(["Text MARKER-0001", None, "Text MARKER-0003", None])
+    )
     result = PdfConverter().to_markdown(path, make_settings(tmp_path))
 
     assert rasterised == [(2, 2), (4, 4)]
@@ -470,10 +524,15 @@ def test_ocrd_pages_follow_the_text_layer_in_page_order(tmp_path, mock_pdf_ocr, 
     assert order == sorted(order)
 
 
-def test_pages_ocr_could_not_read_are_marked_not_dropped(tmp_path, mock_pdf_ocr, capsys):
+def test_pages_ocr_could_not_read_are_marked_not_dropped(
+    tmp_path, mock_pdf_ocr, capsys
+):
     """No Tesseract or Poppler. A fully scanned PDF fails with "OCR Error"; this
     one still has a text layer worth keeping, so it converts - but the pages it
-    could not read are named in the sidecar and on the console, not lost."""
+    could not read are named in the sidecar and on the console, not lost.
+
+    id: ADR-0006
+    """
     from pdf2image.exceptions import PDFInfoNotInstalledError
     from tests.fixtures.documents import make_mixed_pdf
 
@@ -495,6 +554,7 @@ def test_pages_ocr_could_not_read_are_marked_not_dropped(tmp_path, mock_pdf_ocr,
 
 
 def test_one_unreadable_page_costs_only_itself(tmp_path, mock_pdf_ocr):
+    """id: ADR-0006"""
     from tests.fixtures.documents import make_mixed_pdf
 
     fake = mock_pdf_ocr(["", "", "Scanned MARKER-0003"])
@@ -514,13 +574,20 @@ def test_one_unreadable_page_costs_only_itself(tmp_path, mock_pdf_ocr):
     assert result.used_ocr is True
     assert "<!-- Page 2 not read: no text layer, and OCR failed -->" in result.text
     assert "<!-- Page 3 (OCR) -->\nScanned MARKER-0003" in result.text
-    assert result.text.index("Page 2 not read") < result.text.index("<!-- Page 3 (OCR) -->")
+    assert result.text.index("Page 2 not read") < result.text.index(
+        "<!-- Page 3 (OCR) -->"
+    )
 
 
-def test_a_missing_tesseract_stops_the_attempt_and_marks_every_page(tmp_path, mock_pdf_ocr, monkeypatch):
+def test_a_missing_tesseract_stops_the_attempt_and_marks_every_page(
+    tmp_path, mock_pdf_ocr, monkeypatch
+):
     """No later page can succeed, and each try would still rasterise its page
     first - so the first "not installed" ends the attempt, and the pages not
-    tried are marked just like the one that failed."""
+    tried are marked just like the one that failed.
+
+    id: ADR-0006
+    """
     from pytesseract import TesseractNotFoundError
     from tests.fixtures.documents import make_mixed_pdf
 
@@ -540,14 +607,22 @@ def test_a_missing_tesseract_stops_the_attempt_and_marks_every_page(tmp_path, mo
     assert result.used_ocr is False
     assert result.page_count == 4
     for page in (2, 3, 4):
-        assert f"<!-- Page {page} not read: no text layer, and OCR failed -->" in result.text
+        assert (
+            f"<!-- Page {page} not read: no text layer, and OCR failed -->"
+            in result.text
+        )
 
 
-def test_a_text_only_pdf_is_unchanged_and_its_blank_page_not_ocrd(tmp_path, monkeypatch):
+def test_a_text_only_pdf_is_unchanged_and_its_blank_page_not_ocrd(
+    tmp_path, monkeypatch
+):
     """The per-page check must not change a document whose every page it
     passes: same bytes as the text layer plus comments gave before, and no
     rasterising. A trailing blank page (common after a word processor) has
-    nothing drawn on it, so there is nothing for OCR to find there either."""
+    nothing drawn on it, so there is nothing for OCR to find there either.
+
+    id: ADR-0006
+    """
     from email_to_disk.convert.engine import markitdown_engine
     from tests.fixtures.documents import make_pdf
 
@@ -569,7 +644,11 @@ def test_a_text_only_pdf_is_unchanged_and_its_blank_page_not_ocrd(tmp_path, monk
     assert result.page_count is None
 
 
-def test_a_page_check_that_fails_keeps_the_text_layer_and_says_so(tmp_path, monkeypatch, capsys):
+def test_a_page_check_that_fails_keeps_the_text_layer_and_says_so(
+    tmp_path, monkeypatch, capsys
+):
+    """id: ADR-0006"""
+
     def unreadable(_path):
         raise ValueError("damaged page tree")
 
@@ -590,8 +669,11 @@ def test_a_page_check_that_fails_keeps_the_text_layer_and_says_so(tmp_path, monk
 
 
 def test_docx_extraction_is_real(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "letter.docx"
-    path.write_bytes(make_docx(["First paragraph MARKER-0001", "Second"], heading="Heading"))
+    path.write_bytes(
+        make_docx(["First paragraph MARKER-0001", "Second"], heading="Heading")
+    )
     result = OfficeConverter().to_markdown(path, make_settings(tmp_path))
 
     assert result.ok
@@ -602,6 +684,7 @@ def test_docx_extraction_is_real(tmp_path):
 
 
 def test_xlsx_extraction_is_real(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "sheet.xlsx"
     path.write_bytes(make_xlsx([["Item", "Code"], ["Widget", "MARKER-0002"]]))
     result = OfficeConverter().to_markdown(path, make_settings(tmp_path))
@@ -611,6 +694,7 @@ def test_xlsx_extraction_is_real(tmp_path):
 
 
 def test_corrupt_office_file_returns_failure(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "broken.docx"
     path.write_bytes(b"PK\x03\x04 this is not really a docx")
     result = OfficeConverter().to_markdown(path, make_settings(tmp_path))
@@ -635,9 +719,14 @@ def test_non_office_zip_is_rejected_not_converted_as_a_file_listing(tmp_path, su
     """Bug: any valid ZIP passed `zipfile.is_zipfile()`, so a plain archive
     (not an OOXML document at all) fell through to MarkItDown's lenient
     fallback and was recorded as a clean success containing a listing of the
-    zip's raw filenames instead of a real document."""
+    zip's raw filenames instead of a real document.
+
+    id: ADR-0006
+    """
     path = tmp_path / f"not_really_office{suffix}"
-    path.write_bytes(_make_plain_zip({"readme.txt": "just some notes, not an office doc"}))
+    path.write_bytes(
+        _make_plain_zip({"readme.txt": "just some notes, not an office doc"})
+    )
 
     result = OfficeConverter().to_markdown(path, make_settings(tmp_path))
 
@@ -649,7 +738,10 @@ def test_non_office_zip_is_rejected_not_converted_as_a_file_listing(tmp_path, su
 def test_zip_with_content_types_but_wrong_main_part_is_rejected(tmp_path):
     """A zip that fakes the generic [Content_Types].xml marker but lacks the
     format-specific main part (word/document.xml for .docx) is still not a
-    genuine Office document - the class of bug, not just the one instance."""
+    genuine Office document - the class of bug, not just the one instance.
+
+    id: ADR-0006
+    """
     path = tmp_path / "faked.docx"
     path.write_bytes(
         _make_plain_zip(
@@ -667,7 +759,10 @@ def test_zip_with_content_types_but_wrong_main_part_is_rejected(tmp_path):
 
 
 def test_genuine_docx_with_real_content_types_and_main_part_still_succeeds(tmp_path):
-    """The fix must not be so strict it rejects real Office documents."""
+    """The fix must not be so strict it rejects real Office documents.
+
+    id: ADR-0006
+    """
     path = tmp_path / "letter.docx"
     path.write_bytes(make_docx(["Real content MARKER-9999"]))
 
@@ -678,6 +773,7 @@ def test_genuine_docx_with_real_content_types_and_main_part_still_succeeds(tmp_p
 
 
 def test_plain_text_extraction(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "notes.txt"
     path.write_bytes(make_txt("Plain notes MARKER-0003"))
     result = PlainTextConverter().to_markdown(path, make_settings(tmp_path))
@@ -687,6 +783,7 @@ def test_plain_text_extraction(tmp_path):
 
 
 def test_html_extraction_uses_the_project_converter(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "page.html"
     path.write_bytes(
         make_html("<p>Visible MARKER-0004</p><script>var hidden='NOPE';</script>")
@@ -701,6 +798,7 @@ def test_html_extraction_uses_the_project_converter(tmp_path):
 
 
 def test_csv_extraction_becomes_a_markdown_table(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "table.csv"
     path.write_bytes(b"name,code\nWidget,MARKER-0005\n")
     result = PlainTextConverter().to_markdown(path, make_settings(tmp_path))
@@ -711,6 +809,7 @@ def test_csv_extraction_becomes_a_markdown_table(tmp_path):
 
 
 def test_zero_byte_text_file_returns_failure_not_exception(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "empty.txt"
     path.write_bytes(make_zero_byte_file())
     result = PlainTextConverter().to_markdown(path, make_settings(tmp_path))
@@ -720,6 +819,7 @@ def test_zero_byte_text_file_returns_failure_not_exception(tmp_path):
 
 
 def test_non_utf8_text_file_still_decodes(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "latin.txt"
     path.write_bytes("Beschlüsse und Prüfung".encode("latin-1"))
     result = PlainTextConverter().to_markdown(path, make_settings(tmp_path))
@@ -729,9 +829,12 @@ def test_non_utf8_text_file_still_decodes(tmp_path):
 
 
 def test_image_extraction_uses_ocr(tmp_path, mock_image_ocr):
+    """id: ADR-0006"""
     fake = mock_image_ocr("Photographed text MARKER-0006")
     path = write_png(tmp_path / "scan.png")
-    result = ImageConverter().to_markdown(path, make_settings(tmp_path, **{"extraction.ocr_lang": "eng"}))
+    result = ImageConverter().to_markdown(
+        path, make_settings(tmp_path, **{"extraction.ocr_lang": "eng"})
+    )
 
     assert result.ok
     assert result.used_ocr is True
@@ -743,6 +846,7 @@ def test_image_extraction_uses_ocr(tmp_path, mock_image_ocr):
 
 
 def test_image_with_no_readable_text_fails_softly(tmp_path, mock_image_ocr):
+    """id: ADR-0006"""
     mock_image_ocr("   ")
     path = write_png(tmp_path / "blank.png")
     result = ImageConverter().to_markdown(path, make_settings(tmp_path))
@@ -752,6 +856,7 @@ def test_image_with_no_readable_text_fails_softly(tmp_path, mock_image_ocr):
 
 
 def test_corrupt_image_returns_failure_not_exception(tmp_path, mock_image_ocr):
+    """id: ADR-0006"""
     mock_image_ocr("never used")
     path = tmp_path / "broken.png"
     path.write_bytes(b"\x89PNG\r\n\x1a\n truncated garbage")
@@ -767,6 +872,7 @@ def test_corrupt_image_returns_failure_not_exception(tmp_path, mock_image_ocr):
 
 
 def test_convert_file_writes_an_appended_sidecar(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "report.pdf"
     path.write_bytes(make_text_pdf())
 
@@ -779,6 +885,8 @@ def test_convert_file_writes_an_appended_sidecar(tmp_path):
 
 
 def test_convert_file_honours_a_legacy_sidecar(tmp_path, monkeypatch):
+    """id: ADR-0006"""
+
     def fail(*_args, **_kwargs):
         raise AssertionError("must not reconvert when a legacy sidecar exists")
 
@@ -798,6 +906,7 @@ def test_convert_file_honours_a_legacy_sidecar(tmp_path, monkeypatch):
 
 
 def test_convert_file_ignores_an_empty_sidecar(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "report.pdf"
     path.write_bytes(make_text_pdf())
     (tmp_path / "report.pdf.md").write_text("", encoding="utf-8")
@@ -807,6 +916,7 @@ def test_convert_file_ignores_an_empty_sidecar(tmp_path):
 
 
 def test_convert_file_refuses_a_pipeline_output(tmp_path):
+    """id: ADR-0006"""
     sidecar = tmp_path / "report.pdf.md"
     sidecar.write_text("already extracted", encoding="utf-8")
 
@@ -818,6 +928,7 @@ def test_convert_file_refuses_a_pipeline_output(tmp_path):
 
 
 def test_convert_file_reports_unknown_suffix(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "archive.7z"
     path.write_bytes(b"7z\xbc\xaf\x27\x1c")
 
@@ -827,6 +938,8 @@ def test_convert_file_reports_unknown_suffix(tmp_path):
 
 
 def test_convert_file_survives_a_misbehaving_extractor(tmp_path):
+    """id: ADR-0006"""
+
     class ExplodingConverter(PdfConverter):
         name = "boom"
 
@@ -847,6 +960,7 @@ def test_convert_file_survives_a_misbehaving_extractor(tmp_path):
 def test_run_extraction_converts_a_mixed_batch_and_continues_past_failures(
     tmp_path, mock_pdf_ocr
 ):
+    """id: ADR-0006"""
     mock_pdf_ocr([], raises=RuntimeError("cannot rasterise"))
 
     unit_dir = tmp_path / "2024-01" / "2024-01-05_0900_Subject_42"
@@ -874,6 +988,7 @@ def test_run_extraction_converts_a_mixed_batch_and_continues_past_failures(
 
 
 def test_run_extraction_records_the_extractor_per_file(tmp_path, box):
+    """id: ADR-0006"""
     (box / "report.pdf").write_bytes(make_text_pdf())
     (box / "letter.docx").write_bytes(make_docx(["Body"]))
     (box / "notes.txt").write_bytes(make_txt("Notes"))
@@ -893,6 +1008,7 @@ def test_run_extraction_records_the_extractor_per_file(tmp_path, box):
 
 
 def test_run_extraction_never_converts_its_own_sidecars(tmp_path, box):
+    """id: ADR-0006"""
     (box / "report.pdf").write_bytes(make_text_pdf())
 
     first = run_extraction(make_settings(tmp_path))
@@ -906,6 +1022,7 @@ def test_run_extraction_never_converts_its_own_sidecars(tmp_path, box):
 
 
 def test_run_extraction_force_reconverts(tmp_path, box):
+    """id: ADR-0006"""
     path = box / "report.pdf"
     path.write_bytes(make_text_pdf())
     run_extraction(make_settings(tmp_path))
@@ -917,7 +1034,8 @@ def test_run_extraction_force_reconverts(tmp_path, box):
 
     records = read_manifest(box)
     records["report.pdf.md"] = replace(
-        records["report.pdf.md"], sha256=provenance.sidecar_digest(box / "report.pdf.md")
+        records["report.pdf.md"],
+        sha256=provenance.sidecar_digest(box / "report.pdf.md"),
     )
     (box / provenance.SIDECAR_MANIFEST_NAME).write_text(
         provenance.render_manifest(records), encoding="utf-8"
@@ -928,7 +1046,10 @@ def test_run_extraction_force_reconverts(tmp_path, box):
     assert "MARKER-0001" in (box / "report.pdf.md").read_text(encoding="utf-8")
 
 
-def test_run_extraction_retry_failed_only_touches_unconverted(tmp_path, box, mock_pdf_ocr):
+def test_run_extraction_retry_failed_only_touches_unconverted(
+    tmp_path, box, mock_pdf_ocr
+):
+    """id: ADR-0006"""
     mock_pdf_ocr(["Recovered MARKER-0009"])
 
     good = box / "good.txt"
@@ -945,6 +1066,7 @@ def test_run_extraction_retry_failed_only_touches_unconverted(tmp_path, box, moc
 
 
 def test_run_extraction_only_filter(tmp_path, box, mock_image_ocr):
+    """id: ADR-0006"""
     mock_image_ocr("Image text MARKER-0007")
     (box / "report.pdf").write_bytes(make_text_pdf())
     write_png(box / "scan.png")
@@ -958,6 +1080,7 @@ def test_run_extraction_only_filter(tmp_path, box, mock_image_ocr):
 
 
 def test_run_extraction_only_filter_accepts_dots_and_commas(tmp_path, box):
+    """id: ADR-0006"""
     (box / "report.pdf").write_bytes(make_text_pdf())
     (box / "notes.txt").write_bytes(make_txt("Notes"))
     (box / "letter.docx").write_bytes(make_docx(["Body"]))
@@ -968,6 +1091,7 @@ def test_run_extraction_only_filter_accepts_dots_and_commas(tmp_path, box):
 
 
 def test_run_extraction_on_an_empty_mailbox(tmp_path, capsys):
+    """id: ADR-0006"""
     history = run_extraction(make_settings(tmp_path))
     assert history.total_found == 0
     assert "No attachments to process." in capsys.readouterr().out
@@ -979,6 +1103,7 @@ def test_run_extraction_on_an_empty_mailbox(tmp_path, capsys):
 
 
 def test_large_document_is_written_in_full(tmp_path, box, capsys):
+    """id: ADR-0006"""
     num_markers = 200
     path = box / "huge.pdf"
     path.write_bytes(make_large_text_pdf(7, num_markers=num_markers))
@@ -991,9 +1116,9 @@ def test_large_document_is_written_in_full(tmp_path, box, capsys):
     # Nothing is truncated here - chunking belongs to the analysis stage.
     assert len(sidecar) >= source_len
 
-    assert "MARKER-0001" in sidecar          # first
+    assert "MARKER-0001" in sidecar  # first
     assert f"MARKER-{num_markers // 2:04d}" in sidecar  # middle
-    assert f"MARKER-{num_markers:04d}" in sidecar       # last
+    assert f"MARKER-{num_markers:04d}" in sidecar  # last
 
     # Essentially every marker survives; a marker can only go missing when the
     # fixture's fixed-width page split lands inside the marker string itself.
@@ -1004,6 +1129,7 @@ def test_large_document_is_written_in_full(tmp_path, box, capsys):
 
 
 def test_small_document_gets_no_large_notice(tmp_path, box, capsys):
+    """id: ADR-0006"""
     (box / "small.pdf").write_bytes(make_text_pdf())
     history = run_extraction(make_settings(tmp_path))
     assert history.converted == 1, "the notice is about a document that was converted"
@@ -1011,6 +1137,7 @@ def test_small_document_gets_no_large_notice(tmp_path, box, capsys):
 
 
 def test_extraction_result_provenance_defaults():
+    """id: ADR-0006"""
     result = ConversionResult.success("text", "pdf")
     assert result.ok and not result.used_ocr and result.page_count is None
     assert not ConversionResult.success("   ", "pdf").ok
@@ -1046,6 +1173,7 @@ def _pdf_with_annotation(body: str, comment: str, author: str = "Reviewer") -> b
 
 
 def test_pdf_comments_are_recovered_and_labelled(tmp_path):
+    """id: ADR-0006"""
     from email_to_disk.convert.pdf import COMMENTS_HEADING, _annotation_texts
 
     pdf = tmp_path / "reviewed.pdf"
@@ -1069,7 +1197,9 @@ def _pdf_with_two_annotations(first: bytes, second: bytes) -> bytes:
     marker = b"/Type /Page "
     assert marker in base
     n = base.count(b" obj\n") + 1
-    with_ref = base.replace(marker, f"/Type /Page /Annots [{n} 0 R {n + 1} 0 R] ".encode(), 1)
+    with_ref = base.replace(
+        marker, f"/Type /Page /Annots [{n} 0 R {n + 1} 0 R] ".encode(), 1
+    )
     tail = b""
     for offset, contents in ((0, first), (1, second)):
         tail += (
@@ -1085,7 +1215,10 @@ def test_a_truncated_utf16_annotation_does_not_cost_the_others(tmp_path):
     """Observed on real correspondence: 'utf-16-le codec can't decode byte 0xa0
     ... truncated data'. pdfplumber's page.annots decodes every value as UTF-8
     then UTF-16 and raises when both fail, so one malformed string lost every
-    annotation on the page - and the enclosing try lost the whole document's."""
+    annotation on the page - and the enclosing try lost the whole document's.
+
+    id: ADR-0006
+    """
     from email_to_disk.convert.pdf import _annotation_texts
 
     truncated = b"\xfe\xff" + "Ein Hinweis".encode("utf-16-be") + b"\xa0"
@@ -1102,17 +1235,19 @@ def test_a_truncated_utf16_annotation_does_not_cost_the_others(tmp_path):
 
 
 def test_pdf_text_strings_decode_by_their_byte_order_mark():
+    """id: ADR-0006"""
     from email_to_disk.convert.pdf import _decode_pdf_text
 
     assert _decode_pdf_text(b"\xfe\xff" + "Ein".encode("utf-16-be")) == "Ein"
     assert _decode_pdf_text(b"\xff\xfe" + "Ein".encode("utf-16-le")) == "Ein"
     assert _decode_pdf_text(b"plain ascii") == "plain ascii"
-    assert _decode_pdf_text(b"caf\xe9") == "café"          # PDFDocEncoding ~ latin-1
+    assert _decode_pdf_text(b"caf\xe9") == "café"  # PDFDocEncoding ~ latin-1
     assert _decode_pdf_text("already a str") == "already a str"
     assert _decode_pdf_text(None) == ""
 
 
 def test_decoding_a_damaged_string_never_raises():
+    """id: ADR-0006"""
     from email_to_disk.convert.pdf import _decode_pdf_text
 
     assert _decode_pdf_text(b"\xfe\xff\x00E\xa0")  # odd trailing byte
@@ -1120,6 +1255,7 @@ def test_decoding_a_damaged_string_never_raises():
 
 
 def test_a_pdf_without_annotations_is_unchanged(tmp_path):
+    """id: ADR-0006"""
     from tests.fixtures.documents import make_text_pdf
     from email_to_disk.convert.pdf import _with_comments
 
@@ -1130,13 +1266,17 @@ def test_a_pdf_without_annotations_is_unchanged(tmp_path):
 
 
 def test_unreadable_annotations_never_break_extraction(tmp_path):
+    """id: ADR-0006"""
     from email_to_disk.convert.pdf import _with_comments
 
     broken = tmp_path / "broken.pdf"
     broken.write_bytes(b"%PDF-1.4\ntruncated")
 
     # The page text still matters even when the annotations cannot be read.
-    assert _with_comments("recovered page text", broken, broken.name) == "recovered page text"
+    assert (
+        _with_comments("recovered page text", broken, broken.name)
+        == "recovered page text"
+    )
 
 
 def _attach_annots(base: bytes, annots: list[bytes]) -> bytes:
@@ -1166,7 +1306,9 @@ def _attach_annots(base: bytes, annots: list[bytes]) -> bytes:
     return with_ref.replace(b"xref\n", tail + b"xref\n", 1)
 
 
-def _highlight(quads: str, comment: str, author: str = "Reviewer", subtype: str = "Highlight") -> bytes:
+def _highlight(
+    quads: str, comment: str, author: str = "Reviewer", subtype: str = "Highlight"
+) -> bytes:
     xs = [float(v) for v in quads.split()][0::2]
     ys = [float(v) for v in quads.split()][1::2]
     rect = f"{min(xs)} {min(ys)} {max(xs)} {max(ys)}"
@@ -1190,7 +1332,10 @@ def _top_and_bottom_page() -> bytes:
 def test_a_highlight_quotes_the_marked_text_not_the_other_end_of_the_page(tmp_path):
     """A comment without its sentence is a verdict with the subject removed.
     The first fixture is a highlight near the top and another near the bottom,
-    because a flipped coordinate system is confidently wrong."""
+    because a flipped coordinate system is confidently wrong.
+
+    id: ADR-0006
+    """
     from email_to_disk.convert.pdf import _annotation_texts
 
     # Measured against this fixture: HEADLINE at PDF y ~748–758, FOOTNOTE ~64–74.
@@ -1218,7 +1363,10 @@ def test_a_highlight_quotes_the_marked_text_not_the_other_end_of_the_page(tmp_pa
 
 def test_a_sticky_note_is_not_given_the_nearest_paragraph(tmp_path):
     """A /Text annotation marks a point. Quoting nearby words would present a
-    guess as the author's intent."""
+    guess as the author's intent.
+
+    id: ADR-0006
+    """
     from email_to_disk.convert.pdf import _annotation_texts
 
     pdf = tmp_path / "reviewed.pdf"
@@ -1231,9 +1379,12 @@ def test_a_sticky_note_is_not_given_the_nearest_paragraph(tmp_path):
 
 
 def test_an_underline_quotes_the_marked_text_too(tmp_path):
+    """id: ADR-0006"""
     from email_to_disk.convert.pdf import _annotation_texts
 
-    annot = _highlight("50 747 101 747 101 759 50 759", "unterstrichen", subtype="Underline")
+    annot = _highlight(
+        "50 747 101 747 101 759 50 759", "unterstrichen", subtype="Underline"
+    )
     pdf = tmp_path / "reviewed.pdf"
     pdf.write_bytes(_attach_annots(_top_and_bottom_page(), [annot]))
 
@@ -1244,7 +1395,10 @@ def test_an_underline_quotes_the_marked_text_too(tmp_path):
 
 
 def test_a_highlight_on_a_scan_has_a_page_and_no_quoted_anchor(tmp_path):
-    """OCR text has no geometry here. The comment is still recovered."""
+    """OCR text has no geometry here. The comment is still recovered.
+
+    id: ADR-0006
+    """
     from tests.fixtures.documents import make_scanned_pdf
     from email_to_disk.convert.pdf import _annotation_texts
 
@@ -1261,7 +1415,10 @@ def test_a_highlight_on_a_scan_has_a_page_and_no_quoted_anchor(tmp_path):
 def test_only_narrows_conversion_to_the_named_suffixes(tmp_path):
     """--force with --only is the cheap path for a format-specific improvement:
     redoing every attachment to pick up a PDF-only change re-runs OCR over the
-    whole archive for nothing."""
+    whole archive for nothing.
+
+    id: ADR-0006
+    """
     unit_dir = tmp_path / "2024-01-05" / "2024-01-05_0900_Subject_42"
     unit_dir.mkdir(parents=True)
     (unit_dir / "a.pdf").write_bytes(b"%PDF-1.4")
@@ -1277,6 +1434,7 @@ def test_only_narrows_conversion_to_the_named_suffixes(tmp_path):
 
 
 def test_only_accepts_a_suffix_with_or_without_its_dot(tmp_path):
+    """id: ADR-0006"""
     unit_dir = tmp_path / "2024-01-05" / "2024-01-05_0900_Subject_42"
     unit_dir.mkdir(parents=True)
     (unit_dir / "a.pdf").write_bytes(b"%PDF-1.4")
@@ -1292,7 +1450,10 @@ def test_only_accepts_a_suffix_with_or_without_its_dot(tmp_path):
 def test_convert_command_passes_only_through_from_the_cli(tmp_path):
     """Regression guard: --only existed on run_extraction and on the standalone
     convert-pdfs entry point, but was never wired to `corpus convert`,
-    so the documented flag failed with 'unrecognized arguments'."""
+    so the documented flag failed with 'unrecognized arguments'.
+
+    id: ADR-0006
+    """
     from email_to_disk.cli import build_parser, run_convert
 
     parser = build_parser()
@@ -1319,7 +1480,10 @@ def test_convert_command_passes_only_through_from_the_cli(tmp_path):
 
 def test_threads_command_is_registered_with_its_json_flag():
     """Both --json commands are registered from one loop; a regression there
-    would silently drop the flag from one of them."""
+    would silently drop the flag from one of them.
+
+    id: ADR-0006
+    """
     from email_to_disk.cli import COMMANDS_BY_NAME, build_parser
 
     assert "threads" in COMMANDS_BY_NAME
@@ -1332,7 +1496,10 @@ def test_threads_command_is_registered_with_its_json_flag():
 def test_reextracting_identical_text_leaves_the_sidecar_untouched(tmp_path):
     """A rewrite would refresh the sidecar's mtime and destroy the only cheap
     signal for "this message's inputs actually changed", which is what
-    summarize --redo-changed-sources keys on."""
+    summarize --redo-changed-sources keys on.
+
+    id: ADR-0006
+    """
     unit_dir = tmp_path / "2024-01-05" / "2024-01-05_0900_Subject_42"
     unit_dir.mkdir(parents=True)
     (unit_dir / "note.txt").write_text("unchanging content", encoding="utf-8")
@@ -1355,6 +1522,7 @@ def test_reextracting_identical_text_leaves_the_sidecar_untouched(tmp_path):
 
 
 def test_changed_extraction_does_rewrite_the_sidecar(tmp_path):
+    """id: ADR-0006"""
     unit_dir = tmp_path / "2024-01-05" / "2024-01-05_0900_Subject_42"
     unit_dir.mkdir(parents=True)
     source = unit_dir / "note.txt"
@@ -1412,7 +1580,9 @@ def _mailbox_with_mixed_outcomes(root: Path, count: int) -> Path:
         unit_dir = root / "2024-01" / f"msg_{index:03d}"
         unit_dir.mkdir(parents=True)
         if index % 2:
-            (unit_dir / f"note_{index:03d}.txt").symlink_to(unit_dir / "never_existed.txt")
+            (unit_dir / f"note_{index:03d}.txt").symlink_to(
+                unit_dir / "never_existed.txt"
+            )
         else:
             (unit_dir / f"note_{index:03d}.txt").write_text(
                 f"content number {index}", encoding="utf-8"
@@ -1424,12 +1594,17 @@ def test_each_record_describes_its_own_file_under_concurrency(tmp_path):
     """The real hazard of a worker pool: results collected in completion order
     and zipped back against the input list, so every record after the first
     reordering describes a different attachment than it names. Uniform test
-    data hides it; alternating outcomes do not."""
+    data hides it; alternating outcomes do not.
+
+    id: ADR-0006
+    """
     root = _mailbox_with_mixed_outcomes(tmp_path, 12)
 
     history = run_extraction(
         PipelineSettings.resolve(
-            config_file=None, env={}, overrides={"output_dir": str(root), "extraction.workers": 4}
+            config_file=None,
+            env={},
+            overrides={"output_dir": str(root), "extraction.workers": 4},
         )
     )
 
@@ -1449,7 +1624,10 @@ def test_parallel_conversion_produces_the_same_records_as_sequential(tmp_path):
     The invariant survived retiring `conversion_history.json` (bug 52) - what
     moved is where it is observed. It is now the order of the in-memory records
     this run returns; there is no file to diff, and `stats` reads the archive
-    rather than the last run."""
+    rather than the last run.
+
+    id: ADR-0006
+    """
     sequential_root = _mailbox_with_attachments(tmp_path / "seq", 12)
     parallel_root = _mailbox_with_attachments(tmp_path / "par", 12)
 
@@ -1475,6 +1653,7 @@ def test_parallel_conversion_produces_the_same_records_as_sequential(tmp_path):
 
 
 def test_parallel_conversion_is_deterministic_across_runs(tmp_path):
+    """id: ADR-0006"""
     first_root = _mailbox_with_attachments(tmp_path / "one", 12)
     second_root = _mailbox_with_attachments(tmp_path / "two", 12)
 
@@ -1487,15 +1666,20 @@ def test_parallel_conversion_is_deterministic_across_runs(tmp_path):
             )
         )
 
-    assert _history_fingerprint(convert(first_root)) == _history_fingerprint(convert(second_root))
+    assert _history_fingerprint(convert(first_root)) == _history_fingerprint(
+        convert(second_root)
+    )
 
 
 def test_parallel_conversion_writes_every_sidecar(tmp_path):
+    """id: ADR-0006"""
     root = _mailbox_with_attachments(tmp_path, 12)
 
     run_extraction(
         PipelineSettings.resolve(
-            config_file=None, env={}, overrides={"output_dir": str(root), "extraction.workers": 4}
+            config_file=None,
+            env={},
+            overrides={"output_dir": str(root), "extraction.workers": 4},
         )
     )
 
@@ -1507,6 +1691,7 @@ def test_parallel_conversion_writes_every_sidecar(tmp_path):
 
 
 def test_one_failing_attachment_does_not_take_down_the_pool(tmp_path):
+    """id: ADR-0006"""
     root = _mailbox_with_attachments(tmp_path, 6)
     broken = root / "2024-01" / "msg_broken"
     broken.mkdir(parents=True)
@@ -1514,7 +1699,9 @@ def test_one_failing_attachment_does_not_take_down_the_pool(tmp_path):
 
     history = run_extraction(
         PipelineSettings.resolve(
-            config_file=None, env={}, overrides={"output_dir": str(root), "extraction.workers": 4}
+            config_file=None,
+            env={},
+            overrides={"output_dir": str(root), "extraction.workers": 4},
         )
     )
 
@@ -1524,6 +1711,7 @@ def test_one_failing_attachment_does_not_take_down_the_pool(tmp_path):
 
 
 def test_workers_below_one_is_refused_rather_than_silently_serialised():
+    """id: ADR-0006"""
     from email_to_disk.settings import parse_worker_count
 
     with pytest.raises(ValueError, match="must be >= 1"):
@@ -1533,10 +1721,13 @@ def test_workers_below_one_is_refused_rather_than_silently_serialised():
 
 
 def test_workers_auto_resolves_to_a_capped_positive_count():
+    """id: ADR-0006"""
     from email_to_disk.settings import parse_worker_count
 
     resolved = parse_worker_count("auto")
-    assert 1 <= resolved <= 4, "auto must stay modest: memory and external processes bind first"
+    assert 1 <= resolved <= 4, (
+        "auto must stay modest: memory and external processes bind first"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1545,6 +1736,7 @@ def test_workers_auto_resolves_to_a_capped_positive_count():
 
 
 def test_extraction_records_which_files_it_wrote(tmp_path, box):
+    """id: ADR-0006"""
     (box / "report.pdf").write_bytes(make_text_pdf())
     (box / "notes.txt").write_bytes(make_txt("Notes"))
 
@@ -1560,7 +1752,10 @@ def test_extraction_records_which_files_it_wrote(tmp_path, box):
 def test_a_second_run_records_the_sidecars_it_skipped(tmp_path, box):
     """The migration path, and the reason skips are recorded at all: one
     `convert` over an archive written before this feature ends up with a
-    complete record without re-extracting a single document."""
+    complete record without re-extracting a single document.
+
+    id: ADR-0006
+    """
     (box / "report.pdf").write_bytes(make_text_pdf())
     run_extraction(make_settings(tmp_path))
     (box / provenance.SIDECAR_MANIFEST_NAME).unlink()
@@ -1576,7 +1771,10 @@ def test_a_failed_conversion_records_the_attempt_and_why(tmp_path, box):
     name the attempt meant to write, in the folder it happened in.
 
     A row is not a claim that the name is ours: nothing was written under it,
-    which is what `written_sidecars` enforces for every classifier."""
+    which is what `written_sidecars` enforces for every classifier.
+
+    id: ADR-0006
+    """
     (box / "corrupt.pdf").write_bytes(make_corrupt_pdf())
 
     run_extraction(make_settings(tmp_path))
@@ -1591,7 +1789,10 @@ def test_a_failed_conversion_records_the_attempt_and_why(tmp_path, box):
 def test_a_fixed_conversion_overwrites_the_failure_it_recorded(tmp_path, box):
     """The reason must not outlive the failure: `merged_manifest` already
     replaces a row for the same name, which is why a failed row is safe to
-    write in the first place."""
+    write in the first place.
+
+    id: ADR-0006
+    """
     (box / "corrupt.pdf").write_bytes(make_corrupt_pdf())
     run_extraction(make_settings(tmp_path))
     assert read_manifest(box)["corrupt.pdf.md"].status == "failed"
@@ -1605,10 +1806,15 @@ def test_a_fixed_conversion_overwrites_the_failure_it_recorded(tmp_path, box):
     assert set(provenance.written_sidecars(box)) == {"corrupt.pdf.md"}
 
 
-def test_the_page_count_is_recorded_when_the_extractor_measured_one(tmp_path, box, mock_pdf_ocr):
+def test_the_page_count_is_recorded_when_the_extractor_measured_one(
+    tmp_path, box, mock_pdf_ocr
+):
     """The third thing only `conversion_history.json` held. OCR counts the pages
     it rendered; the text-layer path measures none and leaves it unrecorded
-    rather than estimating one."""
+    rather than estimating one.
+
+    id: ADR-0006
+    """
     mock_pdf_ocr(["Scanned page one MARKER-0001", "Scanned page two MARKER-0002"])
     (box / "scan.pdf").write_bytes(make_scanned_pdf("Scanned MARKER-0001"))
     (box / "report.pdf").write_bytes(make_text_pdf())
@@ -1622,7 +1828,10 @@ def test_the_page_count_is_recorded_when_the_extractor_measured_one(tmp_path, bo
 
 def test_the_manifest_is_not_itself_an_attachment(tmp_path, box):
     """It sits in the folder extraction walks, so if it were discoverable the
-    stage would try to convert its own bookkeeping."""
+    stage would try to convert its own bookkeeping.
+
+    id: ADR-0006
+    """
     (box / "notes.txt").write_bytes(make_txt("Notes"))
     run_extraction(make_settings(tmp_path))
 
@@ -1630,13 +1839,17 @@ def test_the_manifest_is_not_itself_an_attachment(tmp_path, box):
 
     assert history.total_found == 1
     assert all(
-        Path(r.source_path).name != provenance.SIDECAR_MANIFEST_NAME for r in history.records
+        Path(r.source_path).name != provenance.SIDECAR_MANIFEST_NAME
+        for r in history.records
     )
 
 
 def test_ocr_provenance_is_recorded_rather_than_re_derived(tmp_path, box, mock_pdf_ocr):
     """`report` scanned each sidecar's text for <!-- Page N (OCR) --> markers to
-    answer this. The extractor knew outright; now it says so."""
+    answer this. The extractor knew outright; now it says so.
+
+    id: ADR-0006
+    """
     mock_pdf_ocr(["Scanned MARKER-0001"])
     (box / "scan.pdf").write_bytes(make_scanned_pdf("Scanned MARKER-0001"))
 
@@ -1645,7 +1858,9 @@ def test_ocr_provenance_is_recorded_rather_than_re_derived(tmp_path, box, mock_p
     assert read_manifest(box)["scan.pdf.md"].used_ocr is True
 
 
-def test_a_backfill_run_does_not_stamp_an_ocr_sidecar_as_text_layer(tmp_path, box, mock_pdf_ocr):
+def test_a_backfill_run_does_not_stamp_an_ocr_sidecar_as_text_layer(
+    tmp_path, box, mock_pdf_ocr
+):
     """Bug 53. Recording skips is what lets one `convert` backfill an existing
     archive - but a skip runs no extractor, so `result.used_ocr` is the
     dataclass default and means "not measured". Writing it as False asserted a
@@ -1653,6 +1868,8 @@ def test_a_backfill_run_does_not_stamp_an_ocr_sidecar_as_text_layer(tmp_path, bo
     marker scan downstream, it *hid* the evidence that said otherwise. Measured
     on the owner's archive: 7 of 11 sidecars carried OCR markers and all 11 were
     recorded as text-layer.
+
+    id: ADR-0006
     """
     mock_pdf_ocr(["Scanned MARKER-0001"])
     (box / "scan.pdf").write_bytes(make_scanned_pdf("Scanned MARKER-0001"))
@@ -1667,7 +1884,10 @@ def test_a_backfill_run_does_not_stamp_an_ocr_sidecar_as_text_layer(tmp_path, bo
 
 
 def test_a_skipped_text_layer_sidecar_is_still_recorded_as_text_layer(tmp_path, box):
-    """The other half: deriving from the sidecar must not invent OCR either."""
+    """The other half: deriving from the sidecar must not invent OCR either.
+
+    id: ADR-0006
+    """
     (box / "report.pdf").write_bytes(make_text_pdf())
     run_extraction(make_settings(tmp_path))
     (box / provenance.SIDECAR_MANIFEST_NAME).unlink()
@@ -1681,7 +1901,10 @@ def test_a_sidecar_whose_attachment_is_gone_is_still_known_to_be_ours(tmp_path):
     """The case no name rule can reach: with the attachment deleted, nothing in
     the folder shows that `report.pdf.md` holds extracted text. It stays an
     input either way here - what the record changes is that we *know* it is one
-    rather than concluding it from the absence of a matching name."""
+    rather than concluding it from the absence of a matching name.
+
+    id: ADR-0006
+    """
     unit_dir = tmp_path / "2024-01" / "2024-01-05_0900_Subject_42"
     unit_dir.mkdir(parents=True)
     (unit_dir / "message_body.txt").write_text("body", encoding="utf-8")
@@ -1691,12 +1914,18 @@ def test_a_sidecar_whose_attachment_is_gone_is_still_known_to_be_ours(tmp_path):
 
     siblings = {p.name for p in unit_dir.iterdir()}
     assert read_manifest(unit_dir).get("report.pdf.md") is not None
-    assert is_generated_markdown("report.pdf.md", siblings, (), read_manifest(unit_dir)) is False
+    assert (
+        is_generated_markdown("report.pdf.md", siblings, (), read_manifest(unit_dir))
+        is False
+    )
 
 
 def test_an_archive_with_no_manifest_is_classified_exactly_as_before(tmp_path):
     """An empty record must not become evidence. Everything converted before
-    this feature has none, and those folders have to keep working."""
+    this feature has none, and those folders have to keep working.
+
+    id: ADR-0006
+    """
     siblings = {"report.pdf", "report.pdf.md"}
 
     assert is_generated_markdown("report.pdf.md", siblings, (), {}) is False
@@ -1729,6 +1958,7 @@ def _unit_recording(root: Path, documents: list[str]) -> Path:
 
 
 def test_convert_file_refuses_a_sidecar_name_the_unit_recorded_as_a_document(tmp_path):
+    """id: ADR-0006"""
     unit_dir = _unit_recording(tmp_path, ["report.pdf", "report.pdf.md"])
     (unit_dir / "report.pdf").write_bytes(make_text_pdf())
     users_file = unit_dir / "report.pdf.md"
@@ -1747,6 +1977,7 @@ def test_convert_file_refuses_a_sidecar_name_the_unit_recorded_as_a_document(tmp
 
 
 def test_force_conversion_leaves_a_recorded_document_of_that_name_alone(tmp_path):
+    """id: ADR-0006"""
     unit_dir = _unit_recording(tmp_path, ["report.pdf", "report.pdf.md"])
     (unit_dir / "report.pdf").write_bytes(make_text_pdf())
     users_file = unit_dir / "report.pdf.md"
@@ -1761,11 +1992,16 @@ def test_force_conversion_leaves_a_recorded_document_of_that_name_alone(tmp_path
     assert "report.pdf.md" not in read_manifest(unit_dir)
 
 
-def test_a_recorded_document_is_not_read_as_the_legacy_sidecar_of_an_attachment(tmp_path):
+def test_a_recorded_document_is_not_read_as_the_legacy_sidecar_of_an_attachment(
+    tmp_path,
+):
     """The false manifest row that made the data loss reachable: `report.md` is
     the user's document, but it also *looks* like the pre-fix sidecar name for
     `report.pdf`, so convert skipped the PDF and recorded the user's file as its
-    output - after which `--force` was entitled to drop it as superseded."""
+    output - after which `--force` was entitled to drop it as superseded.
+
+    id: ADR-0006
+    """
     unit_dir = _unit_recording(tmp_path, ["report.pdf", "report.md"])
     (unit_dir / "report.pdf").write_bytes(make_text_pdf())
     users_file = unit_dir / "report.md"
@@ -1788,11 +2024,21 @@ def test_a_progress_line_names_a_file_by_its_path_in_the_archive(tmp_path):
     """The owner's rule: a file inside the archive is named relative to
     --archive-dir, whole. `Scan.pdf` does not say which of three messages is
     being scanned, `<unit>/Scan.pdf` does not say which account or day, and an
-    absolute path puts the home directory into every pasted log."""
+    absolute path puts the home directory into every pasted log.
+
+    id: ADR-0006
+    """
     from email_to_disk.convert.base import display_path, shown_as
 
     settings = make_settings(tmp_path)
-    scan = tmp_path / "work" / "INBOX" / "2021-08-11" / "2021-08-11_1258_Auftrag_11" / "Scan.pdf"
+    scan = (
+        tmp_path
+        / "work"
+        / "INBOX"
+        / "2021-08-11"
+        / "2021-08-11_1258_Auftrag_11"
+        / "Scan.pdf"
+    )
     outside = Path("/elsewhere/Scan.pdf")
 
     assert display_path(scan, settings) == (

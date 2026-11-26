@@ -29,7 +29,9 @@ def _console_scripts() -> dict[str, str]:
     file exists for is most likely to be met.
     """
     text = _PYPROJECT.read_text(encoding="utf-8")
-    section = re.search(r"^\[project\.scripts\]\n(?P<body>.*?)(?=^\[)", text, re.M | re.S)
+    section = re.search(
+        r"^\[project\.scripts\]\n(?P<body>.*?)(?=^\[)", text, re.M | re.S
+    )
     assert section is not None, "pyproject.toml has no [project.scripts] section"
     return dict(re.findall(r'^([\w-]+)\s*=\s*"([\w.]+:\w+)"', section["body"], re.M))
 
@@ -48,11 +50,13 @@ def _run(code: str, tmp_path: Path) -> subprocess.CompletedProcess:
 
 
 def test_pyproject_declares_the_console_scripts():
+    """id: ADR-0010"""
     assert "corpus" in _console_scripts()
 
 
 @pytest.mark.parametrize("name", sorted(_console_scripts()))
 def test_console_script_imports_in_a_fresh_interpreter(name, tmp_path):
+    """id: ADR-0010"""
     module, function = _console_scripts()[name].split(":")
     result = _run(
         f"import importlib; getattr(importlib.import_module({module!r}), {function!r})",
@@ -80,11 +84,13 @@ _PACKAGES = (
 
 @pytest.mark.parametrize("module", _PACKAGES)
 def test_package_imports_first_in_a_fresh_interpreter(module, tmp_path):
+    """id: ADR-0010"""
     result = _run(f"import {module}", tmp_path)
     assert result.returncode == 0, f"{module}\n{result.stderr}"
 
 
 def test_corpus_help_runs_in_a_fresh_interpreter(tmp_path):
+    """id: ADR-0010"""
     result = _run(
         "import sys\n"
         "from email_to_disk.cli import main\n"

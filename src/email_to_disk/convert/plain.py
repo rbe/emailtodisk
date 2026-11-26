@@ -30,6 +30,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 _HTML_SUFFIXES = (".html", ".htm")
 
+
 class PlainTextConverter(Converter):
     name = "plain"
     suffixes = (".txt", ".md", ".csv", ".html", ".htm")
@@ -43,14 +44,20 @@ class PlainTextConverter(Converter):
                 text = self._extract_csv(path)
             else:
                 decoded = decode_text(path.read_bytes())
-                text = html_to_text(decoded.text) if suffix in _HTML_SUFFIXES else decoded.text
+                text = (
+                    html_to_text(decoded.text)
+                    if suffix in _HTML_SUFFIXES
+                    else decoded.text
+                )
                 # A fallback is said on the progress line, never left silent.
                 detail = f"Direct, read as {decoded.note}" if decoded.note else ""
         except Exception as e:
             return ConversionResult.failure(self.name, f"Text extraction failed: {e}")
 
         if not text.strip():
-            return ConversionResult.failure(self.name, "File contained no readable text")
+            return ConversionResult.failure(
+                self.name, "File contained no readable text"
+            )
         return ConversionResult.success(text, self.name, detail=detail)
 
     def _extract_csv(self, path: Path) -> str:

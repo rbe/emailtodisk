@@ -71,6 +71,7 @@ def tess(monkeypatch):
 
 
 def test_a_sideways_page_is_turned_when_that_measurably_helps(tess):
+    """id: ADR-0006"""
     tess(
         rotate=90,
         conf={"as-read": 40, "turned-90": 95},
@@ -86,7 +87,10 @@ def test_a_sideways_page_is_turned_when_that_measurably_helps(tess):
 def test_a_proposal_that_does_not_help_is_refused(tess):
     """OSD's own confidence cannot separate a right answer from a wrong one -
     measured, a correct detection on a sparse page scored 3.77 and an incorrect
-    one scored 4.91. So the proposal is not what decides; the result is."""
+    one scored 4.91. So the proposal is not what decides; the result is.
+
+    id: ADR-0006
+    """
     tess(
         rotate=90,
         conf={"as-read": 40, "turned-90": 41},
@@ -101,8 +105,11 @@ def test_a_proposal_that_does_not_help_is_refused(tess):
 
 def test_a_page_that_already_reads_well_is_never_turned(tess):
     """The case where acting does the damage. A legible page is left alone even
-    when OSD insists it is sideways, and the second OCR pass is not paid for."""
-    fake = tess(
+    when OSD insists it is sideways, and the second OCR pass is not paid for.
+
+    id: ADR-0006
+    """
+    tess(
         rotate=90,
         conf={"as-read": UPRIGHT_CONFIDENCE + 1, "turned-90": 99},
         text={"as-read": "already legible", "turned-90": "would be better"},
@@ -115,6 +122,7 @@ def test_a_page_that_already_reads_well_is_never_turned(tess):
 
 
 def test_the_improvement_must_clear_a_margin_not_merely_tie(tess):
+    """id: ADR-0006"""
     tess(
         rotate=90,
         conf={"as-read": 40, "turned-90": 40 + ACCEPT_MARGIN - 1},
@@ -127,6 +135,7 @@ def test_the_improvement_must_clear_a_margin_not_merely_tie(tess):
 
 
 def test_no_proposal_means_no_second_pass(tess):
+    """id: ADR-0006"""
     tess(rotate=0, conf={"as-read": 10}, text={"as-read": "as read"})
 
     text, rotation = read_page(FakeImage(), "deu+eng")
@@ -135,7 +144,10 @@ def test_no_proposal_means_no_second_pass(tess):
 
 
 def test_auto_rotate_off_skips_detection_entirely(tess):
-    """The escape hatch is for the cost, so it must not pay the detection pass."""
+    """The escape hatch is for the cost, so it must not pay the detection pass.
+
+    id: ADR-0006
+    """
     fake = tess(rotate=90, conf={"as-read": 10}, text={"as-read": "as read"})
 
     text, rotation = read_page(FakeImage(), "deu+eng", auto_rotate=False)
@@ -151,7 +163,10 @@ def test_auto_rotate_off_skips_detection_entirely(tess):
 
 def test_a_page_tesseract_cannot_judge_is_read_as_it_came(monkeypatch):
     """A blank page raises out of image_to_osd - "Too few characters" - and that
-    is not a reason to lose the page."""
+    is not a reason to lose the page.
+
+    id: ADR-0006
+    """
 
     class Exploding:
         def image_to_string(self, image, lang=None):
@@ -170,6 +185,8 @@ def test_a_page_tesseract_cannot_judge_is_read_as_it_came(monkeypatch):
 
 
 def test_malformed_exif_does_not_lose_the_page():
+    """id: ADR-0006"""
+
     class Hostile:
         def _getexif(self):
             raise ValueError("malformed")
@@ -183,12 +200,16 @@ def test_malformed_exif_does_not_lose_the_page():
 
 
 def test_an_unturned_page_keeps_the_marker_every_older_sidecar_uses():
+    """id: ADR-0006"""
     assert page_marker(3, 0) == "<!-- Page 3 (OCR) -->"
 
 
 def test_a_turned_page_says_so_in_the_sidecar():
     """It changes how a reader should treat what follows, and is otherwise
-    invisible: the text will not match what they see on screen."""
+    invisible: the text will not match what they see on screen.
+
+    id: ADR-0006
+    """
     assert page_marker(3, 90) == "<!-- Page 3 (OCR, rotated 90deg) -->"
 
 
@@ -199,7 +220,10 @@ def test_both_markers_are_recognised_as_ocr_derived():
 
     The pattern now lives in `provenance.py`, which is what `report` reads it
     from and what a *skipped* conversion consults instead of asserting a
-    negative it never measured (bug 53)."""
+    negative it never measured (bug 53).
+
+    id: ADR-0006
+    """
     from email_to_disk.archive.provenance import OCR_MARKER
 
     assert OCR_MARKER.search(page_marker(1, 0))
@@ -215,7 +239,10 @@ def test_both_markers_are_recognised_as_ocr_derived():
 @pytest.mark.parametrize("angle", [0, 90, 180, 270])
 def test_a_real_rotated_page_is_recovered(angle):
     """The end-to-end claim, and the one the fakes above cannot make: text put
-    into an image and turned comes back out. Needs Tesseract with `osd`."""
+    into an image and turned comes back out. Needs Tesseract with `osd`.
+
+    id: ADR-0006
+    """
     from PIL import Image, ImageDraw, ImageFont
 
     pytest.importorskip("pytesseract")
@@ -227,7 +254,12 @@ def test_a_real_rotated_page_is_recovered(angle):
         pytest.skip("no scalable font available to render a legible page")
     y = 150
     for i in range(6):
-        draw.text((120, y), f"Zeile {i}: Betrag 1.250,00 EUR faellig im Maerz.", fill="black", font=font)
+        draw.text(
+            (120, y),
+            f"Zeile {i}: Betrag 1.250,00 EUR faellig im Maerz.",
+            fill="black",
+            font=font,
+        )
         y += 80
 
     turned = image if angle == 0 else image.rotate(angle, expand=True)

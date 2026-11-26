@@ -93,7 +93,9 @@ _TITLE_STAMP = re.compile(
     r"(\d{2}\.\d{2}\.\d{4})\s+(\d{2}:\d{2}:\d{2})(?:\s+UTC([+-])(\d{2}):?(\d{2}))?"
 )
 
-_MEDIA_HREF = re.compile(r"^(?:photos|files|video_files|voice_messages|stickers|round_video_messages)/")
+_MEDIA_HREF = re.compile(
+    r"^(?:photos|files|video_files|voice_messages|stickers|round_video_messages)/"
+)
 
 #: "#go_to_message12340" -> "message12340", so a reply's target is spelled the
 #: same way as the ``id`` of the message it points at.
@@ -122,7 +124,9 @@ _DIRECTORY_KINDS = {
 #: Kinds whose content is a file. Without an exported file, one of these was
 #: left out of the export. A location, contact or poll is written into the
 #: page itself and never had a file, so for those the absence says nothing.
-_FILE_KINDS = frozenset({*_WRAPPER_KINDS.values(), *_DIRECTORY_KINDS.values(), "audio file"})
+_FILE_KINDS = frozenset(
+    {*_WRAPPER_KINDS.values(), *_DIRECTORY_KINDS.values(), "audio file"}
+)
 
 
 def _classes(attrs: list[tuple[str, str | None]]) -> set[str]:
@@ -324,7 +328,9 @@ class _MessageParser(HTMLParser):
         sender = self._sender or (self._last_sender if self._joined else "")
         if sender:
             self._last_sender = sender
-        text = "".join(self._buffer).strip() or _placeholder(self._media, self._attachments)
+        text = "".join(self._buffer).strip() or _placeholder(
+            self._media, self._attachments
+        )
         if not text:
             # Neither text nor media: nothing was said that could be recorded.
             return
@@ -351,7 +357,9 @@ class _MessageParser(HTMLParser):
         self._reset_message()
 
 
-def parse_html(raw: str, zone: tzinfo | str = time_frame.DEFAULT_TIME_ZONE) -> list[ChatMessage]:
+def parse_html(
+    raw: str, zone: tzinfo | str = time_frame.DEFAULT_TIME_ZONE
+) -> list[ChatMessage]:
     """Every message in one ``messages*.html``; ``zone`` reads a title with no offset."""
     parser = _MessageParser(zone)
     parser.feed(raw)

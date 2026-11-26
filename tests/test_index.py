@@ -25,7 +25,6 @@ from email_to_disk.analysis.schema import (
     EventKind,
     Participant,
     SourceRef,
-    VerificationSummary,
 )
 from email_to_disk.index.build import (
     ROLE_GENERATED,
@@ -92,7 +91,9 @@ def unit(base: Path, name: str, *, body: str = "the quoted span is here") -> Pat
 def metadata(unit_dir: Path, **fields) -> None:
     payload = {"kind": "mail", "subject": "a subject", "date": "2024-01-15T09:30:00"}
     payload.update(fields)
-    (unit_dir / UNIT_METADATA_FILENAME).write_text(json.dumps(payload), encoding="utf-8")
+    (unit_dir / UNIT_METADATA_FILENAME).write_text(
+        json.dumps(payload), encoding="utf-8"
+    )
 
 
 def indexed(root: Path) -> sqlite3.Connection:
@@ -108,6 +109,7 @@ def indexed(root: Path) -> sqlite3.Connection:
 
 
 def test_every_unit_is_a_row_whether_or_not_it_was_analysed(tmp_path):
+    """id: ADR-0008"""
     analysed = unit(tmp_path, "2024-01-15_0930_a_1001")
     store.save(analysed, analysis(events=[event()]))
     unit(tmp_path, "2024-01-16_0930_b_1002")
@@ -125,6 +127,7 @@ def test_every_unit_is_a_row_whether_or_not_it_was_analysed(tmp_path):
 
 
 def test_rebuilding_replaces_rather_than_accumulates(tmp_path):
+    """id: ADR-0008"""
     u = unit(tmp_path, "2024-01-15_0930_a_1001")
     store.save(u, analysis(events=[event(), event()]))
 
@@ -135,6 +138,7 @@ def test_rebuilding_replaces_rather_than_accumulates(tmp_path):
 
 
 def test_a_failed_build_leaves_the_previous_index_in_place(tmp_path, monkeypatch):
+    """id: ADR-0008"""
     unit(tmp_path, "2024-01-15_0930_a_1001")
     build_index(ArchiveStorage(tmp_path))
     before = index_path(tmp_path).read_bytes()
@@ -157,6 +161,7 @@ def test_a_failed_build_leaves_the_previous_index_in_place(tmp_path, monkeypatch
 
 
 def test_indexing_does_not_upgrade_an_older_analysis_in_place(tmp_path):
+    """id: ADR-0008"""
     u = unit(tmp_path, "2024-01-15_0930_a_1001")
     store.save(u, analysis(events=[event()]))
     path = u / "analysis.json"
@@ -168,13 +173,16 @@ def test_indexing_does_not_upgrade_an_older_analysis_in_place(tmp_path):
     conn = indexed(tmp_path)
 
     # Read and understood - the migration ran in memory ...
-    assert conn.execute("SELECT analysis_state FROM units").fetchone()[0] == STATE_ANALYSED
+    assert (
+        conn.execute("SELECT analysis_state FROM units").fetchone()[0] == STATE_ANALYSED
+    )
     assert conn.execute("SELECT count(*) FROM events").fetchone()[0] == 1
     # ... and the file on disk is byte-identical.
     assert path.read_bytes() == before
 
 
 def test_nothing_in_the_mailbox_changes(tmp_path):
+    """id: ADR-0008"""
     u = unit(tmp_path, "2024-01-15_0930_a_1001")
     metadata(u)
     store.save(u, analysis(events=[event()]))
@@ -213,6 +221,7 @@ def test_nothing_in_the_mailbox_changes(tmp_path):
 
 
 def test_source_kind_and_id_come_from_what_acquisition_recorded(tmp_path):
+    """id: ADR-0008"""
     mail = unit(tmp_path, "2024-01-15_0930_a_1001")
     metadata(mail, kind="mail", account="work")
     doc = unit(tmp_path, "2024-02-15_0930_b_i1234")
@@ -222,7 +231,9 @@ def test_source_kind_and_id_come_from_what_acquisition_recorded(tmp_path):
 
     rows = dict(
         (r["path"], (r["source_kind"], r["source_id"]))
-        for r in indexed(tmp_path).execute("SELECT path, source_kind, source_id FROM units")
+        for r in indexed(tmp_path).execute(
+            "SELECT path, source_kind, source_id FROM units"
+        )
     )
 
     assert rows["2024-01-15_0930_a_1001"] == ("mail", "work")
@@ -236,11 +247,14 @@ def test_source_kind_and_id_come_from_what_acquisition_recorded(tmp_path):
 
 
 def test_document_roles_follow_the_records_not_the_filenames(tmp_path):
+    """id: ADR-0008"""
     u = unit(tmp_path, "2024-01-15_0930_a_1001")
     (u / "Bericht.pdf").write_bytes(b"%PDF-")
     (u / "Bericht.pdf.md").write_text("extracted text", encoding="utf-8")
     (u / SIDECAR_MANIFEST_NAME).write_text(
-        render_manifest({"Bericht.pdf.md": SidecarRecord(source_file="Bericht.pdf", used_ocr=True)}),
+        render_manifest(
+            {"Bericht.pdf.md": SidecarRecord(source_file="Bericht.pdf", used_ocr=True)}
+        ),
         encoding="utf-8",
     )
     (u / "unit_summary.md").write_text("# summary", encoding="utf-8")
@@ -267,30 +281,46 @@ def test_document_roles_follow_the_records_not_the_filenames(tmp_path):
 
 
 def test_a_recorded_sidecar_keeps_what_the_extractor_knew(tmp_path):
+    """id: ADR-0008"""
     u = unit(tmp_path, "2024-01-15_0930_a_1001")
     (u / "Scan.pdf.md").write_text("text", encoding="utf-8")
     (u / SIDECAR_MANIFEST_NAME).write_text(
         render_manifest(
-            {"Scan.pdf.md": SidecarRecord(source_file="Scan.pdf", extractor="ocr", used_ocr=True)}
+            {
+                "Scan.pdf.md": SidecarRecord(
+                    source_file="Scan.pdf", extractor="ocr", used_ocr=True
+                )
+            }
         ),
         encoding="utf-8",
     )
 
-    row = indexed(tmp_path).execute(
-        "SELECT used_ocr, extractor, source_file FROM documents WHERE filename = 'Scan.pdf.md'"
-    ).fetchone()
+    row = (
+        indexed(tmp_path)
+        .execute(
+            "SELECT used_ocr, extractor, source_file FROM documents WHERE filename = 'Scan.pdf.md'"
+        )
+        .fetchone()
+    )
 
-    assert (row["used_ocr"], row["extractor"], row["source_file"]) == (1, "ocr", "Scan.pdf")
+    assert (row["used_ocr"], row["extractor"], row["source_file"]) == (
+        1,
+        "ocr",
+        "Scan.pdf",
+    )
 
 
 def test_an_unrecorded_sidecar_has_unknown_ocr_not_false(tmp_path):
+    """id: ADR-0008"""
     u = unit(tmp_path, "2024-01-15_0930_a_1001")
     (u / "Scan.pdf").write_bytes(b"%PDF-")
     (u / "Scan.pdf.md").write_text("text", encoding="utf-8")
 
-    row = indexed(tmp_path).execute(
-        "SELECT used_ocr FROM documents WHERE filename = 'Scan.pdf.md'"
-    ).fetchone()
+    row = (
+        indexed(tmp_path)
+        .execute("SELECT used_ocr FROM documents WHERE filename = 'Scan.pdf.md'")
+        .fetchone()
+    )
 
     # Converted before the manifest existed. `report` can still derive this from
     # the sidecar's own OCR markers; a stored 0 would look like a recorded no.
@@ -298,6 +328,7 @@ def test_an_unrecorded_sidecar_has_unknown_ocr_not_false(tmp_path):
 
 
 def test_an_imported_markdown_is_an_input_however_it_is_named(tmp_path):
+    """id: ADR-0008"""
     u = unit(tmp_path, "2024-02-15_0930_b_i1234")
     (u / "Angebot.md").write_text("an offer", encoding="utf-8")
     (u / "Angebot_final.md").write_text("the final offer", encoding="utf-8")
@@ -325,12 +356,18 @@ def test_an_imported_markdown_is_an_input_however_it_is_named(tmp_path):
 
 
 def test_events_actors_participants_and_action_items_become_rows(tmp_path):
+    """id: ADR-0008"""
     u = unit(tmp_path, "2024-01-15_0930_a_1001")
     store.save(
         u,
         analysis(
             events=[
-                event(kind=EventKind.PAYMENT, amount=1234.5, currency="EUR", actors=("A. Mueller", "Anna")),
+                event(
+                    kind=EventKind.PAYMENT,
+                    amount=1234.5,
+                    currency="EUR",
+                    actors=("A. Mueller", "Anna"),
+                ),
                 event(kind=EventKind.DEADLINE, date="2024-04"),
             ],
             action_items=[
@@ -362,6 +399,7 @@ def test_events_actors_participants_and_action_items_become_rows(tmp_path):
 
 
 def test_a_citation_to_a_file_that_is_not_there_stays_visible(tmp_path):
+    """id: ADR-0008"""
     u = unit(tmp_path, "2024-01-15_0930_a_1001")
     store.save(
         u,
@@ -375,7 +413,9 @@ def test_a_citation_to_a_file_that_is_not_there_stays_visible(tmp_path):
 
     rows = dict(
         (r["source_file"], r["document_id"])
-        for r in indexed(tmp_path).execute("SELECT source_file, document_id FROM events")
+        for r in indexed(tmp_path).execute(
+            "SELECT source_file, document_id FROM events"
+        )
     )
 
     assert rows[BODY] is not None
@@ -384,6 +424,7 @@ def test_a_citation_to_a_file_that_is_not_there_stays_visible(tmp_path):
 
 
 def test_unrecorded_inference_locality_stays_null(tmp_path):
+    """id: ADR-0008"""
     unknown = unit(tmp_path, "2024-01-15_0930_a_1001")
     store.save(unknown, analysis(inference_local=None))
     known = unit(tmp_path, "2024-01-16_0930_b_1002")
@@ -404,6 +445,7 @@ def test_unrecorded_inference_locality_stays_null(tmp_path):
 
 
 def test_reply_edges_point_at_the_parent_unit(tmp_path):
+    """id: ADR-0008"""
     parent = unit(tmp_path, "2024-01-15_0930_a_1001")
     metadata(parent, message_id="<one@example.test>")
     child = unit(tmp_path, "2024-01-16_0930_b_1002")
@@ -429,13 +471,18 @@ def test_reply_edges_point_at_the_parent_unit(tmp_path):
 def test_the_reported_reply_edge_count_counts_edges_not_units(tmp_path):
     """Bug 56: `threads` holds one row per unit, parent or not, and the report
     printed that row count under the label "reply edges" - so the number equalled
-    the unit count in every run and could never move. Three units, one edge."""
+    the unit count in every run and could never move. Three units, one edge.
+
+    id: ADR-0008
+    """
     parent = unit(tmp_path, "2024-01-15_0930_a_1001")
     metadata(parent, message_id="<one@example.test>")
     child = unit(tmp_path, "2024-01-16_0930_b_1002")
     metadata(child, message_id="<two@example.test>", in_reply_to=["<one@example.test>"])
     orphan = unit(tmp_path, "2024-01-17_0930_c_1003")
-    metadata(orphan, message_id="<three@example.test>", in_reply_to=["<gone@example.test>"])
+    metadata(
+        orphan, message_id="<three@example.test>", in_reply_to=["<gone@example.test>"]
+    )
 
     stats = build_index(ArchiveStorage(tmp_path))
 
@@ -449,9 +496,13 @@ def test_a_thread_gap_is_stored_so_query_does_not_rebuild_the_graph(tmp_path):
 
     A dangling parent is also a missing ancestor of its thread; storing the
     vaguer reason on that message would make the specific branch unreachable.
+
+    id: ADR-0008
     """
     parent = unit(tmp_path, "2024-01-15_0930_a_1001")
-    metadata(parent, message_id="<one@example.test>", in_reply_to=["<gone@example.test>"])
+    metadata(
+        parent, message_id="<one@example.test>", in_reply_to=["<gone@example.test>"]
+    )
     child = unit(tmp_path, "2024-01-16_0930_b_1002")
     metadata(child, message_id="<two@example.test>", in_reply_to=["<one@example.test>"])
     root = unit(tmp_path, "2024-01-17_0930_c_1003")
@@ -474,16 +525,25 @@ def test_a_thread_gap_is_stored_so_query_does_not_rebuild_the_graph(tmp_path):
 
 
 def test_full_text_search_finds_a_quote_and_a_description(tmp_path):
+    """id: ADR-0008"""
     u = unit(tmp_path, "2024-01-15_0930_a_1001")
     store.save(
         u,
         analysis(
-            events=[event(description="Rechnung 4711 was disputed", source=SourceRef(file=BODY, quote="strittige Rechnung"))]
+            events=[
+                event(
+                    description="Rechnung 4711 was disputed",
+                    source=SourceRef(file=BODY, quote="strittige Rechnung"),
+                )
+            ]
         ),
     )
 
     conn = indexed(tmp_path)
-    if not conn.execute("SELECT value FROM meta WHERE key = 'fts'").fetchone()[0] == "yes":
+    if (
+        not conn.execute("SELECT value FROM meta WHERE key = 'fts'").fetchone()[0]
+        == "yes"
+    ):
         pytest.skip("this SQLite has no FTS5")
 
     fields = sorted(
@@ -501,6 +561,7 @@ def test_full_text_search_finds_a_quote_and_a_description(tmp_path):
 
 
 def test_index_command_writes_the_database_and_reports(tmp_path, capsys, settings_for):
+    """id: ADR-0008"""
     u = unit(tmp_path, "2024-01-15_0930_a_1001")
     store.save(u, analysis(events=[event()]))
 
@@ -512,6 +573,7 @@ def test_index_command_writes_the_database_and_reports(tmp_path, capsys, setting
 
 
 def test_the_index_is_stamped_with_its_version(tmp_path):
+    """id: ADR-0008"""
     unit(tmp_path, "2024-01-15_0930_a_1001")
     conn = indexed(tmp_path)
 
@@ -522,6 +584,7 @@ def test_the_index_is_stamped_with_its_version(tmp_path):
 
 
 def test_annotations_are_inserted_as_rows(tmp_path):
+    """id: ADR-0008"""
     u = unit(tmp_path, "2024-01-15_0930_a_1001")
     store.save(u, analysis(events=[event()]))
     save_annotations(

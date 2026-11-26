@@ -15,13 +15,27 @@ DATA = bytes(range(256)) * 4  # 1024 bytes, every offset distinguishable
 
 
 @pytest.mark.parametrize(
-    "name", ["a.ogg", "a.oga", "a.opus", "a.m4a", "a.MP3", "a.wav", "a.aac", "a.flac", "a.amr", "a.caf"]
+    "name",
+    [
+        "a.ogg",
+        "a.oga",
+        "a.opus",
+        "a.m4a",
+        "a.MP3",
+        "a.wav",
+        "a.aac",
+        "a.flac",
+        "a.amr",
+        "a.caf",
+    ],
 )
 def test_audio_files_have_the_audio_kind(name):
+    """id: ADR-0009"""
     assert _file_kind(name, "attachment") == "audio"
 
 
 def test_a_sidecar_of_audio_is_not_audio():
+    """id: ADR-0009"""
     assert _file_kind("a.ogg.md", "sidecar") == "sidecar"
 
 
@@ -41,24 +55,32 @@ def test_a_sidecar_of_audio_is_not_audio():
     ],
 )
 def test_audio_suffixes_map_to_explicit_types(tmp_path, name, mime):
-    folder = unit(tmp_path, UNIT, [Participant("Anna", "anna@example.test", "sender")], [event()])
+    """id: ADR-0009"""
+    folder = unit(
+        tmp_path, UNIT, [Participant("Anna", "anna@example.test", "sender")], [event()]
+    )
     (folder / name).write_bytes(DATA)
     assert unit_file(tmp_path, f"{UNIT}/{name}")["content_type"] == mime
 
 
 def _get(tmp_path, range_header=None, name="v.ogg"):
     headers = {"Range": range_header} if range_header is not None else None
-    return dispatch(tmp_path, _req("GET", f"/api/file?path={UNIT}/{name}", headers=headers))
+    return dispatch(
+        tmp_path, _req("GET", f"/api/file?path={UNIT}/{name}", headers=headers)
+    )
 
 
 @pytest.fixture
 def served_dir(tmp_path):
-    folder = unit(tmp_path, UNIT, [Participant("Anna", "anna@example.test", "sender")], [event()])
+    folder = unit(
+        tmp_path, UNIT, [Participant("Anna", "anna@example.test", "sender")], [event()]
+    )
     (folder / "v.ogg").write_bytes(DATA)
     return tmp_path
 
 
 def test_a_whole_file_says_it_accepts_ranges(served_dir):
+    """id: ADR-0009"""
     served = _get(served_dir)
     assert served.status == 200 and served.body == DATA
     assert served.extra_headers["Accept-Ranges"] == "bytes"
@@ -77,6 +99,7 @@ def test_a_whole_file_says_it_accepts_ranges(served_dir):
     ],
 )
 def test_a_single_range_answers_206(served_dir, header, start, end):
+    """id: ADR-0009"""
     served = _get(served_dir, header)
     assert served.status == 206
     assert served.body == DATA[start : end + 1]
@@ -89,6 +112,7 @@ def test_a_single_range_answers_206(served_dir, header, start, end):
 
 @pytest.mark.parametrize("header", ["bytes=1024-", "bytes=2000-3000", "bytes=-0"])
 def test_an_unsatisfiable_range_answers_416(served_dir, header):
+    """id: ADR-0009"""
     served = _get(served_dir, header)
     assert served.status == 416
     assert served.extra_headers["Content-Range"] == "bytes */1024"
@@ -99,15 +123,18 @@ def test_an_unsatisfiable_range_answers_416(served_dir, header):
 
 
 @pytest.mark.parametrize(
-    "header", ["bytes=0-1,5-6", "bytes=abc", "bytes=5-2", "items=0-5", "bytes=", "bytes=--3", ""]
+    "header",
+    ["bytes=0-1,5-6", "bytes=abc", "bytes=5-2", "items=0-5", "bytes=", "bytes=--3", ""],
 )
 def test_a_malformed_or_multiple_range_is_no_range(served_dir, header):
+    """id: ADR-0009"""
     served = _get(served_dir, header)
     assert served.status == 200
     assert served.body == DATA
 
 
 def test_a_range_does_not_read_the_whole_file(served_dir, monkeypatch):
+    """id: ADR-0009"""
     from pathlib import Path
 
     def refuse(self):
@@ -118,6 +145,7 @@ def test_a_range_does_not_read_the_whole_file(served_dir, monkeypatch):
 
 
 def test_a_range_cannot_leave_the_unit(served_dir):
+    """id: ADR-0009"""
     (served_dir / "outside.ogg").write_bytes(DATA)
     served = dispatch(
         served_dir,
@@ -127,11 +155,14 @@ def test_a_range_cannot_leave_the_unit(served_dir):
 
 
 def test_the_workshop_plays_audio_and_falls_back_to_a_download():
+    """id: ADR-0009"""
     from pathlib import Path
 
     import email_to_disk.serve as serve
 
-    js = (Path(serve.__file__).parent / "static" / "query.js").read_text(encoding="utf-8")
+    js = (Path(serve.__file__).parent / "static" / "query.js").read_text(
+        encoding="utf-8"
+    )
     assert 'kind === "audio"' in js and "<audio" in js and "controls" in js
     assert 'addEventListener("error"' in js and "download" in js
 
@@ -148,12 +179,14 @@ def test_the_workshop_plays_audio_and_falls_back_to_a_download():
     ],
 )
 def test_an_overlong_or_non_ascii_range_is_no_range_and_never_a_500(served_dir, header):
+    """id: ADR-0009"""
     served = _get(served_dir, header)
     assert served.status == 200
     assert served.body == DATA
 
 
 def test_tab_is_allowed_whitespace_in_a_range(served_dir):
+    """id: ADR-0009"""
     assert _get(served_dir, "\tbytes=1-2\t").status == 206
 
 
@@ -201,6 +234,7 @@ console.log(JSON.stringify({
 
 
 def test_a_late_audio_error_does_not_mark_the_next_file_unplayable():
+    """id: ADR-0009"""
     import json
     import shutil
     import subprocess
@@ -209,7 +243,9 @@ def test_a_late_audio_error_does_not_mark_the_next_file_unplayable():
 
     node = shutil.which("node")
     if node is None:
-        pytest.skip("node is not installed; the workshop is checked in a browser instead")
+        pytest.skip(
+            "node is not installed; the workshop is checked in a browser instead"
+        )
     done = subprocess.run(
         [node, "--input-type=module", "-e", _RACE, (STATIC_DIR / "query.js").as_uri()],
         capture_output=True,

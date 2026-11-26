@@ -45,7 +45,9 @@ def scratch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     folder.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(folder))
     yield folder
-    assert list(folder.iterdir()) == [], "the converter left its temporary directory behind"
+    assert list(folder.iterdir()) == [], (
+        "the converter left its temporary directory behind"
+    )
 
 
 @pytest.fixture
@@ -103,12 +105,18 @@ def make_registry(*extra: Converter) -> ConverterRegistry:
 
 def settings_at(root: Path) -> PipelineSettings:
     """Settings whose archive is ``root``, isolated from config.json and the environment."""
-    return PipelineSettings.resolve(config_file=None, env={}, overrides={"output_dir": str(root)})
+    return PipelineSettings.resolve(
+        config_file=None, env={}, overrides={"output_dir": str(root)}
+    )
 
 
 def convert(path: Path, *extra: Converter) -> ConversionResult:
     # `unit` sits directly under the archive root.
-    return make_registry(*extra).get("zip").to_markdown(path, settings_at(path.parent.parent))
+    return (
+        make_registry(*extra)
+        .get("zip")
+        .to_markdown(path, settings_at(path.parent.parent))
+    )
 
 
 def zip_bytes(members, compression: int = zipfile.ZIP_DEFLATED) -> bytes:
@@ -130,6 +138,7 @@ def make_zip(path: Path, members, compression: int = zipfile.ZIP_DEFLATED) -> Pa
 
 
 def test_one_sidecar_holds_every_member_in_archive_order(unit):
+    """id: ADR-0006"""
     path = make_zip(
         unit / "Unterlagen.zip",
         [
@@ -158,25 +167,33 @@ def test_one_sidecar_holds_every_member_in_archive_order(unit):
 
 def test_markdown_inside_a_zip_is_the_senders_document(unit):
     # In a unit folder every *.md is pipeline output; inside a ZIP it cannot be.
-    path = make_zip(unit / "Unterlagen.zip", [("notes.md", "# Notizen\n\nRueckruf am Montag")])
+    """id: ADR-0006"""
+    path = make_zip(
+        unit / "Unterlagen.zip", [("notes.md", "# Notizen\n\nRueckruf am Montag")]
+    )
 
     assert "## notes.md\n\n# Notizen\n\nRueckruf am Montag" in convert(path).text
 
 
 def test_a_member_with_no_suffix_is_named_not_dropped(unit):
+    """id: ADR-0006"""
     path = make_zip(unit / "Unterlagen.zip", [("README", "x"), ("a.txt", "a")])
 
     assert "- README: no extractor for (no suffix)" in convert(path).text
 
 
 def test_a_failed_member_carries_its_converters_reason(unit):
+    """id: ADR-0006"""
     path = make_zip(unit / "Unterlagen.zip", [("leer.txt", ""), ("a.txt", "a")])
 
     assert "- leer.txt: File contained no readable text" in convert(path).text
 
 
 def test_a_raising_member_converter_costs_only_that_member(unit):
-    path = make_zip(unit / "Unterlagen.zip", [("kaputt.docx", b"PK"), ("a.txt", "lesbar")])
+    """id: ADR-0006"""
+    path = make_zip(
+        unit / "Unterlagen.zip", [("kaputt.docx", b"PK"), ("a.txt", "lesbar")]
+    )
 
     result = convert(path, Exploding())
 
@@ -186,6 +203,7 @@ def test_a_raising_member_converter_costs_only_that_member(unit):
 
 
 def test_members_go_to_the_converters_an_attachment_would(unit, tmp_path, settings_for):
+    """id: ADR-0006"""
     office = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
     text = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
     odt = zip_bytes(
@@ -212,7 +230,9 @@ def test_members_go_to_the_converters_an_attachment_would(unit, tmp_path, settin
 
     result = registry.for_path(path).to_markdown(path, settings_for(tmp_path))
 
-    assert result.text.startswith("# ZIP archive: Unterlagen.zip\n\n3 files: 3 read, 0 not read.\n")
+    assert result.text.startswith(
+        "# ZIP archive: Unterlagen.zip\n\n3 files: 3 read, 0 not read.\n"
+    )
     assert "## Vertrag.pdf\n\nTextebene aus PDF" in result.text
     assert "## Brief.docx\n\n# Brief\n\nAbsatz aus DOCX" in result.text
     assert "## Angebot.odt\n\nAngebot aus ODT" in result.text
@@ -220,7 +240,10 @@ def test_members_go_to_the_converters_an_attachment_would(unit, tmp_path, settin
 
 
 def test_ocr_in_any_member_marks_the_sidecar_and_its_markers_survive(unit):
-    path = make_zip(unit / "Unterlagen.zip", [("a.txt", "Text"), ("Scan.pdf", "gescannt")])
+    """id: ADR-0006"""
+    path = make_zip(
+        unit / "Unterlagen.zip", [("a.txt", "Text"), ("Scan.pdf", "gescannt")]
+    )
     scan = ScanFake()
 
     result = convert(path, scan)
@@ -238,15 +261,22 @@ def test_ocr_in_any_member_marks_the_sidecar_and_its_markers_survive(unit):
 
 
 def test_a_nested_zip_is_read_under_its_own_path(unit):
+    """id: ADR-0006"""
     inner = zip_bytes([("Foto.pdf", "Bildtext"), ("b.txt", "innen")])
-    path = make_zip(unit / "Unterlagen.zip", [("a.txt", "aussen"), ("docs/inner.zip", inner)])
+    path = make_zip(
+        unit / "Unterlagen.zip", [("a.txt", "aussen"), ("docs/inner.zip", inner)]
+    )
     scan = ScanFake()
 
     result = convert(path, scan)
 
-    assert result.text.startswith("# ZIP archive: Unterlagen.zip\n\n3 files: 3 read, 0 not read.\n")
+    assert result.text.startswith(
+        "# ZIP archive: Unterlagen.zip\n\n3 files: 3 read, 0 not read.\n"
+    )
     assert "## a.txt\n\naussen" in result.text
-    assert "## docs/inner.zip/Foto.pdf\n\n<!-- Page 1 (OCR) -->\nBildtext" in result.text
+    assert (
+        "## docs/inner.zip/Foto.pdf\n\n<!-- Page 1 (OCR) -->\nBildtext" in result.text
+    )
     assert "## docs/inner.zip/b.txt\n\ninnen" in result.text
     assert result.used_ocr is True
     # The chain of ZIPs, each by its name inside the one holding it, as headed above.
@@ -256,6 +286,7 @@ def test_a_nested_zip_is_read_under_its_own_path(unit):
 
 
 def test_nesting_stops_at_max_depth(unit):
+    """id: ADR-0006"""
     level4 = zip_bytes([("vier.txt", "zu tief")])
     level3 = zip_bytes([("drei.txt", "drei"), ("l4.zip", level4)])
     level2 = zip_bytes([("l3.zip", level3)])
@@ -264,11 +295,15 @@ def test_nesting_stops_at_max_depth(unit):
     result = convert(path)
 
     assert "## l2.zip/l3.zip/drei.txt\n\ndrei" in result.text
-    assert "- l2.zip/l3.zip/l4.zip: a ZIP nested more than 3 deep is not opened" in result.text
+    assert (
+        "- l2.zip/l3.zip/l4.zip: a ZIP nested more than 3 deep is not opened"
+        in result.text
+    )
     assert "zu tief" not in result.text
 
 
 def test_max_depth_is_read_at_call_time(unit, monkeypatch):
+    """id: ADR-0006"""
     monkeypatch.setattr(zipped, "MAX_DEPTH", 1)
     inner = zip_bytes([("b.txt", "innen")])
     path = make_zip(unit / "Unterlagen.zip", [("a.txt", "a"), ("inner.zip", inner)])
@@ -280,9 +315,14 @@ def test_max_depth_is_read_at_call_time(unit, monkeypatch):
 
 
 def test_an_unreadable_or_empty_nested_zip_is_listed(unit):
+    """id: ADR-0006"""
     path = make_zip(
         unit / "Unterlagen.zip",
-        [("a.txt", "a"), ("kaputt.zip", b"not a zip at all"), ("leer.zip", zip_bytes([]))],
+        [
+            ("a.txt", "a"),
+            ("kaputt.zip", b"not a zip at all"),
+            ("leer.zip", zip_bytes([])),
+        ],
     )
 
     text = convert(path).text
@@ -298,17 +338,26 @@ def test_an_unreadable_or_empty_nested_zip_is_listed(unit):
 
 
 def test_files_past_the_member_limit_are_counted_not_opened(unit, monkeypatch):
+    """id: ADR-0006"""
     monkeypatch.setattr(zipped, "MAX_MEMBERS", 2)
-    path = make_zip(unit / "Unterlagen.zip", [(f"{n}.txt", f"Datei {n}") for n in range(1, 5)])
+    path = make_zip(
+        unit / "Unterlagen.zip", [(f"{n}.txt", f"Datei {n}") for n in range(1, 5)]
+    )
 
     result = convert(path)
 
-    assert result.text.startswith("# ZIP archive: Unterlagen.zip\n\n4 files: 2 read, 2 not read.\n")
+    assert result.text.startswith(
+        "# ZIP archive: Unterlagen.zip\n\n4 files: 2 read, 2 not read.\n"
+    )
     assert "## 2.txt" in result.text and "## 3.txt" not in result.text
-    assert "- (2 more files): not opened, over the limit of 2 files per attachment" in result.text
+    assert (
+        "- (2 more files): not opened, over the limit of 2 files per attachment"
+        in result.text
+    )
 
 
 def test_the_member_limit_spans_nested_archives(unit, monkeypatch):
+    """id: ADR-0006"""
     monkeypatch.setattr(zipped, "MAX_MEMBERS", 2)
     inner = zip_bytes([("b.txt", "b"), ("c.txt", "c")])
     path = make_zip(unit / "Unterlagen.zip", [("inner.zip", inner), ("d.txt", "d")])
@@ -323,18 +372,27 @@ def test_the_member_limit_spans_nested_archives(unit, monkeypatch):
 
 
 def test_a_member_declaring_more_than_the_limit_is_not_read(unit, monkeypatch):
+    """id: ADR-0006"""
     monkeypatch.setattr(zipped, "MAX_MEMBER_BYTES", 50)
-    path = make_zip(unit / "Unterlagen.zip", [("gross.txt", "x" * 100), ("klein.txt", "ok")])
+    path = make_zip(
+        unit / "Unterlagen.zip", [("gross.txt", "x" * 100), ("klein.txt", "ok")]
+    )
 
     text = convert(path).text
 
-    assert "- gross.txt: 100 bytes uncompressed, over the limit of 50 bytes per file" in text
+    assert (
+        "- gross.txt: 100 bytes uncompressed, over the limit of 50 bytes per file"
+        in text
+    )
     assert "## klein.txt\n\nok" in text
 
 
 def test_the_attachment_total_is_capped(unit, monkeypatch):
+    """id: ADR-0006"""
     monkeypatch.setattr(zipped, "MAX_TOTAL_BYTES", 25)
-    path = make_zip(unit / "Unterlagen.zip", [(f"{n}.txt", "0123456789") for n in "abc"])
+    path = make_zip(
+        unit / "Unterlagen.zip", [(f"{n}.txt", "0123456789") for n in "abc"]
+    )
 
     text = convert(path).text
 
@@ -343,6 +401,7 @@ def test_the_attachment_total_is_capped(unit, monkeypatch):
 
 
 def test_the_total_counts_a_nested_archive_and_its_contents(unit, monkeypatch):
+    """id: ADR-0006"""
     inner = zip_bytes([("x.txt", "y" * 100)], compression=zipfile.ZIP_STORED)
     monkeypatch.setattr(zipped, "MAX_TOTAL_BYTES", len(inner) + 50)
     path = make_zip(unit / "Unterlagen.zip", [("inner.zip", inner), ("a.txt", "kurz")])
@@ -354,9 +413,12 @@ def test_the_total_counts_a_nested_archive_and_its_contents(unit, monkeypatch):
 
 
 def test_an_extreme_compression_ratio_is_not_read(unit, monkeypatch):
+    """id: ADR-0006"""
     monkeypatch.setattr(zipped, "RATIO_CHECKED_ABOVE_BYTES", 1000)
     varied = " ".join(str(n * 7919 % 10007) for n in range(600))
-    path = make_zip(unit / "Unterlagen.zip", [("nullen.txt", "0" * 100_000), ("zahlen.txt", varied)])
+    path = make_zip(
+        unit / "Unterlagen.zip", [("nullen.txt", "0" * 100_000), ("zahlen.txt", varied)]
+    )
 
     text = convert(path).text
 
@@ -368,7 +430,10 @@ def test_an_extreme_compression_ratio_is_not_read(unit, monkeypatch):
 @pytest.mark.parametrize(
     ("limit", "reason"),
     [
-        ("MAX_MEMBER_BYTES", "more than 100 bytes uncompressed, though it declared 10 bytes"),
+        (
+            "MAX_MEMBER_BYTES",
+            "more than 100 bytes uncompressed, though it declared 10 bytes",
+        ),
         ("MAX_TOTAL_BYTES", "over the limit of 100 bytes uncompressed per attachment"),
     ],
 )
@@ -377,8 +442,11 @@ def test_bytes_are_counted_while_streaming_whatever_the_header_says(
 ):
     # CPython's reader stops at the declared size, so no real archive yields
     # more than it declares; a reader that does is simulated instead.
+    """id: ADR-0006"""
     monkeypatch.setattr(zipped, limit, 100)
-    path = make_zip(unit / "Unterlagen.zip", [("a.txt", "ok"), ("luege.txt", "0123456789")])
+    path = make_zip(
+        unit / "Unterlagen.zip", [("a.txt", "ok"), ("luege.txt", "0123456789")]
+    )
     real_open = zipfile.ZipFile.open
 
     def lying_open(self, name, *args, **kwargs):
@@ -399,8 +467,11 @@ def test_bytes_are_counted_while_streaming_whatever_the_header_says(
 def test_a_real_member_that_understates_its_size_is_not_read(unit):
     # What a lying header does to CPython's reader: it stops at the declared
     # size, and the checksum over the truncated bytes then fails.
+    """id: ADR-0006"""
     data = bytearray(
-        zip_bytes([("a.txt", "x" * 100), ("b.txt", "ok")], compression=zipfile.ZIP_STORED)
+        zip_bytes(
+            [("a.txt", "x" * 100), ("b.txt", "ok")], compression=zipfile.ZIP_STORED
+        )
     )
     entry = data.index(b"PK\x01\x02")  # a.txt's central directory entry
     data[entry + 24 : entry + 28] = (10).to_bytes(4, "little")  # uncompressed size
@@ -414,6 +485,7 @@ def test_a_real_member_that_understates_its_size_is_not_read(unit):
 
 
 def test_each_member_is_deleted_before_the_next_is_written(unit):
+    """id: ADR-0006"""
     seen: list[list[str]] = []
 
     class Looking(Converter):
@@ -437,6 +509,7 @@ def test_each_member_is_deleted_before_the_next_is_written(unit):
 
 
 def test_an_encrypted_member_is_listed_and_no_password_is_tried(unit):
+    """id: ADR-0006"""
     path = unit / "Unterlagen.zip"
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("offen.txt", "lesbar")
@@ -453,6 +526,7 @@ def test_an_encrypted_member_is_listed_and_no_password_is_tried(unit):
 
 
 def test_an_archive_of_only_encrypted_members_is_password_protected(unit):
+    """id: ADR-0006"""
     path = unit / "Unterlagen.zip"
     with zipfile.ZipFile(path, "w") as archive:
         for name in ("a.txt", "b.pdf"):
@@ -468,6 +542,7 @@ def test_an_archive_of_only_encrypted_members_is_password_protected(unit):
 
 
 def test_a_symbolic_link_is_not_followed(unit):
+    """id: ADR-0006"""
     link = zipfile.ZipInfo("verweis.txt")
     link.create_system = 3
     link.external_attr = 0o120777 << 16
@@ -480,6 +555,7 @@ def test_a_symbolic_link_is_not_followed(unit):
 
 
 def test_member_names_never_become_paths(unit, scratch, tmp_path):
+    """id: ADR-0006"""
     names = [
         "../../escape.pdf",
         "../../../../escape.pdf",  # joined naively, this one lands outside the scratch folder
@@ -506,6 +582,7 @@ def test_member_names_never_become_paths(unit, scratch, tmp_path):
 
 
 def test_file_system_noise_is_ignored_and_counted(unit):
+    """id: ADR-0006"""
     path = make_zip(
         unit / "Unterlagen.zip",
         [
@@ -545,6 +622,7 @@ def test_a_name_without_the_utf8_flag(unit, stored, shown):
     # zipfile flags every name it writes as UTF-8, so a name stored as UTF-8
     # without the flag - as macOS tools write it - is made by swapping the bytes
     # in. Same length, so no offset moves.
+    """id: ADR-0006"""
     placeholder = b"P" * (len(stored) - 4) + b".txt"
     data = zip_bytes([(placeholder.decode("ascii"), "Inhalt")])
     path = unit / "Unterlagen.zip"
@@ -556,10 +634,14 @@ def test_a_name_without_the_utf8_flag(unit, stored, shown):
 
 
 def test_a_name_cannot_break_out_of_its_heading_or_reorder_itself(unit):
+    """id: ADR-0006"""
     right_to_left_override = chr(0x202E)
     path = make_zip(
         unit / "Unterlagen.zip",
-        [("a\n## Eingeschoben.txt", "x"), (f"Rechnung{right_to_left_override}fdp.txt", "y")],
+        [
+            ("a\n## Eingeschoben.txt", "x"),
+            (f"Rechnung{right_to_left_override}fdp.txt", "y"),
+        ],
     )
 
     text = convert(path).text
@@ -571,14 +653,21 @@ def test_a_name_cannot_break_out_of_its_heading_or_reorder_itself(unit):
 
 
 def test_a_very_long_name_is_shown_with_its_middle_elided(unit):
+    """id: ADR-0006"""
     path = make_zip(unit / "Unterlagen.zip", [("a" * 2000 + "-ende.txt", "Inhalt")])
 
     text = convert(path).text
 
     heading = next(line for line in text.splitlines() if line.startswith("## "))
     assert len(heading) <= len("## ") + 300
-    assert heading.startswith("## aaa") and "…" in heading and heading.endswith("-ende.txt")
-    assert text.endswith("\n\nInhalt\n")  # still read: the suffix comes from the full name
+    assert (
+        heading.startswith("## aaa")
+        and "…" in heading
+        and heading.endswith("-ende.txt")
+    )
+    assert text.endswith(
+        "\n\nInhalt\n"
+    )  # still read: the suffix comes from the full name
 
 
 # ---------------------------------------------------------------------------
@@ -587,6 +676,7 @@ def test_a_very_long_name_is_shown_with_its_middle_elided(unit):
 
 
 def test_an_empty_zip_is_a_failure(unit):
+    """id: ADR-0006"""
     result = convert(make_zip(unit / "Unterlagen.zip", []))
 
     assert result.status == STATUS_FAILED
@@ -594,6 +684,7 @@ def test_an_empty_zip_is_a_failure(unit):
 
 
 def test_a_zip_of_only_noise_is_empty(unit):
+    """id: ADR-0006"""
     path = make_zip(unit / "Unterlagen.zip", [("__MACOSX/", b""), (".DS_Store", b"x")])
 
     result = convert(path)
@@ -606,9 +697,14 @@ def test_a_zip_of_only_noise_is_empty(unit):
 
 def test_a_signature_or_an_icon_inside_is_counted_not_listed_as_unread(unit):
     # No document, so no gap: the "Not read" list is for what is missing.
+    """id: ADR-0006"""
     path = make_zip(
         unit / "Unterlagen.zip",
-        [("Brief.txt", "Inhalt"), ("smime.p7s", b"\x30\x82"), ("img/Logo.ICO", b"\x00\x00\x01\x00")],
+        [
+            ("Brief.txt", "Inhalt"),
+            ("smime.p7s", b"\x30\x82"),
+            ("img/Logo.ICO", b"\x00\x00\x01\x00"),
+        ],
     )
 
     result = convert(path)
@@ -621,6 +717,7 @@ def test_a_signature_or_an_icon_inside_is_counted_not_listed_as_unread(unit):
 
 
 def test_a_zip_holding_only_a_signature_is_empty(unit):
+    """id: ADR-0006"""
     path = make_zip(unit / "signiert.zip", [("smime.p7s", b"\x30\x82")])
 
     result = convert(path)
@@ -632,6 +729,8 @@ def test_a_zip_holding_only_a_signature_is_empty(unit):
 
 
 def test_a_converter_registered_for_an_icon_reads_it(unit):
+    """id: ADR-0006"""
+
     class IconReader(Converter):
         name = "icon"
         suffixes = (".ico",)
@@ -652,6 +751,7 @@ def test_a_converter_registered_for_an_icon_reads_it(unit):
     ids=["empty-file", "not-a-zip", "truncated"],
 )
 def test_bytes_that_are_not_a_zip_fail_without_raising(unit, data):
+    """id: ADR-0006"""
     path = unit / "Unterlagen.zip"
     path.write_bytes(data)
 
@@ -662,6 +762,7 @@ def test_bytes_that_are_not_a_zip_fail_without_raising(unit, data):
 
 
 def test_nothing_readable_names_every_member(unit):
+    """id: ADR-0006"""
     path = make_zip(
         unit / "Unterlagen.zip", [("a.bin", b"\x00"), ("README", "x"), ("leer.txt", "")]
     )
@@ -676,7 +777,10 @@ def test_nothing_readable_names_every_member(unit):
 
 
 def test_a_long_failure_names_twenty_and_counts_the_rest(unit):
-    path = make_zip(unit / "Unterlagen.zip", [(f"{n:02d}.bin", b"\x00") for n in range(25)])
+    """id: ADR-0006"""
+    path = make_zip(
+        unit / "Unterlagen.zip", [(f"{n:02d}.bin", b"\x00") for n in range(25)]
+    )
 
     message = convert(path).error_message
 
@@ -685,6 +789,7 @@ def test_a_long_failure_names_twenty_and_counts_the_rest(unit):
 
 
 def test_a_member_that_fails_its_checksum_is_listed(unit):
+    """id: ADR-0006"""
     data = zip_bytes(
         [("a.txt", "hello world"), ("b.txt", "intakt")], compression=zipfile.ZIP_STORED
     )
@@ -698,6 +803,7 @@ def test_a_member_that_fails_its_checksum_is_listed(unit):
 
 
 def test_an_unsupported_compression_method_is_listed(unit):
+    """id: ADR-0006"""
     path = unit / "Unterlagen.zip"
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("a.txt", "lesbar")
@@ -711,6 +817,8 @@ def test_an_unsupported_compression_method_is_listed(unit):
 
 
 def test_an_unforeseen_error_is_a_failure_not_a_raise(unit, monkeypatch):
+    """id: ADR-0006"""
+
     def broken(self, *args):
         raise RuntimeError("unforeseen")
 
@@ -728,6 +836,7 @@ def test_an_unforeseen_error_is_a_failure_not_a_raise(unit, monkeypatch):
 
 
 def test_a_reason_never_names_the_temporary_directory(unit, scratch):
+    """id: ADR-0006"""
     path = make_zip(unit / "Unterlagen.zip", [("a.txt", "a"), ("Brief.odt", b"PK")])
 
     first = convert(path, Refusing())
@@ -740,6 +849,7 @@ def test_a_reason_never_names_the_temporary_directory(unit, scratch):
 
 
 def test_members_not_read_are_named_on_the_console(unit, capsys):
+    """id: ADR-0006"""
     convert(make_zip(unit / "Unterlagen.zip", [("a.txt", "a"), ("daten.bin", b"\x00")]))
 
     out = capsys.readouterr().out
@@ -751,34 +861,43 @@ def test_members_not_read_are_named_on_the_console(unit, capsys):
 
 
 def test_a_fully_read_zip_prints_nothing(unit, capsys):
+    """id: ADR-0006"""
     convert(make_zip(unit / "Unterlagen.zip", [("a.txt", "a")]))
 
     assert capsys.readouterr().out == ""
 
 
 def test_one_instance_serves_concurrent_calls(tmp_path):
+    """id: ADR-0006"""
     paths = []
     for n in range(8):
         folder = tmp_path / f"unit{n}"
         folder.mkdir()
-        members = [(f"{n}-{m}.txt", f"Datei {n}.{m}") for m in range(3)] + [("x.bin", b"\x00")]
+        members = [(f"{n}-{m}.txt", f"Datei {n}.{m}") for m in range(3)] + [
+            ("x.bin", b"\x00")
+        ]
         paths.append(make_zip(folder / "Unterlagen.zip", members))
     converter = make_registry().get("zip")
     settings = settings_at(tmp_path)
     expected = [converter.to_markdown(path, settings).text for path in paths]
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(lambda path: converter.to_markdown(path, settings), paths))
+        results = list(
+            pool.map(lambda path: converter.to_markdown(path, settings), paths)
+        )
 
     assert all(text.startswith("# ZIP archive: Unterlagen.zip\n") for text in expected)
     assert [result.text for result in results] == expected
 
 
 def test_the_driver_writes_one_sidecar_and_nothing_else(tmp_path, settings_for):
+    """id: ADR-0006"""
     archive_root = tmp_path / "archive"
     folder = archive_root / "2024-01-05" / "2024-01-05_0900_Unterlagen"
     folder.mkdir(parents=True)
-    path = make_zip(folder / "Unterlagen.zip", [("Scan.pdf", "gescannt"), ("Brief.txt", "Hallo")])
+    path = make_zip(
+        folder / "Unterlagen.zip", [("Scan.pdf", "gescannt"), ("Brief.txt", "Hallo")]
+    )
 
     status, sidecar, result = convert_file(
         path, settings_for(archive_root), registry=make_registry(ScanFake())
@@ -786,6 +905,9 @@ def test_the_driver_writes_one_sidecar_and_nothing_else(tmp_path, settings_for):
 
     assert status == "converted"
     assert sidecar == folder / "Unterlagen.zip.md"
-    assert sorted(p.name for p in folder.iterdir()) == ["Unterlagen.zip", "Unterlagen.zip.md"]
+    assert sorted(p.name for p in folder.iterdir()) == [
+        "Unterlagen.zip",
+        "Unterlagen.zip.md",
+    ]
     assert sidecar.read_text(encoding="utf-8") == result.text
     assert sidecar_shows_ocr(sidecar)

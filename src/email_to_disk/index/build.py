@@ -21,11 +21,16 @@ import os
 import sqlite3
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime, tzinfo
+from datetime import tzinfo
 from pathlib import Path
 
 from email_to_disk.analysis import review, store
-from email_to_disk.analysis.review import STATE_CHANGED, STATE_DANGLING, Outcome, is_hidden
+from email_to_disk.analysis.review import (
+    STATE_CHANGED,
+    STATE_DANGLING,
+    Outcome,
+    is_hidden,
+)
 from email_to_disk.archive import corrections as correction_file
 from email_to_disk.archive.corrections import ACTION_ADD, Correction
 from email_to_disk.analysis.attribution import (
@@ -143,7 +148,9 @@ class IndexStats:
     )
     relations: RelationStats = field(default_factory=RelationStats)
     #: Feature 42: every sentence the archive holds, as passages.
-    passages: passage_rows.PassageStats = field(default_factory=passage_rows.PassageStats)
+    passages: passage_rows.PassageStats = field(
+        default_factory=passage_rows.PassageStats
+    )
     fts_rows: int = 0
     fts_available: bool = True
     unanalysed: int = 0
@@ -538,13 +545,21 @@ def _insert_analysis(
             )
             stats.actors += 1
         if fts:
-            stats.fts_rows += _index_text(conn, unit_id, event_id, "description", event.description)
-            stats.fts_rows += _index_text(conn, unit_id, event_id, "quote", event.source.quote)
+            stats.fts_rows += _index_text(
+                conn, unit_id, event_id, "description", event.description
+            )
+            stats.fts_rows += _index_text(
+                conn, unit_id, event_id, "quote", event.source.quote
+            )
         # The model's own actors, not `_actors_for`'s: in a chat that puts the
         # speaker in their place, and the speaker is not who a record is about.
         located.append(
             record_roles.Located(
-                "event", event_id, event.source.file, attribution, actors=tuple(event.actors)
+                "event",
+                event_id,
+                event.source.file,
+                attribution,
+                actors=tuple(event.actors),
             )
         )
 
@@ -585,7 +600,9 @@ def _insert_analysis(
             attribute(item.source.quote, spans.get(item.source.file)), item
         )
         located.append(
-            record_roles.Located("action_item", int(cursor.lastrowid), item.source.file, attribution)
+            record_roles.Located(
+                "action_item", int(cursor.lastrowid), item.source.file, attribution
+            )
         )
 
     if fts:
@@ -603,11 +620,15 @@ def _insert_analysis(
         )
     except Exception:  # one odd unit must never stop the index; it is counted
         failed.add(unit_id)
-        rows = record_roles.unattributed(unit_id=unit_id, records=located, unit_kind=kind)
+        rows = record_roles.unattributed(
+            unit_id=unit_id, records=located, unit_kind=kind
+        )
     record_roles.write(conn, rows, stats.attribution)
     if actor_about is not None and located:
         if actors_prompt is None or analysis.prompt_hash == actors_prompt:
-            actor_about.extend(record_roles.actor_about_rows(unit_id=unit_id, records=located))
+            actor_about.extend(
+                record_roles.actor_about_rows(unit_id=unit_id, records=located)
+            )
         else:
             stats.actors_older_prompt += 1
     return ids
@@ -737,7 +758,9 @@ def _cited_pairs(analysis: EmailAnalysis | None) -> set[tuple[str, str]]:
     if analysis is None:
         return set()
     cited = {(event.source.file, event.source.quote) for event in analysis.events}
-    cited.update((item.source.file, item.source.quote) for item in analysis.action_items)
+    cited.update(
+        (item.source.file, item.source.quote) for item in analysis.action_items
+    )
     return cited
 
 
@@ -823,7 +846,9 @@ class _UnitCut:
 
     def cited(self, analysis: EmailAnalysis) -> dict[str, SpanIndex]:
         """The spans of the files the analysis's records cite: what `unit_spans` gives."""
-        files = {record.source.file for record in (*analysis.events, *analysis.action_items)}
+        files = {
+            record.source.file for record in (*analysis.events, *analysis.action_items)
+        }
         return {name: spans for name, spans in self.spans.items() if name in files}
 
 
@@ -873,19 +898,26 @@ def _input_names(conn: sqlite3.Connection, unit_id: int) -> list[str]:
     return [
         row[0]
         for row in conn.execute(
-            "SELECT filename FROM documents WHERE unit_id = ? AND role = ?", (unit_id, ROLE_INPUT)
+            "SELECT filename FROM documents WHERE unit_id = ? AND role = ?",
+            (unit_id, ROLE_INPUT),
         )
     ]
 
 
 def _cites_any(analysis: EmailAnalysis, files: list[str]) -> bool:
     """Whether a record cites one of ``files``: a failed cut then costs records, and is counted."""
-    cited = {record.source.file for record in (*analysis.events, *analysis.action_items)}
+    cited = {
+        record.source.file for record in (*analysis.events, *analysis.action_items)
+    }
     return any(name in cited for name in files)
 
 
 def _index_text(
-    conn: sqlite3.Connection, unit_id: int, ref_id: int | None, field_name: str, text: str
+    conn: sqlite3.Connection,
+    unit_id: int,
+    ref_id: int | None,
+    field_name: str,
+    text: str,
 ) -> int:
     """One searchable row, folded as every query is (`search_fold`); none when there is nothing."""
     if not text.strip():
@@ -931,7 +963,9 @@ def _insert_threads(
                 int(link.present),
                 gap_reason(
                     dangling_parent=not link.present and bool(link.parent_id),
-                    thread_incomplete=bool(thread.missing_ancestors) if thread else False,
+                    thread_incomplete=bool(thread.missing_ancestors)
+                    if thread
+                    else False,
                 ),
             ),
         )
@@ -1003,7 +1037,9 @@ def build_index(
                 sources, readings = _sources_for_additions(
                     storage, unit_dir, written, translation_languages
                 )
-                result = review.apply(analysis, written, sources=sources, readings=readings)
+                result = review.apply(
+                    analysis, written, sources=sources, readings=readings
+                )
                 analysis, outcomes = result.analysis, result.outcomes
             if not readable:
                 state = STATE_UNREADABLE
@@ -1027,7 +1063,9 @@ def build_index(
             unit_ids[relative] = unit_id
             stats.units += 1
             unit_kind = _read_unit_kind(metadata)
-            stats.by_source[unit_kind.value] = stats.by_source.get(unit_kind.value, 0) + 1
+            stats.by_source[unit_kind.value] = (
+                stats.by_source.get(unit_kind.value, 0) + 1
+            )
 
             document_ids = _insert_documents(
                 conn, unit_dir, unit_id, metadata, translation_languages
@@ -1134,7 +1172,9 @@ def build_index(
             ],
         )
         stats.edited_documents = int(
-            conn.execute("SELECT count(*) FROM documents WHERE edited = 1").fetchone()[0]
+            conn.execute("SELECT count(*) FROM documents WHERE edited = 1").fetchone()[
+                0
+            ]
         )
         conn.commit()
     finally:
@@ -1182,10 +1222,14 @@ def _review_lines(stats: IndexStats) -> list[str]:
             f"    re-check: {shown}{f' and {more} more' if more > 0 else ''}"
             " (a re-analysis moved the record; the correction still applies)"
         )
-    if stats.corrections.get(STATE_DANGLING) or stats.corrections.get(review.STATE_AMBIGUOUS):
+    if stats.corrections.get(STATE_DANGLING) or stats.corrections.get(
+        review.STATE_AMBIGUOUS
+    ):
         lines.append("    query --corrections lists every correction and its state")
     if stats.edited_documents:
-        lines.append(f"  hand-edited files{stats.edited_documents:>6}  (convert --force keeps them)")
+        lines.append(
+            f"  hand-edited files{stats.edited_documents:>6}  (convert --force keeps them)"
+        )
     return lines
 
 
@@ -1217,7 +1261,9 @@ def format_stats(stats: IndexStats, destination: Path | str) -> str:
         *_review_lines(stats),
         f"  reply edges      {stats.reply_edges:>6}  (of {stats.thread_rows} unit(s))",
         *(
-            [f"    dangling       {stats.dangling_edges:>6}  (a stated reply whose parent is not here)"]
+            [
+                f"    dangling       {stats.dangling_edges:>6}  (a stated reply whose parent is not here)"
+            ]
             if stats.dangling_edges
             else []
         ),
@@ -1295,7 +1341,11 @@ def _relation_lines(rel: RelationStats) -> list[str]:
         floor = rel.floor
         below = rel.obligations - floor.verified - floor.quoted_copies
         lines.append(f"  obligations      {rel.obligations:>6}  (every grade)")
-        copies = f"; {floor.quoted_copies} quoted copies listed at their original" if floor.quoted_copies else ""
+        copies = (
+            f"; {floor.quoted_copies} quoted copies listed at their original"
+            if floor.quoted_copies
+            else ""
+        )
         lines.append(
             _relation_line(
                 "verified",
@@ -1304,14 +1354,32 @@ def _relation_lines(rel: RelationStats) -> list[str]:
             )
         )
         if floor.by_note:
-            lines.append(_relation_line("by a note", floor.by_note, "a note that states its outcome"))
+            lines.append(
+                _relation_line(
+                    "by a note", floor.by_note, "a note that states its outcome"
+                )
+            )
         if floor.by_itself:
             lines.append(
-                _relation_line("by itself", floor.by_itself, "a payment that reports itself paid")
+                _relation_line(
+                    "by itself", floor.by_itself, "a payment that reports itself paid"
+                )
             )
-        lines.append(_relation_line("by reply edge", floor.by_reply, "header edge, paired by kind"))
-        lines.append(_relation_line("by relate", floor.by_model, "a candidate the model confirmed"))
-        lines.append(_relation_line("unanswered", floor.unanswered, "what query --unanswered lists"))
+        lines.append(
+            _relation_line(
+                "by reply edge", floor.by_reply, "header edge, paired by kind"
+            )
+        )
+        lines.append(
+            _relation_line(
+                "by relate", floor.by_model, "a candidate the model confirmed"
+            )
+        )
+        lines.append(
+            _relation_line(
+                "unanswered", floor.unanswered, "what query --unanswered lists"
+            )
+        )
         if floor.possibly_answered:
             lines.append(
                 _relation_line(
@@ -1354,7 +1422,9 @@ def _relation_lines(rel: RelationStats) -> list[str]:
         )
     if rel.no_window:
         lines.append(
-            _relation_line("no window", rel.no_window, "no candidate sought: the unit has no date")
+            _relation_line(
+                "no window", rel.no_window, "no candidate sought: the unit has no date"
+            )
         )
     if rel.obligations:
         lines.append(_owner_line(rel))
@@ -1370,13 +1440,13 @@ def _owner_line(rel: RelationStats) -> str:
     """Whom tier 2 does not count as a shared person, or that it drops no one (RQ3)."""
     if not rel.owner_addresses:
         return (
-            "    owner: no address known, so tier 2 drops no one from \"shared person\" "
+            '    owner: no address known, so tier 2 drops no one from "shared person" '
             "(IMAP usernames that are addresses count; or set owner_addresses in config.json)"
         )
     if not rel.owner_people:
         return (
             f"    owner: {rel.owner_addresses} address(es) known, none of them in this "
-            "archive, so tier 2 drops no one from \"shared person\""
+            'archive, so tier 2 drops no one from "shared person"'
         )
     return (
         f"    owner: {rel.owner_people} person(s) from {rel.owner_addresses} address(es), "
@@ -1397,7 +1467,9 @@ def current_prompt_id(settings: PipelineSettings) -> str | None:
     from email_to_disk.analysis.prompts import prompt_id
 
     return prompt_id(
-        system_prompt_for(settings), settings.analysis.prompt_dir or None, settings=settings
+        system_prompt_for(settings),
+        settings.analysis.prompt_dir or None,
+        settings=settings,
     )
 
 
@@ -1420,7 +1492,9 @@ def build_index_for(
     )
 
 
-def run_index(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_index(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     """``corpus index``. Reads the archive, writes one database, no model calls."""
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     destination = index_path(storage.base_path)

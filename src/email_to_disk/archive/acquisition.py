@@ -132,7 +132,10 @@ class AcquisitionStore:
         mailbox as a new UID namespace and supersedes every folder in it.
         """
         conn = self.connection()
-        meta = {str(key): str(value) for key, value in conn.execute("SELECT key, value FROM meta")}
+        meta = {
+            str(key): str(value)
+            for key, value in conn.execute("SELECT key, value FROM meta")
+        }
         return ExportState(
             schema_version=EXPORT_STATE_SCHEMA_VERSION,
             server=meta.get("server", ""),
@@ -151,7 +154,10 @@ class AcquisitionStore:
                     "SELECT identity, relative_dir FROM identities ORDER BY identity"
                 )
             },
-            failed_uids=[int(row[0]) for row in conn.execute("SELECT uid FROM failed_uids ORDER BY uid")],
+            failed_uids=[
+                int(row[0])
+                for row in conn.execute("SELECT uid FROM failed_uids ORDER BY uid")
+            ],
             last_run=meta.get("last_run") or None,
         )
 
@@ -225,7 +231,9 @@ class AcquisitionStore:
         conn = self.connection()
         with conn:
             conn.execute("DELETE FROM messages WHERE uid = ?", (int(uid),))
-            conn.execute("INSERT OR REPLACE INTO failed_uids (uid) VALUES (?)", (int(uid),))
+            conn.execute(
+                "INSERT OR REPLACE INTO failed_uids (uid) VALUES (?)", (int(uid),)
+            )
             _write_meta(conn, {"highest_uid_seen": int(highest_uid_seen)})
 
     def record_identity(self, identity: str, relative_dir: str) -> None:
@@ -268,7 +276,10 @@ def _write_meta(conn: sqlite3.Connection, values: dict[str, object]) -> None:
     conn.executemany(
         "INSERT INTO meta (key, value) VALUES (?, ?) "
         "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        [(str(key), "" if value is None else str(value)) for key, value in values.items()],
+        [
+            (str(key), "" if value is None else str(value))
+            for key, value in values.items()
+        ],
     )
 
 
@@ -301,7 +312,9 @@ def state_from_tree(storage: "ArchiveStorage") -> ExportState:
     highest = 0
 
     for unit_dir in storage.list_unit_dirs():
-        metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=storage.archive_root)
+        metadata = ArchiveStorage.load_unit_metadata(
+            unit_dir, archive_root=storage.archive_root
+        )
         if not metadata:
             continue
         relative = storage.relative_dir(unit_dir)

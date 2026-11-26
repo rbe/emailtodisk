@@ -276,6 +276,7 @@ EVENT_KIND_DEFINITIONS: dict[EventKind, str] = {
     ),
 }
 
+
 def event_kind_vocabulary_lines() -> list[str]:
     """One ``"<value>: <definition>"`` line per ``EventKind`` member, in enum order.
 
@@ -287,7 +288,9 @@ def event_kind_vocabulary_lines() -> list[str]:
     stay generated from the same dict instead of hand-typed twice and free to
     drift the moment a member is added or reworded.
     """
-    missing = [m.value for m in EventKind if not EVENT_KIND_DEFINITIONS.get(m, "").strip()]
+    missing = [
+        m.value for m in EventKind if not EVENT_KIND_DEFINITIONS.get(m, "").strip()
+    ]
     if missing:
         raise AssertionError(f"EventKind members with no definition: {sorted(missing)}")
     return [f"{m.value}: {EVENT_KIND_DEFINITIONS[m]}" for m in EventKind]
@@ -607,7 +610,9 @@ class Event:
             ("payment_state", PaymentState.coerce, is_payment),
             ("decision_outcome", DecisionOutcome.coerce, is_decision),
         ):
-            object.__setattr__(self, name, coerce(getattr(self, name)) if applies else UNSTATED)
+            object.__setattr__(
+                self, name, coerce(getattr(self, name)) if applies else UNSTATED
+            )
 
 
 @dataclass(frozen=True)

@@ -101,7 +101,10 @@ class AudioConverter(Converter):
                     run=state.runner,
                 )
                 heard = engine.transcribe(
-                    wav, language=extraction.asr_lang, settings=settings, run=state.runner
+                    wav,
+                    language=extraction.asr_lang,
+                    settings=settings,
+                    run=state.runner,
                 )
             record = engine.provenance(settings, state.runner)
         finally:
@@ -124,7 +127,9 @@ class AudioConverter(Converter):
             language_pinned=pinned,
             duration_seconds=round(seconds, 3),
             suspect=tuple(
-                segment.text for segment in heard.segments if phantoms.is_suspect(segment.text)
+                segment.text
+                for segment in heard.segments
+                if phantoms.is_suspect(segment.text)
             ),
             replaced_bytes=heard.replaced_bytes,
         )

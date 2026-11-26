@@ -32,7 +32,9 @@ def content(body: str) -> str:
     )
 
 
-def odt(tmp_path: Path, body: str, *, name: str = "Angebot.odt", meta: str | None = None) -> Path:
+def odt(
+    tmp_path: Path, body: str, *, name: str = "Angebot.odt", meta: str | None = None
+) -> Path:
     path = tmp_path / name
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("mimetype", "application/vnd.oasis.opendocument.text")
@@ -52,6 +54,7 @@ def extract(path: Path):
 
 
 def test_headings_and_paragraphs(tmp_path):
+    """id: ADR-0006"""
     result = extract(
         odt(
             tmp_path,
@@ -67,6 +70,7 @@ def test_headings_and_paragraphs(tmp_path):
 
 
 def test_opendocument_whitespace_elements_are_not_lost(tmp_path):
+    """id: ADR-0006"""
     result = extract(
         odt(
             tmp_path,
@@ -83,6 +87,7 @@ def test_opendocument_whitespace_elements_are_not_lost(tmp_path):
 
 
 def test_a_nested_list_keeps_its_shape_and_is_not_rendered_twice(tmp_path):
+    """id: ADR-0006"""
     result = extract(
         tmp_path
         and odt(
@@ -104,6 +109,7 @@ def test_a_nested_list_keeps_its_shape_and_is_not_rendered_twice(tmp_path):
 
 
 def test_a_table_becomes_a_table_and_a_pipe_is_escaped(tmp_path):
+    """id: ADR-0006"""
     result = extract(
         odt(
             tmp_path,
@@ -123,6 +129,7 @@ def test_a_table_becomes_a_table_and_a_pipe_is_escaped(tmp_path):
 
 
 def test_a_flat_document_needs_no_container(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "Notiz.fodt"
     path.write_text(content("<text:p>Ein flaches Dokument</text:p>"), encoding="utf-8")
 
@@ -138,6 +145,7 @@ def test_a_flat_document_needs_no_container(tmp_path):
 
 
 def test_a_renamed_zip_is_refused_rather_than_listed(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "Angebot.odt"
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("something.txt", "not an OpenDocument file at all")
@@ -152,6 +160,7 @@ def test_a_renamed_zip_is_refused_rather_than_listed(tmp_path):
 
 
 def test_a_file_that_is_not_a_container_at_all_fails_cleanly(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "Angebot.odt"
     path.write_bytes(b"just some bytes")
 
@@ -159,6 +168,7 @@ def test_a_file_that_is_not_a_container_at_all_fails_cleanly(tmp_path):
 
 
 def test_malformed_xml_is_a_failure_not_a_crash(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "Angebot.odt"
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("mimetype", "application/vnd.oasis.opendocument.text")
@@ -171,6 +181,7 @@ def test_malformed_xml_is_a_failure_not_a_crash(tmp_path):
 
 
 def test_an_empty_document_is_a_stated_failure(tmp_path):
+    """id: ADR-0006"""
     result = extract(odt(tmp_path, "<text:p></text:p>"))
 
     assert result.status == STATUS_FAILED
@@ -183,6 +194,7 @@ def test_an_empty_document_is_a_stated_failure(tmp_path):
 
 
 def test_a_recorded_page_count_is_read_and_an_absent_one_is_not_estimated(tmp_path):
+    """id: ADR-0006"""
     meta = (
         '<?xml version="1.0"?>'
         f'<office:document-meta xmlns:office="{OFFICE}" xmlns:meta="{META}">'
@@ -200,6 +212,7 @@ def test_a_recorded_page_count_is_read_and_an_absent_one_is_not_estimated(tmp_pa
 
 
 def test_the_format_is_discoverable_through_the_registry(tmp_path):
+    """id: ADR-0006"""
     registry = build_default_registry()
 
     assert registry.for_path(Path("x/Angebot.odt")) is not None
@@ -233,9 +246,14 @@ def comment(body: str, *, author: str = "") -> str:
 
 
 def test_each_note_in_the_libreoffice_letter_is_read_once_and_apart_from_the_body():
+    """id: ADR-0006"""
     text = extract(LETTER).text
 
-    for note_text in ("Endnote: Kopie an die Hausverwaltung.", "Gemäß § 573c BGB.", "Bitte prüfen."):
+    for note_text in (
+        "Endnote: Kopie an die Hausverwaltung.",
+        "Gemäß § 573c BGB.",
+        "Bitte prüfen.",
+    ):
         assert text.count(note_text) == 1, note_text
     assert "GrüßeniEndnote" not in text
     assert "fristgerecht1Gemäß" not in text
@@ -255,12 +273,15 @@ def test_each_note_in_the_libreoffice_letter_is_read_once_and_apart_from_the_bod
 def test_the_letters_closing_is_read_so_a_name_under_it_is_its_author(tmp_path):
     # Glued to its endnote, the closing ran into the letter and was not a
     # closing at all, so the name under it was never read as the author.
+    """id: ADR-0006"""
     source = LETTER.read_text(encoding="utf-8")
     closing = "</text:note></text:p>\n  </office:text>"
     assert source.count(closing) == 1
     signed = tmp_path / "Brief.fodt"
     signed.write_text(
-        source.replace(closing, "</text:note></text:p><text:p>Anna Schmidt</text:p></office:text>"),
+        source.replace(
+            closing, "</text:note></text:p><text:p>Anna Schmidt</text:p></office:text>"
+        ),
         encoding="utf-8",
     )
 
@@ -271,6 +292,7 @@ def test_the_letters_closing_is_read_so_a_name_under_it_is_its_author(tmp_path):
 
 
 def test_a_note_is_marked_where_it_stands_in_a_heading_a_list_and_a_table(tmp_path):
+    """id: ADR-0006"""
     result = extract(
         odt(
             tmp_path,
@@ -278,7 +300,7 @@ def test_a_note_is_marked_where_it_stands_in_a_heading_a_list_and_a_table(tmp_pa
             "<text:list><text:list-item>"
             f"<text:p>Montage{note('<text:p>Ohne Gerüst.</text:p>', citation='2')}</text:p>"
             "</text:list-item></text:list>"
-            '<table:table><table:table-row><table:table-cell><text:p>Posten</text:p></table:table-cell>'
+            "<table:table><table:table-row><table:table-cell><text:p>Posten</text:p></table:table-cell>"
             "</table:table-row><table:table-row><table:table-cell>"
             f"<text:p>Anfahrt{comment('<text:p>Zu hoch?</text:p>')}</text:p>"
             "</table:table-cell></table:table-row></table:table>",
@@ -294,14 +316,19 @@ def test_a_note_is_marked_where_it_stands_in_a_heading_a_list_and_a_table(tmp_pa
     )
 
 
-def test_a_note_of_several_paragraphs_is_one_entry_and_an_empty_one_leaves_no_mark(tmp_path):
+def test_a_note_of_several_paragraphs_is_one_entry_and_an_empty_one_leaves_no_mark(
+    tmp_path,
+):
+    """id: ADR-0006"""
     result = extract(
         odt(
             tmp_path,
             "<text:p>Erstens"
-            + note("<text:p>Absatz eins.</text:p><text:list><text:list-item><text:p>Punkt."
-                   "</text:p></text:list-item></text:list><text:p>Absatz zwei.</text:p>",
-                   kind="endnote")
+            + note(
+                "<text:p>Absatz eins.</text:p><text:list><text:list-item><text:p>Punkt."
+                "</text:p></text:list-item></text:list><text:p>Absatz zwei.</text:p>",
+                kind="endnote",
+            )
             + ", zweitens"
             + note("<text:p/>", citation="2")
             + comment("<text:p>  </text:p>", author="B. Leer")
@@ -323,8 +350,11 @@ def test_a_note_of_several_paragraphs_is_one_entry_and_an_empty_one_leaves_no_ma
 def test_text_a_tracked_change_deleted_is_not_read_and_inserted_text_is(tmp_path):
     # The change log keeps a deletion's text so it can be undone; the body no
     # longer contains it. An insertion is in the body between empty markers.
-    info = f'<office:change-info xmlns:dc="{DC}"><dc:creator>A. Prüfer</dc:creator>' \
-           "<dc:date>2018-05-02T10:00:00</dc:date><text:p>Zu streng.</text:p></office:change-info>"
+    """id: ADR-0006"""
+    info = (
+        f'<office:change-info xmlns:dc="{DC}"><dc:creator>A. Prüfer</dc:creator>'
+        "<dc:date>2018-05-02T10:00:00</dc:date><text:p>Zu streng.</text:p></office:change-info>"
+    )
     path = tmp_path / "Entwurf.fodt"
     path.write_text(
         '<?xml version="1.0"?>'

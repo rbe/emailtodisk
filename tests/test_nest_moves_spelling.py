@@ -43,7 +43,9 @@ def onto_disk(path: Path) -> Path:
     resolved = Path(path.anchor)
     for part in path.parts[1:]:
         try:
-            match = {_folded(name): name for name in os.listdir(resolved)}.get(_folded(part), part)
+            match = {_folded(name): name for name in os.listdir(resolved)}.get(
+                _folded(part), part
+            )
         except OSError:
             match = part
         resolved = resolved / match
@@ -84,13 +86,17 @@ def move_into(archive: Path, planned: str) -> list[Move]:
     ("existing", "planned"),
     [
         ("Anna", "anna"),
-        (unicodedata.normalize("NFD", "Anna-Müller"), unicodedata.normalize("NFC", "Anna-Müller")),
+        (
+            unicodedata.normalize("NFD", "Anna-Müller"),
+            unicodedata.normalize("NFC", "Anna-Müller"),
+        ),
     ],
     ids=["differs only by case", "differs only by NFC/NFD"],
 )
 def test_a_move_folded_onto_an_existing_tree_records_the_spelling_on_disk(
     tmp_path, folding_file_system, existing, planned
 ):
+    """id: ADR-0012"""
     archive = archive_with(tmp_path, existing)
     (archive / "relations.json").write_text(
         json.dumps(
@@ -114,18 +120,26 @@ def test_a_move_folded_onto_an_existing_tree_records_the_spelling_on_disk(
         ),
         encoding="utf-8",
     )
-    (archive / REANALYZE_FILENAME).write_text(json.dumps({"units": [{"path": OLD}]}), encoding="utf-8")
+    (archive / REANALYZE_FILENAME).write_text(
+        json.dumps({"units": [{"path": OLD}]}), encoding="utf-8"
+    )
 
     moved = move_into(archive, planned)
 
     on_disk = f"whatsapp/{existing}/{OLD}"
-    assert os.listdir(archive / "whatsapp") == [existing], "the simulation folded the move"
+    assert os.listdir(archive / "whatsapp") == [existing], (
+        "the simulation folded the move"
+    )
     assert moved == [Move(old=OLD, new=on_disk)]
     rewrite_relation_keys(archive, moved)
     rewrite_reanalyze_paths(archive, moved)
-    stored = json.loads((archive / "relations.json").read_text(encoding="utf-8"))["relations"][0]
+    stored = json.loads((archive / "relations.json").read_text(encoding="utf-8"))[
+        "relations"
+    ][0]
     assert stored["from"] == f"{on_disk}#0"
-    units = json.loads((archive / REANALYZE_FILENAME).read_text(encoding="utf-8"))["units"]
+    units = json.loads((archive / REANALYZE_FILENAME).read_text(encoding="utf-8"))[
+        "units"
+    ]
     assert units == [{"path": on_disk}]
 
 
@@ -135,6 +149,8 @@ def test_an_exact_name_wins_over_one_that_only_folds_to_it(tmp_path):
     On one that folds case (APFS, HFS+ as macOS formats them) there is one
     directory, and the move is recorded under the spelling it has on disk: on a
     real volume, what ``folding_file_system`` simulates above.
+
+    id: ADR-0012
     """
     folding = folds_case(tmp_path)
     archive = archive_with(tmp_path, "Anna")

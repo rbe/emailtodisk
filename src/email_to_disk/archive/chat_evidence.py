@@ -76,7 +76,9 @@ _WHATSAPP_IOS_FILE = re.compile(
 #: Telegram Desktop names a photo ``photos/photo_1@12-03-2024_14-39-00.jpg``
 #: (``tests/test_chat_telegram.py``); ``import-chat`` keeps the basename. Its
 #: other media kinds are left out: nothing here shows their names.
-_TELEGRAM_FILE = re.compile(r"^photo_\d+@\d{2}-\d{2}-\d{4}_\d{2}-\d{2}-\d{2}\.[A-Za-z0-9]+$")
+_TELEGRAM_FILE = re.compile(
+    r"^photo_\d+@\d{2}-\d{2}-\d{4}_\d{2}-\d{2}-\d{2}\.[A-Za-z0-9]+$"
+)
 
 _FILE_PATTERNS = (
     (WHATSAPP, _WHATSAPP_ANDROID_FILE),
@@ -198,13 +200,17 @@ def settle(found: Evidence) -> tuple[str | None, str]:
                 "name alone claims neither platform."
             )
         return platform, f"{platform_name(platform)}, by {said(kinds)}"
-    return None, f"Chat whose evidence disagrees ({claims(found)}), so it claims neither platform."
+    return (
+        None,
+        f"Chat whose evidence disagrees ({claims(found)}), so it claims neither platform.",
+    )
 
 
 def claims(found: Evidence) -> str:
     """``Telegram by its message ids; WhatsApp by the platform it records``."""
     return "; ".join(
-        f"{platform_name(platform)} by {said(kinds)}" for platform, kinds in sorted(found.items())
+        f"{platform_name(platform)} by {said(kinds)}"
+        for platform, kinds in sorted(found.items())
     )
 
 

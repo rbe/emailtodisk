@@ -216,7 +216,9 @@ def pending_work(settings: PipelineSettings) -> NestPending:
     """Both plans, read the cheap way: no walk of the archive, nothing written."""
     return NestPending(
         mail=pending_nest(settings),
-        sources=plan_sources(Path(settings.output_dir), zone=settings.time_zone, guard=True),
+        sources=plan_sources(
+            Path(settings.output_dir), zone=settings.time_zone, guard=True
+        ),
     )
 
 
@@ -261,7 +263,9 @@ def refuse_until_nested(settings: PipelineSettings) -> None:
 def _refusal_lines(pending: NestPending) -> list[str]:
     lines: list[str] = []
     if pending.mail:
-        lines.append("ERROR: this configuration would relocate the mail already exported here.")
+        lines.append(
+            "ERROR: this configuration would relocate the mail already exported here."
+        )
         lines.extend(describe_pending(pending.mail))
         lines.append(
             "  No import migrates it: import-imap would leave the acquisition "
@@ -273,9 +277,13 @@ def _refusal_lines(pending: NestPending) -> list[str]:
         if not pending.mail and all(
             item.move.old.startswith(f"{CHAT}/") for item in pending.sources.moves
         ):
-            lines.append("ERROR: corpus nest has chats to move out of chat/ into their platform's tree.")
+            lines.append(
+                "ERROR: corpus nest has chats to move out of chat/ into their platform's tree."
+            )
         elif not pending.mail:
-            lines.append("ERROR: this archive has not been nested into one tree per source yet.")
+            lines.append(
+                "ERROR: this archive has not been nested into one tree per source yet."
+            )
         lines.extend(describe_moves(pending.sources))
         lines.append(
             "  Every import files into its own tree now; importing before these "
@@ -351,7 +359,9 @@ def pending_nest(settings: PipelineSettings) -> PendingNest:
         dest = settings.tree_for(account, folder).resolve()
         if source == dest:
             return
-        if any((move.source, move.destination) == (source, dest) for move, _a, _f in found):
+        if any(
+            (move.source, move.destination) == (source, dest) for move, _a, _f in found
+        ):
             return
         found.append((PendingMove(source, dest, why), account, folder))
 
@@ -382,7 +392,9 @@ def pending_nest(settings: PipelineSettings) -> PendingNest:
         recorded = recorded_stream(move.source)
         if recorded is not None and _contradicts(recorded, account, folder):
             why = _why_recorded_elsewhere(recorded, account, folder)
-            pending.unresolved.append(Unresolved((move.source,), (move.destination,), why))
+            pending.unresolved.append(
+                Unresolved((move.source,), (move.destination,), why)
+            )
         else:
             pending.moves.append(move)
     for source, destinations in homes.items():
@@ -454,14 +466,21 @@ def _renamed_streams(
             for account, folder, dest in wanting
             if _same_stream(account, folder, server, recorded_folder)
         ]
-        named = [dest for account, dest in matching if _unlabelled_slug(account) == account_dir]
+        named = [
+            dest
+            for account, dest in matching
+            if _unlabelled_slug(account) == account_dir
+        ]
         evidenced.update((root, dest) for dest in named)
         for dest in named or [dest for _account, dest in matching]:
             links.setdefault(dest, set()).add(root)
             links.setdefault(root, set()).add(dest)
 
     wanted = {dest for _account, _folder, dest in wanting}
-    describe = {root: (account_dir, server, folder) for root, account_dir, server, folder in orphans}
+    describe = {
+        root: (account_dir, server, folder)
+        for root, account_dir, server, folder in orphans
+    }
     moves: list[PendingMove] = []
     unresolved: list[Unresolved] = []
     seen: set[Path] = set()
@@ -477,7 +496,9 @@ def _renamed_streams(
             if (sources[0], destinations[0]) in evidenced:
                 moves.append(
                     PendingMove(
-                        sources[0], destinations[0], _why_renamed(account_dir, server, folder)
+                        sources[0],
+                        destinations[0],
+                        _why_renamed(account_dir, server, folder),
                     )
                 )
             else:
@@ -496,9 +517,14 @@ def _renamed_streams(
     return moves, unresolved
 
 
-def _same_stream(account: ImapSettings, folder: str, server: str, recorded_folder: str) -> bool:
+def _same_stream(
+    account: ImapSettings, folder: str, server: str, recorded_folder: str
+) -> bool:
     """A recorded server and folder name this account's stream. Both must be recorded."""
-    return bool(server and recorded_folder) and (server, recorded_folder) == (account.server, folder)
+    return bool(server and recorded_folder) and (server, recorded_folder) == (
+        account.server,
+        folder,
+    )
 
 
 def _contradicts(recorded: tuple[str, str], account: ImapSettings, folder: str) -> bool:
@@ -509,7 +535,9 @@ def _contradicts(recorded: tuple[str, str], account: ImapSettings, folder: str) 
     )
 
 
-def _why_recorded_elsewhere(recorded: tuple[str, str], account: ImapSettings, folder: str) -> str:
+def _why_recorded_elsewhere(
+    recorded: tuple[str, str], account: ImapSettings, folder: str
+) -> str:
     server, recorded_folder = recorded
     return (
         f"Its store records {server or '?'} / {recorded_folder or '?'}, but this "
@@ -638,14 +666,19 @@ def _store_meta(database: Path) -> dict[str, str] | None:
 
 def _read_meta(conn: sqlite3.Connection) -> dict[str, str]:
     try:
-        return {str(key): str(value) for key, value in conn.execute("SELECT key, value FROM meta")}
+        return {
+            str(key): str(value)
+            for key, value in conn.execute("SELECT key, value FROM meta")
+        }
     finally:
         conn.close()
 
 
 def _state_filenames() -> list[str]:
     acquisition = Path(ACQUISITION_FILENAME)
-    return [acquisition.name + suffix for suffix in _SQLITE_SIDECARS] + [_EXPORT_STATE_JSON]
+    return [acquisition.name + suffix for suffix in _SQLITE_SIDECARS] + [
+        _EXPORT_STATE_JSON
+    ]
 
 
 def _dest_relative(dest: Path, archive: Path) -> str:
@@ -754,21 +787,31 @@ def nest_mail_archive(
     for relocation in plan.relocations:
         all_moves.extend(relocation.moves)
     if all_moves:
-        apply_plan = ReorganizePlan(moves=list(all_moves), left_in_place=list(plan.left_in_place))
+        apply_plan = ReorganizePlan(
+            moves=list(all_moves), left_in_place=list(plan.left_in_place)
+        )
         # The rewrites follow every move that completed, even when the run
         # stops part-way: a re-run never plans a unit that already moved.
         # Power loss skips the finally; the journal covers that.
         journal = move_journal.begin(storage.base_path, "nest", apply_plan.moves)
         try:
-            apply_moves(storage, apply_plan, moved=stats.moved, collisions=stats.collisions)
+            apply_moves(
+                storage, apply_plan, moved=stats.moved, collisions=stats.collisions
+            )
         finally:
-            stats.relations_rewritten = rewrite_relation_keys(storage.base_path, stats.moved)
-            stats.reanalyze_rewritten = rewrite_reanalyze_paths(storage.base_path, stats.moved)
+            stats.relations_rewritten = rewrite_relation_keys(
+                storage.base_path, stats.moved
+            )
+            stats.reanalyze_rewritten = rewrite_reanalyze_paths(
+                storage.base_path, stats.moved
+            )
         move_journal.close(journal, stats.moved)
 
     for relocation in plan.relocations:
         if relocation.state_files:
-            ArchiveStorage(relocation.source, zone=settings.time_zone).close_acquisition_store()
+            ArchiveStorage(
+                relocation.source, zone=settings.time_zone
+            ).close_acquisition_store()
             relocation.destination.mkdir(parents=True, exist_ok=True)
         for name in relocation.state_files:
             source = relocation.source / name
@@ -778,7 +821,9 @@ def nest_mail_archive(
             try:
                 source.rename(destination)
             except OSError as e:
-                print(f"⚠️  Could not move {shown_place(source, storage.archive_root)}: {e}")
+                print(
+                    f"⚠️  Could not move {shown_place(source, storage.archive_root)}: {e}"
+                )
                 continue
             stats.state_moved.append(str(Path(relocation.dest_relative, name)))
         _prune_emptied(relocation.source, storage.base_path)
@@ -800,7 +845,9 @@ def rebuild_derived(settings: PipelineSettings) -> None:
     from email_to_disk.analysis.pipeline import render_mailbox
     from email_to_disk.index.build import build_index_for
 
-    build_index_for(settings, ArchiveStorage(settings.output_dir, zone=settings.time_zone))
+    build_index_for(
+        settings, ArchiveStorage(settings.output_dir, zone=settings.time_zone)
+    )
     render_mailbox(settings)
 
 
@@ -821,8 +868,12 @@ def _refuse_collision(colliding: list[NestRelocation], archive_root: Path) -> No
         else:
             print(f"  Destination: {shown_place(destination, archive_root)}")
         for item in items:
-            held = [name for name in _state_filenames() if (item.source / name).exists()]
-            print(f"  Source: {shown_place(item.source, archive_root)} ({', '.join(held)})")
+            held = [
+                name for name in _state_filenames() if (item.source / name).exists()
+            ]
+            print(
+                f"  Source: {shown_place(item.source, archive_root)} ({', '.join(held)})"
+            )
     print("  Nothing was moved. Inspect each store; do not merge them.")
     raise SystemExit(1)
 
@@ -853,7 +904,9 @@ def describe_pending(pending: PendingNest) -> list[str]:
     """A refusal's lines for everything the mail plan has still to do or name."""
     lines: list[str] = []
     for move in pending.moves:
-        lines.append(f"  Exported mail lives in: {shown_place(move.source, pending.archive_root)}")
+        lines.append(
+            f"  Exported mail lives in: {shown_place(move.source, pending.archive_root)}"
+        )
         lines.append(
             f"  Its stream's directory is: {shown_place(move.destination, pending.archive_root)}"
         )
@@ -869,7 +922,9 @@ MAIL_IN_PLACE = (
     "current configuration puts it in."
 )
 #: Said under the trees the mail plan names, which every import refuses until resolved.
-MAIL_UNRESOLVED_REFUSES = "Imports refuse until every tree named above is in its stream."
+MAIL_UNRESOLVED_REFUSES = (
+    "Imports refuse until every tree named above is in its stream."
+)
 
 
 def format_stats(stats: NestStats, *, dry_run: bool) -> str:
@@ -896,7 +951,9 @@ def format_stats(stats: NestStats, *, dry_run: bool) -> str:
     if plan.unresolved:
         lines.append(MAIL_UNRESOLVED_REFUSES)
     elif not dry_run and (stats.moved or stats.state_moved):
-        lines.append("Next: 'corpus import-imap' resumes each stream from its own store.")
+        lines.append(
+            "Next: 'corpus import-imap' resumes each stream from its own store."
+        )
     return "\n".join(lines)
 
 
@@ -927,7 +984,9 @@ def mail_move_lines(stats: NestStats, *, dry_run: bool) -> list[str]:
             if leftover > 0:
                 lines.append(f"  ... and {leftover} more unit(s)")
         else:
-            lines.append(f"Moved {len(stats.moved)} mail unit(s) into account/folder directories.")
+            lines.append(
+                f"Moved {len(stats.moved)} mail unit(s) into account/folder directories."
+            )
             if stats.state_moved:
                 lines.append("  acquisition state moved:")
                 for name in stats.state_moved:

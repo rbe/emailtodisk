@@ -88,6 +88,7 @@ def ask(root: Path, **kwargs):
 
 
 def test_an_english_claim_is_matched_as_written():
+    """id: ADR-0008"""
     assert attachment_claim("Please see the attached invoice.") == "attached"
     assert attachment_claim("Attached you will find the contract.") == "Attached"
     assert attachment_claim("Enclosed is the receipt.") == "Enclosed"
@@ -95,18 +96,25 @@ def test_an_english_claim_is_matched_as_written():
 
 
 def test_ordinary_prose_using_none_of_the_words_is_not_a_claim():
-    assert attachment_claim("We discussed the invoice yesterday and agreed the sum.") == ""
+    """id: ADR-0008"""
+    assert (
+        attachment_claim("We discussed the invoice yesterday and agreed the sum.") == ""
+    )
     assert attachment_claim("") == ""
 
 
 def test_the_words_are_bounded_so_a_longer_word_is_not_a_claim():
-    """`attached` as a substring would fire on words that claim nothing."""
+    """`attached` as a substring would fire on words that claim nothing.
+
+    id: ADR-0008
+    """
     assert attachment_claim("The garage is unattached to the house.") == ""
     assert attachment_claim("Reattached the panel yesterday.") == ""
     assert attachment_claim("attachedness is not a word anyone writes") == ""
 
 
 def test_a_german_claim_is_matched_in_the_forms_that_claim_something():
+    """id: ADR-0008"""
     assert attachment_claim("anbei die Rechnung") == "anbei"
     assert attachment_claim("Im Anhang finden Sie den Vertrag.") == "Im Anhang"
     assert attachment_claim("Die Unterlagen sind beigefügt.") == "beigefügt"
@@ -119,12 +127,15 @@ def test_the_noisy_bare_german_nouns_are_deliberately_not_matched():
 
     Dropped rather than guessed at with more machinery - the module docstring
     says so, and these two sentences are why.
+
+    id: ADR-0008
     """
     assert attachment_claim("Die Anlage ist seit Montag defekt.") == ""
     assert attachment_claim("Siehe Anhang A des Vertrags.") == ""
 
 
 def test_the_first_claim_wins():
+    """id: ADR-0008"""
     text = "Nothing yet. Please see the attached invoice; anbei auch der Bescheid."
     assert attachment_claim(text) == "attached"
 
@@ -135,6 +146,7 @@ def test_the_first_claim_wins():
 
 
 def test_a_claim_with_an_empty_recorded_list_is_a_finding(tmp_path):
+    """id: ADR-0008"""
     mail_unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -150,6 +162,7 @@ def test_a_claim_with_an_empty_recorded_list_is_a_finding(tmp_path):
 
 
 def test_a_claim_with_a_recorded_filename_is_not_a_finding(tmp_path):
+    """id: ADR-0008"""
     mail_unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -166,7 +179,10 @@ def test_a_claim_with_a_recorded_filename_is_not_a_finding(tmp_path):
 
 
 def test_no_recorded_list_is_unknown_and_never_a_finding(tmp_path):
-    """The whole point of the third state: a missing key is not an empty list."""
+    """The whole point of the third state: a missing key is not an empty list.
+
+    id: ADR-0008
+    """
     mail_unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -185,6 +201,7 @@ def test_no_recorded_list_is_unknown_and_never_a_finding(tmp_path):
 
 
 def test_a_chat_unit_is_excluded_because_it_records_no_attachments_list(tmp_path):
+    """id: ADR-0008"""
     mail_unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -200,6 +217,7 @@ def test_a_chat_unit_is_excluded_because_it_records_no_attachments_list(tmp_path
 
 
 def test_a_silent_body_with_no_attachments_is_not_a_finding(tmp_path):
+    """id: ADR-0008"""
     mail_unit(tmp_path, "2024-01-15_0930_a_1001", body="", attachments=[])
 
     result = ask(tmp_path, says_attached=True)
@@ -210,6 +228,7 @@ def test_a_silent_body_with_no_attachments_is_not_a_finding(tmp_path):
 
 
 def test_a_german_claim_is_a_finding_and_the_span_is_kept(tmp_path):
+    """id: ADR-0008"""
     mail_unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -225,6 +244,7 @@ def test_a_german_claim_is_a_finding_and_the_span_is_kept(tmp_path):
 
 
 def test_a_subject_only_claim_is_a_finding(tmp_path):
+    """id: ADR-0008"""
     mail_unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -245,6 +265,7 @@ def test_a_subject_only_claim_is_a_finding(tmp_path):
 
 
 def test_it_intersects_with_a_sender_rather_than_widening(tmp_path):
+    """id: ADR-0008"""
     mail_unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -269,6 +290,7 @@ def test_it_intersects_with_a_sender_rather_than_widening(tmp_path):
 
 
 def test_the_notes_and_json_carry_the_denominator(tmp_path):
+    """id: ADR-0008"""
     mail_unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -312,6 +334,7 @@ def test_the_notes_and_json_carry_the_denominator(tmp_path):
 
 
 def test_the_columns_hold_the_third_state(tmp_path):
+    """id: ADR-0008"""
     mail_unit(tmp_path, "2024-01-15_0930_a_1001", body="attached", attachments=[])
     mail_unit(
         tmp_path,
@@ -336,6 +359,7 @@ def test_the_columns_hold_the_third_state(tmp_path):
 
 
 def test_a_non_list_attachments_value_is_unknown_not_empty(tmp_path):
+    """id: ADR-0008"""
     d = tmp_path / "2024-01-15_0930_a_1001"
     d.mkdir()
     (d / BODY).write_text("Please see the attached invoice.", encoding="utf-8")
@@ -353,6 +377,7 @@ def test_a_non_list_attachments_value_is_unknown_not_empty(tmp_path):
 def test_an_index_built_by_version_seven_is_refused_with_the_rebuild_message(
     tmp_path, capsys
 ):
+    """id: ADR-0008"""
     conn = sqlite3.connect(index_path(tmp_path))
     conn.execute("PRAGMA user_version = 7")
     conn.close()

@@ -69,21 +69,30 @@ def _dests(command: str) -> set[str]:
 
 
 def test_the_flag_parses_on_every_command_that_calls_the_model():
+    """id: ADR-0010"""
     parser = build_parser()
     for command, extra in SHOWN_ON.items():
-        assert parser.parse_args([command, *extra, "--show-output"]).show_output is True, command
+        assert (
+            parser.parse_args([command, *extra, "--show-output"]).show_output is True
+        ), command
         assert parser.parse_args([command, *extra]).show_output is None, command
 
 
 def test_the_flag_is_nowhere_else():
-    """On any other command it would parse and do nothing - the --only defect."""
+    """On any other command it would parse and do nothing - the --only defect.
+
+    id: ADR-0010
+    """
     for command in (c.name for c in COMMANDS if c.name not in SHOWN_ON):
         assert "show_output" not in _dests(command), command
 
 
 def test_the_command_line_sets_it_for_the_run():
+    """id: ADR-0010"""
     args = build_parser().parse_args(["summarize", "--show-output"])
-    settings = PipelineSettings.resolve(config_file=None, env={}, overrides=build_overrides(args))
+    settings = PipelineSettings.resolve(
+        config_file=None, env={}, overrides=build_overrides(args)
+    )
     assert settings.show_output is True
 
     quiet = build_parser().parse_args(["summarize"])
@@ -99,13 +108,18 @@ def test_the_command_line_sets_it_for_the_run():
     ],
 )
 def test_config_json_cannot_turn_it_on(tmp_path: Path, monkeypatch, capsys, document):
+    """id: ADR-0010"""
     root = tmp_path / "mailbox"
     sentinel_unit(root)
     config = tmp_path / "config.json"
-    config.write_text(json.dumps({"output_dir": str(root), **document}), encoding="utf-8")
+    config.write_text(
+        json.dumps({"output_dir": str(root), **document}), encoding="utf-8"
+    )
     args = build_parser().parse_args(["summarize"])
 
-    settings = PipelineSettings.resolve(config_file=config, env={}, overrides=build_overrides(args))
+    settings = PipelineSettings.resolve(
+        config_file=config, env={}, overrides=build_overrides(args)
+    )
 
     assert settings.show_output is False
     assert "unknown keys (ignored)" in capsys.readouterr().out
@@ -117,6 +131,7 @@ def test_config_json_cannot_turn_it_on(tmp_path: Path, monkeypatch, capsys, docu
 
 
 def test_the_environment_cannot_turn_it_on(tmp_path: Path, capsys):
+    """id: ADR-0010"""
     settings = PipelineSettings.resolve(
         config_file=None,
         env={"EMAIL_TO_DISK_SHOW_OUTPUT": "1"},
@@ -127,9 +142,16 @@ def test_the_environment_cannot_turn_it_on(tmp_path: Path, capsys):
 
 
 def test_it_combines_with_remote():
-    """Printing is local either way, and --remote means what it meant without it."""
-    args = build_parser().parse_args(["summarize", "--remote", "openai", "--show-output"])
-    settings = PipelineSettings.resolve(config_file=None, env={}, overrides=build_overrides(args))
+    """Printing is local either way, and --remote means what it meant without it.
+
+    id: ADR-0010
+    """
+    args = build_parser().parse_args(
+        ["summarize", "--remote", "openai", "--show-output"]
+    )
+    settings = PipelineSettings.resolve(
+        config_file=None, env={}, overrides=build_overrides(args)
+    )
     assert settings.show_output is True
     assert settings.llm.provider == "openai"
     assert settings.llm.allow_remote_providers is True
@@ -137,7 +159,10 @@ def test_it_combines_with_remote():
 
 def test_the_hosted_provider_prints_the_same_way(tmp_path: Path, settings_for, capsys):
     """api.openai.com reports completion_tokens and no generation seconds: the
-    line shows tokens without a rate, and the response is printed as received."""
+    line shows tokens without a rate, and the response is printed as received.
+
+    id: ADR-0010
+    """
     from unittest.mock import MagicMock, patch
 
     from email_to_disk.analysis.analyzers import StructuredAnalyzer
@@ -159,7 +184,9 @@ def test_the_hosted_provider_prints_the_same_way(tmp_path: Path, settings_for, c
     provider = OpenAIProvider(model="gpt", api_key="k", timeout=5)
 
     with patch("email_to_disk.llm.omlx.urlopen", return_value=response):
-        StructuredAnalyzer().analyze(ctx, provider, settings_for(root, show_output=True))
+        StructuredAnalyzer().analyze(
+            ctx, provider, settings_for(root, show_output=True)
+        )
 
     out = capsys.readouterr().out
     assert "   chunk 1/1 · 77 tokens · " in out and "tok/s" not in out
@@ -174,9 +201,12 @@ def test_the_hosted_provider_prints_the_same_way(tmp_path: Path, settings_for, c
 def test_reasoning_then_response_are_printed_only_with_the_flag(
     tmp_path: Path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0010"""
     root = tmp_path / "mailbox"
     sentinel_unit(root)
-    provider = CountingProvider(structured=quoting_the_body, thinking=f"Weighing {THINKING_SENTINEL}")
+    provider = CountingProvider(
+        structured=quoting_the_body, thinking=f"Weighing {THINKING_SENTINEL}"
+    )
 
     patch_provider(monkeypatch, provider)
     process_mailbox_timeline(settings_for(root))
@@ -186,14 +216,21 @@ def test_reasoning_then_response_are_printed_only_with_the_flag(
     process_mailbox_timeline(settings_for(root, force=True, show_output=True))
     shown = capsys.readouterr().out
 
-    for text in (BODY_SENTINEL, THINKING_SENTINEL, SHOW_OUTPUT_NOTICE, "model response"):
+    for text in (
+        BODY_SENTINEL,
+        THINKING_SENTINEL,
+        SHOW_OUTPUT_NOTICE,
+        "model response",
+    ):
         assert text not in quiet, text
     assert shown.count(SHOW_OUTPUT_NOTICE) == 1
     assert shown.index(SHOW_OUTPUT_NOTICE) < shown.index("Analyzing:")
     reasoning = shown.index("--- model reasoning, chunk 1/1")
     response = shown.index("--- model response, chunk 1/1")
     assert reasoning < shown.index(THINKING_SENTINEL) < response
-    assert shown.index("   chunk 1/1 · 812 tokens") < reasoning, "after the progress line"
+    assert shown.index("   chunk 1/1 · 812 tokens") < reasoning, (
+        "after the progress line"
+    )
     # Exactly the text the provider recorded, unclipped - not a re-serialised dict.
     assert f"\n{provider.last_response_text}\n" in shown
     assert BODY_SENTINEL in provider.last_response_text
@@ -202,6 +239,7 @@ def test_reasoning_then_response_are_printed_only_with_the_flag(
 def test_no_reasoning_label_when_the_backend_sent_none(
     tmp_path: Path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0010"""
     root = tmp_path / "mailbox"
     sentinel_unit(root)
     patch_provider(monkeypatch, CountingProvider(structured=quoting_the_body))
@@ -218,7 +256,10 @@ def test_the_raw_text_is_printed_as_received_and_unclipped(
     tmp_path: Path, settings_for, monkeypatch, capsys
 ):
     """Formatting the parse discards (key order, spacing) survives, and a long
-    answer is not cut the way the truncation error cuts one."""
+    answer is not cut the way the truncation error cuts one.
+
+    id: ADR-0010
+    """
     root = tmp_path / "mailbox"
     sentinel_unit(root)
     raw = '{"gist":   "' + ("lang " * 1200) + '",\n "language": "German", "events": [],'
@@ -239,7 +280,10 @@ def test_the_raw_text_is_printed_as_received_and_unclipped(
     assert f"({len(raw)} characters)" in out
 
 
-def test_the_prose_strategy_prints_its_answer(tmp_path: Path, settings_for, monkeypatch, capsys):
+def test_the_prose_strategy_prints_its_answer(
+    tmp_path: Path, settings_for, monkeypatch, capsys
+):
+    """id: ADR-0010"""
     root = small_mailbox(tmp_path)
     patch_provider(monkeypatch, CountingProvider(text=PROSE_OUTPUT))
 
@@ -252,11 +296,15 @@ def test_the_prose_strategy_prints_its_answer(tmp_path: Path, settings_for, monk
     assert PROSE_OUTPUT in out
 
 
-def test_nothing_it_prints_is_written(tmp_path: Path, settings_for, monkeypatch, capsys):
+def test_nothing_it_prints_is_written(
+    tmp_path: Path, settings_for, monkeypatch, capsys
+):
+    """id: ADR-0010"""
     root = tmp_path / "mailbox"
     sentinel_unit(root)
     patch_provider(
-        monkeypatch, CountingProvider(structured=quoting_the_body, thinking=THINKING_SENTINEL)
+        monkeypatch,
+        CountingProvider(structured=quoting_the_body, thinking=THINKING_SENTINEL),
     )
 
     process_mailbox_timeline(settings_for(root, show_output=True))
@@ -264,8 +312,12 @@ def test_nothing_it_prints_is_written(tmp_path: Path, settings_for, monkeypatch,
     assert THINKING_SENTINEL in capsys.readouterr().out
     for path in root.rglob("*"):
         if path.is_file():
-            assert THINKING_SENTINEL not in path.read_text(encoding="utf-8", errors="ignore"), path
-            assert "model response" not in path.read_text(encoding="utf-8", errors="ignore"), path
+            assert THINKING_SENTINEL not in path.read_text(
+                encoding="utf-8", errors="ignore"
+            ), path
+            assert "model response" not in path.read_text(
+                encoding="utf-8", errors="ignore"
+            ), path
 
 
 # ---------------------------------------------------------------------------
@@ -276,17 +328,23 @@ def test_nothing_it_prints_is_written(tmp_path: Path, settings_for, monkeypatch,
 def test_import_imap_refuses_it_without_process_before_any_imap(
     tmp_path: Path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0010"""
+
     def boom(_settings):
         raise AssertionError("the refusal must come before IMAP")
 
     monkeypatch.setattr("email_to_disk.cli.export_emails", boom)
-    run_export(settings_for(tmp_path), build_parser().parse_args(["import-imap", "--show-output"]))
+    run_export(
+        settings_for(tmp_path),
+        build_parser().parse_args(["import-imap", "--show-output"]),
+    )
     assert "--show-output needs --process" in capsys.readouterr().out
 
 
 def test_import_files_refuses_it_without_process_before_any_write(
     tmp_path: Path, settings_for, capsys
 ):
+    """id: ADR-0010"""
     source = tmp_path / "docs"
     source.mkdir()
     (source / "hours.txt").write_text("hours", encoding="utf-8")
@@ -294,7 +352,9 @@ def test_import_files_refuses_it_without_process_before_any_write(
 
     run_import(
         settings_for(archive),
-        build_parser().parse_args(["import-files", "--from", str(source), "--show-output"]),
+        build_parser().parse_args(
+            ["import-files", "--from", str(source), "--show-output"]
+        ),
     )
 
     assert "--show-output needs --process" in capsys.readouterr().out
@@ -304,14 +364,19 @@ def test_import_files_refuses_it_without_process_before_any_write(
 def test_import_chat_refuses_it_without_process_before_any_write(
     tmp_path: Path, settings_for, capsys
 ):
+    """id: ADR-0010"""
     source = tmp_path / "chat"
     source.mkdir()
-    (source / "_chat.txt").write_text("[12.03.2024, 09:00:00] Anna: hallo", encoding="utf-8")
+    (source / "_chat.txt").write_text(
+        "[12.03.2024, 09:00:00] Anna: hallo", encoding="utf-8"
+    )
     archive = tmp_path / "archive"
 
     run_import_chat(
         settings_for(archive),
-        build_parser().parse_args(["import-chat", "--from", str(source), "--show-output"]),
+        build_parser().parse_args(
+            ["import-chat", "--from", str(source), "--show-output"]
+        ),
     )
 
     assert "--show-output needs --process" in capsys.readouterr().out
@@ -321,13 +386,17 @@ def test_import_chat_refuses_it_without_process_before_any_write(
 def test_import_url_refuses_it_without_process_before_any_fetch(
     tmp_path: Path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0010"""
+
     def boom(*_a, **_k):
         raise AssertionError("the refusal must come before the GET")
 
     monkeypatch.setattr("email_to_disk.acquire.import_url.run_url_import", boom)
     run_import_url(
         settings_for(tmp_path),
-        build_parser().parse_args(["import-url", "https://example.com/page", "--show-output"]),
+        build_parser().parse_args(
+            ["import-url", "https://example.com/page", "--show-output"]
+        ),
     )
     assert "--show-output needs --process" in capsys.readouterr().out
 
@@ -342,6 +411,7 @@ def test_import_url_refuses_it_without_process_before_any_fetch(
 def test_a_knowledge_import_refuses_it_because_no_model_is_called(
     tmp_path: Path, settings_for, monkeypatch, capsys, argv
 ):
+    """id: ADR-0010"""
     source = tmp_path / "docs"
     source.mkdir()
     (source / "hours.txt").write_text("hours", encoding="utf-8")
@@ -351,9 +421,13 @@ def test_a_knowledge_import_refuses_it_because_no_model_is_called(
 
     monkeypatch.setattr("email_to_disk.acquire.import_url.run_url_import", boom)
     argv = [str(source) if part == "SOURCE" else part for part in argv]
-    args = build_parser().parse_args([*argv, "--knowledge", "--process", "--show-output"])
+    args = build_parser().parse_args(
+        [*argv, "--knowledge", "--process", "--show-output"]
+    )
     archive = tmp_path / "archive"
-    (run_import if argv[0] == "import-files" else run_import_url)(settings_for(archive), args)
+    (run_import if argv[0] == "import-files" else run_import_url)(
+        settings_for(archive), args
+    )
 
     assert "--show-output and --knowledge cannot be combined" in capsys.readouterr().out
     assert not archive.exists() or not ArchiveStorage(archive).list_unit_dirs()
@@ -362,7 +436,10 @@ def test_a_knowledge_import_refuses_it_because_no_model_is_called(
 def test_import_process_prints_the_model_output_too(
     tmp_path: Path, settings_for, monkeypatch, capsys
 ):
-    """import-* --process reaches the analyzers through acquire/process.py."""
+    """import-* --process reaches the analyzers through acquire/process.py.
+
+    id: ADR-0010
+    """
     source = tmp_path / "docs"
     source.mkdir()
     (source / "letter.txt").write_text(
@@ -390,12 +467,15 @@ def test_import_process_prints_the_model_output_too(
 
 
 def _install_explain(monkeypatch, provider) -> None:
-    monkeypatch.setattr("email_to_disk.analysis.explain.create_provider", lambda *a, **k: provider)
+    monkeypatch.setattr(
+        "email_to_disk.analysis.explain.create_provider", lambda *a, **k: provider
+    )
 
 
 def test_explain_prints_what_each_trace_captured_only_with_the_flag(
     synthetic_mailbox: Path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0010"""
     provider = ThinkingProvider(thinking=f"Is this an appointment? {THINKING_SENTINEL}")
 
     _install_explain(monkeypatch, provider)
@@ -417,7 +497,10 @@ def test_explain_shows_an_answer_that_was_filed_as_reasoning(
     synthetic_mailbox: Path, settings_for, monkeypatch, capsys
 ):
     """oMLX has no separate field, so explain files the content as reasoning;
-    the flag prints the trace as captured rather than second-guessing it."""
+    the flag prints the trace as captured rather than second-guessing it.
+
+    id: ADR-0010
+    """
 
     class InContent(ThinkingProvider):
         def generate_explained(self, prompt, system_prompt=""):
@@ -437,12 +520,22 @@ def test_explain_shows_an_answer_that_was_filed_as_reasoning(
 def test_summarize_explain_show_output_reaches_explain_through_the_cli(
     synthetic_mailbox: Path, monkeypatch, capsys
 ):
+    """id: ADR-0010"""
     provider = ThinkingProvider(thinking=THINKING_SENTINEL)
     _install_explain(monkeypatch, provider)
     args = build_parser().parse_args(
-        ["summarize", "--archive-dir", str(synthetic_mailbox), "--explain", "1", "--show-output"]
+        [
+            "summarize",
+            "--archive-dir",
+            str(synthetic_mailbox),
+            "--explain",
+            "1",
+            "--show-output",
+        ]
     )
-    settings = PipelineSettings.resolve(config_file=None, env={}, overrides=build_overrides(args))
+    settings = PipelineSettings.resolve(
+        config_file=None, env={}, overrides=build_overrides(args)
+    )
 
     run_summarize(settings, args)
 

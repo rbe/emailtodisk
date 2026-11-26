@@ -1590,11 +1590,19 @@ not measured. A transcript is a machine's hearing; read the ones that matter.
 
 ## Development
 
+The Makefile is the interface. `make help` lists each target. A target runs in a Podman image
+unless its help text starts with "Host:". A host target needs `uv` and a tool of this machine
+([ADR-0013](docs/adr/ADR-0013.md)).
+
 ```bash
+make setup            # build the image localhost/emailtodisk-dev from the Containerfile
+make host-setup       # Host: create the virtual environment for the host targets (uv sync)
 make testdata         # build a synthetic mailbox in .bench/mailbox/
 make quote-stall      # one nested-quote unit in .bench/quote-stall/ (not the testdata corpus)
 make test             # hermetic suite (pytest -q); no network, no model, no OCR
-make test-ocr         # real Tesseract (needs tesseract + osd data)
+make editorconfig format lint integration coverage   # the other five gates
+make test-ocr         # real Tesseract in the image
+make run ARGS="query --text WORD"   # Host: the CLI corpus with these arguments
 make test-asr ASR_MODEL=~/models/ggml-large-v3-turbo.bin
                       # real whisper.cpp over speech synthesised here (say or espeak-ng)
 make test-model       # fact fixtures against a local model

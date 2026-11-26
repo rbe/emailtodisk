@@ -69,7 +69,10 @@ def _extract_into(raw: bytes, target: Path):
 # --------------------------------------------------------------------------
 
 
-def test_report_pdf_and_report_docx_no_longer_collide_under_get_md_path_for_pdf(tmp_path):
+def test_report_pdf_and_report_docx_no_longer_collide_under_get_md_path_for_pdf(
+    tmp_path,
+):
+    """id: ADR-0002"""
     pdf_path = tmp_path / "report.pdf"
     docx_path = tmp_path / "report.docx"
 
@@ -84,7 +87,10 @@ def test_report_pdf_and_report_docx_no_longer_collide_under_get_md_path_for_pdf(
 def test_legacy_sidecar_path_for_still_collides_report_pdf_and_docx(tmp_path):
     """The pre-fix with_suffix('.md') behaviour is kept on purpose, under a
     new name, purely so an already-converted mailbox from an older version
-    of the pipeline is still recognised - it must keep colliding."""
+    of the pipeline is still recognised - it must keep colliding.
+
+    id: ADR-0002
+    """
     legacy_pdf = ArchiveStorage.legacy_sidecar_path_for(tmp_path / "report.pdf")
     legacy_docx = ArchiveStorage.legacy_sidecar_path_for(tmp_path / "report.docx")
 
@@ -94,8 +100,13 @@ def test_legacy_sidecar_path_for_still_collides_report_pdf_and_docx(tmp_path):
 def test_docx_pdf_name_collision_fixture_message_has_distinct_sidecars(tmp_path):
     """Both raw attachments land on disk fine (their sanitized names differ),
     and - now that get_md_path_for_pdf no longer collapses the extension -
-    so do their Markdown sidecar paths."""
-    messages = build_messages(MailboxSpec(groups=frozenset({"docx_pdf_name_collision"})))
+    so do their Markdown sidecar paths.
+
+    id: ADR-0002
+    """
+    messages = build_messages(
+        MailboxSpec(groups=frozenset({"docx_pdf_name_collision"}))
+    )
     assert len(messages) == 1
 
     _, result = _extract_into(messages[0].raw, tmp_path / "msg")
@@ -112,8 +123,11 @@ def test_docx_pdf_name_collision_fixture_message_has_distinct_sidecars(tmp_path)
 
 
 def test_text_pdf_has_extractable_text_scanned_pdf_does_not(tmp_path):
+    """id: ADR-0002"""
     text_pdf = tmp_path / "text.pdf"
-    text_pdf.write_bytes(make_text_pdf("Hello from a genuine PDF text layer.\nMARKER-0001"))
+    text_pdf.write_bytes(
+        make_text_pdf("Hello from a genuine PDF text layer.\nMARKER-0001")
+    )
     scanned_pdf = tmp_path / "scan.pdf"
     scanned_pdf.write_bytes(make_scanned_pdf("Gescanntes Dokument\nMARKER-SCAN-0001"))
 
@@ -125,6 +139,7 @@ def test_text_pdf_has_extractable_text_scanned_pdf_does_not(tmp_path):
 
 
 def test_fixture_text_and_scanned_pdf_message_has_both_kinds(tmp_path):
+    """id: ADR-0002"""
     messages = build_messages(MailboxSpec(groups=frozenset({"text_and_scanned_pdf"})))
     assert len(messages) == 1
 
@@ -143,6 +158,7 @@ def test_fixture_text_and_scanned_pdf_message_has_both_kinds(tmp_path):
 
 
 def test_large_document_exceeds_threshold_and_keeps_markers(tmp_path):
+    """id: ADR-0002"""
     pdf_path = tmp_path / "large.pdf"
     pdf_path.write_bytes(make_large_text_pdf(seed=4242, num_markers=160))
 
@@ -165,7 +181,10 @@ def test_html_only_message_produces_body_via_html_to_text_fallback(tmp_path):
     at all. That has since been fixed (concurrently, by another agent) with
     an html_to_text() fallback - this test asserts the current, working
     behaviour: message_body.txt is synthesised from the HTML, and the
-    original markup is kept alongside in message_body.html."""
+    original markup is kept alongside in message_body.html.
+
+    id: ADR-0002
+    """
     raw = build_eml(
         subject="HTML Only",
         body_text=None,
@@ -173,13 +192,16 @@ def test_html_only_message_produces_body_via_html_to_text_fallback(tmp_path):
     )
     _, result = _extract_into(raw, tmp_path / "msg")
 
-    assert (tmp_path / "msg" / "message_body.txt").read_text(encoding="utf-8") == "Hallo Welt"
+    assert (tmp_path / "msg" / "message_body.txt").read_text(
+        encoding="utf-8"
+    ) == "Hallo Welt"
     assert (tmp_path / "msg" / "message_body.html").exists()
     assert result.body_from_html is True
     assert result.has_html_body is True
 
 
 def test_fixture_html_only_message_has_no_text_plain_part():
+    """id: ADR-0002"""
     messages = build_messages(MailboxSpec(groups=frozenset({"html_only"})))
     assert len(messages) == 1
     msg = email.message_from_bytes(messages[0].raw)
@@ -196,6 +218,7 @@ def test_fixture_html_only_message_has_no_text_plain_part():
 
 
 def test_build_mailbox_is_byte_identical_across_runs(tmp_path):
+    """id: ADR-0002"""
     spec = MailboxSpec()
     root_a = build_mailbox(tmp_path / "a", spec)
     root_b = build_mailbox(tmp_path / "b", spec)
@@ -205,10 +228,13 @@ def test_build_mailbox_is_byte_identical_across_runs(tmp_path):
 
     assert set(files_a) == set(files_b)
     for rel, path_a in files_a.items():
-        assert path_a.read_bytes() == files_b[rel].read_bytes(), f"byte mismatch in {rel}"
+        assert path_a.read_bytes() == files_b[rel].read_bytes(), (
+            f"byte mismatch in {rel}"
+        )
 
 
 def test_build_messages_raw_bytes_are_deterministic():
+    """id: ADR-0002"""
     spec = MailboxSpec()
     raws_a = [m.raw for m in build_messages(spec)]
     raws_b = [m.raw for m in build_messages(spec)]
@@ -229,10 +255,12 @@ def test_build_messages_raw_bytes_are_deterministic():
     ids=["quoted-printable", "base64"],
 )
 def test_encoded_word_subject_decodes_to_umlaut(header):
+    """id: ADR-0002"""
     assert EmailTools.decode_header_str(header) == "Terminbestätigung"
 
 
 def test_fixture_encoded_subject_messages_decode_to_umlaut():
+    """id: ADR-0002"""
     messages = build_messages(
         MailboxSpec(groups=frozenset({"encoded_subject_qp", "encoded_subject_b64"}))
     )
@@ -248,6 +276,7 @@ def test_fixture_encoded_subject_messages_decode_to_umlaut():
 
 
 def test_iso_8859_1_body_decodes_through_exporter(tmp_path):
+    """id: ADR-0002"""
     body = "Gruesse aus Muenchen: ä ö ü ß Ä Ö Ü"
     raw = build_eml(subject="ISO Test", body_text=body, body_charset="iso-8859-1")
 
@@ -257,6 +286,7 @@ def test_iso_8859_1_body_decodes_through_exporter(tmp_path):
 
 
 def test_windows_1252_body_decodes_through_exporter(tmp_path):
+    """id: ADR-0002"""
     body = "Preise in Euro: 10€ - Anfuehrungszeichen: “Quote”"
     raw = build_eml(subject="CP1252 Test", body_text=body, body_charset="windows-1252")
 
@@ -272,6 +302,7 @@ def test_windows_1252_body_decodes_through_exporter(tmp_path):
 
 
 def test_colliding_sanitized_attachment_names_are_both_preserved(tmp_path):
+    """id: ADR-0002"""
     raw = build_eml(
         subject="Collide",
         body_text="...",
@@ -288,6 +319,7 @@ def test_colliding_sanitized_attachment_names_are_both_preserved(tmp_path):
 
 
 def test_corrupt_pdf_attachment_is_written_byte_for_byte(tmp_path):
+    """id: ADR-0002"""
     raw = build_eml(
         subject="Corrupt",
         body_text="...",
@@ -304,10 +336,13 @@ def test_corrupt_pdf_attachment_is_written_byte_for_byte(tmp_path):
 
 
 def test_zero_byte_attachment_is_preserved_not_silently_dropped(tmp_path):
+    """id: ADR-0002"""
     raw = build_eml(
         subject="Zero byte",
         body_text="One attachment is intentionally empty.",
-        attachments=[Attachment("leer.bin", make_zero_byte_file(), "application/octet-stream")],
+        attachments=[
+            Attachment("leer.bin", make_zero_byte_file(), "application/octet-stream")
+        ],
     )
     _, result = _extract_into(raw, tmp_path / "msg")
 
@@ -323,7 +358,10 @@ def test_zero_byte_attachment_is_preserved_not_silently_dropped(tmp_path):
 def test_build_mailbox_thread_spans_two_months_of_day_folders(tmp_path):
     """The thread is placed across a month boundary on purpose. Since feature
     14b the shard is a day, so the boundary shows up as day folders in two
-    different months rather than as two month folders."""
+    different months rather than as two month folders.
+
+    id: ADR-0002
+    """
     root = build_mailbox(tmp_path / "mbox", MailboxSpec(groups=frozenset({"thread"})))
     day_folders = sorted(p.name for p in root.iterdir() if p.is_dir())
 
@@ -331,7 +369,10 @@ def test_build_mailbox_thread_spans_two_months_of_day_folders(tmp_path):
     assert sorted({name[:7] for name in day_folders}) == ["2024-01", "2024-02"]
 
 
-def test_synthetic_mailbox_and_settings_for_fixtures_are_hermetic(synthetic_mailbox, settings_for):
+def test_synthetic_mailbox_and_settings_for_fixtures_are_hermetic(
+    synthetic_mailbox, settings_for
+):
+    """id: ADR-0002"""
     assert synthetic_mailbox.is_dir()
     assert any(synthetic_mailbox.rglob("email.eml"))
 

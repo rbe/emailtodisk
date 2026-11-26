@@ -20,10 +20,12 @@ from email_to_disk.archive import control
 
 class TestState:
     def test_no_control_file_means_running(self, tmp_path: Path):
+        """id: ADR-0007"""
         assert control.read_state(tmp_path).state == control.RUNNING
         assert not control.read_state(tmp_path).is_paused
 
     def test_round_trip(self, tmp_path: Path):
+        """id: ADR-0007"""
         control.write_state(tmp_path, control.PAUSED, "building something")
         state = control.read_state(tmp_path)
         assert state.is_paused
@@ -31,53 +33,71 @@ class TestState:
 
     def test_a_corrupt_control_file_fails_open(self, tmp_path: Path):
         """A run that is otherwise fine must not be halted by a bad file, and
-        `running` is the overwhelmingly common truth."""
+        `running` is the overwhelmingly common truth.
+
+        id: ADR-0007
+        """
         control.control_path(tmp_path).write_text("{ not json", encoding="utf-8")
         assert control.read_state(tmp_path).state == control.RUNNING
 
     def test_an_unknown_state_fails_open(self, tmp_path: Path):
+        """id: ADR-0007"""
         control.control_path(tmp_path).write_text(
             json.dumps({"state": "havering"}), encoding="utf-8"
         )
         assert control.read_state(tmp_path).state == control.RUNNING
 
     def test_writing_an_unknown_state_is_refused(self, tmp_path: Path):
+        """id: ADR-0007"""
         with pytest.raises(ValueError, match="havering"):
             control.write_state(tmp_path, "havering")
 
     def test_the_control_file_is_hidden(self, tmp_path: Path):
         """It lives in the mailbox, and every scan skips dotted names - so it
-        can never be mistaken for a message folder or a source document."""
+        can never be mistaken for a message folder or a source document.
+
+        id: ADR-0007
+        """
         control.write_state(tmp_path, control.PAUSED)
         assert control.control_path(tmp_path).name.startswith(".")
 
     def test_clear_reports_whether_there_was_one(self, tmp_path: Path):
+        """id: ADR-0007"""
         assert control.clear(tmp_path) is False
         control.write_state(tmp_path, control.PAUSED)
         assert control.clear(tmp_path) is True
 
     def test_honoring_a_stop_consumes_it(self, tmp_path: Path):
+        """id: ADR-0007"""
         control.write_state(tmp_path, control.STOPPING)
         assert control.honor_stop(tmp_path) is True
         assert not control.control_path(tmp_path).exists()
 
     def test_honoring_leaves_a_pause_alone(self, tmp_path: Path):
-        """A stage ending is no reason to decide the machine is wanted back."""
+        """A stage ending is no reason to decide the machine is wanted back.
+
+        id: ADR-0007
+        """
         control.write_state(tmp_path, control.PAUSED)
         assert control.honor_stop(tmp_path) is False
         assert control.read_state(tmp_path).is_paused
 
     def test_there_is_nothing_to_honor_without_a_file(self, tmp_path: Path):
+        """id: ADR-0007"""
         assert control.honor_stop(tmp_path) is False
 
 
 class TestWaiting:
     def test_a_running_state_does_not_wait_or_print(self, tmp_path: Path, capsys):
+        """id: ADR-0007"""
         state = control.wait_while_paused(tmp_path)
         assert state.state == control.RUNNING
-        assert capsys.readouterr().out == "", "a run that was never paused prints nothing"
+        assert capsys.readouterr().out == "", (
+            "a run that was never paused prints nothing"
+        )
 
     def test_it_blocks_until_resumed(self, tmp_path: Path, capsys):
+        """id: ADR-0007"""
         control.write_state(tmp_path, control.PAUSED)
 
         def resume_shortly():
@@ -94,6 +114,7 @@ class TestWaiting:
         assert "Paused" in out and "Resuming" in out
 
     def test_stopping_also_ends_the_wait(self, tmp_path: Path):
+        """id: ADR-0007"""
         control.write_state(tmp_path, control.PAUSED)
 
         def stop_shortly():
@@ -108,13 +129,18 @@ class TestWaiting:
         """A torn read fails open to `running`, so a write the poll can catch
         half-done turns a stop sent to a paused run into a resume. This was the
         2 November review's flaky test (N14): the test above failed whenever
-        its 20 ms poll landed between the truncate and the write."""
+        its 20 ms poll landed between the truncate and the write.
+
+        id: ADR-0007
+        """
         control.write_state(tmp_path, control.PAUSED)
         done = threading.Event()
 
         def keep_writing():
             for i in range(300):
-                control.write_state(tmp_path, control.STOPPING if i % 2 else control.PAUSED)
+                control.write_state(
+                    tmp_path, control.STOPPING if i % 2 else control.PAUSED
+                )
             done.set()
 
         writer = threading.Thread(target=keep_writing, daemon=True)
@@ -124,9 +150,12 @@ class TestWaiting:
             seen.add(control.read_state(tmp_path).state)
         writer.join()
 
-        assert control.RUNNING not in seen, "a read caught the file between truncate and write"
+        assert control.RUNNING not in seen, (
+            "a read caught the file between truncate and write"
+        )
 
     def test_the_note_reaches_whoever_finds_it_paused(self, tmp_path: Path, capsys):
+        """id: ADR-0007"""
         control.write_state(tmp_path, control.PAUSED, "need the GPU for a build")
 
         def resume_shortly():
@@ -140,8 +169,11 @@ class TestWaiting:
     def test_a_model_backed_stage_says_pausing_does_not_free_its_memory(
         self, tmp_path: Path, capsys
     ):
-        """"I need the machine back" and "the run is paused" are not the same
-        sentence, and learning that during the twenty minutes is worse."""
+        """ "I need the machine back" and "the run is paused" are not the same
+        sentence, and learning that during the twenty minutes is worse.
+
+        id: ADR-0007
+        """
         control.write_state(tmp_path, control.PAUSED)
 
         def resume_shortly():
@@ -157,7 +189,10 @@ class TestWaiting:
     ):
         """convert runs OCR and subprocesses; pausing it genuinely does return
         the whole machine, and saying otherwise would cost the user the twenty
-        minutes they were trying to reclaim."""
+        minutes they were trying to reclaim.
+
+        id: ADR-0007
+        """
         control.write_state(tmp_path, control.PAUSED)
 
         def resume_shortly():
@@ -205,7 +240,9 @@ class _Dating:
     def check_health(self) -> None:
         return None
 
-    def generate_structured(self, prompt: str = "", system_prompt: str = "", schema=None) -> dict:
+    def generate_structured(
+        self, prompt: str = "", system_prompt: str = "", schema=None
+    ) -> dict:
         self.calls += 1
         if self.calls == self.fail_on:
             raise RuntimeError("the model fell over")
@@ -264,6 +301,8 @@ class TestTheAnalysisLoopObeysIt:
         every shard it did not rebuild - so a run that stopped before its first
         message emptied MASTER_TIMELINE.md and deleted every shard, while the
         analysis.json files it claimed to be protecting sat untouched on disk.
+
+        id: ADR-0007
         """
         from email_to_disk.analysis.pipeline import process_mailbox_timeline
         from tests.test_analyzers import patch_provider
@@ -275,7 +314,9 @@ class TestTheAnalysisLoopObeysIt:
 
         index_before = (root / "MASTER_TIMELINE.md").read_text(encoding="utf-8")
         shards_before = self._shards(root)
-        assert len(shards_before) > 1, "the fixture must produce several shards to prune"
+        assert len(shards_before) > 1, (
+            "the fixture must produce several shards to prune"
+        )
         capsys.readouterr()
 
         control.write_state(root, control.STOPPING)
@@ -283,17 +324,24 @@ class TestTheAnalysisLoopObeysIt:
         process_mailbox_timeline(settings)
 
         assert "Stopped early" in capsys.readouterr().out
-        assert self._shards(root) == shards_before, "no shard may be pruned by a partial run"
+        assert self._shards(root) == shards_before, (
+            "no shard may be pruned by a partial run"
+        )
         assert (root / "MASTER_TIMELINE.md").read_text(encoding="utf-8") == index_before
         assert "Rueckfrage zur Rechnung 4711" in (
             root / "timeline" / "2024-01.md"
         ).read_text(encoding="utf-8")
-        assert not control.control_path(root).exists(), "the stop must have been consumed"
+        assert not control.control_path(root).exists(), (
+            "the stop must have been consumed"
+        )
 
     def test_a_honoured_stop_does_not_stop_the_next_run_too(
         self, tmp_path: Path, settings_for, monkeypatch
     ):
-        """"Re-run the same command to continue" has to be true of the re-run."""
+        """ "Re-run the same command to continue" has to be true of the re-run.
+
+        id: ADR-0007
+        """
         from email_to_disk.analysis.pipeline import process_mailbox_timeline
         from tests.test_analyzers import patch_provider
 
@@ -319,6 +367,8 @@ class TestTheAnalysisLoopObeysIt:
         The analysis.json the last good run wrote is still there and still
         correct; dropping it from the timeline because *this* run could not
         improve on it loses a message from the archive's own summary.
+
+        id: ADR-0007
         """
         from email_to_disk.analysis import store
         from email_to_disk.analysis.pipeline import process_mailbox_timeline
@@ -337,7 +387,9 @@ class TestTheAnalysisLoopObeysIt:
         process_mailbox_timeline(self._settings(settings_for, root, force=True))
 
         kept = store.load(doomed)
-        assert kept is not None and kept.gist == before.gist, "its analysis.json is untouched"
+        assert kept is not None and kept.gist == before.gist, (
+            "its analysis.json is untouched"
+        )
         shards = "\n".join(
             p.read_text(encoding="utf-8") for p in (root / "timeline").glob("*.md")
         )
@@ -347,6 +399,7 @@ class TestTheAnalysisLoopObeysIt:
     def test_a_run_with_no_control_file_proceeds_normally(
         self, tmp_path: Path, settings_for, monkeypatch, capsys
     ):
+        """id: ADR-0007"""
         from email_to_disk.analysis.pipeline import process_mailbox_timeline
 
         calls = []
@@ -357,12 +410,18 @@ class TestTheAnalysisLoopObeysIt:
 
             def generate_structured(self, *a, **k):
                 calls.append(1)
-                return {"language": "de", "gist": "g", "participants": [],
-                        "events": [], "action_items": []}
+                return {
+                    "language": "de",
+                    "gist": "g",
+                    "participants": [],
+                    "events": [],
+                    "action_items": [],
+                }
 
         root = self._mailbox(tmp_path)
         monkeypatch.setattr(
-            "email_to_disk.analysis.pipeline.create_provider", lambda *a, **k: Counting()
+            "email_to_disk.analysis.pipeline.create_provider",
+            lambda *a, **k: Counting(),
         )
 
         process_mailbox_timeline(settings_for(root))
@@ -373,7 +432,10 @@ class TestTheAnalysisLoopObeysIt:
     def test_stopping_leaves_finished_work_on_disk_for_the_next_run(
         self, tmp_path: Path, settings_for, monkeypatch
     ):
-        """The resume story: stop, restart the same command, continue."""
+        """The resume story: stop, restart the same command, continue.
+
+        id: ADR-0007
+        """
         from email_to_disk.analysis.pipeline import process_mailbox_timeline
 
         seen = []
@@ -386,12 +448,18 @@ class TestTheAnalysisLoopObeysIt:
                 seen.append(1)
                 if len(seen) == 1:
                     control.write_state(root, control.STOPPING)
-                return {"language": "de", "gist": "g", "participants": [],
-                        "events": [], "action_items": []}
+                return {
+                    "language": "de",
+                    "gist": "g",
+                    "participants": [],
+                    "events": [],
+                    "action_items": [],
+                }
 
         root = self._mailbox(tmp_path)
         monkeypatch.setattr(
-            "email_to_disk.analysis.pipeline.create_provider", lambda *a, **k: StopsAfterOne()
+            "email_to_disk.analysis.pipeline.create_provider",
+            lambda *a, **k: StopsAfterOne(),
         )
 
         process_mailbox_timeline(settings_for(root))
@@ -412,6 +480,7 @@ class TestEveryLongStageObeysIt:
     def test_convert_stops_without_converting_anything(
         self, tmp_path: Path, settings_for, capsys
     ):
+        """id: ADR-0007"""
         from email_to_disk.convert import run_extraction
         from tests.fixtures import MailboxSpec, build_mailbox
 
@@ -430,7 +499,10 @@ class TestEveryLongStageObeysIt:
         self, tmp_path: Path, settings_for
     ):
         """A stop must not record a failure: the next run has to see these files
-        exactly as it would have seen them without this one."""
+        exactly as it would have seen them without this one.
+
+        id: ADR-0007
+        """
         from email_to_disk.convert import run_extraction
         from tests.fixtures import MailboxSpec, build_mailbox
 
@@ -448,7 +520,10 @@ class TestEveryLongStageObeysIt:
     def test_convert_pause_is_announced_once_not_once_per_worker(
         self, tmp_path: Path, settings_for, capsys
     ):
-        """Eight workers must not print eight banners."""
+        """Eight workers must not print eight banners.
+
+        id: ADR-0007
+        """
         import threading
 
         from email_to_disk.convert import run_extraction
@@ -472,6 +547,7 @@ class TestEveryLongStageObeysIt:
     def test_translate_stops_without_calling_the_model(
         self, tmp_path: Path, settings_for, monkeypatch, capsys
     ):
+        """id: ADR-0007"""
         from email_to_disk.analysis import translator
 
         class Exploding:
@@ -483,18 +559,27 @@ class TestEveryLongStageObeysIt:
 
         root = tmp_path / "mailbox"
         (root / "2024-01" / "msg_1").mkdir(parents=True)
-        (root / "2024-01" / "msg_1" / "attachment.md").write_text("Hallo", encoding="utf-8")
+        (root / "2024-01" / "msg_1" / "attachment.md").write_text(
+            "Hallo", encoding="utf-8"
+        )
         monkeypatch.setattr(translator, "create_provider", lambda *a, **k: Exploding())
         control.write_state(root, control.STOPPING)
 
-        translator.translate_files(settings_for(root, **{"translation.target_language": "en"}))
+        translator.translate_files(
+            settings_for(root, **{"translation.target_language": "en"})
+        )
 
         assert "Stopped early" in capsys.readouterr().out
-        assert not control.control_path(root).exists(), "the stop must have been consumed"
+        assert not control.control_path(root).exists(), (
+            "the stop must have been consumed"
+        )
 
     def test_export_stops_before_fetching(self, tmp_path, monkeypatch, capsys):
         """Checked before the fetch, so a pause holds the connection open rather
-        than stopping mid-download."""
+        than stopping mid-download.
+
+        id: ADR-0007
+        """
         import imaplib
 
         from email_to_disk.acquire import imap as imap_module
@@ -514,7 +599,9 @@ class TestEveryLongStageObeysIt:
         harness.FakeIMAPConfig.report_uidvalidity = True
         monkeypatch.setattr(imaplib, "IMAP4_SSL", harness.FakeIMAP)
         monkeypatch.setattr(imaplib, "IMAP4", harness.FakeIMAPPlain)
-        monkeypatch.setattr(imap_module, "get_imap_password", lambda username, **_: "secret")
+        monkeypatch.setattr(
+            imap_module, "get_imap_password", lambda username, **_: "secret"
+        )
 
         settings = harness.make_settings(tmp_path)
         control.write_state(settings.output_dir, control.STOPPING)
@@ -532,6 +619,7 @@ class TestUnload:
     the machine back" usually means the memory. This is the other half."""
 
     def test_ollama_unloads_with_keep_alive_zero(self):
+        """id: ADR-0007"""
         import json as _json
         from unittest.mock import MagicMock, patch
 
@@ -554,11 +642,14 @@ class TestUnload:
         assert "qwen3.5:9b" in message
 
     def test_omlx_uses_its_own_unload_endpoint(self):
+        """id: ADR-0007"""
         from unittest.mock import MagicMock, patch
 
         from email_to_disk.llm.omlx import OMLXProvider
 
-        provider = OMLXProvider(model="Qwen3.5-9B-MLX-4bit", host="http://h/v1", api_key="k")
+        provider = OMLXProvider(
+            model="Qwen3.5-9B-MLX-4bit", host="http://h/v1", api_key="k"
+        )
         response = MagicMock()
         response.read.return_value = b"{}"
         response.__enter__.return_value = response
@@ -573,6 +664,7 @@ class TestUnload:
         )
 
     def test_a_provider_that_cannot_unload_says_so(self):
+        """id: ADR-0007"""
         from email_to_disk.llm.openai_provider import OpenAIProvider
 
         with pytest.raises(NotImplementedError, match="hosted model"):
@@ -582,7 +674,10 @@ class TestUnload:
         self, tmp_path: Path, settings_for, monkeypatch, capsys
     ):
         """A pause takes effect only after the current message, so unloading
-        immediately hits a generation in flight."""
+        immediately hits a generation in flight.
+
+        id: ADR-0007
+        """
         from email_to_disk.cli import _unload_model
 
         monkeypatch.setattr(
@@ -597,6 +692,7 @@ class TestUnload:
     def test_unloading_a_paused_run_does_not_warn(
         self, tmp_path: Path, settings_for, monkeypatch, capsys
     ):
+        """id: ADR-0007"""
         from email_to_disk.cli import _unload_model
 
         control.write_state(tmp_path, control.PAUSED)
@@ -613,7 +709,10 @@ class TestUnload:
 class TestFlagCombinations:
     """C4: --unload used to return before --clear/--stop/--resume ran."""
 
-    def test_clear_and_unload_both_happen(self, tmp_path: Path, settings_for, monkeypatch):
+    def test_clear_and_unload_both_happen(
+        self, tmp_path: Path, settings_for, monkeypatch
+    ):
+        """id: ADR-0007"""
         from argparse import Namespace
 
         from email_to_disk.cli import run_control
@@ -622,37 +721,63 @@ class TestFlagCombinations:
         monkeypatch.setattr("email_to_disk.cli._unload_model", lambda settings: None)
         run_control(
             settings_for(tmp_path),
-            Namespace(pause=False, resume=False, stop=False, clear=True, unload=True, note=""),
+            Namespace(
+                pause=False, resume=False, stop=False, clear=True, unload=True, note=""
+            ),
         )
         assert not control.control_path(tmp_path).exists()
 
-    def test_stop_and_unload_both_happen(self, tmp_path: Path, settings_for, monkeypatch):
+    def test_stop_and_unload_both_happen(
+        self, tmp_path: Path, settings_for, monkeypatch
+    ):
+        """id: ADR-0007"""
         from argparse import Namespace
 
         from email_to_disk.cli import run_control
 
         called = []
-        monkeypatch.setattr("email_to_disk.cli._unload_model", lambda settings: called.append(True))
+        monkeypatch.setattr(
+            "email_to_disk.cli._unload_model", lambda settings: called.append(True)
+        )
         run_control(
             settings_for(tmp_path),
-            Namespace(pause=False, resume=False, stop=True, clear=False, unload=True, note="why"),
+            Namespace(
+                pause=False,
+                resume=False,
+                stop=True,
+                clear=False,
+                unload=True,
+                note="why",
+            ),
         )
         state = control.read_state(tmp_path)
         assert state.state == control.STOPPING
         assert state.note == "why"
         assert called == [True]
 
-    def test_resume_and_unload_both_happen(self, tmp_path: Path, settings_for, monkeypatch):
+    def test_resume_and_unload_both_happen(
+        self, tmp_path: Path, settings_for, monkeypatch
+    ):
+        """id: ADR-0007"""
         from argparse import Namespace
 
         from email_to_disk.cli import run_control
 
         control.write_state(tmp_path, control.PAUSED)
         called = []
-        monkeypatch.setattr("email_to_disk.cli._unload_model", lambda settings: called.append(True))
+        monkeypatch.setattr(
+            "email_to_disk.cli._unload_model", lambda settings: called.append(True)
+        )
         run_control(
             settings_for(tmp_path),
-            Namespace(pause=False, resume=True, stop=False, clear=False, unload=True, note="back"),
+            Namespace(
+                pause=False,
+                resume=True,
+                stop=False,
+                clear=False,
+                unload=True,
+                note="back",
+            ),
         )
         state = control.read_state(tmp_path)
         assert state.state == control.RUNNING

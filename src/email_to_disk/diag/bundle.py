@@ -55,7 +55,9 @@ def archive_facts(output_dir: Path) -> list[machine.Fact]:
     return [
         machine.Fact("Root", str(output_dir)),
         machine.Fact("Date folders", str(len(periods))),
-        machine.Fact("Units", f"{units}{'+ (scan capped)' if units >= MAX_UNITS_SCANNED else ''}"),
+        machine.Fact(
+            "Units", f"{units}{'+ (scan capped)' if units >= MAX_UNITS_SCANNED else ''}"
+        ),
         machine.Fact("Analysed", f"{analyses} ({unanalysed} without analysis.json)"),
     ]
 
@@ -82,7 +84,9 @@ def _log_block(digest: backend_log.LogDigest) -> list[str]:
         ]
         lines.append("")
         return lines
-    lines.append(f"    {digest.lines} lines read{' (tail only)' if digest.truncated else ''}")
+    lines.append(
+        f"    {digest.lines} lines read{' (tail only)' if digest.truncated else ''}"
+    )
     if digest.idle_markers:
         lines.append(f"    {digest.idle_markers} idle markers")
     crash = backend_log.crash_log()
@@ -98,11 +102,15 @@ def _log_block(digest: backend_log.LogDigest) -> list[str]:
     if others:
         lines += [f"    Other metrics seen: {', '.join(others[:20])}", ""]
     if digest.errors:
-        lines.append(f"    Errors ({digest.error_total} total, first {len(digest.errors)}):")
+        lines.append(
+            f"    Errors ({digest.error_total} total, first {len(digest.errors)}):"
+        )
         lines += [f"      {line}" for line in digest.errors]
         lines.append("")
     if digest.warnings:
-        lines.append(f"    Warnings ({digest.warning_total} total, first {len(digest.warnings)}):")
+        lines.append(
+            f"    Warnings ({digest.warning_total} total, first {len(digest.warnings)}):"
+        )
         lines += [f"      {line}" for line in digest.warnings]
         lines.append("")
     return lines
@@ -114,7 +122,11 @@ def build_bundle(settings: PipelineSettings, log_path: str | None = None) -> str
         digest = backend_log.digest_file(log_path)
     else:
         found = backend_log.candidate_logs()
-        digest = backend_log.digest_file(found[0]) if found else backend_log.LogDigest(source="none found")
+        digest = (
+            backend_log.digest_file(found[0])
+            if found
+            else backend_log.LogDigest(source="none found")
+        )
 
     lines = [
         "# Diagnostic bundle",
@@ -127,7 +139,9 @@ def build_bundle(settings: PipelineSettings, log_path: str | None = None) -> str
         "Machine", machine.host_facts() + machine.provider_facts(settings.llm.provider)
     )
     lines += _facts_block("Transcription", machine.speech_facts(settings))
-    lines += _facts_block("Settings that govern a run", machine.settings_facts(settings))
+    lines += _facts_block(
+        "Settings that govern a run", machine.settings_facts(settings)
+    )
     lines += _facts_block("Archive", archive_facts(settings.output_dir))
     lines += _log_block(digest)
     lines += [
@@ -151,7 +165,9 @@ def write_bundle(settings: PipelineSettings, log_path: str | None = None) -> Pat
     return path
 
 
-def report_diag(settings: PipelineSettings, log_path: str | None = None, echo: bool = False) -> Path:
+def report_diag(
+    settings: PipelineSettings, log_path: str | None = None, echo: bool = False
+) -> Path:
     """Write the bundle, then say where it is (and optionally print it)."""
     path = write_bundle(settings, log_path=log_path)
     text = path.read_text(encoding="utf-8")

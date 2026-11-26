@@ -141,7 +141,11 @@ def _declared(payload: bytes, encoding: str) -> DecodedText:
     replaced = text.count("�") - payload.decode(encoding, errors="ignore").count("�")
     first = text.find("�")
     return DecodedText(
-        text, encoding, "BOM", replaced=replaced, first_line=_line_of(text, first) if first >= 0 else 0
+        text,
+        encoding,
+        "BOM",
+        replaced=replaced,
+        first_line=_line_of(text, first) if first >= 0 else 0,
     )
 
 
@@ -150,7 +154,9 @@ def _fallback(data: bytes) -> DecodedText:
     escaped = data.decode("utf-8", errors="surrogateescape")
     bad = [ord(found.group()) - 0xDC00 for found in _ESCAPED_BYTE.finditer(escaped)]
     first = _ESCAPED_BYTE.search(escaped)
-    text = _ESCAPED_BYTE.sub(lambda found: _visible(ord(found.group()) - 0xDC00), escaped)
+    text = _ESCAPED_BYTE.sub(
+        lambda found: _visible(ord(found.group()) - 0xDC00), escaped
+    )
     if _DECODED_MULTIBYTE.search(escaped):
         encoding = UTF8_WITH_CP1252
     elif any(_visible(byte).startswith("\\x") for byte in set(bad)):
@@ -170,7 +176,7 @@ def decode_text(data: bytes) -> DecodedText:
     """Decode the bytes of a text file by the four rules above. Never raises."""
     for bom, encoding in _BOMS:
         if data.startswith(bom):
-            return _declared(data[len(bom):], encoding)
+            return _declared(data[len(bom) :], encoding)
 
     if b"\x00" in data:
         encoding = _utf16_without_bom(data)

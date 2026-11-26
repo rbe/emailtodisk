@@ -107,7 +107,13 @@ def make_pdf(pages: Iterable[str]) -> bytes:
             stream_parts.append(b"(" + _pdf_escape(line) + b") Tj")
         stream_parts.append(b"ET")
         stream = b"\n".join(stream_parts)
-        objects.append(b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream")
+        objects.append(
+            b"<< /Length "
+            + str(len(stream)).encode()
+            + b" >>\nstream\n"
+            + stream
+            + b"\nendstream"
+        )
 
     out = bytearray()
     out += b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"
@@ -130,7 +136,9 @@ def make_pdf(pages: Iterable[str]) -> bytes:
     return bytes(out)
 
 
-def make_text_pdf(text: str = "Hello from a genuine PDF text layer.\nMARKER-0001") -> bytes:
+def make_text_pdf(
+    text: str = "Hello from a genuine PDF text layer.\nMARKER-0001",
+) -> bytes:
     """A short, single-page PDF with real (non-scanned) extractable text."""
     return make_pdf([text])
 
@@ -147,7 +155,9 @@ def _filler_sentence(rng: random.Random, n_words: int = 12) -> str:
     return " ".join(rng.choice(_FILLER_WORDS) for _ in range(n_words)) + "."
 
 
-def make_large_document_text(seed: int, num_markers: int = 120, words_per_marker_block: int = 90) -> str:
+def make_large_document_text(
+    seed: int, num_markers: int = 120, words_per_marker_block: int = 90
+) -> str:
     """Deterministic, procedurally generated text well over the chunk threshold.
 
     Emits ``MARKER-0001`` .. ``MARKER-{num_markers:04d}`` interleaved with
@@ -164,13 +174,15 @@ def make_large_document_text(seed: int, num_markers: int = 120, words_per_marker
     return "\n\n".join(blocks)
 
 
-def make_large_text_pdf(seed: int, num_markers: int = 120, chars_per_page: int = 1400) -> bytes:
+def make_large_text_pdf(
+    seed: int, num_markers: int = 120, chars_per_page: int = 1400
+) -> bytes:
     """A many-page PDF whose extracted text exceeds LARGE_DOC_CHUNK_THRESHOLD_CHARS."""
     full_text = make_large_document_text(seed, num_markers=num_markers)
     pages = []
     start = 0
     while start < len(full_text):
-        pages.append(full_text[start:start + chars_per_page])
+        pages.append(full_text[start : start + chars_per_page])
         start += chars_per_page
     return make_pdf(pages)
 
@@ -246,7 +258,11 @@ def make_mixed_pdf(pages: Iterable[str | None]) -> bytes:
             f"/MediaBox [0 0 612 792] /Contents {content_num} 0 R >>"
         ).encode()
         objects[content_num] = (
-            b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream"
+            b"<< /Length "
+            + str(len(stream)).encode()
+            + b" >>\nstream\n"
+            + stream
+            + b"\nendstream"
         )
 
     out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
@@ -260,7 +276,9 @@ def make_mixed_pdf(pages: Iterable[str | None]) -> bytes:
     out += b"0000000000 65535 f \n"
     for num in sorted(objects):
         out += f"{offsets[num]:010d} 00000 n \n".encode()
-    out += f"trailer\n<< /Size {total} /Root 1 0 R >>\nstartxref\n{xref_offset}\n".encode()
+    out += (
+        f"trailer\n<< /Size {total} /Root 1 0 R >>\nstartxref\n{xref_offset}\n".encode()
+    )
     out += b"%%EOF"
     return bytes(out)
 

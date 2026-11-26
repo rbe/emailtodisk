@@ -55,6 +55,7 @@ from tests.test_index_query import ANNA, BODY, ask, event, unit
 
 
 def test_annotations_filename_is_pipeline_output_not_analysis_output():
+    """id: ADR-0007"""
     assert ANNOTATIONS_FILENAME == "annotations.json"
     assert UNITS_NAME == ANNOTATIONS_FILENAME
     assert ANNOTATIONS_FILENAME in PIPELINE_OUTPUT_NAMES
@@ -62,6 +63,7 @@ def test_annotations_filename_is_pipeline_output_not_analysis_output():
 
 
 def test_index_version_is_nineteen():
+    """id: ADR-0007"""
     assert INDEX_VERSION == 19
     assert ANNOTATIONS_SCHEMA == 2
 
@@ -72,6 +74,7 @@ def test_index_version_is_nineteen():
 
 
 def test_round_trip_save_load(tmp_path):
+    """id: ADR-0007"""
     d = tmp_path / "2024-01-15_0930_a_1001"
     d.mkdir()
     note = Annotation(
@@ -89,6 +92,7 @@ def test_round_trip_save_load(tmp_path):
 
 
 def test_identical_add_is_noop_different_note_appends(tmp_path):
+    """id: ADR-0007"""
     d = tmp_path / "2024-01-15_0930_a_1001"
     d.mkdir()
     first = add(
@@ -122,6 +126,7 @@ def test_identical_add_is_noop_different_note_appends(tmp_path):
 
 
 def test_refuse_empty_quote_or_note(tmp_path):
+    """id: ADR-0007"""
     d = tmp_path / "2024-01-15_0930_a_1001"
     d.mkdir()
     with pytest.raises(AnnotationError, match="quote"):
@@ -132,6 +137,7 @@ def test_refuse_empty_quote_or_note(tmp_path):
 
 
 def test_corrupt_file_load_warns_add_refuses(tmp_path, capsys):
+    """id: ADR-0007"""
     d = tmp_path / "2024-01-15_0930_a_1001"
     d.mkdir()
     path = d / ANNOTATIONS_FILENAME
@@ -149,6 +155,7 @@ def test_corrupt_file_load_warns_add_refuses(tmp_path, capsys):
 
 
 def test_wrong_shape_is_corrupt(tmp_path, capsys):
+    """id: ADR-0007"""
     d = tmp_path / "2024-01-15_0930_a_1001"
     d.mkdir()
     path = d / ANNOTATIONS_FILENAME
@@ -167,6 +174,7 @@ def test_wrong_shape_is_corrupt(tmp_path, capsys):
 
 
 def test_annotate_cli_writes_notes_not_analysis(tmp_path, settings_for, capsys):
+    """id: ADR-0007"""
     d = unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -208,7 +216,10 @@ def test_annotate_cli_writes_notes_not_analysis(tmp_path, settings_for, capsys):
     assert not is_dangling(d, BODY, "the quoted span")
 
 
-def test_annotate_cli_warns_when_dangling_and_still_stores(tmp_path, settings_for, capsys):
+def test_annotate_cli_warns_when_dangling_and_still_stores(
+    tmp_path, settings_for, capsys
+):
+    """id: ADR-0007"""
     d = unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -235,6 +246,7 @@ def test_annotate_cli_warns_when_dangling_and_still_stores(tmp_path, settings_fo
 
 
 def test_annotate_cli_prints_error_without_traceback(tmp_path, settings_for, capsys):
+    """id: ADR-0007"""
     args = build_parser().parse_args(
         ["annotate", "no_such_unit_here", "--quote", "x", "--note", "y"]
     )
@@ -250,6 +262,7 @@ def test_annotate_cli_prints_error_without_traceback(tmp_path, settings_for, cap
 
 
 def test_find_unit_dir_by_folder_name_and_relative_path(tmp_path):
+    """id: ADR-0007"""
     nested = tmp_path / "2024-01" / "2024-01-15_0930_a_1001"
     nested.mkdir(parents=True)
     storage = ArchiveStorage(tmp_path)
@@ -259,6 +272,7 @@ def test_find_unit_dir_by_folder_name_and_relative_path(tmp_path):
 
 
 def test_find_unit_dir_ambiguous_and_missing(tmp_path):
+    """id: ADR-0007"""
     (tmp_path / "2024-01" / "shared_name_x").mkdir(parents=True)
     (tmp_path / "2024-02" / "shared_name_x").mkdir(parents=True)
     storage = ArchiveStorage(tmp_path)
@@ -279,6 +293,7 @@ def test_find_unit_dir_ambiguous_and_missing(tmp_path):
 
 
 def test_unanswered_excludes_a_matching_quote_not_a_different_one(tmp_path):
+    """id: ADR-0007"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -289,7 +304,13 @@ def test_unanswered_excludes_a_matching_quote_not_a_different_one(tmp_path):
         tmp_path,
         "2024-01-16_0930_b_1002",
         [ANNA],
-        [event(kind=EventKind.REQUEST, description="still open", quote="a different span")],
+        [
+            event(
+                kind=EventKind.REQUEST,
+                description="still open",
+                quote="a different span",
+            )
+        ],
         date="2024-01-16T09:30:00",
     )
     (other / BODY).write_text("a different span", encoding="utf-8")
@@ -324,12 +345,17 @@ def test_unanswered_excludes_a_matching_quote_not_a_different_one(tmp_path):
 
 
 def test_action_items_stay_out_of_unanswered(tmp_path):
-    """Leave-alone: --unanswered is still events of obligation kinds only."""
+    """Leave-alone: --unanswered is still events of obligation kinds only.
+
+    id: ADR-0007
+    """
     d = tmp_path / "2024-01-15_0930_a_1001"
     d.mkdir()
     (d / BODY).write_text("the quoted span", encoding="utf-8")
     (d / "unit_metadata.json").write_text(
-        json.dumps({"kind": "mail", "subject": "a subject", "date": "2024-01-15T09:30:00"}),
+        json.dumps(
+            {"kind": "mail", "subject": "a subject", "date": "2024-01-15T09:30:00"}
+        ),
         encoding="utf-8",
     )
     store.save(
@@ -387,6 +413,7 @@ def _analysis_with(*events, action_items=(), strategy="structured") -> EmailAnal
 
 
 def test_render_caption_and_dangling_section():
+    """id: ADR-0007"""
     shown = event(kind=EventKind.REQUEST, description="bitte um Frist")
     hidden_item = ActionItem(
         description="call them",
@@ -427,9 +454,12 @@ def test_render_caption_and_dangling_section():
 
 
 def test_prose_summary_stays_verbatim_with_annotations():
+    """id: ADR-0007"""
     analysis = _analysis_with(strategy="prose")
     notes = (
-        Annotation(source_file=BODY, quote="the quoted span", note="Resolved by telephone."),
+        Annotation(
+            source_file=BODY, quote="the quoted span", note="Resolved by telephone."
+        ),
     )
     assert render_email_summary(analysis, annotations=notes) == analysis.gist
 
@@ -440,6 +470,7 @@ def test_prose_summary_stays_verbatim_with_annotations():
 
 
 def test_write_rendered_and_store_save_leave_annotations(tmp_path):
+    """id: ADR-0007"""
     d = unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -471,6 +502,7 @@ def test_write_rendered_and_store_save_leave_annotations(tmp_path):
 
 
 def test_index_warns_and_skips_unreadable_annotations(tmp_path, capsys):
+    """id: ADR-0007"""
     d = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
     (d / ANNOTATIONS_FILENAME).write_text("{ not json", encoding="utf-8")
     stats = build_index(ArchiveStorage(tmp_path))

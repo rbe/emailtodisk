@@ -253,7 +253,6 @@ def analysable_inputs(
 
 
 class ArchiveStorage:
-
     def __init__(
         self,
         base_dir: str | Path,
@@ -276,7 +275,9 @@ class ArchiveStorage:
         self.zone: tzinfo = time_frame.zone_of(zone or time_frame.DEFAULT_TIME_ZONE)
         self.base_path = Path(base_dir).resolve()
         self.archive_root = (
-            Path(archive_root).expanduser().resolve() if archive_root is not None else self.base_path
+            Path(archive_root).expanduser().resolve()
+            if archive_root is not None
+            else self.base_path
         )
         self.base_path.mkdir(parents=True, exist_ok=True)
         self.export_state_file = self.base_path / "export_state.json"
@@ -342,7 +343,9 @@ class ArchiveStorage:
             folder=str(data.get("folder", "") or ""),
             uidvalidity=as_optional_int(data.get("uidvalidity")),
             highest_uid_seen=as_int(data.get("highest_uid_seen", 0), 0),
-            messages={str(k): str(v) for k, v in messages.items()} if isinstance(messages, dict) else {},
+            messages={str(k): str(v) for k, v in messages.items()}
+            if isinstance(messages, dict)
+            else {},
             identities=(
                 {str(k): str(v) for k, v in identities.items()}
                 if isinstance(identities, dict)
@@ -375,9 +378,9 @@ class ArchiveStorage:
         self.close_acquisition_store()
         self.export_state_file.unlink(missing_ok=True)
         for suffix in ("", "-wal", "-shm"):
-            self.acquisition_file.with_name(
-                self.acquisition_file.name + suffix
-            ).unlink(missing_ok=True)
+            self.acquisition_file.with_name(self.acquisition_file.name + suffix).unlink(
+                missing_ok=True
+            )
 
     def relative_dir(self, path: Path) -> str:
         """Path relative to the mailbox root, as the acquisition store records it."""
@@ -428,12 +431,12 @@ class ArchiveStorage:
     # ── Unit management ───────────────────────────────────────────────
 
     def create_unit_dir(
-            self,
-            msg_date,
-            subject: str,
-            msg_id_str: str,
-            *,
-            tree: str | Path | None = None,
+        self,
+        msg_date,
+        subject: str,
+        msg_id_str: str,
+        *,
+        tree: str | Path | None = None,
     ) -> Path:
         """``<root>[/<tree>]/<YYYY-MM-DD>/<YYYY-MM-DD_HHMM_subject_id>``.
 
@@ -462,9 +465,9 @@ class ArchiveStorage:
         sanitized_subj = EmailTools.sanitize_filename(subject)
 
         email_folder = (
-                self._tree_root(tree)
-                / day_folder
-                / f"{time_stamp}_{sanitized_subj}_{msg_id_str}"
+            self._tree_root(tree)
+            / day_folder
+            / f"{time_stamp}_{sanitized_subj}_{msg_id_str}"
         )
         email_folder.mkdir(parents=True, exist_ok=True)
         return email_folder
@@ -482,7 +485,9 @@ class ArchiveStorage:
 
     SUPERSEDED_DIR_PREFIX = ".superseded-"
 
-    def supersede_unit_dirs(self, relative_dirs: Iterable[str], label: str) -> Path | None:
+    def supersede_unit_dirs(
+        self, relative_dirs: Iterable[str], label: str
+    ) -> Path | None:
         """Move already-exported message folders into a hidden holding area.
 
         Used when the UIDs those folders were named after stop meaning anything
@@ -507,11 +512,15 @@ class ArchiveStorage:
             destination = holding / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             if destination.exists():
-                destination = EmailTools.unique_path(destination.parent, destination.name)
+                destination = EmailTools.unique_path(
+                    destination.parent, destination.name
+                )
             try:
                 source.rename(destination)
             except OSError as e:
-                print(f"Warning: could not move {shown_path(source, self.archive_root)} aside: {e}")
+                print(
+                    f"Warning: could not move {shown_path(source, self.archive_root)} aside: {e}"
+                )
                 continue
             moved += 1
         if not moved:
@@ -551,9 +560,9 @@ class ArchiveStorage:
         return sorted(iter_unit_dirs(self.base_path))
 
     def load_unit(
-            self,
-            unit_dir: Path,
-            translation_languages: Iterable[str] = (),
+        self,
+        unit_dir: Path,
+        translation_languages: Iterable[str] = (),
     ) -> AnalysisUnit | None:
         """Load one message's analysable text, metadata, and headers.
 
@@ -611,11 +620,11 @@ class ArchiveStorage:
         )
 
     def source_documents(
-            self,
-            unit_dir: Path,
-            translation_languages: Iterable[str] = (),
-            *,
-            metadata: dict | None,
+        self,
+        unit_dir: Path,
+        translation_languages: Iterable[str] = (),
+        *,
+        metadata: dict | None,
     ) -> dict[str, str]:
         """``load_unit(unit_dir).source_documents()``, given the metadata already read.
 
@@ -628,7 +637,11 @@ class ArchiveStorage:
         """
         if not unit_dir.is_dir():
             return {}
-        return dict(analysable_inputs(unit_dir, translation_languages, metadata, self.archive_root))
+        return dict(
+            analysable_inputs(
+                unit_dir, translation_languages, metadata, self.archive_root
+            )
+        )
 
     @staticmethod
     def unit_metadata_path(unit_dir: Path) -> Path:
@@ -682,10 +695,10 @@ class ArchiveStorage:
     # ── Conversion discovery ──────────────────────────────────────────
 
     def find_convertible_attachments(
-            self,
-            suffixes: Iterable[str] | None = None,
-            *,
-            unit_dirs: Iterable[Path] | None = None,
+        self,
+        suffixes: Iterable[str] | None = None,
+        *,
+        unit_dirs: Iterable[Path] | None = None,
     ) -> list[Path]:
         """Every attachment under the mailbox that some extractor can convert.
 
@@ -715,14 +728,16 @@ class ArchiveStorage:
         """
         wanted = self._extractor_suffixes(suffixes)
         return sorted(
-            p for p in self._attachment_candidates(unit_dirs) if p.suffix.lower() in wanted
+            p
+            for p in self._attachment_candidates(unit_dirs)
+            if p.suffix.lower() in wanted
         )
 
     def find_unreadable_attachments(
-            self,
-            suffixes: Iterable[str] | None = None,
-            *,
-            unit_dirs: Iterable[Path] | None = None,
+        self,
+        suffixes: Iterable[str] | None = None,
+        *,
+        unit_dirs: Iterable[Path] | None = None,
     ) -> list[Path]:
         """Every attachment no extractor reads: the rest of what the walk above sees.
 
@@ -744,10 +759,10 @@ class ArchiveStorage:
         )
 
     def find_non_documents(
-            self,
-            suffixes: Iterable[str] | None = None,
-            *,
-            unit_dirs: Iterable[Path] | None = None,
+        self,
+        suffixes: Iterable[str] | None = None,
+        *,
+        unit_dirs: Iterable[Path] | None = None,
     ) -> list[Path]:
         """Attachments that are no document (``NOT_DOCUMENT_SUFFIXES``): kept, counted apart.
 
@@ -790,9 +805,9 @@ class ArchiveStorage:
         return self.find_convertible_attachments(suffixes={".pdf"})
 
     def find_markdown_files(
-            self,
-            patterns: list[str] | None = None,
-            exclude_patterns: list[str] | None = None,
+        self,
+        patterns: list[str] | None = None,
+        exclude_patterns: list[str] | None = None,
     ) -> list[Path]:
         """Find Markdown files matching glob patterns and excluding specified patterns.
 
@@ -821,7 +836,8 @@ class ArchiveStorage:
             # Check inclusion filters
             if patterns:
                 is_match = any(
-                    fnmatch.fnmatch(p.name, pat) or fnmatch.fnmatch(p.name.lower(), pat.lower())
+                    fnmatch.fnmatch(p.name, pat)
+                    or fnmatch.fnmatch(p.name.lower(), pat.lower())
                     for pat in patterns
                 )
             else:
@@ -830,7 +846,8 @@ class ArchiveStorage:
             # Check exclusion filters
             if is_match and exclude_patterns:
                 is_excluded = any(
-                    fnmatch.fnmatch(p.name, pat) or fnmatch.fnmatch(p.name.lower(), pat.lower())
+                    fnmatch.fnmatch(p.name, pat)
+                    or fnmatch.fnmatch(p.name.lower(), pat.lower())
                     for pat in exclude_patterns
                 )
                 if is_excluded:
@@ -841,10 +858,10 @@ class ArchiveStorage:
         return matched
 
     def get_unconverted_or_failed_attachments(
-            self,
-            suffixes: Iterable[str] | None = None,
-            *,
-            unit_dirs: Iterable[Path] | None = None,
+        self,
+        suffixes: Iterable[str] | None = None,
+        *,
+        unit_dirs: Iterable[Path] | None = None,
     ) -> list[Path]:
         """Attachments with no usable sidecar yet (new or legacy name)."""
         return [
@@ -987,7 +1004,9 @@ class ArchiveStorage:
             skipped=counts[STATUS_SKIPPED],
             failed=counts[STATUS_FAILED],
             records=records,
-            unreadable=[self.relative_to_root(p) for p in self.find_unreadable_attachments()],
+            unreadable=[
+                self.relative_to_root(p) for p in self.find_unreadable_attachments()
+            ],
             not_documents=[self.relative_to_root(p) for p in self.find_non_documents()],
         )
 
@@ -1022,7 +1041,8 @@ class ArchiveStorage:
                 recorded = None
             status = (
                 recorded.status
-                if recorded is not None and recorded.status in (STATUS_CONVERTED, STATUS_SKIPPED)
+                if recorded is not None
+                and recorded.status in (STATUS_CONVERTED, STATUS_SKIPPED)
                 else STATUS_CONVERTED
             )
             error_message = None
@@ -1031,7 +1051,9 @@ class ArchiveStorage:
             source_path=self.relative_to_root(path),
             sidecar_path=self.relative_to_root(sidecar),
             status=status,
-            timestamp=recorded.generated_at if recorded is not None else self.SCAN_LABEL,
+            timestamp=recorded.generated_at
+            if recorded is not None
+            else self.SCAN_LABEL,
             error_message=error_message,
             extractor=(recorded.extractor or None) if recorded is not None else None,
             used_ocr=recorded.used_ocr if recorded is not None else False,

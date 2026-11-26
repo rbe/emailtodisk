@@ -9,8 +9,15 @@ two ways lifting it could go wrong: dropping the context, or promoting it.
 
 from __future__ import annotations
 
-from email_to_disk.analysis.analyzers.structured import build_extraction_prompt, chunk_prompts
-from email_to_disk.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END, split_context
+from email_to_disk.analysis.analyzers.structured import (
+    build_extraction_prompt,
+    chunk_prompts,
+)
+from email_to_disk.analysis.context_block import (
+    CONTEXT_BEGIN,
+    CONTEXT_END,
+    split_context,
+)
 
 
 class Ctx:
@@ -35,6 +42,7 @@ def document(context_lines: list[str], body_lines: list[str]) -> str:
 
 
 def test_a_marked_block_is_lifted_and_the_body_is_left_whole():
+    """id: ADR-0007"""
     context, body = split_context(document(["earlier line"], ["later line"]))
 
     assert context == "earlier line"
@@ -42,12 +50,14 @@ def test_a_marked_block_is_lifted_and_the_body_is_left_whole():
 
 
 def test_a_document_with_no_block_is_untouched():
+    """id: ADR-0007"""
     text = "just a message\nand another line"
 
     assert split_context(text) == ("", text)
 
 
 def test_an_unclosed_block_is_left_entirely_alone():
+    """id: ADR-0007"""
     text = f"{CONTEXT_BEGIN}\nearlier line\nno end marker here"
 
     # Treating everything after an unmatched marker as unextractable would
@@ -56,6 +66,7 @@ def test_an_unclosed_block_is_left_entirely_alone():
 
 
 def test_a_heading_above_the_block_survives():
+    """id: ADR-0007"""
     text = "# WhatsApp mit N\n" + document(["earlier"], ["later"])
 
     context, body = split_context(text)
@@ -70,8 +81,11 @@ def test_a_heading_above_the_block_survives():
 
 
 def test_the_context_sits_outside_the_extraction_markers():
+    """id: ADR-0007"""
     prompt = build_extraction_prompt(
-        Ctx(), "message_body.txt", document(["[16:14] R: Paket?"], ["[16:17] N: Ich auch nicht"])
+        Ctx(),
+        "message_body.txt",
+        document(["[16:14] R: Paket?"], ["[16:17] N: Ich auch nicht"]),
     )
 
     extractable = prompt.split("--- BEGIN message_body.txt ---")[1]
@@ -83,6 +97,7 @@ def test_the_context_sits_outside_the_extraction_markers():
 
 
 def test_a_document_with_no_context_gets_no_section():
+    """id: ADR-0007"""
     prompt = build_extraction_prompt(Ctx(), "message_body.txt", "an ordinary mail body")
 
     assert "EARLIER CONTEXT" not in prompt
@@ -94,6 +109,8 @@ def test_every_chunk_of_a_long_document_carries_the_context(settings_for, tmp_pa
 
     Split after chunking, `split_text` would cut the block in two and a later
     chunk would arrive holding its tail with no marker on it.
+
+    id: ADR-0007
     """
     body = "\n".join(
         f"[2018-11-21 16:{i:02d}] N: eine Zeile mit etwas Text und noch mehr Text {i}"
@@ -122,7 +139,10 @@ def test_every_chunk_of_a_long_document_carries_the_context(settings_for, tmp_pa
 def test_a_chunk_plus_its_context_fits_the_window(settings_for, tmp_path):
     """The body used to fill the whole budget; the context was then attached
     on top. Ollama does not refuse an over-long prompt — it shifts the window,
-    so the loss lands on the system prompt."""
+    so the loss lands on the system prompt.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.analyzers.structured import (
         context_overhead_tokens,
         system_prompt_for,
@@ -194,7 +214,9 @@ START = datetime(2024, 3, 12, 9, 0)
 
 
 def message(minute: int, sender: str, text: str) -> ChatMessage:
-    return ChatMessage(sent_at=START + timedelta(minutes=minute), sender=sender, text=text)
+    return ChatMessage(
+        sent_at=START + timedelta(minutes=minute), sender=sender, text=text
+    )
 
 
 def body(messages, context=(), conversation="Anna", index=2) -> str:
@@ -206,7 +228,11 @@ def body(messages, context=(), conversation="Anna", index=2) -> str:
 ORDINARY = [
     body([message(60, "Bob", "Ist raus")], [message(0, "Anna", "Rechnung?")]),
     body(
-        [message(60, "Bob", "eins\nzwei"), message(61, "", "Anna joined"), message(62, "Anna", "")],
+        [
+            message(60, "Bob", "eins\nzwei"),
+            message(61, "", "Anna joined"),
+            message(62, "Anna", ""),
+        ],
         [message(0, "Anna", "a\n# b"), message(1, "Ralf", "c")],
         conversation="Gruppe mit Hinweis",
     ),
@@ -218,14 +244,19 @@ ORDINARY = [
 
 @pytest.mark.parametrize("text", ORDINARY, ids=range(len(ORDINARY)))
 def test_a_body_render_segment_writes_splits_exactly_as_before(text):
+    """id: ADR-0007"""
     assert split_context(text) == split_context_before_lines(text)
 
 
 def test_the_pinned_body_lifts_its_context_and_nothing_else():
+    """id: ADR-0007"""
     context, rest = split_context(ORDINARY[0])
 
     assert context == "[2024-03-12 09:00] Anna: Rechnung?"
-    assert rest == "# Anna\n# Segment 2: 2024-03-12 10:00 to 2024-03-12 10:00\n[2024-03-12 10:00] Bob: Ist raus\n"
+    assert (
+        rest
+        == "# Anna\n# Segment 2: 2024-03-12 10:00 to 2024-03-12 10:00\n[2024-03-12 10:00] Bob: Ist raus\n"
+    )
 
 
 MID_LINE = f"siehe {CONTEXT_BEGIN} und dann {CONTEXT_END} fertig"
@@ -234,6 +265,7 @@ OWN_LINES = f"Kopiert:\n{CONTEXT_BEGIN}\nalter Text\n{CONTEXT_END}\nEnde"
 
 @pytest.mark.parametrize("words", [MID_LINE, OWN_LINES], ids=["mid-line", "own-lines"])
 def test_markers_in_a_message_of_a_burst_without_context_lift_nothing(words):
+    """id: ADR-0007"""
     text = body([message(60, "Anna", words), message(61, "Bob", "ok")], index=1)
 
     assert split_context_before_lines(text) != ("", text), "the defect this pins"
@@ -248,6 +280,7 @@ def test_markers_in_a_message_of_a_burst_without_context_lift_nothing(words):
     ids=["mid-line", "own-line"],
 )
 def test_an_end_marker_in_a_context_message_does_not_end_the_context(words):
+    """id: ADR-0007"""
     earlier = [message(0, "Anna", words), message(1, "Ralf", "danach")]
     text = body([message(60, "Bob", "jetzt")], earlier)
 
@@ -261,7 +294,11 @@ def test_an_end_marker_in_a_context_message_does_not_end_the_context(words):
 
 
 def test_the_model_is_not_told_it_may_extract_the_rest_of_the_context():
-    earlier = [message(0, "Anna", f"siehe {CONTEXT_END} und"), message(1, "Ralf", "Paket bezahlt")]
+    """id: ADR-0007"""
+    earlier = [
+        message(0, "Anna", f"siehe {CONTEXT_END} und"),
+        message(1, "Ralf", "Paket bezahlt"),
+    ]
     text = body([message(60, "Bob", "Ich auch nicht")], earlier)
 
     prompt = build_extraction_prompt(Ctx(), "message_body.txt", text)
@@ -284,6 +321,7 @@ def test_the_model_is_not_told_it_may_extract_the_rest_of_the_context():
     ],
 )
 def test_what_counts_as_a_marker_line(line, counts):
+    """id: ADR-0007"""
     text = f"# Anna\n\n{CONTEXT_BEGIN}\nfrüher\n{line}\njetzt\n"
 
     assert (context_bounds(text) is not None) is counts

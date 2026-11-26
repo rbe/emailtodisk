@@ -19,7 +19,6 @@ from pathlib import Path
 from email_to_disk.archive.annotations import AnnotationError, find_unit_dir
 from email_to_disk.archive.storage import ArchiveStorage, atomic_write_text
 from email_to_disk.archive.units import (
-    REGISTER_CORRESPONDENCE,
     REGISTER_KNOWLEDGE,
     REGISTERS,
     unit_register,
@@ -61,9 +60,7 @@ def write_register(
     previous = unit_register(metadata)
     metadata["register"] = wanted
     path = ArchiveStorage.unit_metadata_path(unit_dir)
-    atomic_write_text(
-        path, json.dumps(metadata, indent=2, ensure_ascii=False) + "\n"
-    )
+    atomic_write_text(path, json.dumps(metadata, indent=2, ensure_ascii=False) + "\n")
     return previous
 
 
@@ -133,9 +130,7 @@ def run_refile(settings: PipelineSettings, args=None) -> None:
     if result.summarized:
         print("Knowledge analysis rewritten; index rebuilt.")
     elif result.queued_redo:
-        print(
-            "Queued on Redo. summarize --unit --force when you want obligations."
-        )
+        print("Queued on Redo. summarize --unit --force when you want obligations.")
     else:
         print("Index rebuilt.")
     if result.note:
@@ -157,7 +152,5 @@ def _queue_correspondence(storage: ArchiveStorage, relative: str) -> tuple[bool,
             False,
             "reanalyze.json exists but is not readable JSON; not queued on Redo.",
         )
-    write_document(
-        path, add_unit(document, relative, reason="filed as correspondence")
-    )
+    write_document(path, add_unit(document, relative, reason="filed as correspondence"))
     return True, ""

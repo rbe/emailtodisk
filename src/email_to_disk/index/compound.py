@@ -80,7 +80,9 @@ SUFFIXES = frozenset({"bar", "haft", "los", "sam", "schaft", "tum", "ling", "ade
 #: one: Legende is not leg(en) + ende, Dividende not divid + ende, Etage not
 #: e + tage, insgesamt not ins + gesamt. Kept short and by hand: a word added here
 #: is never offered as a part of anything, so it is listed by letters only.
-DENIED: frozenset[str] = frozenset({"legende", "dividende", "spende", "etage", "insgesamt"})
+DENIED: frozenset[str] = frozenset(
+    {"legende", "dividende", "spende", "etage", "insgesamt"}
+)
 
 _UMLAUT = (("ae", "a"), ("oe", "o"), ("ue", "u"))
 _VOWELS = "aeiou"
@@ -106,7 +108,9 @@ def _participle_cut(word: str, lexicon: frozenset[str]) -> int:
             continue
         verb = base[:-1]
         # The verb may close a longer base: alleinerziehend ends in erziehen, a list verb.
-        if any(verb[start:] in lexicon for start in range(len(verb) - _PARTICIPLE_VERB + 1)):
+        if any(
+            verb[start:] in lexicon for start in range(len(verb) - _PARTICIPLE_VERB + 1)
+        ):
             return len(base) - 3
     return len(word) + 1
 
@@ -168,7 +172,10 @@ class _Cover:
                 continue
             if self.chain(rest, last_minimum):
                 return True
-            if any(rest.startswith(link) and self.chain(rest[len(link) :], last_minimum) for link in LINKING):
+            if any(
+                rest.startswith(link) and self.chain(rest[len(link) :], last_minimum)
+                for link in LINKING
+            ):
                 return True
         return False
 
@@ -180,7 +187,8 @@ class _Cover:
         known = self._lefts.get(text)
         if known is None:
             known = self._lefts[text] = any(
-                text.endswith(prefix) and self._before_prefix(text[: -len(prefix)]) for prefix in PREFIXES
+                text.endswith(prefix) and self._before_prefix(text[: -len(prefix)])
+                for prefix in PREFIXES
             )
         return known
 
@@ -206,7 +214,10 @@ class _Cover:
             rest = text[end:]
             if self.last(rest):
                 return True
-            if any(rest.startswith(link) and self.last(rest[len(link) :]) for link in LINKING):
+            if any(
+                rest.startswith(link) and self.last(rest[len(link) :])
+                for link in LINKING
+            ):
                 return True
         return False
 
@@ -218,7 +229,9 @@ class _Cover:
         )
 
 
-def _refused(word: str, part: str, left: str, right: str, lexicon: frozenset[str]) -> bool:
+def _refused(
+    word: str, part: str, left: str, right: str, lexicon: frozenset[str]
+) -> bool:
     """The occurrence is one of the look-alikes the rule refuses (refusals of the module page, item 6)."""
     closing = right == "" or right in ENDINGS
     if closing and part in SUFFIXES:
@@ -230,7 +243,12 @@ def _refused(word: str, part: str, left: str, right: str, lexicon: frozenset[str
 
 def is_part(word: str, part: str, lexicon: frozenset[str]) -> bool:
     """Whether the list explains ``word`` as a compound of which ``part`` is one piece. Both folded."""
-    if word == part or word in DENIED or part not in lexicon or len(word) > MAXIMUM_WORD:
+    if (
+        word == part
+        or word in DENIED
+        or part not in lexicon
+        or len(word) > MAXIMUM_WORD
+    ):
         return False
     cover = _Cover(lexicon)
     cut = _participle_cut(word, lexicon)
@@ -241,7 +259,9 @@ def is_part(word: str, part: str, lexicon: frozenset[str]) -> bool:
         if start < cut and not _refused(word, part, left, right, lexicon):
             spelled = (_umlaut(left), _umlaut(right))
             explained = (cover.left(left, prefixes) and cover.after(right)) or (
-                spelled != (left, right) and cover.left(spelled[0], prefixes) and cover.after(spelled[1])
+                spelled != (left, right)
+                and cover.left(spelled[0], prefixes)
+                and cover.after(spelled[1])
             )
             if explained:
                 return True

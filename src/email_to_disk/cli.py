@@ -14,8 +14,16 @@ from email_to_disk.index.people_draft import run_people
 from email_to_disk.serve import run_serve
 from email_to_disk.acquire.process import process_new_units
 from email_to_disk.convert import print_stats_summary, run_extraction
-from email_to_disk.convert.driver import add_edit_options, edit_option_refusal, mark_hand_edited
-from email_to_disk.secrets import KeychainSecretProvider, SERVICE_NAME, migrate_plaintext_password
+from email_to_disk.convert.driver import (
+    add_edit_options,
+    edit_option_refusal,
+    mark_hand_edited,
+)
+from email_to_disk.secrets import (
+    KeychainSecretProvider,
+    SERVICE_NAME,
+    migrate_plaintext_password,
+)
 from email_to_disk.settings import (
     DEFAULT_CONFIG_FILE,
     PipelineSettings,
@@ -25,7 +33,11 @@ from email_to_disk.settings import (
 )
 from email_to_disk.archive.annotations import OUTCOMES as ANNOTATION_OUTCOMES
 from email_to_disk.archive.refile import run_refile
-from email_to_disk.archive.storage import ArchiveStorage, BODY_FILENAME, atomic_write_text
+from email_to_disk.archive.storage import (
+    ArchiveStorage,
+    BODY_FILENAME,
+    atomic_write_text,
+)
 from email_to_disk.archive.units import REGISTERS
 from email_to_disk.analysis.schema import VerificationGrade
 from email_to_disk.analysis.threads import (
@@ -39,7 +51,10 @@ from email_to_disk.analysis.pipeline import (
     render_mailbox,
     reverify_mailbox,
 )
-from email_to_disk.analysis.correct import add_arguments as add_correct_arguments, run_correct
+from email_to_disk.analysis.correct import (
+    add_arguments as add_correct_arguments,
+    run_correct,
+)
 from email_to_disk.analysis.explain import MAX_EXPLAIN, explain_mailbox
 from email_to_disk.diag import report_diag
 from email_to_disk.llm.budget import report_budget
@@ -56,14 +71,18 @@ def export_emails(settings: PipelineSettings) -> None:
     run(settings)
 
 
-def run_export(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_export(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     if _refuse_show_output_without_model(args):
         return
     created = export_emails(settings)
     run_process_imported(settings, args, created)
 
 
-def run_import(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_import(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     """Copy a directory of documents into the archive as analysis units.
 
     `import-files` is to a directory what `import-imap` is to IMAP: it reads a
@@ -71,25 +90,34 @@ def run_import(settings: PipelineSettings, args: argparse.Namespace | None = Non
     Everything after it - convert, summarize, render - is the same code either
     way.
     """
-    from email_to_disk.acquire.importer import MAX_FILES_PER_UNIT, run_import as _run_import
+    from email_to_disk.acquire.importer import (
+        MAX_FILES_PER_UNIT,
+        run_import as _run_import,
+    )
 
     if _refuse_process_on_dry_run(args) or _refuse_show_output_without_model(args):
         return
     source = getattr(args, "source", None) if args is not None else None
     if not source:
-        print("import-files needs a source: corpus import-files --from /path/to/documents")
+        print(
+            "import-files needs a source: corpus import-files --from /path/to/documents"
+        )
         return
     plan = _run_import(
         settings,
         source,
         dry_run=bool(getattr(args, "dry_run", False)),
         max_files=int(getattr(args, "max_files", None) or MAX_FILES_PER_UNIT),
-        register="knowledge" if args is not None and getattr(args, "knowledge", False) else "correspondence",
+        register="knowledge"
+        if args is not None and getattr(args, "knowledge", False)
+        else "correspondence",
     )
     run_process_imported(settings, args, plan.created)
 
 
-def run_import_chat(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_import_chat(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     """Copy a chat export into the archive as one unit per burst of conversation.
 
     The third acquisition command beside `import-imap` and `import-files`, and
@@ -117,20 +145,32 @@ def run_import_chat(settings: PipelineSettings, args: argparse.Namespace | None 
         if refusal:
             print(refusal)
             return
-        run_media_lines_backfill(settings, dry_run=bool(getattr(args, "dry_run", False)))
+        run_media_lines_backfill(
+            settings, dry_run=bool(getattr(args, "dry_run", False))
+        )
         return
-    backfill = bool(getattr(args, "backfill_fingerprints", False)) if args is not None else False
+    backfill = (
+        bool(getattr(args, "backfill_fingerprints", False))
+        if args is not None
+        else False
+    )
     if backfill:
         if getattr(args, "refresh", False) or getattr(args, "reparse", False):
-            print("--backfill-fingerprints cannot be combined with --refresh or --reparse.")
+            print(
+                "--backfill-fingerprints cannot be combined with --refresh or --reparse."
+            )
             return
         if getattr(args, "process", False):
             print("--process and --backfill-fingerprints cannot be combined.")
             return
         if getattr(args, "source", None):
-            print("--backfill-fingerprints reads the archive, not an export; omit --from.")
+            print(
+                "--backfill-fingerprints reads the archive, not an export; omit --from."
+            )
             return
-        run_fingerprint_backfill(settings, dry_run=bool(getattr(args, "dry_run", False)))
+        run_fingerprint_backfill(
+            settings, dry_run=bool(getattr(args, "dry_run", False))
+        )
         return
 
     source = getattr(args, "source", None) if args is not None else None
@@ -150,7 +190,9 @@ def run_import_chat(settings: PipelineSettings, args: argparse.Namespace | None 
     run_process_imported(settings, args, report.created)
 
 
-def run_import_url(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_import_url(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     """Copy one https:// page (and its document links) into the archive as one unit.
 
     The fourth acquisition command beside `import-imap`, `import-files` and
@@ -183,8 +225,12 @@ def run_import_url(settings: PipelineSettings, args: argparse.Namespace | None =
         unit_dir = run_url_import(
             settings,
             url,
-            dry_run=bool(getattr(args, "dry_run", False)) if args is not None else False,
-            knowledge=bool(getattr(args, "knowledge", False)) if args is not None else False,
+            dry_run=bool(getattr(args, "dry_run", False))
+            if args is not None
+            else False,
+            knowledge=bool(getattr(args, "knowledge", False))
+            if args is not None
+            else False,
             max_attachments=int(
                 (getattr(args, "max_attachments", None) if args is not None else None)
                 or MAX_ATTACHMENTS
@@ -247,18 +293,26 @@ def run_process_imported(
         raise SystemExit(1) from None
 
 
-def run_convert(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_convert(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     # --only narrows re-extraction to the formats that actually changed. It
     # matters most with --force: redoing every attachment to pick up a
     # PDF-only improvement re-runs OCR over the whole archive for nothing.
     # --unit is the same class of restriction, for folders rather than
     # suffixes: both must match when both are set.
     only = list(getattr(args, "only", None) or []) if args is not None else []
-    only_units = tuple(getattr(args, "only_units", None) or ()) if args is not None else ()
+    only_units = (
+        tuple(getattr(args, "only_units", None) or ()) if args is not None else ()
+    )
     # Per-run actions on hand-edited sidecars (feature 41), like --only: not
     # settings. Absent on `all`, which forwards its own args here.
-    discard_edits = bool(getattr(args, "discard_edits", False)) if args is not None else False
-    mark_edited = tuple(getattr(args, "mark_edited", None) or ()) if args is not None else ()
+    discard_edits = (
+        bool(getattr(args, "discard_edits", False)) if args is not None else False
+    )
+    mark_edited = (
+        tuple(getattr(args, "mark_edited", None) or ()) if args is not None else ()
+    )
     refusal = edit_option_refusal(
         settings,
         only=only,
@@ -276,7 +330,10 @@ def run_convert(settings: PipelineSettings, args: argparse.Namespace | None = No
 
     try:
         run_extraction(
-            settings, only=only or None, only_units=only_units, discard_edits=discard_edits
+            settings,
+            only=only or None,
+            only_units=only_units,
+            discard_edits=discard_edits,
         )
     except UnknownEngine as e:
         # Exit 1, so `all` does not go on to summarize units nothing converted.
@@ -284,12 +341,16 @@ def run_convert(settings: PipelineSettings, args: argparse.Namespace | None = No
         raise SystemExit(1) from None
 
 
-def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_summarize(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     # --explain diverts the command entirely rather than adding to it: it writes
     # no analysis.json, no summary and no timeline, so there is nothing to
     # combine it with. Checked first for that reason. --unit is the exception:
     # it chooses which units are traced, as it chooses which are analysed.
-    only_units = tuple(getattr(args, "only_units", None) or ()) if args is not None else ()
+    only_units = (
+        tuple(getattr(args, "only_units", None) or ()) if args is not None else ()
+    )
     explain = getattr(args, "explain", None) if args is not None else None
     if explain is not None:
         explain_mailbox(settings, explain, only_units=only_units)
@@ -302,23 +363,35 @@ def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = 
     # --redo-changed-sources is the complement: not "made before an instant"
     # but "built from inputs that have since moved", which is what an extractor
     # improvement leaves behind.
-    redo_changed = bool(getattr(args, "redo_changed_sources", False)) if args is not None else False
+    redo_changed = (
+        bool(getattr(args, "redo_changed_sources", False))
+        if args is not None
+        else False
+    )
     # --redo-changed-prompt is the third staleness axis: not "made before an
     # instant" and not "built from moved inputs", but "produced by a prompt that
     # is no longer the prompt". Twelve prompt iterations over 434 messages is
     # what makes the difference between this and --force worth having.
-    redo_prompt = bool(getattr(args, "redo_changed_prompt", False)) if args is not None else False
+    redo_prompt = (
+        bool(getattr(args, "redo_changed_prompt", False)) if args is not None else False
+    )
     # --redo-changed-model is the fourth axis. Nothing flags a model swap
     # otherwise, so choosing a different quantisation after a long run would
     # otherwise mean --force over the whole archive again.
-    redo_model = bool(getattr(args, "redo_changed_model", False)) if args is not None else False
+    redo_model = (
+        bool(getattr(args, "redo_changed_model", False)) if args is not None else False
+    )
     # --only-kind is not a fifth staleness axis. The four above ask "is this
     # analysis out of date"; this one asks "may this unit be touched at all",
     # so it narrows what --force applies to instead of widening what counts as
     # stale. A prompt change aimed at one kind then costs the units that hold
     # that kind rather than the whole archive.
-    only_kinds = tuple(getattr(args, "only_kinds", None) or ()) if args is not None else ()
-    only_repair = bool(getattr(args, "only_repair", False)) if args is not None else False
+    only_kinds = (
+        tuple(getattr(args, "only_kinds", None) or ()) if args is not None else ()
+    )
+    only_repair = (
+        bool(getattr(args, "only_repair", False)) if args is not None else False
+    )
     if only_kinds and only_repair:
         print("Choose one restriction: --only-kind or --only-repair, not both.")
         return
@@ -334,7 +407,9 @@ def run_summarize(settings: PipelineSettings, args: argparse.Namespace | None = 
     )
 
 
-def run_render(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_render(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     """Rebuild MASTER_TIMELINE.md and every unit_summary.md from stored analysis.json files.
 
     Makes no LLM calls: rendering is pure, so the timeline can be regenerated,
@@ -344,7 +419,9 @@ def run_render(settings: PipelineSettings, args: argparse.Namespace | None = Non
     render_mailbox(settings, kinds=kinds or None)
 
 
-def run_reverify(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_reverify(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     """Re-check stored records against their sources. Makes no LLM calls.
 
     Verification is pure, so improving it should not cost another pass of the
@@ -353,11 +430,15 @@ def run_reverify(settings: PipelineSettings, args: argparse.Namespace | None = N
     reverify_mailbox(settings)
 
 
-def run_translate(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_translate(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     translate_markdown_exports(settings)
 
 
-def run_threads(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_threads(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     """Reconstruct conversations from threading headers. No LLM calls, writes nothing.
 
     Reads ``export_metadata.json`` where it exists and falls back to the stored
@@ -378,7 +459,9 @@ def run_threads(settings: PipelineSettings, args: argparse.Namespace | None = No
     print(format_report(graph))
 
 
-def run_config(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_config(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     """Write a config.json holding every setting at its default value.
 
     Refuses to overwrite an existing file unless --force: a config holds a
@@ -390,8 +473,12 @@ def run_config(settings: PipelineSettings, args: argparse.Namespace | None = Non
     force = bool(getattr(args, "force", False))
 
     if path.exists() and not force:
-        print(f"{path} already exists. Showing what a default config looks like instead;")
-        print("pass --force to overwrite the file (your current settings would be lost).\n")
+        print(
+            f"{path} already exists. Showing what a default config looks like instead;"
+        )
+        print(
+            "pass --force to overwrite the file (your current settings would be lost).\n"
+        )
         print(json.dumps(default_config_document(), indent=2))
         return
 
@@ -407,7 +494,9 @@ def run_config(settings: PipelineSettings, args: argparse.Namespace | None = Non
     print("run 'corpus secrets' to put it in the Keychain.")
 
 
-def run_annotate(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_annotate(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     """``corpus annotate``. Writes annotations.json; no model calls.
 
     With ``--note`` it writes a note (``--outcome`` optional). With
@@ -435,7 +524,9 @@ def run_annotate(settings: PipelineSettings, args: argparse.Namespace | None = N
     given_on = getattr(args, "on", None) if args is not None else None
     on = str(given_on or "")
     outcome = str(getattr(args, "outcome", "") or "") if args is not None else ""
-    medium = str(getattr(args, "medium", None) or "phone") if args is not None else "phone"
+    medium = (
+        str(getattr(args, "medium", None) or "phone") if args is not None else "phone"
+    )
     with_people = (
         tuple(
             str(person).strip()
@@ -507,7 +598,9 @@ def run_annotate(settings: PipelineSettings, args: argparse.Namespace | None = N
         print("⚠️  No event or action item cites that quote; the note is stored anyway.")
 
 
-def run_stats(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_stats(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     history = storage.load_history()
     print_stats_summary(history, storage=storage, verbose=settings.verbose)
@@ -525,7 +618,9 @@ def run_all(settings: PipelineSettings, args: argparse.Namespace | None = None) 
     run_summarize(settings, args)
 
 
-def run_control(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_control(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     """Pause, resume or stop a run that is already going, from another terminal.
 
     ``--unload`` combines with the exclusive state flags: ``--clear --unload``
@@ -556,7 +651,11 @@ def run_control(settings: PipelineSettings, args: argparse.Namespace | None = No
             "re-run the same summarize command to continue where it left off."
         )
     elif clear:
-        print("Control file removed." if control.clear(settings.output_dir) else "No control file.")
+        print(
+            "Control file removed."
+            if control.clear(settings.output_dir)
+            else "No control file."
+        )
 
     if unload:
         if pause:
@@ -600,26 +699,34 @@ def _unload_model(settings: PipelineSettings) -> None:
         print(f"❌ {e}")
 
 
-def run_budget(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_budget(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     """Check that schema, context, token cap, timeout and machine agree."""
     measure = not bool(getattr(args, "no_measure", False)) if args is not None else True
     report_budget(settings, measure=measure)
 
 
-def run_diag(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_diag(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     """Write a bounded, redacted bundle describing this machine and archive."""
     log_path = getattr(args, "log", None) if args is not None else None
     echo = bool(getattr(args, "echo", False)) if args is not None else False
     report_diag(settings, log_path=log_path, echo=echo)
 
 
-def run_dedupe(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_dedupe(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     """Report message folders exported more than once; --apply moves the extras aside."""
     apply = bool(getattr(args, "apply", False)) if args is not None else False
     dedupe_mailbox(settings, apply=apply)
 
 
-def run_reorganize(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_reorganize(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     """``corpus reorganize``. Moves folders and rederives state; no model calls.
 
     The migration half of [feature 14](../../docs/features/14-scale-sqlite-state-and-sharding.md):
@@ -629,16 +736,22 @@ def run_reorganize(settings: PipelineSettings, args: argparse.Namespace | None =
     from email_to_disk.archive.reorganize import format_stats, reorganize_archive
 
     dry_run = bool(getattr(args, "dry_run", False)) if args is not None else False
-    keep_layout = bool(getattr(args, "keep_layout", False)) if args is not None else False
+    keep_layout = (
+        bool(getattr(args, "keep_layout", False)) if args is not None else False
+    )
     if dry_run and keep_layout:
-        print("--dry-run and --keep-layout cannot be combined: --dry-run already writes nothing.")
+        print(
+            "--dry-run and --keep-layout cannot be combined: --dry-run already writes nothing."
+        )
         return
 
     stats = reorganize_archive(settings, dry_run=dry_run, keep_layout=keep_layout)
     print(format_stats(stats, dry_run=dry_run, keep_layout=keep_layout))
 
 
-def run_nest(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_nest(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     """``corpus nest`` (alias ``nest-mail``). The one-time migration to one tree per source.
 
     Every import refuses until it has run (ACQ-1, bug 88, and the owner's
@@ -667,17 +780,26 @@ def run_nest(settings: PipelineSettings, args: argparse.Namespace | None = None)
         print(f"--exports {exports} is not a directory. Nothing was moved.")
         raise SystemExit(1)
     run = nest_archive(
-        settings, dry_run=dry_run, exports=exports, date_order=date_order, platforms=platforms
+        settings,
+        dry_run=dry_run,
+        exports=exports,
+        date_order=date_order,
+        platforms=platforms,
     )
     print(format_run(run, dry_run=dry_run))
 
 
-def run_secrets(settings: PipelineSettings, args: argparse.Namespace | None = None) -> None:
+def run_secrets(
+    settings: PipelineSettings, args: argparse.Namespace | None = None
+) -> None:
     """Manage the Keychain-stored IMAP password: set, clear, or (if neither flag is given) an interactive mini-menu."""
     set_password = bool(getattr(args, "set", False)) if args is not None else False
     clear = bool(getattr(args, "clear", False)) if args is not None else False
 
-    username = settings.imap.username or input("IMAP username/account to manage in Keychain: ").strip()
+    username = (
+        settings.imap.username
+        or input("IMAP username/account to manage in Keychain: ").strip()
+    )
 
     keychain = KeychainSecretProvider()
     if not keychain.is_available():
@@ -685,14 +807,20 @@ def run_secrets(settings: PipelineSettings, args: argparse.Namespace | None = No
         return
 
     if not set_password and not clear:
-        print(f"\nKeychain secret management for account '{username}' (service '{SERVICE_NAME}')")
+        print(
+            f"\nKeychain secret management for account '{username}' (service '{SERVICE_NAME}')"
+        )
         print("1) Set/replace password")
         print("2) Clear stored password")
         print("3) Show status (whether a password is stored)")
         choice = input("Select an option [1-3]: ").strip()
         if choice == "3":
             existing = keychain.get(SERVICE_NAME, username)
-            print("A password IS stored in the Keychain." if existing else "No password stored in the Keychain.")
+            print(
+                "A password IS stored in the Keychain."
+                if existing
+                else "No password stored in the Keychain."
+            )
             return
         set_password = choice == "1"
         clear = choice == "2"
@@ -711,8 +839,6 @@ def run_secrets(settings: PipelineSettings, args: argparse.Namespace | None = No
             print("Password removed from Keychain (or was already absent).")
         else:
             print("Failed to remove password from Keychain.")
-
-
 
 
 # Option groups, and which commands actually use each one.
@@ -755,7 +881,10 @@ def _add_verbose(parser: argparse.ArgumentParser) -> None:
 
 def _add_force(parser: argparse.ArgumentParser, what: str) -> None:
     parser.add_argument(
-        "--force", action="store_true", default=None, help=f"Force overwrite existing {what}"
+        "--force",
+        action="store_true",
+        default=None,
+        help=f"Force overwrite existing {what}",
     )
 
 
@@ -824,7 +953,10 @@ def _add_llm_options(parser: argparse.ArgumentParser) -> None:
         ),
     )
     parser.add_argument(
-        "--seed", type=int, default=None, help="Sampling seed for reproducible runs (default: 0)"
+        "--seed",
+        type=int,
+        default=None,
+        help="Sampling seed for reproducible runs (default: 0)",
     )
 
 
@@ -917,7 +1049,9 @@ def _add_process_option(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _add_unit_restriction(parser: argparse.ArgumentParser, *, explain: bool = False) -> None:
+def _add_unit_restriction(
+    parser: argparse.ArgumentParser, *, explain: bool = False
+) -> None:
     traced = (
         ". With --explain N it names the units traced instead: exactly these, "
         "in the order given, at most N"
@@ -949,7 +1083,11 @@ def _add_show_output(
     knowledge: bool = False,
 ) -> None:
     if on_import:
-        refused = "without --process, and with --knowledge" if knowledge else "without --process"
+        refused = (
+            "without --process, and with --knowledge"
+            if knowledge
+            else "without --process"
+        )
         scope = (
             "With --process: print what the model returned after each call, as "
             f"summarize --show-output does. Refused {refused}, because then this "
@@ -982,7 +1120,10 @@ def _add_show_output(
 
 def _add_extraction_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
-        "--ocr-lang", type=str, default=None, help="Tesseract OCR language codes (default: deu+eng)"
+        "--ocr-lang",
+        type=str,
+        default=None,
+        help="Tesseract OCR language codes (default: deu+eng)",
     )
     parser.add_argument(
         "--asr-engine",
@@ -1064,35 +1205,148 @@ class Command:
 
 
 COMMANDS: tuple[Command, ...] = (
-    Command("all", "Run import-imap -> convert -> summarize in order (translate is opt-in, see 'translate')", run_all),
-    Command("import-imap", "Step 1: acquire messages from an IMAP folder", run_export, aliases=("export",)),
-    Command("import-files", "Step 1 (alternative): copy a directory of documents in as analysis units", run_import, aliases=("import",)),
-    Command("import-chat", "Step 1 (alternative): copy a WhatsApp or Telegram export in, one unit per burst", run_import_chat),
-    Command("import-url", "Step 1 (alternative): copy one https:// page and its document links in as one unit", run_import_url),
-    Command("convert", "Step 2: extract attachments (PDF/Office/images/text) to Markdown", run_convert),
-    Command("summarize", "Step 3: analyze units into analysis.json and build the timeline", run_summarize),
-    Command("render", "Rebuild summaries and the sharded timeline from analysis.json (no LLM calls)", run_render),
-    Command("report", "Report on stored analysis.json files: coverage, verification, event mix (no LLM calls, writes nothing)", run_report),
-    Command("index", "Build the derived SQLite query index from the archive (no LLM calls, changes nothing in the archive)", run_index),
-    Command("query", "Ask the index about people, facts, dates and text (no LLM calls; --save writes queries.json)", run_query),
-    Command("people", "Draft or revise people.json from unresolved mentions (no LLM calls; then index)", run_people),
-    Command("serve", "Loopback UI: people queue, list, query, import, redo and record corrections (writes people.json / queries.json / reanalyze.json / corrections.json; import and convert/summarize on a listed unit cost those commands)", run_serve),
-    Command("annotate", "Note an off-channel resolution against a quoted span (no LLM calls; writes annotations.json)", run_annotate),
-    Command("correct", "Correct, hide or add a record, or list and withdraw corrections (no LLM calls; writes corrections.json, never analysis.json)", run_correct),
-    Command("refile", "File an existing unit as knowledge or correspondence (no LLM calls; writes unit_metadata.json, then index)", run_refile),
-    Command("relate", "Ask the model whether a candidate record answers an obligation (LLM calls; resumable)", run_relate),
-    Command("reverify", "Re-check stored records against their sources (no LLM calls)", run_reverify),
-    Command("threads", "Reconstruct conversations from threading headers (no LLM calls, writes nothing)", run_threads),
-    Command("control", "Pause, resume or stop a running summarize from another terminal", run_control),
-    Command("budget", "Check that the schema, context window, token cap, timeout and machine agree (one short model call)", run_budget),
-    Command("diag", "Write a redacted bundle of machine, settings, archive and backend-log state (no LLM calls, reads only)", run_diag),
-    Command("dedupe", "Find messages exported more than once under different UIDs (dry run; --apply moves the extras aside)", run_dedupe),
-    Command("reorganize", "Migrate the folder layout to day shards and rebuild the derived acquisition state from the tree (no LLM calls, no IMAP; refused until nest has nothing left to move)", run_reorganize),
-    Command("nest", "One-time migration every import waits for: IMAP mail into its <account>/<folder>/ directory, and chat, files and web units from dated folders at the archive root into whatsapp/, telegram/, files/ and web/; a chat whose platform nothing settles into chat/, until --exports, --platform or a recorded platform settles it (no LLM calls, no IMAP)", run_nest, aliases=("nest-mail",)),
-    Command("translate", "Translate Markdown exports to another language (not part of 'all')", run_translate),
-    Command("config", "Write a config.json with every setting at its default value", run_config),
+    Command(
+        "all",
+        "Run import-imap -> convert -> summarize in order (translate is opt-in, see 'translate')",
+        run_all,
+    ),
+    Command(
+        "import-imap",
+        "Step 1: acquire messages from an IMAP folder",
+        run_export,
+        aliases=("export",),
+    ),
+    Command(
+        "import-files",
+        "Step 1 (alternative): copy a directory of documents in as analysis units",
+        run_import,
+        aliases=("import",),
+    ),
+    Command(
+        "import-chat",
+        "Step 1 (alternative): copy a WhatsApp or Telegram export in, one unit per burst",
+        run_import_chat,
+    ),
+    Command(
+        "import-url",
+        "Step 1 (alternative): copy one https:// page and its document links in as one unit",
+        run_import_url,
+    ),
+    Command(
+        "convert",
+        "Step 2: extract attachments (PDF/Office/images/text) to Markdown",
+        run_convert,
+    ),
+    Command(
+        "summarize",
+        "Step 3: analyze units into analysis.json and build the timeline",
+        run_summarize,
+    ),
+    Command(
+        "render",
+        "Rebuild summaries and the sharded timeline from analysis.json (no LLM calls)",
+        run_render,
+    ),
+    Command(
+        "report",
+        "Report on stored analysis.json files: coverage, verification, event mix (no LLM calls, writes nothing)",
+        run_report,
+    ),
+    Command(
+        "index",
+        "Build the derived SQLite query index from the archive (no LLM calls, changes nothing in the archive)",
+        run_index,
+    ),
+    Command(
+        "query",
+        "Ask the index about people, facts, dates and text (no LLM calls; --save writes queries.json)",
+        run_query,
+    ),
+    Command(
+        "people",
+        "Draft or revise people.json from unresolved mentions (no LLM calls; then index)",
+        run_people,
+    ),
+    Command(
+        "serve",
+        "Loopback UI: people queue, list, query, import, redo and record corrections (writes people.json / queries.json / reanalyze.json / corrections.json; import and convert/summarize on a listed unit cost those commands)",
+        run_serve,
+    ),
+    Command(
+        "annotate",
+        "Note an off-channel resolution against a quoted span (no LLM calls; writes annotations.json)",
+        run_annotate,
+    ),
+    Command(
+        "correct",
+        "Correct, hide or add a record, or list and withdraw corrections (no LLM calls; writes corrections.json, never analysis.json)",
+        run_correct,
+    ),
+    Command(
+        "refile",
+        "File an existing unit as knowledge or correspondence (no LLM calls; writes unit_metadata.json, then index)",
+        run_refile,
+    ),
+    Command(
+        "relate",
+        "Ask the model whether a candidate record answers an obligation (LLM calls; resumable)",
+        run_relate,
+    ),
+    Command(
+        "reverify",
+        "Re-check stored records against their sources (no LLM calls)",
+        run_reverify,
+    ),
+    Command(
+        "threads",
+        "Reconstruct conversations from threading headers (no LLM calls, writes nothing)",
+        run_threads,
+    ),
+    Command(
+        "control",
+        "Pause, resume or stop a running summarize from another terminal",
+        run_control,
+    ),
+    Command(
+        "budget",
+        "Check that the schema, context window, token cap, timeout and machine agree (one short model call)",
+        run_budget,
+    ),
+    Command(
+        "diag",
+        "Write a redacted bundle of machine, settings, archive and backend-log state (no LLM calls, reads only)",
+        run_diag,
+    ),
+    Command(
+        "dedupe",
+        "Find messages exported more than once under different UIDs (dry run; --apply moves the extras aside)",
+        run_dedupe,
+    ),
+    Command(
+        "reorganize",
+        "Migrate the folder layout to day shards and rebuild the derived acquisition state from the tree (no LLM calls, no IMAP; refused until nest has nothing left to move)",
+        run_reorganize,
+    ),
+    Command(
+        "nest",
+        "One-time migration every import waits for: IMAP mail into its <account>/<folder>/ directory, and chat, files and web units from dated folders at the archive root into whatsapp/, telegram/, files/ and web/; a chat whose platform nothing settles into chat/, until --exports, --platform or a recorded platform settles it (no LLM calls, no IMAP)",
+        run_nest,
+        aliases=("nest-mail",),
+    ),
+    Command(
+        "translate",
+        "Translate Markdown exports to another language (not part of 'all')",
+        run_translate,
+    ),
+    Command(
+        "config",
+        "Write a config.json with every setting at its default value",
+        run_config,
+    ),
     Command("stats", "Show attachment extraction statistics history", run_stats),
-    Command("secrets", "Manage the stored IMAP password in the macOS Keychain", run_secrets),
+    Command(
+        "secrets", "Manage the stored IMAP password in the macOS Keychain", run_secrets
+    ),
 )
 COMMANDS_BY_NAME: dict[str, Command] = {
     spelling: cmd for cmd in COMMANDS for spelling in (cmd.name, *cmd.aliases)
@@ -1138,7 +1392,9 @@ def build_parser() -> argparse.ArgumentParser:
             "budget makes exactly one short call, to measure this machine's speed."
         ),
     )
-    subparsers = parser.add_subparsers(dest="command", metavar="<command>", required=True)
+    subparsers = parser.add_subparsers(
+        dest="command", metavar="<command>", required=True
+    )
     # Keyed on the real name only: an alias shares the parser object, so
     # everything below wires one command once whatever it used to be called.
     sub = {
@@ -1168,7 +1424,9 @@ def build_parser() -> argparse.ArgumentParser:
     _add_force(sub["all"], "conversions and analyses")
     _add_show_output(sub["all"])
 
-    _add_force(sub["import-imap"], "acquisitions (re-download messages already on disk)")
+    _add_force(
+        sub["import-imap"], "acquisitions (re-download messages already on disk)"
+    )
     _add_llm_options(sub["import-imap"])
     _add_process_option(sub["import-imap"])
     _add_show_output(sub["import-imap"], on_import=True)
@@ -1344,8 +1602,8 @@ def build_parser() -> argparse.ArgumentParser:
             "ANDed, each as a prefix (Zahlung finds Zahlungen; a word under three "
             "letters is matched whole); a passage holding a word of three or more "
             "characters only inside a longer one (Zahlung in Mietzahlung) is found "
-            "by a second pass and listed as \"inside a longer word\" (common function "
-            "words such as der, und, the get no second pass); \"quoted words\" are an exact phrase; a "
+            'by a second pass and listed as "inside a longer word" (common function '
+            'words such as der, und, the get no second pass); "quoted words" are an exact phrase; a '
             "token with digits or punctuation (1.840,00) is a phrase of its parts. "
             "AND, OR, NOT and NEAR are words. With --said-by, --said-to, "
             "--said-since or --said-until the row itself must satisfy them: that "
@@ -1604,7 +1862,11 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     sub["query"].add_argument(
-        "--limit", type=int, default=25, metavar="N", help="Show at most N units (default 25)"
+        "--limit",
+        type=int,
+        default=25,
+        metavar="N",
+        help="Show at most N units (default 25)",
     )
     sub["query"].add_argument(
         "--offset",
@@ -1998,14 +2260,18 @@ def build_parser() -> argparse.ArgumentParser:
     # "what if num_predict were 8k", and answering that must not require
     # editing config.json first.
     group = sub["control"].add_mutually_exclusive_group()
-    group.add_argument("--pause", action="store_true", help="Pause after the current message")
+    group.add_argument(
+        "--pause", action="store_true", help="Pause after the current message"
+    )
     group.add_argument("--resume", action="store_true", help="Resume a paused run")
     group.add_argument(
-        "--stop", action="store_true",
+        "--stop",
+        action="store_true",
         help="Stop cleanly after the current message, writing the timeline",
     )
     group.add_argument(
-        "--clear", action="store_true",
+        "--clear",
+        action="store_true",
         help="Delete the control file (a run with no control file simply runs)",
     )
     sub["control"].add_argument(
@@ -2018,7 +2284,9 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     sub["control"].add_argument(
-        "--note", type=str, default=None,
+        "--note",
+        type=str,
+        default=None,
         help="Why, shown to whoever finds the run paused",
     )
 
@@ -2149,7 +2417,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="Set/replace the stored IMAP password (you'll only be prompted for the password value)",
     )
     sub["secrets"].add_argument(
-        "--clear", action="store_true", help="Remove the stored IMAP password from the Keychain"
+        "--clear",
+        action="store_true",
+        help="Remove the stored IMAP password from the Keychain",
     )
 
     return parser

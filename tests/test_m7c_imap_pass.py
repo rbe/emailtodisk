@@ -35,12 +35,14 @@ def _fresh_notice(monkeypatch):
 
 
 def test_one_account_still_takes_an_unpinned_imap_pass(capsys):
+    """id: ADR-0010"""
     provider = EnvSecretProvider(env={"IMAP_PASS": SECRET}, account_count=1)
     assert provider.get(SERVICE_NAME, ALICE) == SECRET
     assert capsys.readouterr().out == ""
 
 
 def test_two_accounts_ignore_an_unpinned_imap_pass_and_say_so(capsys):
+    """id: ADR-0010"""
     provider = EnvSecretProvider(env={"IMAP_PASS": SECRET}, account_count=2)
 
     assert provider.get(SERVICE_NAME, ALICE) is None
@@ -53,7 +55,10 @@ def test_two_accounts_ignore_an_unpinned_imap_pass_and_say_so(capsys):
 
 
 def test_two_accounts_still_take_a_pinned_imap_pass_for_its_own_account(capsys):
-    provider = EnvSecretProvider(env={"IMAP_PASS": SECRET, "IMAP_USER": ALICE}, account_count=2)
+    """id: ADR-0010"""
+    provider = EnvSecretProvider(
+        env={"IMAP_PASS": SECRET, "IMAP_USER": ALICE}, account_count=2
+    )
 
     assert provider.get(SERVICE_NAME, ALICE) == SECRET
     assert provider.get(SERVICE_NAME, BOB) is None
@@ -61,12 +66,16 @@ def test_two_accounts_still_take_a_pinned_imap_pass_for_its_own_account(capsys):
 
 
 def test_no_imap_pass_says_nothing(capsys):
+    """id: ADR-0010"""
     provider = EnvSecretProvider(env={}, account_count=3)
     assert provider.get(SERVICE_NAME, ALICE) is None
     assert capsys.readouterr().out == ""
 
 
-def test_get_imap_password_passes_the_account_count_to_the_default_chain(monkeypatch, capsys):
+def test_get_imap_password_passes_the_account_count_to_the_default_chain(
+    monkeypatch, capsys
+):
+    """id: ADR-0010"""
     monkeypatch.setenv("IMAP_PASS", SECRET)
     monkeypatch.delenv("IMAP_USER", raising=False)
 
@@ -88,8 +97,13 @@ def test_get_imap_password_passes_the_account_count_to_the_default_chain(monkeyp
     assert get_imap_password(ALICE, keychain=NoKeychain(), account_count=1) == SECRET
 
 
-def test_connect_tells_the_password_lookup_how_many_accounts_there_are(monkeypatch, tmp_path):
-    """The export is what knows the configuration; the lookup has to be told."""
+def test_connect_tells_the_password_lookup_how_many_accounts_there_are(
+    monkeypatch, tmp_path
+):
+    """The export is what knows the configuration; the lookup has to be told.
+
+    id: ADR-0010
+    """
     asked: list[tuple[str, int]] = []
 
     def recording(username, *, account_count=1, **_):
@@ -100,10 +114,15 @@ def test_connect_tells_the_password_lookup_how_many_accounts_there_are(monkeypat
     monkeypatch.setattr(imaplib, "IMAP4_SSL", None)  # never reached
     settings = PipelineSettings(
         output_dir=tmp_path / "archive",
-        imap=ImapSettings(server="imap.example.invalid", username=ALICE, folders=("INBOX",)),
+        imap=ImapSettings(
+            server="imap.example.invalid", username=ALICE, folders=("INBOX",)
+        ),
         accounts=(
             ImapSettings(
-                server="imap.example.invalid", username=BOB, folders=("INBOX",), label="second"
+                server="imap.example.invalid",
+                username=BOB,
+                folders=("INBOX",),
+                label="second",
             ),
         ),
     )
@@ -115,7 +134,10 @@ def test_connect_tells_the_password_lookup_how_many_accounts_there_are(monkeypat
 
 
 def test_chain_order_is_unchanged_keychain_first():
-    """A Keychain hit for the account still wins before the variable is consulted."""
+    """A Keychain hit for the account still wins before the variable is consulted.
+
+    id: ADR-0010
+    """
 
     class Keychain:
         def get(self, service, account):

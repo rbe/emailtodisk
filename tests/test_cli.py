@@ -1,9 +1,10 @@
-
-
 def test_every_mailbox_command_accepts_dir_and_verbose():
     """The allow-list this replaces was hand-maintained, so a new command
     shipped without --dir until someone tried it - which is how `dedupe` was
-    born broken, and how `convert --only` shipped unwired before it."""
+    born broken, and how `convert --only` shipped unwired before it.
+
+    id: ADR-0010
+    """
     from email_to_disk.cli import COMMANDS, _NO_MAILBOX_COMMANDS, build_parser
 
     parser = build_parser()
@@ -18,7 +19,10 @@ def test_every_mailbox_command_accepts_dir_and_verbose():
 def test_there_is_exactly_one_command_registry():
     """cli.py carried two COMMANDS tuples, the second shadowing the first, so
     a command added to the wrong one simply did not exist. CLAUDE.md requires
-    one registry; this is that requirement as a test."""
+    one registry; this is that requirement as a test.
+
+    id: ADR-0010
+    """
     from pathlib import Path
 
     import email_to_disk.cli as cli_module
@@ -29,7 +33,10 @@ def test_there_is_exactly_one_command_registry():
 
 
 def test_no_subcommand_is_an_error_not_a_missing_menu():
-    """C1: no subcommand called interactive_menu, which did not exist."""
+    """C1: no subcommand called interactive_menu, which did not exist.
+
+    id: ADR-0010
+    """
     import pytest
 
     from email_to_disk.cli import build_parser
@@ -41,6 +48,7 @@ def test_no_subcommand_is_an_error_not_a_missing_menu():
 
 
 def test_cli_does_not_name_interactive_menu():
+    """id: ADR-0010"""
     from pathlib import Path
 
     import email_to_disk.cli as cli_module
@@ -62,7 +70,9 @@ def _parser_dests(command_name: str) -> set[str]:
     from email_to_disk.cli import build_parser
 
     sub = _subparser(build_parser(), command_name)
-    return {action.dest for action in sub._actions if action.dest and action.dest != "help"}
+    return {
+        action.dest for action in sub._actions if action.dest and action.dest != "help"
+    }
 
 
 def _call_name(node) -> str | None:
@@ -131,7 +141,10 @@ def _dests_read_by(fn, seen: set | None = None) -> set[str]:
 
 def test_every_command_dest_is_read():
     """C3: ``all --only pdf`` parsed and was ignored. A dest that argparse
-    accepts must be read by the command that advertised it, or by settings."""
+    accepts must be read by the command that advertised it, or by settings.
+
+    id: ADR-0010
+    """
     from email_to_disk.cli import COMMANDS
     from email_to_disk.settings import CLI_ARG_MAPPING
 
@@ -146,7 +159,10 @@ def test_every_command_dest_is_read():
 
 
 def test_all_forwards_only_to_convert(monkeypatch, tmp_path, settings_for):
-    """The concrete C3 shape: the flag must reach convert, not merely parse."""
+    """The concrete C3 shape: the flag must reach convert, not merely parse.
+
+    id: ADR-0010
+    """
     from email_to_disk.cli import build_parser, run_all
 
     seen: dict[str, object] = {}
@@ -168,7 +184,10 @@ def test_all_forwards_only_to_convert(monkeypatch, tmp_path, settings_for):
 
 def test_absence_flags_live_on_query_not_threads():
     """DECISIONS #8: one absence surface. A dest on threads would be a second
-    command answering the same question at the weaker message-level join."""
+    command answering the same question at the weaker message-level join.
+
+    id: ADR-0010
+    """
     query = _parser_dests("query")
     threads = _parser_dests("threads")
     assert {"unanswered", "grade", "as_of"} <= query
@@ -183,11 +202,26 @@ def test_the_two_listing_questions_live_on_query_only():
     A dest on `index` would mean a build decided a finding, and one on `render`
     would mean a document did - both are questions an operator asks.
     `people --draft` is the writer; query writes nothing unless `--save`.
+
+    id: ADR-0010
     """
     query = _parser_dests("query")
-    assert {"says_attached", "unresolved_people", "save_as", "load_name", "list_saved"} <= query
+    assert {
+        "says_attached",
+        "unresolved_people",
+        "save_as",
+        "load_name",
+        "list_saved",
+    } <= query
     people = _parser_dests("people")
-    assert {"draft", "add", "replace", "min_mentions", "counts", "ignore_below"} <= people
+    assert {
+        "draft",
+        "add",
+        "replace",
+        "min_mentions",
+        "counts",
+        "ignore_below",
+    } <= people
     assert "draft" not in query
     for name in ("index", "render"):
         dests = _parser_dests(name)
@@ -196,7 +230,10 @@ def test_the_two_listing_questions_live_on_query_only():
 
 
 def test_main_turns_a_bad_config_value_into_an_error_exit(tmp_path, monkeypatch):
-    """C5: a well-shaped config.json with one bad value used to dump a traceback."""
+    """C5: a well-shaped config.json with one bad value used to dump a traceback.
+
+    id: ADR-0010
+    """
     import json
 
     import pytest
@@ -226,6 +263,7 @@ def test_main_turns_a_bad_config_value_into_an_error_exit(tmp_path, monkeypatch)
 
 
 def test_the_acquisition_family_is_named_for_what_it_does():
+    """id: ADR-0010"""
     from email_to_disk.cli import COMMANDS
 
     names = [command.name for command in COMMANDS]
@@ -240,7 +278,10 @@ def test_the_acquisition_family_is_named_for_what_it_does():
 
 def test_the_old_acquisition_spellings_are_aliases_that_still_dispatch():
     """argparse reports the spelling that was *typed*, so args.command is
-    "export" and the registry has to answer to that name too."""
+    "export" and the registry has to answer to that name too.
+
+    id: ADR-0010
+    """
     from email_to_disk.cli import COMMANDS_BY_NAME, build_parser
 
     parser = build_parser()
@@ -258,6 +299,7 @@ def test_the_old_acquisition_spellings_are_aliases_that_still_dispatch():
 
 
 def test_import_url_parses_the_page_and_the_knowledge_flag():
+    """id: ADR-0010"""
     from email_to_disk.cli import build_parser
 
     parsed = build_parser().parse_args(
@@ -269,6 +311,7 @@ def test_import_url_parses_the_page_and_the_knowledge_flag():
 
 
 def test_refile_parses_the_unit_and_the_register():
+    """id: ADR-0010"""
     from email_to_disk.cli import build_parser
 
     parsed = build_parser().parse_args(
@@ -288,7 +331,10 @@ def test_refile_parses_the_unit_and_the_register():
 
 def test_an_alias_carries_the_same_flags_as_the_command_it_stands_for():
     """The alias shares one parser object, so this cannot drift - which is the
-    reason to spend an alias rather than a second registry entry on it."""
+    reason to spend an alias rather than a second registry entry on it.
+
+    id: ADR-0010
+    """
     from email_to_disk.cli import build_parser
 
     parser = build_parser()
@@ -298,15 +344,22 @@ def test_an_alias_carries_the_same_flags_as_the_command_it_stands_for():
 
 def test_archive_dir_is_the_flag_and_dir_is_the_alias():
     """--dir named *our* storage and said "mailbox" to someone importing a
-    chat. The dest stays `dir` so CLI_ARG_MAPPING is untouched."""
+    chat. The dest stays `dir` so CLI_ARG_MAPPING is untouched.
+
+    id: ADR-0010
+    """
     from email_to_disk.cli import build_parser
 
     parser = build_parser()
-    assert parser.parse_args(["summarize", "--archive-dir", "somewhere"]).dir == "somewhere"
+    assert (
+        parser.parse_args(["summarize", "--archive-dir", "somewhere"]).dir
+        == "somewhere"
+    )
     assert parser.parse_args(["summarize", "--dir", "somewhere"]).dir == "somewhere"
 
 
 def test_every_mailbox_command_accepts_archive_dir():
+    """id: ADR-0010"""
     from email_to_disk.cli import COMMANDS, _NO_MAILBOX_COMMANDS, build_parser
 
     parser = build_parser()
@@ -318,6 +371,7 @@ def test_every_mailbox_command_accepts_archive_dir():
 
 
 def test_no_user_facing_help_still_calls_this_a_mail_pipeline():
+    """id: ADR-0010"""
     from email_to_disk.cli import build_parser
 
     help_text = build_parser().format_help()
@@ -327,7 +381,10 @@ def test_no_user_facing_help_still_calls_this_a_mail_pipeline():
 
 def test_corpus_is_the_console_script_and_its_old_name_is_gone():
     """`corpus` is the name; `email-pipeline` was kept for one release after
-    wave 49 and went in module 7 (`test_m7c_console_scripts.py`)."""
+    wave 49 and went in module 7 (`test_m7c_console_scripts.py`).
+
+    id: ADR-0010
+    """
     from pathlib import Path
 
     import email_to_disk
@@ -341,7 +398,10 @@ def test_corpus_is_the_console_script_and_its_old_name_is_gone():
 def test_remote_is_on_the_commands_that_call_the_model():
     """Feature 35: --remote is the only opener, and only on commands that
     would send correspondence. A dest on query would be a flag that parses
-    and does nothing, which is how --only shipped broken."""
+    and does nothing, which is how --only shipped broken.
+
+    id: ADR-0010
+    """
     llm_commands = {"all", "summarize", "translate", "relate", "budget"}
     for name in llm_commands:
         dests = _parser_dests(name)
@@ -353,14 +413,18 @@ def test_remote_is_on_the_commands_that_call_the_model():
 
 
 def test_remote_flag_parses_the_provider_and_not_a_boolean():
+    """id: ADR-0010"""
     from email_to_disk.cli import build_parser
 
-    args = build_parser().parse_args(["summarize", "--remote", "openai", "--model", "gpt-4o"])
+    args = build_parser().parse_args(
+        ["summarize", "--remote", "openai", "--model", "gpt-4o"]
+    )
     assert args.remote == "openai"
     assert args.model == "gpt-4o"
 
 
 def test_remote_rejects_an_unknown_provider():
+    """id: ADR-0010"""
     import pytest
 
     from email_to_disk.cli import build_parser
@@ -373,7 +437,10 @@ def test_remote_rejects_an_unknown_provider():
 def test_nest_is_the_command_and_nest_mail_its_alias(tmp_path, capsys):
     """nest-mail grew into nest (every import kind's tree, not mail alone). The
     old spelling stays an alias of the same registry entry, so it runs the
-    whole migration rather than half of it."""
+    whole migration rather than half of it.
+
+    id: ADR-0010
+    """
     import json
 
     from email_to_disk.cli import COMMANDS, COMMANDS_BY_NAME, build_parser
@@ -403,7 +470,10 @@ def test_nest_is_the_command_and_nest_mail_its_alias(tmp_path, capsys):
 
 
 def test_nest_takes_exports_a_date_order_and_repeated_platforms(tmp_path, capsys):
-    """Each flag reaches the run: --platform settles a chat, and the run says so."""
+    """Each flag reaches the run: --platform settles a chat, and the run says so.
+
+    id: ADR-0010
+    """
     import json
 
     import pytest
@@ -416,7 +486,9 @@ def test_nest_takes_exports_a_date_order_and_repeated_platforms(tmp_path, capsys
     chat = tmp_path / "archive" / "2024-03-01" / "2024-03-01_1400_Bob-1-1_c1"
     chat.mkdir(parents=True)
     (chat / "unit_metadata.json").write_text(
-        json.dumps({"kind": "chat", "conversation": "Bob", "conversation_fingerprint": "cafe"}),
+        json.dumps(
+            {"kind": "chat", "conversation": "Bob", "conversation_fingerprint": "cafe"}
+        ),
         encoding="utf-8",
     )
     args = build_parser().parse_args(
@@ -440,19 +512,28 @@ def test_nest_takes_exports_a_date_order_and_repeated_platforms(tmp_path, capsys
     )
 
     with pytest.raises(SystemExit) as refused:
-        COMMANDS_BY_NAME["nest"].run(PipelineSettings(output_dir=tmp_path / "archive"), args)
+        COMMANDS_BY_NAME["nest"].run(
+            PipelineSettings(output_dir=tmp_path / "archive"), args
+        )
     assert refused.value.code == 1
     assert "records conversation 'Zed'" in capsys.readouterr().out
 
-    args = build_parser().parse_args(["nest", "--dry-run", "--platform", "Bob=telegram"])
-    COMMANDS_BY_NAME["nest"].run(PipelineSettings(output_dir=tmp_path / "archive"), args)
+    args = build_parser().parse_args(
+        ["nest", "--dry-run", "--platform", "Bob=telegram"]
+    )
+    COMMANDS_BY_NAME["nest"].run(
+        PipelineSettings(output_dir=tmp_path / "archive"), args
+    )
     out = capsys.readouterr().out
     assert 'telegram/Bob/  1 unit(s)\n    Telegram, by --platform "Bob=telegram"' in out
     assert chat.is_dir(), "a dry run moves nothing"
 
 
 def test_nest_refuses_a_flag_that_would_do_nothing(tmp_path, capsys, monkeypatch):
-    """A flag that parses and does nothing is how --only shipped broken."""
+    """A flag that parses and does nothing is how --only shipped broken.
+
+    id: ADR-0010
+    """
     import pytest
 
     from email_to_disk.cli import COMMANDS_BY_NAME, build_parser
@@ -460,13 +541,21 @@ def test_nest_refuses_a_flag_that_would_do_nothing(tmp_path, capsys, monkeypatch
 
     monkeypatch.chdir(tmp_path)
     for argv, said in (
-        (["nest", "--date-order", "dmy"], "--date-order reads the WhatsApp exports under --exports"),
-        (["nest", "--exports", "no-such-dir"], "--exports no-such-dir is not a directory"),
+        (
+            ["nest", "--date-order", "dmy"],
+            "--date-order reads the WhatsApp exports under --exports",
+        ),
+        (
+            ["nest", "--exports", "no-such-dir"],
+            "--exports no-such-dir is not a directory",
+        ),
     ):
         args = build_parser().parse_args(argv)
 
         with pytest.raises(SystemExit) as refused:
-            COMMANDS_BY_NAME["nest"].run(PipelineSettings(output_dir=tmp_path / "archive"), args)
+            COMMANDS_BY_NAME["nest"].run(
+                PipelineSettings(output_dir=tmp_path / "archive"), args
+            )
 
         assert refused.value.code == 1, argv
         assert said in capsys.readouterr().out, argv

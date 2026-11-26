@@ -18,7 +18,9 @@ from email_to_disk.secrets import (
 
 
 def _completed(returncode: int, stdout: str = "") -> subprocess.CompletedProcess:
-    return subprocess.CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr="")
+    return subprocess.CompletedProcess(
+        args=[], returncode=returncode, stdout=stdout, stderr=""
+    )
 
 
 class _Stdin:
@@ -50,8 +52,11 @@ class _FakeKeychain:
 
 class TestKeychainSecretProvider:
     def test_get_returns_password_on_success(self):
+        """id: ADR-0010"""
         provider = KeychainSecretProvider()
-        with patch("subprocess.run", return_value=_completed(0, "hunter2\n")) as mock_run:
+        with patch(
+            "subprocess.run", return_value=_completed(0, "hunter2\n")
+        ) as mock_run:
             result = provider.get(SERVICE_NAME, "alice")
 
         assert result == "hunter2"
@@ -61,6 +66,7 @@ class TestKeychainSecretProvider:
         assert "alice" in called_args
 
     def test_exit_code_44_yields_none_not_an_exception(self):
+        """id: ADR-0010"""
         provider = KeychainSecretProvider()
         with patch("subprocess.run", return_value=_completed(44)):
             result = provider.get(SERVICE_NAME, "alice")
@@ -68,6 +74,7 @@ class TestKeychainSecretProvider:
         assert result is None
 
     def test_other_nonzero_exit_code_yields_none(self):
+        """id: ADR-0010"""
         provider = KeychainSecretProvider()
         with patch("subprocess.run", return_value=_completed(1)):
             result = provider.get(SERVICE_NAME, "alice")
@@ -75,6 +82,7 @@ class TestKeychainSecretProvider:
         assert result is None
 
     def test_missing_security_binary_marks_unavailable_without_raising(self):
+        """id: ADR-0010"""
         provider = KeychainSecretProvider()
         with patch("subprocess.run", side_effect=FileNotFoundError):
             result = provider.get(SERVICE_NAME, "alice")
@@ -88,7 +96,10 @@ class TestKeychainSecretProvider:
             mock_run.assert_not_called()
 
     def test_set_sends_the_password_on_stdin_not_argv(self):
-        """Audit L8: -w password put the secret in ps for the life of security."""
+        """Audit L8: -w password put the secret in ps for the life of security.
+
+        id: ADR-0010
+        """
         provider = KeychainSecretProvider()
         with patch("subprocess.run", return_value=_completed(0)) as mock_run:
             assert provider.set(SERVICE_NAME, "alice", "s3cret") is True
@@ -102,6 +113,7 @@ class TestKeychainSecretProvider:
         assert call_list[-1] == "-w"
 
     def test_delete_treats_not_found_as_success(self):
+        """id: ADR-0010"""
         provider = KeychainSecretProvider()
         with patch("subprocess.run", return_value=_completed(44)):
             assert provider.delete(SERVICE_NAME, "alice") is True
@@ -109,13 +121,16 @@ class TestKeychainSecretProvider:
 
 class TestChainedSecretProvider:
     def test_falls_through_keychain_env_prompt_in_order(self):
+        """id: ADR-0010"""
         keychain = KeychainSecretProvider()
         env_provider = EnvSecretProvider(env={})
         prompt_provider = PromptSecretProvider()
 
         chain = ChainedSecretProvider([keychain, env_provider, prompt_provider])
 
-        with patch("subprocess.run", return_value=_completed(44)):  # Keychain: not found
+        with patch(
+            "subprocess.run", return_value=_completed(44)
+        ):  # Keychain: not found
             with patch("getpass.getpass", return_value="typed-password") as mock_prompt:
                 value, source = chain.get_with_source(SERVICE_NAME, "alice")
 
@@ -124,6 +139,7 @@ class TestChainedSecretProvider:
         mock_prompt.assert_called_once()
 
     def test_keychain_hit_short_circuits_env_and_prompt(self):
+        """id: ADR-0010"""
         keychain = KeychainSecretProvider()
         env_provider = EnvSecretProvider(env={"IMAP_PASS": "should-not-be-used"})
         prompt_provider = PromptSecretProvider()
@@ -138,6 +154,7 @@ class TestChainedSecretProvider:
         mock_prompt.assert_not_called()
 
     def test_env_hit_short_circuits_prompt_when_keychain_misses(self):
+        """id: ADR-0010"""
         keychain = KeychainSecretProvider()
         env_provider = EnvSecretProvider(env={"IMAP_PASS": "env-password"})
         prompt_provider = PromptSecretProvider()
@@ -152,6 +169,7 @@ class TestChainedSecretProvider:
         mock_prompt.assert_not_called()
 
     def test_all_miss_returns_none(self):
+        """id: ADR-0010"""
         keychain = KeychainSecretProvider()
         env_provider = EnvSecretProvider(env={})
         prompt_provider = PromptSecretProvider()
@@ -167,12 +185,16 @@ class TestChainedSecretProvider:
 
 class TestGetImapPassword:
     def test_raises_when_chain_exhausted(self):
+        """id: ADR-0010"""
         chain = ChainedSecretProvider([EnvSecretProvider(env={})])
         with patch("getpass.getpass", return_value=""):
             with pytest.raises(RuntimeError):
-                get_imap_password("alice", chain=chain, keychain=KeychainSecretProvider())
+                get_imap_password(
+                    "alice", chain=chain, keychain=KeychainSecretProvider()
+                )
 
     def test_offers_to_persist_after_successful_prompt(self):
+        """id: ADR-0010"""
         keychain = KeychainSecretProvider()
         prompt_provider = PromptSecretProvider()
         chain = ChainedSecretProvider([prompt_provider])
@@ -180,17 +202,22 @@ class TestGetImapPassword:
         with patch("subprocess.run", return_value=_completed(0)) as mock_run:
             with patch("getpass.getpass", return_value="typed-password"):
                 with patch("builtins.input", return_value="y"):
-                    password = get_imap_password("alice", chain=chain, keychain=keychain)
+                    password = get_imap_password(
+                        "alice", chain=chain, keychain=keychain
+                    )
 
         assert password == "typed-password"
         # The persistence write went through the Keychain provider.
         assert mock_run.called
 
     def test_does_not_persist_when_password_came_from_keychain(self):
+        """id: ADR-0010"""
         keychain = KeychainSecretProvider()
         chain = ChainedSecretProvider([keychain])
 
-        with patch("subprocess.run", return_value=_completed(0, "kc-password\n")) as mock_run:
+        with patch(
+            "subprocess.run", return_value=_completed(0, "kc-password\n")
+        ) as mock_run:
             with patch("builtins.input") as mock_input:
                 password = get_imap_password("alice", chain=chain, keychain=keychain)
 
@@ -214,7 +241,10 @@ class TestMigratePlaintextPassword:
     def test_without_a_terminal_it_does_not_ask_and_leaves_the_file_alone(
         self, tmp_path: Path, monkeypatch, capsys, stdin
     ):
-        """RC23: input() before every command raised EOFError with no TTY."""
+        """RC23: input() before every command raised EOFError with no TTY.
+
+        id: ADR-0010
+        """
         config_file = tmp_path / "config.json"
         config_file.write_text(
             json.dumps({"USERNAME": "alice", "PASSWORD": "plaintext-secret"}, indent=2),
@@ -240,7 +270,10 @@ class TestMigratePlaintextPassword:
     def test_a_terminal_that_hits_end_of_input_does_not_raise(
         self, tmp_path: Path, capsys
     ):
-        """isatty() can say yes and input() still find nothing: Ctrl-D, a closed pty."""
+        """isatty() can say yes and input() still find nothing: Ctrl-D, a closed pty.
+
+        id: ADR-0010
+        """
         config_file = tmp_path / "config.json"
         config_file.write_text(
             json.dumps({"USERNAME": "alice", "PASSWORD": "plaintext-secret"}, indent=2),
@@ -259,6 +292,7 @@ class TestMigratePlaintextPassword:
         assert "no terminal to ask in" in capsys.readouterr().out
 
     def test_a_terminal_and_a_yes_still_moves_the_password(self, tmp_path: Path):
+        """id: ADR-0010"""
         config_file = tmp_path / "config.json"
         config_file.write_text(
             json.dumps({"USERNAME": "alice", "PASSWORD": "plaintext-secret"}, indent=2),
@@ -274,9 +308,11 @@ class TestMigratePlaintextPassword:
         assert json.loads(config_file.read_text())["PASSWORD"] == ""
 
     def test_no_config_file_returns_false(self, tmp_path: Path):
+        """id: ADR-0010"""
         assert migrate_plaintext_password(tmp_path / "missing.json") is False
 
     def test_empty_password_returns_false_without_prompting(self, tmp_path: Path):
+        """id: ADR-0010"""
         config_file = tmp_path / "config.json"
         config_file.write_text(json.dumps({"PASSWORD": ""}), encoding="utf-8")
 
@@ -285,6 +321,7 @@ class TestMigratePlaintextPassword:
         mock_input.assert_not_called()
 
     def test_declining_leaves_file_untouched(self, tmp_path: Path):
+        """id: ADR-0010"""
         config_file = tmp_path / "config.json"
         original = {"USERNAME": "alice", "PASSWORD": "plaintext-secret"}
         config_file.write_text(json.dumps(original, indent=2), encoding="utf-8")
@@ -295,7 +332,10 @@ class TestMigratePlaintextPassword:
         assert result is False
         assert json.loads(config_file.read_text()) == original
 
-    def test_successful_migration_strips_password_and_preserves_other_keys(self, tmp_path: Path):
+    def test_successful_migration_strips_password_and_preserves_other_keys(
+        self, tmp_path: Path
+    ):
+        """id: ADR-0010"""
         config_file = tmp_path / "config.json"
         original = {
             "IMAP_SERVER": "imap.example.com",
@@ -319,6 +359,7 @@ class TestMigratePlaintextPassword:
         assert mock_run.called
 
     def test_keychain_write_failure_leaves_file_untouched(self, tmp_path: Path):
+        """id: ADR-0010"""
         config_file = tmp_path / "config.json"
         original = {"USERNAME": "alice", "PASSWORD": "plaintext-secret"}
         config_file.write_text(json.dumps(original, indent=2), encoding="utf-8")
@@ -336,19 +377,32 @@ class TestMigratePlaintextPassword:
     ):
         """Bug 10: the Keychain write already succeeded (password is safe) when
         the config.json rewrite fails - this must not propagate an uncaught
-        exception, since it runs unconditionally before every CLI command."""
+        exception, since it runs unconditionally before every CLI command.
+
+        id: ADR-0010
+        """
         config_file = tmp_path / "config.json"
         original = {"USERNAME": "alice", "PASSWORD": "plaintext-secret"}
         config_file.write_text(json.dumps(original, indent=2), encoding="utf-8")
         keychain = KeychainSecretProvider()
 
-        with patch("subprocess.run", return_value=_completed(0)) as mock_run:  # Keychain write succeeds
+        with patch(
+            "subprocess.run", return_value=_completed(0)
+        ) as mock_run:  # Keychain write succeeds
             with patch("builtins.input", return_value="y"):
-                with patch.object(Path, "write_text", side_effect=PermissionError("read-only filesystem")):
-                    result = migrate_plaintext_password(config_file, keychain=keychain)  # must not raise
+                with patch.object(
+                    Path,
+                    "write_text",
+                    side_effect=PermissionError("read-only filesystem"),
+                ):
+                    result = migrate_plaintext_password(
+                        config_file, keychain=keychain
+                    )  # must not raise
 
         assert result is False
-        assert mock_run.called  # the Keychain write really was attempted (and, per the mock, succeeded)
+        assert (
+            mock_run.called
+        )  # the Keychain write really was attempted (and, per the mock, succeeded)
         # The plaintext file is untouched (the failed write never landed) - it
         # was never cleared, but it also was not corrupted or partially written.
         assert json.loads(config_file.read_text()) == original
@@ -362,7 +416,10 @@ class TestMigratePlaintextPassword:
         assert "saved" in message.lower() or "stored" in message.lower()
 
     def test_nested_username_is_the_keychain_account(self, tmp_path: Path):
-        """C9: the generated nested shape has imap.username, not USERNAME."""
+        """C9: the generated nested shape has imap.username, not USERNAME.
+
+        id: ADR-0010
+        """
         config_file = tmp_path / "config.json"
         config_file.write_text(
             json.dumps(
@@ -390,7 +447,10 @@ class TestMigratePlaintextPassword:
         args = mock_run.call_args[0][0]
         assert args[args.index("-a") + 1] == "alice@example.invalid"
 
-    def test_legacy_username_wins_over_nested_for_the_keychain_account(self, tmp_path: Path):
+    def test_legacy_username_wins_over_nested_for_the_keychain_account(
+        self, tmp_path: Path
+    ):
+        """id: ADR-0010"""
         config_file = tmp_path / "config.json"
         config_file.write_text(
             json.dumps(
@@ -405,13 +465,17 @@ class TestMigratePlaintextPassword:
         )
         with patch("subprocess.run", return_value=_completed(0)) as mock_run:
             with patch("builtins.input", return_value="y"):
-                assert migrate_plaintext_password(
-                    config_file, keychain=KeychainSecretProvider()
-                ) is True
+                assert (
+                    migrate_plaintext_password(
+                        config_file, keychain=KeychainSecretProvider()
+                    )
+                    is True
+                )
         args = mock_run.call_args[0][0]
         assert args[args.index("-a") + 1] == "alice@legacy.invalid"
 
     def test_nested_imap_password_is_migrated_and_removed(self, tmp_path: Path):
+        """id: ADR-0010"""
         config_file = tmp_path / "config.json"
         config_file.write_text(
             json.dumps(
@@ -438,23 +502,31 @@ class TestMigratePlaintextPassword:
         assert args[args.index("-a") + 1] == "alice@example.invalid"
 
     def test_password_with_no_username_is_left_in_place(self, tmp_path: Path, capsys):
-        """C9: filing under account '' then erasing the plaintext is how the secret was lost."""
+        """C9: filing under account '' then erasing the plaintext is how the secret was lost.
+
+        id: ADR-0010
+        """
         config_file = tmp_path / "config.json"
         original = {"PASSWORD": "orphan-secret"}
         config_file.write_text(json.dumps(original, indent=2), encoding="utf-8")
 
         with patch("subprocess.run") as mock_run:
             with patch("builtins.input") as mock_input:
-                result = migrate_plaintext_password(config_file, keychain=KeychainSecretProvider())
+                result = migrate_plaintext_password(
+                    config_file, keychain=KeychainSecretProvider()
+                )
 
         assert result is False
         mock_run.assert_not_called()
         mock_input.assert_not_called()
         assert json.loads(config_file.read_text()) == original
         message = capsys.readouterr().out
-        assert "empty account" in message.lower() or "no account name" in message.lower()
+        assert (
+            "empty account" in message.lower() or "no account name" in message.lower()
+        )
 
     def test_extra_account_password_uses_that_entry_username(self, tmp_path: Path):
+        """id: ADR-0010"""
         config_file = tmp_path / "config.json"
         config_file.write_text(
             json.dumps(
@@ -485,7 +557,10 @@ class TestMigratePlaintextPassword:
         args = mock_run.call_args[0][0]
         assert args[args.index("-a") + 1] == "home@example.invalid"
 
-    def test_conflicting_passwords_for_one_username_are_left_in_place(self, tmp_path: Path):
+    def test_conflicting_passwords_for_one_username_are_left_in_place(
+        self, tmp_path: Path
+    ):
+        """id: ADR-0010"""
         config_file = tmp_path / "config.json"
         original = {
             "USERNAME": "alice",
@@ -496,7 +571,9 @@ class TestMigratePlaintextPassword:
 
         with patch("subprocess.run") as mock_run:
             with patch("builtins.input") as mock_input:
-                result = migrate_plaintext_password(config_file, keychain=KeychainSecretProvider())
+                result = migrate_plaintext_password(
+                    config_file, keychain=KeychainSecretProvider()
+                )
 
         assert result is False
         mock_run.assert_not_called()
@@ -506,7 +583,10 @@ class TestMigratePlaintextPassword:
 
 class TestEnvSecretProvider:
     def test_imap_user_pins_imap_pass_to_that_account(self):
-        """C10: a second account must not inherit the first password from IMAP_PASS."""
+        """C10: a second account must not inherit the first password from IMAP_PASS.
+
+        id: ADR-0010
+        """
         provider = EnvSecretProvider(
             env={
                 "IMAP_PASS": "alice-password",
@@ -520,6 +600,8 @@ class TestEnvSecretProvider:
         """Single-account scripts set only IMAP_PASS, and keep working.
 
         With more than one account it is ignored (C10): ``tests/test_m7c_imap_pass.py``.
+
+        id: ADR-0010
         """
         provider = EnvSecretProvider(env={"IMAP_PASS": "shared-password"})
         assert provider.get(SERVICE_NAME, "alice@example.invalid") == "shared-password"

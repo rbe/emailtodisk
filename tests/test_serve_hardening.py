@@ -80,7 +80,10 @@ def _split(reply: bytes) -> tuple[str, dict[str, str], bytes]:
 
 def test_a_foreign_origin_is_refused_before_its_body_is_read(tmp_path, settings_for):
     """The old handler read Content-Length bytes first, so a cross-origin page
-    could make the server wait on (and buffer) a body it was about to refuse."""
+    could make the server wait on (and buffer) a body it was about to refuse.
+
+    id: ADR-0009
+    """
     _archive(tmp_path)
     with _live(tmp_path, settings_for) as port:
         reply = _exchange(
@@ -97,6 +100,7 @@ def test_a_foreign_origin_is_refused_before_its_body_is_read(tmp_path, settings_
 
 
 def test_an_oversized_body_is_refused_before_it_is_read(tmp_path, settings_for):
+    """id: ADR-0009"""
     _archive(tmp_path)
     with _live(tmp_path, settings_for) as port:
         reply = _exchange(
@@ -112,6 +116,7 @@ def test_an_oversized_body_is_refused_before_it_is_read(tmp_path, settings_for):
 
 
 def test_a_body_within_the_cap_is_still_read(tmp_path, settings_for):
+    """id: ADR-0009"""
     _archive(tmp_path)
     payload = json.dumps({"text": ""}).encode("utf-8")
     with _live(tmp_path, settings_for) as port:
@@ -132,6 +137,7 @@ def test_a_body_within_the_cap_is_still_read(tmp_path, settings_for):
 
 
 def test_every_page_and_asset_names_utf8(tmp_path):
+    """id: ADR-0009"""
     for page in PAGES:
         served = dispatch(tmp_path, _req("GET", page))
         assert served.status == 200, page
@@ -146,8 +152,13 @@ def test_every_page_and_asset_names_utf8(tmp_path):
 
 
 def test_files_the_pipeline_wrote_are_served_as_utf8(tmp_path):
-    """Opened in a tab, a German summary read as Latin-1 is mojibake."""
-    folder = unit(tmp_path, UNIT, [Participant("Anna", "anna@example.test", "sender")], [event()])
+    """Opened in a tab, a German summary read as Latin-1 is mojibake.
+
+    id: ADR-0009
+    """
+    folder = unit(
+        tmp_path, UNIT, [Participant("Anna", "anna@example.test", "sender")], [event()]
+    )
     (folder / "unit_summary.md").write_text("# Größe\n", encoding="utf-8")
     (folder / "letter.pdf").write_bytes(b"%PDF-1.4 test")
     (folder / "letter.pdf.md").write_text("Grüße\n", encoding="utf-8")
@@ -180,32 +191,45 @@ def test_files_the_pipeline_wrote_are_served_as_utf8(tmp_path):
     ],
 )
 def test_a_filename_cannot_split_or_break_the_disposition_header(tmp_path, name):
-    folder = unit(tmp_path, UNIT, [Participant("Anna", "anna@example.test", "sender")], [event()])
+    """id: ADR-0009"""
+    folder = unit(
+        tmp_path, UNIT, [Participant("Anna", "anna@example.test", "sender")], [event()]
+    )
     (folder / name).write_bytes(b"x")
     from urllib.parse import quote
 
-    served = dispatch(tmp_path, _req("GET", f"/api/file?path={quote(UNIT + '/' + name)}"))
+    served = dispatch(
+        tmp_path, _req("GET", f"/api/file?path={quote(UNIT + '/' + name)}")
+    )
 
     assert served.status == 200, served.body
     for header, value in response_headers(served):
-        assert not any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value), (header, value)
+        assert not any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value), (
+            header,
+            value,
+        )
         assert all(ord(ch) < 0x80 for ch in value), (header, value)
     disposition = served.extra_headers["Content-Disposition"]
     plain, _, extended = disposition.partition("; filename*=UTF-8''")
     assert plain.startswith('inline; filename="') and plain.endswith('"')
     inner = plain[len('inline; filename="') : -1]
     assert '"' not in inner and "\\" not in inner
-    assert extended and all(
-        ch.isalnum() or ch in "%!#$&+-.^_`|~" for ch in extended
-    ), extended
+    assert extended and all(ch.isalnum() or ch in "%!#$&+-.^_`|~" for ch in extended), (
+        extended
+    )
 
 
 def test_a_non_ascii_filename_keeps_its_name_in_filename_star(tmp_path):
-    folder = unit(tmp_path, UNIT, [Participant("Anna", "anna@example.test", "sender")], [event()])
+    """id: ADR-0009"""
+    folder = unit(
+        tmp_path, UNIT, [Participant("Anna", "anna@example.test", "sender")], [event()]
+    )
     (folder / "März.pdf").write_bytes(b"x")
     from urllib.parse import quote, unquote
 
-    served = dispatch(tmp_path, _req("GET", f"/api/file?path={quote(UNIT + '/März.pdf')}"))
+    served = dispatch(
+        tmp_path, _req("GET", f"/api/file?path={quote(UNIT + '/März.pdf')}")
+    )
     disposition = served.extra_headers["Content-Disposition"]
     assert unquote(disposition.split("filename*=UTF-8''", 1)[1]) == "März.pdf"
 
@@ -229,6 +253,7 @@ def test_a_non_ascii_filename_keeps_its_name_in_filename_star(tmp_path):
     ],
 )
 def test_a_malformed_value_is_a_400_with_a_message(tmp_path, path, body, named):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     before = (root / "people.json").read_bytes()
 
@@ -240,7 +265,10 @@ def test_a_malformed_value_is_a_400_with_a_message(tmp_path, path, body, named):
     assert (root / "people.json").read_bytes() == before
 
 
-def test_an_unforeseen_failure_answers_instead_of_dropping_the_connection(tmp_path, monkeypatch):
+def test_an_unforeseen_failure_answers_instead_of_dropping_the_connection(
+    tmp_path, monkeypatch
+):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
 
     def broken(*_args, **_kwargs):
@@ -260,6 +288,7 @@ def test_an_unforeseen_failure_answers_instead_of_dropping_the_connection(tmp_pa
 
 
 def test_head_answers_like_get(tmp_path):
+    """id: ADR-0009"""
     for page in ("/", "/query", "/static/app.js", "/api/lookups"):
         got = dispatch(tmp_path, _req("GET", page))
         head = dispatch(tmp_path, _req("HEAD", page))
@@ -269,14 +298,23 @@ def test_head_answers_like_get(tmp_path):
 
 
 def test_head_on_the_wire_sends_no_body(tmp_path, settings_for):
+    """id: ADR-0009"""
     with _live(tmp_path, settings_for) as port:
-        got = _exchange(port, f"GET / HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
-        head = _exchange(port, f"HEAD / HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
+        got = _exchange(
+            port, f"GET / HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode()
+        )
+        head = _exchange(
+            port, f"HEAD / HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode()
+        )
     got_status, got_headers, got_body = _split(got)
     head_status, head_headers, head_body = _split(head)
     assert " 200 " in head_status and " 200 " in got_status
     assert head_body == b""
-    assert head_headers["content-length"] == str(len(got_body)) == got_headers["content-length"]
+    assert (
+        head_headers["content-length"]
+        == str(len(got_body))
+        == got_headers["content-length"]
+    )
     assert head_headers["content-type"] == "text/html; charset=utf-8"
     assert head_headers["x-frame-options"] == "DENY"
 
@@ -285,20 +323,27 @@ def test_head_on_the_wire_sends_no_body(tmp_path, settings_for):
 
 
 def test_a_refused_address_exits_non_zero(tmp_path, settings_for, capsys):
+    """id: ADR-0009"""
     with pytest.raises(SystemExit) as stopped:
-        run_serve(settings_for(tmp_path), SimpleNamespace(bind_host="0.0.0.0", bind_port=8765))
+        run_serve(
+            settings_for(tmp_path), SimpleNamespace(bind_host="0.0.0.0", bind_port=8765)
+        )
     assert stopped.value.code not in (0, None)
     assert "loopback" in capsys.readouterr().out
 
 
 def test_a_port_in_use_exits_non_zero_with_a_message(tmp_path, settings_for, capsys):
+    """id: ADR-0009"""
     taken = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
         taken.bind(("127.0.0.1", 0))
         taken.listen(1)
         port = taken.getsockname()[1]
         with pytest.raises(SystemExit) as stopped:
-            run_serve(settings_for(tmp_path), SimpleNamespace(bind_host="127.0.0.1", bind_port=port))
+            run_serve(
+                settings_for(tmp_path),
+                SimpleNamespace(bind_host="127.0.0.1", bind_port=port),
+            )
     finally:
         taken.close()
     assert stopped.value.code not in (0, None)
@@ -312,6 +357,7 @@ def test_a_port_in_use_exits_non_zero_with_a_message(tmp_path, settings_for, cap
 
 
 def test_every_workshop_page_refuses_to_be_framed(tmp_path):
+    """id: ADR-0009"""
     for page in PAGES:
         sent = dict(response_headers(dispatch(tmp_path, _req("GET", page))))
         assert sent["Content-Security-Policy"] == "frame-ancestors 'none'", page
@@ -319,11 +365,18 @@ def test_every_workshop_page_refuses_to_be_framed(tmp_path):
 
 
 def test_a_previewed_mail_keeps_its_own_policy(tmp_path):
-    """The Message tab frames /api/file; ``frame-ancestors 'none'`` there would blank it."""
-    folder = unit(tmp_path, UNIT, [Participant("Anna", "anna@example.test", "sender")], [event()])
+    """The Message tab frames /api/file; ``frame-ancestors 'none'`` there would blank it.
+
+    id: ADR-0009
+    """
+    folder = unit(
+        tmp_path, UNIT, [Participant("Anna", "anna@example.test", "sender")], [event()]
+    )
     (folder / "message_body.html").write_bytes(b"<p>hello</p>")
     sent = dict(
-        response_headers(dispatch(tmp_path, _req("GET", f"/api/file?path={UNIT}/message_body.html")))
+        response_headers(
+            dispatch(tmp_path, _req("GET", f"/api/file?path={UNIT}/message_body.html"))
+        )
     )
     assert "frame-ancestors" not in sent["Content-Security-Policy"]
     assert "X-Frame-Options" not in sent
@@ -333,7 +386,10 @@ def test_a_previewed_mail_keeps_its_own_policy(tmp_path):
 
 
 def test_a_write_with_neither_origin_nor_referer_is_accepted(tmp_path):
-    """DECISIONS -> Next, module 6: the owner calls the API from scripts."""
+    """DECISIONS -> Next, module 6: the owner calls the API from scripts.
+
+    id: ADR-0009
+    """
     root = _archive(tmp_path)
     request = ServeRequest(
         "POST",
@@ -346,11 +402,17 @@ def test_a_write_with_neither_origin_nor_referer_is_accepted(tmp_path):
 
 @pytest.mark.parametrize(
     "header",
-    [{"Origin": "http://elsewhere.example"}, {"Referer": "http://elsewhere.example/page"}],
+    [
+        {"Origin": "http://elsewhere.example"},
+        {"Referer": "http://elsewhere.example/page"},
+    ],
 )
 def test_a_write_from_a_foreign_page_is_refused(tmp_path, header):
+    """id: ADR-0009"""
     root = _archive(tmp_path)
     before = (root / "people.json").read_bytes()
-    answered = dispatch(root, _req("POST", "/api/people/ignore", {"name": "Menu 1"}, header))
+    answered = dispatch(
+        root, _req("POST", "/api/people/ignore", {"name": "Menu 1"}, header)
+    )
     assert answered.status == 403
     assert (root / "people.json").read_bytes() == before

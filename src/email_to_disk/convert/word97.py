@@ -46,7 +46,11 @@ from dataclasses import dataclass
 
 from email_to_disk.convert.cfb import CompoundFile
 from email_to_disk.convert.textflow import TextFlow
-from email_to_disk.convert.word97_paragraphs import NOT_IN_TABLE, Paragraph, ParagraphPages
+from email_to_disk.convert.word97_paragraphs import (
+    NOT_IN_TABLE,
+    Paragraph,
+    ParagraphPages,
+)
 
 _WORD_IDENTS = (0xA5EC, 0xA5DC, 0xA699)
 _FIRST_WORD97_NFIB = 0xC0
@@ -58,7 +62,13 @@ _WORD6_FONTS = 15
 #: charsets are double-byte and are left out: their text is not one byte per
 #: character position, which everything here relies on.
 _LATIN_CODEPAGES = {238: "cp1250", 162: "cp1254", 186: "cp1257", 163: "cp1258"}
-_OTHER_CODEPAGES = {204: "cp1251", 161: "cp1253", 177: "cp1255", 178: "cp1256", 222: "cp874"}
+_OTHER_CODEPAGES = {
+    204: "cp1251",
+    161: "cp1253",
+    177: "cp1255",
+    178: "cp1256",
+    222: "cp874",
+}
 
 _F_COMPLEX = 0x0004
 _F_ENCRYPTED = 0x0100
@@ -66,10 +76,24 @@ _F_WHICH_TABLE_STREAM = 0x0200
 _F_EXTENDED_CHARACTERS = 0x1000  # in Word 6/95: an East Asian, double-byte document
 
 # Positions in FibRgLw97 (32-bit counts) and FibRgFcLcb97 (fc/lcb pairs).
-_LW_STORY_LENGTHS = {"text": 3, "footnotes": 4, "headers": 5, "comments": 7,
-                     "endnotes": 8, "text_boxes": 9, "header_text_boxes": 10}
-_STORY_ORDER = ("text", "footnotes", "headers", "comments", "endnotes",
-                "text_boxes", "header_text_boxes")
+_LW_STORY_LENGTHS = {
+    "text": 3,
+    "footnotes": 4,
+    "headers": 5,
+    "comments": 7,
+    "endnotes": 8,
+    "text_boxes": 9,
+    "header_text_boxes": 10,
+}
+_STORY_ORDER = (
+    "text",
+    "footnotes",
+    "headers",
+    "comments",
+    "endnotes",
+    "text_boxes",
+    "header_text_boxes",
+)
 _FC_FOOTNOTE_REFS, _FC_FOOTNOTE_TEXTS = 2, 3
 _FC_COMMENT_REFS, _FC_COMMENT_TEXTS = 4, 5
 _FC_PARAGRAPH_PAGES = 13
@@ -107,9 +131,13 @@ def read_word_document(compound: CompoundFile) -> str:
     ident, nfib = struct.unpack_from("<HH", word, 0)
     flags = _u16(word, 0x0A)
     if ident not in _WORD_IDENTS:
-        raise WordFormatError("the WordDocument stream does not start with a Word header")
+        raise WordFormatError(
+            "the WordDocument stream does not start with a Word header"
+        )
     if flags & _F_ENCRYPTED:
-        raise WordFormatError("the document is password-protected (its text is encrypted)")
+        raise WordFormatError(
+            "the document is password-protected (its text is encrypted)"
+        )
     if nfib in _WORD6_NFIBS:
         return _read_word6(word, flags)
     if nfib < _FIRST_WORD97_NFIB:
@@ -183,23 +211,33 @@ class _Word97:
         cslw = _u16(word, lw - 2) if lw <= len(word) else 0
         fc_lcb = lw + cslw * 4 + 2
         if cslw < 11 or fc_lcb > len(word):
-            raise WordFormatError("the document header is damaged (its counts do not fit)")
+            raise WordFormatError(
+                "the document header is damaged (its counts do not fit)"
+            )
         pairs = _u16(word, fc_lcb - 2)
         if pairs <= _FC_CLX or fc_lcb + pairs * 8 > len(word):
-            raise WordFormatError("the document header is damaged (no piece table entry)")
-        self._lengths = {story: _u32(word, lw + 4 * index)
-                         for story, index in _LW_STORY_LENGTHS.items()}
+            raise WordFormatError(
+                "the document header is damaged (no piece table entry)"
+            )
+        self._lengths = {
+            story: _u32(word, lw + 4 * index)
+            for story, index in _LW_STORY_LENGTHS.items()
+        }
         self._fc_lcb, self._pairs = fc_lcb, pairs
 
         table_name = "1Table" if flags & _F_WHICH_TABLE_STREAM else "0Table"
         table = compound.stream(table_name)
         if table is None:
-            raise WordFormatError(f"the {table_name} stream the header names is missing")
+            raise WordFormatError(
+                f"the {table_name} stream the header names is missing"
+            )
         self._table = table
         self._pieces = _read_pieces(table, *self._located(_FC_CLX))
         self._piece_cps = [p.cp for p in self._pieces]
         self._text = _decode(word, self._pieces)
-        self._paragraphs = ParagraphPages(word, table, *self._located(_FC_PARAGRAPH_PAGES))
+        self._paragraphs = ParagraphPages(
+            word, table, *self._located(_FC_PARAGRAPH_PAGES)
+        )
 
     def markdown(self) -> str:
         starts, cp = {}, 0
@@ -210,18 +248,31 @@ class _Word97:
         # A footnote or endnote reference carries 2 bytes beside its position,
         # a comment reference 30 (its author's initials and index).
         notes = {
-            "footnotes": self._notes("footnotes", _FC_FOOTNOTE_REFS, _FC_FOOTNOTE_TEXTS, 2, "", starts),
-            "endnotes": self._notes("endnotes", _FC_ENDNOTE_REFS, _FC_ENDNOTE_TEXTS, 2, "e", starts),
-            "comments": self._notes("comments", _FC_COMMENT_REFS, _FC_COMMENT_TEXTS, 30, "c", starts),
+            "footnotes": self._notes(
+                "footnotes", _FC_FOOTNOTE_REFS, _FC_FOOTNOTE_TEXTS, 2, "", starts
+            ),
+            "endnotes": self._notes(
+                "endnotes", _FC_ENDNOTE_REFS, _FC_ENDNOTE_TEXTS, 2, "e", starts
+            ),
+            "comments": self._notes(
+                "comments", _FC_COMMENT_REFS, _FC_COMMENT_TEXTS, 30, "c", starts
+            ),
         }
         marks = {cp: label for found in notes.values() for cp, label, _ in found}
         blocks = [self._story_text("text", starts, marks)]
-        for story, heading in (("footnotes", "Footnotes"), ("endnotes", "Endnotes"),
-                               ("comments", "Comments")):
+        for story, heading in (
+            ("footnotes", "Footnotes"),
+            ("endnotes", "Endnotes"),
+            ("comments", "Comments"),
+        ):
             found = notes[story]
             if found:
-                blocks.append(f"## {heading}\n\n" + "\n".join(
-                    f"[^{label}]: {text}" for _, label, text in found if text))
+                blocks.append(
+                    f"## {heading}\n\n"
+                    + "\n".join(
+                        f"[^{label}]: {text}" for _, label, text in found if text
+                    )
+                )
             else:
                 text = self._story_text(story, starts)
                 if text:
@@ -230,22 +281,35 @@ class _Word97:
         if headers:
             blocks.append("## Headers and footers\n\n" + headers)
         boxes = "\n\n".join(
-            t for t in (self._story_text("text_boxes", starts),
-                        self._story_text("header_text_boxes", starts)) if t)
+            t
+            for t in (
+                self._story_text("text_boxes", starts),
+                self._story_text("header_text_boxes", starts),
+            )
+            if t
+        )
         if boxes:
             blocks.append("## Text boxes\n\n" + boxes)
         return _surrogates_joined("\n\n".join(b for b in blocks if b.strip()).strip())
 
     # ── stories ──────────────────────────────────────────────────────────
 
-    def _story_text(self, story: str, starts: dict[str, int],
-                    marks: dict[int, str] | None = None) -> str:
+    def _story_text(
+        self, story: str, starts: dict[str, int], marks: dict[int, str] | None = None
+    ) -> str:
         start = starts[story]
         text = self._text[start : start + self._lengths[story]]
         return _Story(text, start, self._paragraph_at, marks).render().strip()
 
-    def _notes(self, story: str, refs_index: int, texts_index: int, ref_size: int,
-               prefix: str, starts: dict[str, int]) -> list[tuple[int, str, str]]:
+    def _notes(
+        self,
+        story: str,
+        refs_index: int,
+        texts_index: int,
+        ref_size: int,
+        prefix: str,
+        starts: dict[str, int],
+    ) -> list[tuple[int, str, str]]:
         """``(reference cp, label, text)`` per note, or [] when the tables are unusable."""
         length = self._lengths[story]
         if not length:
@@ -295,7 +359,9 @@ class _Word97:
         return self._paragraphs.at(self._pieces[i].fc(cp))
 
 
-def _read_pieces(table: bytes, fc: int, lcb: int, *, word6: bool = False) -> list[_Piece]:
+def _read_pieces(
+    table: bytes, fc: int, lcb: int, *, word6: bool = False
+) -> list[_Piece]:
     """The piece table. In Word 6/95 every piece is 8-bit at a plain offset."""
     clx = table[fc : fc + lcb]
     if not lcb or len(clx) != lcb:
@@ -321,7 +387,9 @@ def _read_pieces(table: bytes, fc: int, lcb: int, *, word6: bool = False) -> lis
             offset = raw
         else:
             offset = (raw & 0x3FFFFFFF) // 2 if compressed else raw & 0x3FFFFFFF
-        if cps[i + 1] < cps[i] or (pieces and cps[i] != pieces[-1].cp + pieces[-1].length):
+        if cps[i + 1] < cps[i] or (
+            pieces and cps[i] != pieces[-1].cp + pieces[-1].length
+        ):
             raise WordFormatError("the piece table is out of order")
         pieces.append(_Piece(cps[i], cps[i + 1] - cps[i], offset, compressed))
     if pieces[0].cp != 0:
@@ -343,7 +411,9 @@ def _decode(word: bytes, pieces: list[_Piece], codepage: str | None = None) -> s
         width = 1 if piece.compressed else 2
         raw = word[piece.offset : piece.offset + piece.length * width]
         if len(raw) != piece.length * width:
-            raise WordFormatError("the text lies past the end of the WordDocument stream")
+            raise WordFormatError(
+                "the text lies past the end of the WordDocument stream"
+            )
         if piece.compressed and codepage:
             parts.append(raw.decode(codepage, errors="replace"))
         elif piece.compressed:
@@ -354,14 +424,21 @@ def _decode(word: bytes, pieces: list[_Piece], codepage: str | None = None) -> s
 
 
 def _surrogates_joined(text: str) -> str:
-    return text.encode("utf-16-le", errors="surrogatepass").decode("utf-16-le", errors="replace")
+    return text.encode("utf-16-le", errors="surrogatepass").decode(
+        "utf-16-le", errors="replace"
+    )
 
 
 class _Story:
     """One story's characters rendered as Markdown blocks."""
 
-    def __init__(self, text: str, first_cp: int, paragraph_at,
-                 marks: dict[int, str] | None = None) -> None:
+    def __init__(
+        self,
+        text: str,
+        first_cp: int,
+        paragraph_at,
+        marks: dict[int, str] | None = None,
+    ) -> None:
         self._text, self._first_cp = text, first_cp
         self._paragraph_at, self._marks = paragraph_at, marks or {}
         self._flow = TextFlow()
@@ -417,7 +494,9 @@ class _Story:
     def _end_paragraph(self, mark: str, cp: int | None) -> None:
         text = _CONTROL.sub("", "".join(self._line).translate(_PLAIN)).strip()
         self._line = []
-        for frame in self._fields:  # a field result never carries a link across a paragraph
+        for (
+            frame
+        ) in self._fields:  # a field result never carries a link across a paragraph
             frame[2] = None
         # The end of the story has no mark of its own and takes the plain path.
         paragraph = self._paragraph_at(cp) if cp is not None else None
@@ -436,8 +515,9 @@ class _Story:
             self._flow.paragraph(text)
         elif paragraph.depth > 1 or paragraph.inner_cell or paragraph.inner_row_end:
             # A table inside a cell is flattened into that cell.
-            self._flow.paragraph(text + (" /" if paragraph.inner_cell and text else ""),
-                                 in_table=True)
+            self._flow.paragraph(
+                text + (" /" if paragraph.inner_cell and text else ""), in_table=True
+            )
         elif paragraph.row_end:
             self._flow.end_row()
         elif mark == "\x07":

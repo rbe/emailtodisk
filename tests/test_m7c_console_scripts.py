@@ -10,15 +10,25 @@ from __future__ import annotations
 
 from tests.test_entry_points import _console_scripts
 
-LEGACY = ("email-pipeline", "email-to-disk", "convert-pdfs", "summarize-timeline", "translate-markdown")
+LEGACY = (
+    "email-pipeline",
+    "email-to-disk",
+    "convert-pdfs",
+    "summarize-timeline",
+    "translate-markdown",
+)
 
 
 def test_corpus_is_the_only_console_script():
+    """id: ADR-0010"""
     assert _console_scripts() == {"corpus": "email_to_disk.cli:main"}
 
 
 def test_the_stage_modules_no_longer_carry_their_own_entry_point():
-    """The shims' ``main`` functions went with them; ``cli.main`` is the entry."""
+    """The shims' ``main`` functions went with them; ``cli.main`` is the entry.
+
+    id: ADR-0010
+    """
     from email_to_disk.analysis import pipeline, translator
     from email_to_disk.convert import driver
 

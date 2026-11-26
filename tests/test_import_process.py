@@ -9,7 +9,13 @@ from __future__ import annotations
 
 from email_to_disk.analysis import store
 from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.cli import build_parser, run_export, run_import, run_import_chat, run_import_url
+from email_to_disk.cli import (
+    build_parser,
+    run_export,
+    run_import,
+    run_import_chat,
+    run_import_url,
+)
 from email_to_disk.acquire.process import process_new_units
 from tests.test_index_query import event, unit as mail_unit
 
@@ -18,6 +24,7 @@ OTHER = "2024-02-15_0930_b_1002"
 
 
 def test_process_parses_on_every_import_command():
+    """id: ADR-0005"""
     parser = build_parser()
     for command, extra in (
         ("import-imap", []),
@@ -32,6 +39,7 @@ def test_process_parses_on_every_import_command():
 def test_process_and_dry_run_are_refused_before_any_write(
     tmp_path, settings_for, capsys
 ):
+    """id: ADR-0005"""
     source = tmp_path / "docs"
     source.mkdir()
     (source / "hours.txt").write_text("hours", encoding="utf-8")
@@ -45,14 +53,21 @@ def test_process_and_dry_run_are_refused_before_any_write(
 
 
 def test_process_and_fingerprint_backfill_are_refused(tmp_path, settings_for, capsys):
+    """id: ADR-0005"""
     args = build_parser().parse_args(
         ["import-chat", "--backfill-fingerprints", "--process"]
     )
     run_import_chat(settings_for(tmp_path / "archive"), args)
-    assert "--process and --backfill-fingerprints cannot be combined" in capsys.readouterr().out
+    assert (
+        "--process and --backfill-fingerprints cannot be combined"
+        in capsys.readouterr().out
+    )
 
 
-def test_nothing_new_does_not_walk_the_archive(tmp_path, settings_for, monkeypatch, capsys):
+def test_nothing_new_does_not_walk_the_archive(
+    tmp_path, settings_for, monkeypatch, capsys
+):
+    """id: ADR-0005"""
     calls: list[str] = []
     monkeypatch.setattr(
         "email_to_disk.acquire.process.run_extraction",
@@ -70,6 +85,7 @@ def test_nothing_new_does_not_walk_the_archive(tmp_path, settings_for, monkeypat
 def test_import_files_process_leaves_a_sibling_untouched(
     tmp_path, settings_for, monkeypatch
 ):
+    """id: ADR-0005"""
     archive = tmp_path / "archive"
     other = mail_unit(archive, OTHER, events=[event()])
     (other / "scan.txt").write_text("old sibling", encoding="utf-8")
@@ -78,7 +94,9 @@ def test_import_files_process_leaves_a_sibling_untouched(
 
     source = tmp_path / "docs"
     source.mkdir()
-    (source / "hours.txt").write_text("Opening hours eight to sixteen.", encoding="utf-8")
+    (source / "hours.txt").write_text(
+        "Opening hours eight to sixteen.", encoding="utf-8"
+    )
 
     def boom(*_a, **_k):
         raise AssertionError("knowledge must not create a provider")
@@ -104,6 +122,7 @@ def test_import_files_process_leaves_a_sibling_untouched(
 def test_import_files_without_process_does_not_convert(
     tmp_path, settings_for, monkeypatch
 ):
+    """id: ADR-0005"""
     source = tmp_path / "docs"
     source.mkdir()
     (source / "hours.txt").write_text("hours", encoding="utf-8")
@@ -125,6 +144,7 @@ def test_import_files_without_process_does_not_convert(
 def test_import_imap_process_forwards_only_the_new_paths(
     tmp_path, settings_for, monkeypatch
 ):
+    """id: ADR-0005"""
     seen: dict[str, object] = {}
     monkeypatch.setattr(
         "email_to_disk.cli.export_emails",
@@ -139,9 +159,8 @@ def test_import_imap_process_forwards_only_the_new_paths(
     assert seen["dirs"] == ["acct/folder/2024-01-15_0930_a_1001"]
 
 
-def test_import_url_process_forwards_the_new_unit(
-    tmp_path, settings_for, monkeypatch
-):
+def test_import_url_process_forwards_the_new_unit(tmp_path, settings_for, monkeypatch):
+    """id: ADR-0005"""
     archive = tmp_path / "archive"
     new = archive / "2024-01-15_page"
     new.mkdir(parents=True)
@@ -164,6 +183,7 @@ def test_import_url_process_forwards_the_new_unit(
 def test_import_chat_process_forwards_created_paths(
     tmp_path, settings_for, monkeypatch
 ):
+    """id: ADR-0005"""
     from datetime import datetime, timedelta
 
     source = tmp_path / "chat"

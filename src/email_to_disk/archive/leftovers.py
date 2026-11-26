@@ -66,13 +66,18 @@ class Leftovers:
     @property
     def found(self) -> bool:
         return bool(
-            self.reexport_copies or self.chat_outside or self.chat_cannot_tell
-            or self.would_fork or self.fork_cannot_tell
+            self.reexport_copies
+            or self.chat_outside
+            or self.chat_cannot_tell
+            or self.would_fork
+            or self.fork_cannot_tell
         )
 
     def as_json(self) -> dict[str, Any]:
         return {
-            "reexport_copies": [{"copy": c, "equals": e} for c, e in self.reexport_copies],
+            "reexport_copies": [
+                {"copy": c, "equals": e} for c, e in self.reexport_copies
+            ],
             "chat_files_from_outside_export": [
                 {"unit": u, "file": f} for u, f in self.chat_outside
             ],
@@ -100,7 +105,9 @@ def scan_unit(
         return
 
 
-def _reexport_copies(unit_dir: Path, archive_root: str | Path, found: Leftovers) -> None:
+def _reexport_copies(
+    unit_dir: Path, archive_root: str | Path, found: Leftovers
+) -> None:
     sidecars = written_sidecars(unit_dir)
     files: dict[str, tuple[Path, int]] = {}
     with os.scandir(unit_dir) as entries:
@@ -109,12 +116,19 @@ def _reexport_copies(unit_dir: Path, archive_root: str | Path, found: Leftovers)
                 continue
             if is_pipeline_output(Path(entry.name)) or entry.name in sidecars:
                 continue
-            files[entry.name] = (Path(entry.path), entry.stat(follow_symlinks=False).st_size)
+            files[entry.name] = (
+                Path(entry.path),
+                entry.stat(follow_symlinks=False).st_size,
+            )
     for name in sorted(files):
         match = _COPY_NAME.match(name)
         if not match or int(match["number"]) < 2:
             continue
-        stem, extension, number = match["stem"], match["extension"] or "", int(match["number"])
+        stem, extension, number = (
+            match["stem"],
+            match["extension"] or "",
+            int(match["number"]),
+        )
         path, size = files[name]
         for candidate in _earlier_names(files, stem, extension, number):
             other = files.get(candidate)
@@ -128,7 +142,9 @@ def _reexport_copies(unit_dir: Path, archive_root: str | Path, found: Leftovers)
                 break
 
 
-def _earlier_names(files: dict[str, Any], stem: str, extension: str, number: int) -> list[str]:
+def _earlier_names(
+    files: dict[str, Any], stem: str, extension: str, number: int
+) -> list[str]:
     """What an earlier export could have written before ``stem_<number>``.
 
     ``stem`` + ``extension`` first, then ``stem_K`` + ``extension`` for 2 <= K < number,
@@ -182,7 +198,10 @@ def _chat_outside(
             unexplained = True
         elif _outside(export_dir, reference):
             found.chat_outside.append(
-                (shown_path(unit_dir, archive_root), shown_path(unit_dir / name, archive_root))
+                (
+                    shown_path(unit_dir, archive_root),
+                    shown_path(unit_dir / name, archive_root),
+                )
             )
     if unexplained:
         found.chat_cannot_tell.append(shown_path(unit_dir, archive_root))
@@ -193,12 +212,19 @@ def _would_fork(
 ) -> None:
     documents = [str(d) for d in (metadata.get("documents") or [])]
     recorded = metadata.get("document_digests")
-    if not documents or not isinstance(recorded, dict) or not metadata.get("message_identity"):
+    if (
+        not documents
+        or not isinstance(recorded, dict)
+        or not metadata.get("message_identity")
+    ):
         return
     here = shown_path(unit_dir, archive_root)
     if len(recorded) < len(documents):
         found.would_fork.append(
-            (here, f"{len(documents)} files stored under {len(recorded)} names: two shared a name")
+            (
+                here,
+                f"{len(documents)} files stored under {len(recorded)} names: two shared a name",
+            )
         )
         return
     stated = str(metadata.get("source_path") or "")
@@ -214,6 +240,10 @@ def _would_fork(
     from email_to_disk.acquire.importer import UnitPlan, _identity_names, _unit_files
 
     files, _links = _unit_files(source)
-    names = set(_identity_names(UnitPlan(title=source.name, source=source, files=files)))
+    names = set(
+        _identity_names(UnitPlan(title=source.name, source=source, files=files))
+    )
     if names != set(recorded):
-        found.would_fork.append((here, "the source folder now yields different files or names"))
+        found.would_fork.append(
+            (here, "the source folder now yields different files or names")
+        )

@@ -390,7 +390,9 @@ def _descendants(children: dict[int, list[int]], root: int) -> list[tuple[int, i
 
 def _unit_dates(conn: sqlite3.Connection) -> dict[int, str]:
     """When each unit was written - the moment anything in it was stated."""
-    return {int(row[0]): row[1] or "" for row in conn.execute("SELECT id, date FROM units")}
+    return {
+        int(row[0]): row[1] or "" for row in conn.execute("SELECT id, date FROM units")
+    }
 
 
 def _events_by_unit(conn: sqlite3.Connection) -> dict[int, list[sqlite3.Row]]:
@@ -524,7 +526,9 @@ def _dated_answers(
         items.sort(key=lambda item: (item[0], item[1], item[2]))
         out[key] = _DatedAnswers(
             dates=[item[0] for item in items],
-            entries=[(unit_id, position, when, row) for when, unit_id, position, row in items],
+            entries=[
+                (unit_id, position, when, row) for when, unit_id, position, row in items
+            ],
         )
     return out
 
@@ -801,7 +805,9 @@ def derive_relations(
     # paid is closed by itself (bug 119), so neither tier looks for its answer
     # and `relate` is never asked about it.
     obligations = [
-        row for row in obligations if not closes_itself(row["kind"], row["payment_state"])
+        row
+        for row in obligations
+        if not closes_itself(row["kind"], row["payment_state"])
     ]
     if not obligations:
         _count_outcomes(conn, stats)
@@ -841,7 +847,9 @@ def derive_relations(
                     stats.same_speaker += 1
                     continue
                 key = (depth, row["date"] or "9999", int(row["id"]))
-                if row["kind"] in REPLY_ANSWERING_KINDS.get(obligation["kind"], frozenset()):
+                if row["kind"] in REPLY_ANSWERING_KINDS.get(
+                    obligation["kind"], frozenset()
+                ):
                     if best is None or key < best[0]:
                         best = (key, row)
                 elif reported is None or key < reported[0]:

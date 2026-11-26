@@ -55,7 +55,8 @@ def make_unit(root: Path, name: str = UNIT, **metadata) -> Path:
     folder.mkdir(parents=True)
     (folder / "message_body.txt").write_text("siehe Anhang", encoding="utf-8")
     (folder / "unit_metadata.json").write_text(
-        json.dumps({"kind": "mail", "subject": "Rechnung", **metadata}), encoding="utf-8"
+        json.dumps({"kind": "mail", "subject": "Rechnung", **metadata}),
+        encoding="utf-8",
     )
     return folder
 
@@ -94,11 +95,16 @@ def hidden_copies(folder: Path) -> list[Path]:
 
 
 def test_the_digest_and_the_mark_round_trip_through_the_manifest(tmp_path):
+    """id: ADR-0006"""
     records = {
-        "a.pdf.md": SidecarRecord(source_file="a.pdf", sha256=sha("a"), hand_edited=True),
+        "a.pdf.md": SidecarRecord(
+            source_file="a.pdf", sha256=sha("a"), hand_edited=True
+        ),
         "b.pdf.md": SidecarRecord(source_file="b.pdf", sha256=sha("b")),
     }
-    (tmp_path / SIDECAR_MANIFEST_NAME).write_text(render_manifest(records), encoding="utf-8")
+    (tmp_path / SIDECAR_MANIFEST_NAME).write_text(
+        render_manifest(records), encoding="utf-8"
+    )
 
     assert read_manifest(tmp_path) == records
     payload = json.loads((tmp_path / SIDECAR_MANIFEST_NAME).read_text(encoding="utf-8"))
@@ -107,6 +113,7 @@ def test_the_digest_and_the_mark_round_trip_through_the_manifest(tmp_path):
 
 
 def test_a_manifest_without_the_new_fields_still_reads(tmp_path):
+    """id: ADR-0006"""
     (tmp_path / SIDECAR_MANIFEST_NAME).write_text(
         json.dumps(
             {
@@ -114,8 +121,11 @@ def test_a_manifest_without_the_new_fields_still_reads(tmp_path):
                 "manifest_version": 1,
                 "sidecars": {
                     "old.pdf.md": {"source_file": "old.pdf", "status": "converted"},
-                    "junk.pdf.md": {"source_file": "junk.pdf", "sha256": "not-a-digest",
-                                    "hand_edited": "yes"},
+                    "junk.pdf.md": {
+                        "source_file": "junk.pdf",
+                        "sha256": "not-a-digest",
+                        "hand_edited": "yes",
+                    },
                 },
             }
         ),
@@ -132,38 +142,50 @@ def test_a_manifest_without_the_new_fields_still_reads(tmp_path):
 
 
 def test_is_hand_edited_needs_a_mark_or_a_digest_that_no_longer_matches(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "a.pdf.md"
     path.write_text("as written", encoding="utf-8")
 
     assert not is_hand_edited(None, path)
     assert not is_hand_edited(SidecarRecord(source_file="a.pdf"), path)
-    assert not is_hand_edited(SidecarRecord(source_file="a.pdf", sha256=sha("as written")), path)
+    assert not is_hand_edited(
+        SidecarRecord(source_file="a.pdf", sha256=sha("as written")), path
+    )
     assert is_hand_edited(SidecarRecord(source_file="a.pdf", sha256=sha("other")), path)
     assert is_hand_edited(
-        SidecarRecord(source_file="a.pdf", sha256=sha("as written"), hand_edited=True), path
+        SidecarRecord(source_file="a.pdf", sha256=sha("as written"), hand_edited=True),
+        path,
     )
 
 
 def test_sidecar_digest_is_empty_for_a_file_that_cannot_be_read(tmp_path):
+    """id: ADR-0006"""
     assert sidecar_digest(tmp_path / "missing.md") == ""
     (tmp_path / "x.md").write_bytes(b"abc")
     assert sidecar_digest(tmp_path / "x.md") == sha(b"abc")
 
 
 def test_hand_edited_sidecars_returns_exactly_the_edited_names(tmp_path):
+    """id: ADR-0006"""
     for name in ("same", "changed", "legacy", "marked"):
         (tmp_path / f"{name}.pdf.md").write_text("on disk", encoding="utf-8")
     records = {
         "same.pdf.md": SidecarRecord(source_file="same.pdf", sha256=sha("on disk")),
-        "changed.pdf.md": SidecarRecord(source_file="changed.pdf", sha256=sha("as written")),
+        "changed.pdf.md": SidecarRecord(
+            source_file="changed.pdf", sha256=sha("as written")
+        ),
         "legacy.pdf.md": SidecarRecord(source_file="legacy.pdf"),
         "marked.pdf.md": SidecarRecord(
             source_file="marked.pdf", sha256=sha("on disk"), hand_edited=True
         ),
         # A row for a file since deleted describes nothing to show.
-        "gone.pdf.md": SidecarRecord(source_file="gone.pdf", sha256=sha("x"), hand_edited=True),
+        "gone.pdf.md": SidecarRecord(
+            source_file="gone.pdf", sha256=sha("x"), hand_edited=True
+        ),
     }
-    (tmp_path / SIDECAR_MANIFEST_NAME).write_text(render_manifest(records), encoding="utf-8")
+    (tmp_path / SIDECAR_MANIFEST_NAME).write_text(
+        render_manifest(records), encoding="utf-8"
+    )
 
     assert hand_edited_sidecars(tmp_path) == {"changed.pdf.md", "marked.pdf.md"}
     assert hand_edited_sidecars(tmp_path / "no-such-folder") == set()
@@ -173,6 +195,7 @@ def test_hand_edited_sidecars_returns_exactly_the_edited_names(tmp_path):
 
 
 def test_a_conversion_records_the_digest_of_the_bytes_it_wrote(tmp_path, settings_for):
+    """id: ADR-0006"""
     folder = converted_unit(tmp_path, settings_for)
 
     recorded = row(folder)
@@ -181,6 +204,7 @@ def test_a_conversion_records_the_digest_of_the_bytes_it_wrote(tmp_path, setting
 
 
 def test_an_unchanged_reextraction_records_the_digest(tmp_path, settings_for, capsys):
+    """id: ADR-0006"""
     folder = converted_unit(tmp_path, settings_for)
     strip_digests(folder)
     before = (folder / "scan.txt.md").stat().st_mtime_ns
@@ -188,12 +212,16 @@ def test_an_unchanged_reextraction_records_the_digest(tmp_path, settings_for, ca
 
     run_extraction(settings_for(tmp_path, force=True))
 
-    assert f" Unchanged: {UNIT}/scan.txt (re-extracted, same text)\n" in capsys.readouterr().out
+    assert (
+        f" Unchanged: {UNIT}/scan.txt (re-extracted, same text)\n"
+        in capsys.readouterr().out
+    )
     assert (folder / "scan.txt.md").stat().st_mtime_ns == before
     assert row(folder).sha256 == sha(ORIGINAL)
 
 
 def test_a_skip_carries_a_recorded_digest_forward_unchanged(tmp_path, settings_for):
+    """id: ADR-0006"""
     folder = converted_unit(tmp_path, settings_for)
     edit(folder / "scan.txt.md")
     # The plain run keeps the edited file; nothing re-baselines it.
@@ -204,7 +232,10 @@ def test_a_skip_carries_a_recorded_digest_forward_unchanged(tmp_path, settings_f
 def test_a_legacy_row_is_baselined_on_a_plain_skip_and_then_force_replaces_it(
     tmp_path, settings_for
 ):
-    """Decision 6(a): no digest is no claim. The bytes found are the baseline."""
+    """Decision 6(a): no digest is no claim. The bytes found are the baseline.
+
+    id: ADR-0006
+    """
     folder = converted_unit(tmp_path, settings_for)
     edit(folder / "scan.txt.md")
     strip_digests(folder)
@@ -221,6 +252,7 @@ def test_a_legacy_row_is_baselined_on_a_plain_skip_and_then_force_replaces_it(
 
 
 def test_an_archive_with_no_manifest_is_baselined_too(tmp_path, settings_for):
+    """id: ADR-0006"""
     folder = make_unit(tmp_path)
     (folder / "scan.txt").write_text(ORIGINAL, encoding="utf-8")
     (folder / "scan.txt.md").write_text(CORRECTED, encoding="utf-8")
@@ -237,6 +269,7 @@ def test_an_archive_with_no_manifest_is_baselined_too(tmp_path, settings_for):
 def test_a_hand_edited_sidecar_survives_force_and_the_run_names_it(
     tmp_path, settings_for, capsys
 ):
+    """id: ADR-0006"""
     folder = converted_unit(tmp_path, settings_for)
     human = edit(folder / "scan.txt.md")
     capsys.readouterr()
@@ -245,7 +278,10 @@ def test_a_hand_edited_sidecar_survives_force_and_the_run_names_it(
 
     out = capsys.readouterr().out
     assert (folder / "scan.txt.md").read_bytes() == human
-    assert f" Kept hand-edited: {UNIT}/scan.txt.md (pass --discard-edits to replace it)\n" in out
+    assert (
+        f" Kept hand-edited: {UNIT}/scan.txt.md (pass --discard-edits to replace it)\n"
+        in out
+    )
     assert " Kept (Hand-Edited)       : 1\n" in out
     assert [r.status for r in history.records] == [STATUS_KEPT_EDITED]
     assert kept_hand_edited(history) == [f"{UNIT}/scan.txt.md"]
@@ -256,6 +292,7 @@ def test_a_hand_edited_sidecar_survives_force_and_the_run_names_it(
 
 
 def test_verbose_lists_each_kept_sidecar_by_path(tmp_path, settings_for, capsys):
+    """id: ADR-0006"""
     folder = converted_unit(tmp_path, settings_for)
     edit(folder / "scan.txt.md")
     capsys.readouterr()
@@ -268,6 +305,7 @@ def test_verbose_lists_each_kept_sidecar_by_path(tmp_path, settings_for, capsys)
 
 
 def test_stats_prints_no_kept_line_it_never_checked(tmp_path, settings_for, capsys):
+    """id: ADR-0006"""
     from email_to_disk.convert.driver import print_stats_summary
 
     folder = converted_unit(tmp_path, settings_for)
@@ -281,7 +319,10 @@ def test_stats_prints_no_kept_line_it_never_checked(tmp_path, settings_for, caps
 
 
 def test_a_kept_sidecar_is_checked_before_extraction(tmp_path, settings_for):
-    """A long OCR whose result is then not written is wasted minutes."""
+    """A long OCR whose result is then not written is wasted minutes.
+
+    id: ADR-0006
+    """
     folder = converted_unit(tmp_path, settings_for)
     edit(folder / "scan.txt.md")
     calls: list[Path] = []
@@ -299,6 +340,7 @@ def test_a_kept_sidecar_is_checked_before_extraction(tmp_path, settings_for):
 
 
 def test_a_plain_run_counts_an_edited_sidecar_as_kept(tmp_path, settings_for, capsys):
+    """id: ADR-0006"""
     folder = converted_unit(tmp_path, settings_for)
     human = edit(folder / "scan.txt.md")
     capsys.readouterr()
@@ -315,6 +357,7 @@ def test_a_plain_run_counts_an_edited_sidecar_as_kept(tmp_path, settings_for, ca
 
 
 def test_retry_failed_never_overwrites_an_edited_sidecar(tmp_path, settings_for):
+    """id: ADR-0006"""
     folder = converted_unit(tmp_path, settings_for)
     human = edit(folder / "scan.txt.md")
     (folder / "other.txt").write_text("noch nicht gelesen", encoding="utf-8")
@@ -331,13 +374,16 @@ def test_retry_failed_never_overwrites_an_edited_sidecar(tmp_path, settings_for)
 def test_workers_keep_the_edited_sidecar_and_redo_the_rest_in_a_stable_order(
     tmp_path, settings_for
 ):
+    """id: ADR-0006"""
     folder = make_unit(tmp_path)
     for name in ("a", "b", "c", "d"):
         (folder / f"{name}.txt").write_text(f"Text {name}", encoding="utf-8")
     run_extraction(settings_for(tmp_path))
     human = edit(folder / "b.txt.md")
 
-    history = run_extraction(settings_for(tmp_path, force=True, **{"extraction.workers": 4}))
+    history = run_extraction(
+        settings_for(tmp_path, force=True, **{"extraction.workers": 4})
+    )
 
     assert [(Path(r.source_path).name, r.status) for r in history.records] == [
         ("a.txt", "converted"),
@@ -353,6 +399,7 @@ def test_workers_keep_the_edited_sidecar_and_redo_the_rest_in_a_stable_order(
 def test_the_workshop_redo_convert_keeps_an_edited_sidecar_and_says_so(
     tmp_path, settings_for, capsys
 ):
+    """id: ADR-0006"""
     from email_to_disk.serve.http import ServeRequest, dispatch
 
     folder = converted_unit(tmp_path, settings_for)
@@ -389,6 +436,7 @@ def test_the_workshop_redo_convert_keeps_an_edited_sidecar_and_says_so(
 def test_discard_edits_sets_the_human_version_aside_and_writes_fresh_text(
     tmp_path, settings_for, capsys
 ):
+    """id: ADR-0006"""
     folder = converted_unit(tmp_path, settings_for)
     human = edit(folder / "scan.txt.md")
     capsys.readouterr()
@@ -409,6 +457,7 @@ def test_discard_edits_sets_the_human_version_aside_and_writes_fresh_text(
 
 
 def test_the_hidden_copy_is_never_an_input_on_the_next_run(tmp_path, settings_for):
+    """id: ADR-0006"""
     folder = converted_unit(tmp_path, settings_for)
     edit(folder / "scan.txt.md")
     run_extraction(settings_for(tmp_path, force=True), discard_edits=True)
@@ -429,7 +478,10 @@ def test_the_hidden_copy_is_never_an_input_on_the_next_run(tmp_path, settings_fo
     assert set(read_manifest(folder)) == {"scan.txt.md"}
 
 
-def test_discard_edits_without_force_redoes_only_the_edited_sidecars(tmp_path, settings_for):
+def test_discard_edits_without_force_redoes_only_the_edited_sidecars(
+    tmp_path, settings_for
+):
+    """id: ADR-0006"""
     folder = make_unit(tmp_path)
     (folder / "a.txt").write_text("Text a", encoding="utf-8")
     (folder / "b.txt").write_text("Text b", encoding="utf-8")
@@ -461,7 +513,10 @@ class Toggle(Converter):
         return ConversionResult.success(path.read_text(encoding="utf-8"), self.name)
 
 
-def test_a_failed_reextraction_puts_the_human_version_back(tmp_path, settings_for, capsys):
+def test_a_failed_reextraction_puts_the_human_version_back(
+    tmp_path, settings_for, capsys
+):
+    """id: ADR-0006"""
     folder = make_unit(tmp_path)
     (folder / "scan.txt").write_text(ORIGINAL, encoding="utf-8")
     converter = Toggle()
@@ -495,6 +550,7 @@ def test_a_failed_reextraction_puts_the_human_version_back(tmp_path, settings_fo
 
 
 def test_setting_aside_never_overwrites_an_earlier_copy(tmp_path, monkeypatch):
+    """id: ADR-0006"""
     sidecar = tmp_path / "scan.txt.md"
     sidecar.write_text("second edit", encoding="utf-8")
     earlier = tmp_path / ".scan.txt.md.edited-20261017-101200"
@@ -517,7 +573,10 @@ def test_setting_aside_never_overwrites_an_earlier_copy(tmp_path, monkeypatch):
 
 
 def test_mark_edited_protects_a_file_that_matches_its_baseline(tmp_path, settings_for):
-    """Edited before digests existed: the baseline is the edit, so only the owner knows."""
+    """Edited before digests existed: the baseline is the edit, so only the owner knows.
+
+    id: ADR-0006
+    """
     folder = converted_unit(tmp_path, settings_for)
     human = edit(folder / "scan.txt.md")
     strip_digests(folder)
@@ -536,6 +595,7 @@ def test_mark_edited_protects_a_file_that_matches_its_baseline(tmp_path, setting
 
 
 def test_mark_edited_creates_a_row_naming_the_attachment(tmp_path, settings_for):
+    """id: ADR-0006"""
     folder = make_unit(tmp_path)
     (folder / "scan.txt").write_text(ORIGINAL, encoding="utf-8")
     (folder / "scan.txt.md").write_text(CORRECTED, encoding="utf-8")
@@ -552,6 +612,7 @@ def test_mark_edited_creates_a_row_naming_the_attachment(tmp_path, settings_for)
 def test_mark_edited_accepts_a_path_relative_to_the_current_directory(
     tmp_path, settings_for, monkeypatch
 ):
+    """id: ADR-0006"""
     folder = converted_unit(tmp_path, settings_for)
     monkeypatch.chdir(folder)
 
@@ -563,6 +624,7 @@ def test_mark_edited_accepts_a_path_relative_to_the_current_directory(
 def test_mark_edited_refuses_what_convert_does_not_write_and_then_marks_nothing(
     tmp_path, settings_for, capsys
 ):
+    """id: ADR-0006"""
     folder = make_unit(tmp_path, documents=["brief.txt.md"])
     (folder / "scan.txt").write_text(ORIGINAL, encoding="utf-8")
     (folder / "brief.txt").write_text("Brief", encoding="utf-8")
@@ -601,6 +663,7 @@ def test_mark_edited_refuses_what_convert_does_not_write_and_then_marks_nothing(
 
 
 def test_convert_mark_edited_marks_and_converts_nothing(tmp_path, settings_for, capsys):
+    """id: ADR-0006"""
     from email_to_disk.cli import build_parser, run_convert
 
     folder = converted_unit(tmp_path, settings_for)
@@ -632,12 +695,20 @@ def test_convert_mark_edited_marks_and_converts_nothing(tmp_path, settings_for, 
 def test_convert_mark_edited_is_refused_beside_an_option_that_converts(
     tmp_path, settings_for, capsys, extra, overrides, flag
 ):
+    """id: ADR-0006"""
     from email_to_disk.cli import build_parser, run_convert
 
     folder = converted_unit(tmp_path, settings_for)
     capsys.readouterr()
     args = build_parser().parse_args(
-        ["convert", "--mark-edited", f"{UNIT}/scan.txt.md", *extra, "--dir", str(tmp_path)]
+        [
+            "convert",
+            "--mark-edited",
+            f"{UNIT}/scan.txt.md",
+            *extra,
+            "--dir",
+            str(tmp_path),
+        ]
     )
     run_convert(settings_for(tmp_path, **overrides), args)
 
@@ -646,7 +717,10 @@ def test_convert_mark_edited_is_refused_beside_an_option_that_converts(
     assert row(folder).hand_edited is False
 
 
-def test_convert_discard_edits_is_refused_with_retry_failed(tmp_path, settings_for, capsys):
+def test_convert_discard_edits_is_refused_with_retry_failed(
+    tmp_path, settings_for, capsys
+):
+    """id: ADR-0006"""
     from email_to_disk.cli import build_parser, run_convert
 
     folder = converted_unit(tmp_path, settings_for)
@@ -663,11 +737,14 @@ def test_convert_discard_edits_is_refused_with_retry_failed(tmp_path, settings_f
 
 
 def test_convert_discard_edits_reaches_the_driver(tmp_path, settings_for):
+    """id: ADR-0006"""
     from email_to_disk.cli import build_parser, run_convert
 
     folder = converted_unit(tmp_path, settings_for)
     human = edit(folder / "scan.txt.md")
-    args = build_parser().parse_args(["convert", "--discard-edits", "--dir", str(tmp_path)])
+    args = build_parser().parse_args(
+        ["convert", "--discard-edits", "--dir", str(tmp_path)]
+    )
 
     run_convert(settings_for(tmp_path), args)
 
@@ -676,10 +753,13 @@ def test_convert_discard_edits_reaches_the_driver(tmp_path, settings_for):
 
 
 def test_the_edit_options_are_on_convert_and_not_on_all():
+    """id: ADR-0006"""
     from email_to_disk.cli import build_parser
 
     parser = build_parser()
-    args = parser.parse_args(["convert", "--mark-edited", "a.md", "--mark-edited", "b.md"])
+    args = parser.parse_args(
+        ["convert", "--mark-edited", "a.md", "--mark-edited", "b.md"]
+    )
     assert args.mark_edited == ["a.md", "b.md"]
     assert args.discard_edits is False
     with pytest.raises(SystemExit):

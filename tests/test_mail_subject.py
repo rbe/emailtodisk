@@ -46,7 +46,12 @@ def raw_message(subject: bytes) -> bytes:
 
 def export(storage: ArchiveStorage, raw: bytes, reuse_dir: str | None = None) -> Path:
     unit_dir = process_single_email(
-        OneMessageMailbox(raw), UID, storage, folder="INBOX", uidvalidity=1, reuse_dir=reuse_dir
+        OneMessageMailbox(raw),
+        UID,
+        storage,
+        folder="INBOX",
+        uidvalidity=1,
+        reuse_dir=reuse_dir,
     )
     assert unit_dir is not None
     return unit_dir
@@ -57,6 +62,7 @@ def stored(unit_dir: Path) -> dict:
 
 
 def test_a_raw_latin1_subject_names_the_folder_and_is_stored_as_written(tmp_path):
+    """id: ADR-0005"""
     storage = ArchiveStorage(tmp_path / "archive")
 
     unit_dir = export(storage, raw_message("Kündigung".encode("latin-1")))
@@ -67,7 +73,10 @@ def test_a_raw_latin1_subject_names_the_folder_and_is_stored_as_written(tmp_path
 
 
 def test_the_identity_of_such_a_message_is_what_it_was(tmp_path):
-    """Re-exporting into the archive finds the folder it wrote: no second copy."""
+    """Re-exporting into the archive finds the folder it wrote: no second copy.
+
+    id: ADR-0005
+    """
     storage = ArchiveStorage(tmp_path / "archive")
     raw = raw_message("Kündigung".encode("latin-1"))
 

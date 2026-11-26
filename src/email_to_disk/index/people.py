@@ -202,7 +202,9 @@ class PersonResolver:
         # Only a string that names exactly one person is usable as a key. One
         # that names two is not a weaker signal, it is a different finding -
         # see the `ambiguous` resolution.
-        owners = {key: next(iter(ids)) for key, ids in corpus_wide.items() if len(ids) == 1}
+        owners = {
+            key: next(iter(ids)) for key, ids in corpus_wide.items() if len(ids) == 1
+        }
         ambiguous = {key for key, ids in claimed.items() if len(ids) > 1}
         # Read off the person, not its alias rows: a display name that is also
         # a demoted header name has no alias row, and still names its speaker
@@ -222,7 +224,9 @@ class PersonResolver:
             manual=manual,
         )
 
-    def resolve(self, value: str, *, address: str = "", conversation: str = "") -> Resolution:
+    def resolve(
+        self, value: str, *, address: str = "", conversation: str = ""
+    ) -> Resolution:
         """Whom ``value`` names. ``address`` is tried first; ``conversation`` scopes a display name."""
         key = normalise(value)
         address_key = normalise(address)
@@ -240,7 +244,9 @@ class PersonResolver:
             return Resolution(in_conversation, "conversation")
         if key in self.owners:
             person_id = self.owners[key]
-            return Resolution(person_id, "manual" if (person_id, key) in self.manual else "name")
+            return Resolution(
+                person_id, "manual" if (person_id, key) in self.manual else "name"
+            )
         if key in self.shared:
             # Not ambiguous between people - not a personal name at all.
             return Resolution(None, "shared")
@@ -276,7 +282,11 @@ def read_manual_people(archive_root: Path) -> list[ManualPerson]:
         if not isinstance(entry, dict):
             continue
         aliases = entry.get("aliases")
-        aliases = [str(a) for a in aliases if str(a).strip()] if isinstance(aliases, list) else []
+        aliases = (
+            [str(a) for a in aliases if str(a).strip()]
+            if isinstance(aliases, list)
+            else []
+        )
         name = str(entry.get("name") or "").strip()
         if not name and not aliases:
             continue
@@ -546,9 +556,7 @@ def _insert_people(
 
     # Only corpus-wide names can be shared between people: a scoped one names
     # exactly one person inside its conversation by construction.
-    demoted = _demoted(
-        [c for c in candidates if not scopes.get(c[0])], addresses
-    )
+    demoted = _demoted([c for c in candidates if not scopes.get(c[0])], addresses)
     overridden = {
         key
         for _pid, _value, key, kind, evidence in candidates
@@ -773,7 +781,9 @@ def resolve_record_roles(
     updates: list[tuple[str, int | None, str, int]] = []
     for row_id, value, name, address, conversation in rows:
         stated = name or address or value or ""
-        found = resolver.resolve(stated, address=address or "", conversation=conversation or "")
+        found = resolver.resolve(
+            stated, address=address or "", conversation=conversation or ""
+        )
         updates.append((normalise(stated), found.person_id, found.resolution, row_id))
         stats.rows += 1
         _count(stats, found)
@@ -805,8 +815,14 @@ def alias_entries(conn: sqlite3.Connection) -> list[tuple[str, int, str, str, bo
         "SELECT display_name, id, conversation FROM people WHERE conversation <> '' ORDER BY id"
     ).fetchall()
     return [
-        *((value, person_id, kind, "", bool(manual)) for value, person_id, kind, manual in corpus_wide),
-        *((name, person_id, "name", conversation, False) for name, person_id, conversation in scoped),
+        *(
+            (value, person_id, kind, "", bool(manual))
+            for value, person_id, kind, manual in corpus_wide
+        ),
+        *(
+            (name, person_id, "name", conversation, False)
+            for name, person_id, conversation in scoped
+        ),
     ]
 
 

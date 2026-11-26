@@ -210,6 +210,7 @@ def new_york(tmp_path: Path) -> PipelineSettings:
 def test_outlook_invite_keeps_a_windows_zone_as_written(tmp_path):
     # The description is folded between the two bytes of "ü", as a 75-octet
     # folder does; decoding before unfolding would garble it.
+    """id: ADR-0006"""
     path = fold_inside(write(tmp_path, OUTLOOK), "Prüfung der", after=3)
 
     text = text_of(convert(path))
@@ -242,6 +243,7 @@ def test_outlook_invite_keeps_a_windows_zone_as_written(tmp_path):
 
 
 def test_google_invite_in_the_declared_zone_needs_no_second_clock(tmp_path):
+    """id: ADR-0006"""
     text = text_of(convert(write(tmp_path, GOOGLE, newline="\n")))
 
     assert text == "\n".join(
@@ -267,6 +269,7 @@ def test_google_invite_in_the_declared_zone_needs_no_second_clock(tmp_path):
 
 @pytest.mark.parametrize("fold", [b"\r\n ", b"\r\n\t", b"\n "])
 def test_a_fold_inside_a_character_is_undone_before_decoding(tmp_path, fold):
+    """id: ADR-0006"""
     newline = "\n" if fold.startswith(b"\n") else "\r\n"
     path = write(
         tmp_path,
@@ -281,6 +284,7 @@ def test_a_fold_inside_a_character_is_undone_before_decoding(tmp_path, fold):
 
 
 def test_a_line_that_is_not_utf8_falls_back_on_its_own(tmp_path):
+    """id: ADR-0006"""
     path = write(
         tmp_path,
         event("SUMMARY:@@", "LOCATION:Köln", "DTSTART;VALUE=DATE:20180607"),
@@ -295,6 +299,7 @@ def test_a_line_that_is_not_utf8_falls_back_on_its_own(tmp_path):
 
 
 def test_a_utf16_file_with_a_byte_order_mark_is_read(tmp_path):
+    """id: ADR-0006"""
     path = write(
         tmp_path,
         event("SUMMARY:Übergabe", "DTSTART;VALUE=DATE:20180607"),
@@ -308,27 +313,34 @@ def test_a_utf16_file_with_a_byte_order_mark_is_read(tmp_path):
 # Time
 # ---------------------------------------------------------------------------
 
-UTC_CALL = event("SUMMARY:Telefonat", "DTSTART:20180607T080000Z", "DTEND:20180607T093000Z")
+UTC_CALL = event(
+    "SUMMARY:Telefonat", "DTSTART:20180607T080000Z", "DTEND:20180607T093000Z"
+)
 
 
 def test_a_utc_time_in_summer_is_shown_on_the_declared_clock(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(tmp_path, UTC_CALL)
 
     assert (
-        "- When: 2018-06-07 10:00 – 11:30 (as written: 2018-06-07 08:00 – 09:30 UTC)" in lines
+        "- When: 2018-06-07 10:00 – 11:30 (as written: 2018-06-07 08:00 – 09:30 UTC)"
+        in lines
     )
 
 
 def test_the_declared_zone_decides_how_the_same_file_reads(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(tmp_path, UTC_CALL, new_york(tmp_path))
 
     assert "Times are in America/New_York unless marked otherwise." in lines
     assert (
-        "- When: 2018-06-07 04:00 – 05:30 (as written: 2018-06-07 08:00 – 09:30 UTC)" in lines
+        "- When: 2018-06-07 04:00 – 05:30 (as written: 2018-06-07 08:00 – 09:30 UTC)"
+        in lines
     )
 
 
 def test_a_named_zone_other_than_the_declared_one_keeps_its_own_clock_beside(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(tmp_path, GOOGLE, new_york(tmp_path))
 
     assert (
@@ -338,6 +350,7 @@ def test_a_named_zone_other_than_the_declared_one_keeps_its_own_clock_beside(tmp
 
 
 def test_a_declared_utc_zone_shows_utc_times_alone(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(tmp_path, UTC_CALL, SimpleNamespace(time_zone="UTC"))
 
     assert "Times are in UTC unless marked otherwise." in lines
@@ -345,6 +358,7 @@ def test_a_declared_utc_zone_shows_utc_times_alone(tmp_path):
 
 
 def test_without_settings_the_default_zone_is_declared(tmp_path):
+    """id: ADR-0006"""
     path = write(tmp_path, UTC_CALL)
 
     for settings in (None, object(), SimpleNamespace(time_zone="")):
@@ -353,9 +367,12 @@ def test_without_settings_the_default_zone_is_declared(tmp_path):
 
 
 def test_a_span_that_crosses_midnight_only_as_written_says_both_days(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
-        event("SUMMARY:Spätschicht", "DTSTART:20180607T230000Z", "DTEND:20180608T003000Z"),
+        event(
+            "SUMMARY:Spätschicht", "DTSTART:20180607T230000Z", "DTEND:20180608T003000Z"
+        ),
     )
 
     assert (
@@ -365,12 +382,14 @@ def test_a_span_that_crosses_midnight_only_as_written_says_both_days(tmp_path):
 
 
 def test_a_single_moment_in_utc(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(tmp_path, event("SUMMARY:Anruf", "DTSTART:20180607T080000Z"))
 
     assert "- When: 2018-06-07 10:00 (as written: 2018-06-07 08:00 UTC)" in lines
 
 
 def test_a_mozilla_zone_id_resolves_to_its_iana_name(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
         event(
@@ -387,8 +406,12 @@ def test_a_mozilla_zone_id_resolves_to_its_iana_name(tmp_path):
 
 
 def test_a_time_with_no_zone_is_floating_and_says_so(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(
-        tmp_path, event("SUMMARY:Mittagessen", "DTSTART:20180607T120000", "DTEND:20180607T130000")
+        tmp_path,
+        event(
+            "SUMMARY:Mittagessen", "DTSTART:20180607T120000", "DTEND:20180607T130000"
+        ),
     )
 
     assert "- When: 2018-06-07 12:00 – 13:00 (no time zone given)" in lines
@@ -397,16 +420,23 @@ def test_a_time_with_no_zone_is_floating_and_says_so(tmp_path):
 @pytest.mark.parametrize(
     ("timing", "shown"),
     [
-        (("DTSTART;VALUE=DATE:20180607", "DTEND;VALUE=DATE:20180608"), "2018-06-07 (all day)"),
+        (
+            ("DTSTART;VALUE=DATE:20180607", "DTEND;VALUE=DATE:20180608"),
+            "2018-06-07 (all day)",
+        ),
         (
             ("DTSTART;VALUE=DATE:20180607", "DTEND;VALUE=DATE:20180610"),
             "2018-06-07 to 2018-06-09 (all day)",
         ),
         (("DTSTART:20180607",), "2018-06-07 (all day)"),
-        (("DTSTART;VALUE=DATE:20180607", "DURATION:P3D"), "2018-06-07 to 2018-06-09 (all day)"),
+        (
+            ("DTSTART;VALUE=DATE:20180607", "DURATION:P3D"),
+            "2018-06-07 to 2018-06-09 (all day)",
+        ),
     ],
 )
 def test_all_day_events_and_the_exclusive_end(tmp_path, timing, shown):
+    """id: ADR-0006"""
     lines = rendered(tmp_path, event("SUMMARY:Urlaub", *timing))
 
     assert f"- When: {shown}" in lines
@@ -423,6 +453,7 @@ def test_all_day_events_and_the_exclusive_end(tmp_path, timing, shown):
     ],
 )
 def test_a_duration_gives_the_end(tmp_path, duration, shown):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
         event(
@@ -436,6 +467,7 @@ def test_a_duration_gives_the_end(tmp_path, duration, shown):
 
 
 def test_an_unreadable_date_costs_only_its_own_line(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
         event(
@@ -457,6 +489,7 @@ def test_an_unreadable_date_costs_only_its_own_line(tmp_path):
 
 
 def test_a_cancellation_says_so_even_without_a_status(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
         event(
@@ -471,6 +504,7 @@ def test_a_cancellation_says_so_even_without_a_status(tmp_path):
 
 
 def test_a_cancelled_status_is_stated_in_a_published_calendar(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
         event("SUMMARY:Sommerfest", "STATUS:CANCELLED", "DTSTART;VALUE=DATE:20180707"),
@@ -481,6 +515,7 @@ def test_a_cancelled_status_is_stated_in_a_published_calendar(tmp_path):
 
 
 def test_a_reply_names_the_answer_and_keeps_the_comment(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
         event(
@@ -516,6 +551,7 @@ def test_a_reply_names_the_answer_and_keeps_the_comment(tmp_path):
     ],
 )
 def test_an_attendees_answer_is_what_the_line_states(tmp_path, params, shown):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
         event(
@@ -529,6 +565,7 @@ def test_an_attendees_answer_is_what_the_line_states(tmp_path, params, shown):
 
 
 def test_a_quoted_name_may_hold_a_comma_a_semicolon_and_a_colon(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
         event(
@@ -549,6 +586,7 @@ def test_a_quoted_name_may_hold_a_comma_a_semicolon_and_a_colon(tmp_path):
 
 
 def test_text_escapes_are_undone_once(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
         event(
@@ -566,6 +604,7 @@ def test_text_escapes_are_undone_once(tmp_path):
 
 
 def test_a_series_is_described_and_its_changed_occurrence_follows(tmp_path):
+    """id: ADR-0006"""
     text = text_of(convert(write(tmp_path, SERIES)))
 
     assert text == "\n".join(
@@ -591,6 +630,7 @@ def test_a_series_is_described_and_its_changed_occurrence_follows(tmp_path):
 
 
 def test_an_alarm_does_not_lend_its_reminder_to_the_event(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
         event(
@@ -612,6 +652,7 @@ def test_an_alarm_does_not_lend_its_reminder_to_the_event(tmp_path):
 
 
 def test_a_description_written_in_html_is_read_as_html(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
         event(
@@ -631,15 +672,21 @@ def test_a_description_written_in_html_is_read_as_html(tmp_path):
 
 
 def test_a_plain_description_with_angle_brackets_is_left_alone(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
-        event("SUMMARY:Zahlen", "DTSTART:20181027T230000Z", "DESCRIPTION:Wenn 3 < 4 und 5 > 2"),
+        event(
+            "SUMMARY:Zahlen",
+            "DTSTART:20181027T230000Z",
+            "DESCRIPTION:Wenn 3 < 4 und 5 > 2",
+        ),
     )
 
     assert "Wenn 3 < 4 und 5 > 2" in lines
 
 
 def test_a_task(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
         event(
@@ -661,6 +708,7 @@ def test_a_task(tmp_path):
 
 
 def test_a_task_due_by_start_and_duration(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
         event(
@@ -672,10 +720,15 @@ def test_a_task_due_by_start_and_duration(tmp_path):
         ),
     )
 
-    assert lines[6:] == ["- Starts: 2018-06-11 09:00", "- Due: 2018-06-15 09:00", "- Status: open"]
+    assert lines[6:] == [
+        "- Starts: 2018-06-11 09:00",
+        "- Due: 2018-06-15 09:00",
+        "- Status: open",
+    ]
 
 
 def test_a_note(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
         event(
@@ -696,6 +749,7 @@ def test_a_note(tmp_path):
 
 
 def test_components_keep_their_file_order(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
         wrap(
@@ -720,12 +774,14 @@ def test_components_keep_their_file_order(tmp_path):
 
 
 def test_an_event_without_a_summary_still_has_a_heading(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(tmp_path, event("DTSTART;VALUE=DATE:20180607"))
 
     assert "## (no title)" in lines
 
 
 def test_a_published_calendar_carries_its_name(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
         wrap(
@@ -742,6 +798,7 @@ def test_a_published_calendar_carries_its_name(tmp_path):
 
 
 def test_a_missing_or_stray_end_does_not_lose_the_next_event(tmp_path):
+    """id: ADR-0006"""
     lines = rendered(
         tmp_path,
         wrap(
@@ -778,6 +835,7 @@ def test_a_missing_or_stray_end_does_not_lose_the_next_event(tmp_path):
     ],
 )
 def test_a_file_that_is_not_a_calendar_is_refused(tmp_path, content):
+    """id: ADR-0006"""
     path = tmp_path / "invite.ics"
     path.write_bytes(content)
 
@@ -820,6 +878,7 @@ def test_a_file_that_is_not_a_calendar_is_refused(tmp_path, content):
     ],
 )
 def test_a_calendar_with_nothing_to_read_is_refused(tmp_path, inner):
+    """id: ADR-0006"""
     result = convert(write(tmp_path, wrap(*inner, method="REQUEST")))
 
     assert result.status == STATUS_FAILED
@@ -827,6 +886,7 @@ def test_a_calendar_with_nothing_to_read_is_refused(tmp_path, inner):
 
 
 def test_an_empty_file_is_refused(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "attachment_1.ics"
     path.write_bytes(b"")
 
@@ -837,6 +897,7 @@ def test_an_empty_file_is_refused(tmp_path):
 
 
 def test_random_bytes_fail_without_raising(tmp_path):
+    """id: ADR-0006"""
     rng = random.Random(5545)
     for size in (1, 64, 4096, 65536):
         path = tmp_path / f"noise_{size}.ics"
@@ -849,6 +910,7 @@ def test_random_bytes_fail_without_raising(tmp_path):
 
 
 def test_garbage_inside_a_calendar_fails_without_raising(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "invite.ics"
     noise = random.Random(5545).randbytes(4096)
     path.write_bytes(b"BEGIN:VCALENDAR\r\n" + noise + b"\r\nEND:VCALENDAR\r\n")
@@ -860,6 +922,7 @@ def test_garbage_inside_a_calendar_fails_without_raising(tmp_path):
 
 
 def test_a_missing_file_is_a_failure_not_an_exception(tmp_path):
+    """id: ADR-0006"""
     result = convert(tmp_path / "gone.ics")
 
     assert result.status == STATUS_FAILED
@@ -867,6 +930,7 @@ def test_a_missing_file_is_a_failure_not_an_exception(tmp_path):
 
 
 def test_the_converter_claims_ics_files_by_suffix():
+    """id: ADR-0006"""
     converter = CalendarConverter()
 
     assert converter.name == "calendar"

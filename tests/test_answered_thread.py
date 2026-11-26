@@ -91,9 +91,13 @@ def _pairs(conn) -> list[tuple[str, str, str]]:
 
 
 def test_the_reported_answer_is_the_requests_candidate(tmp_path):
+    """id: ADR-0007"""
     conn = _analyse_as_the_model_did(build_answered_thread(tmp_path / "mailbox"))
 
-    assert [r["date"] is not None for r in conn.execute("SELECT date FROM units")] == [True, True]
+    assert [r["date"] is not None for r in conn.execute("SELECT date FROM units")] == [
+        True,
+        True,
+    ]
     # The kickoff is dated before the request was written, so it is refused;
     # the report of the sending is put to `relate`, and nothing closes yet.
     assert _pairs(conn) == [("request", "other", DERIVATION_HEURISTIC)]
@@ -101,8 +105,13 @@ def test_the_reported_answer_is_the_requests_candidate(tmp_path):
 
 
 def test_the_pinned_group_is_why_the_model_backed_test_failed(tmp_path):
-    """The same records in the pinned group: one sender for both mails, no unit dates."""
-    root = build_mailbox(tmp_path / "mailbox", MailboxSpec(groups=frozenset({"answered_request"})))
+    """The same records in the pinned group: one sender for both mails, no unit dates.
+
+    id: ADR-0007
+    """
+    root = build_mailbox(
+        tmp_path / "mailbox", MailboxSpec(groups=frozenset({"answered_request"}))
+    )
     conn = _analyse_as_the_model_did(root)
 
     assert [r["date"] for r in conn.execute("SELECT date FROM units")] == [None, None]

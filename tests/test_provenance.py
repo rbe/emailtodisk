@@ -33,9 +33,7 @@ def write_manifest(directory, records: dict[str, SidecarRecord]) -> None:
 
 
 def record(**kwargs) -> SidecarRecord:
-    return SidecarRecord(
-        **{"source_file": "report.pdf", "extractor": "pdf", **kwargs}
-    )
+    return SidecarRecord(**{"source_file": "report.pdf", "extractor": "pdf", **kwargs})
 
 
 # One visible name, two byte sequences. Built rather than typed, so whatever
@@ -46,18 +44,23 @@ NFD_SIDECAR = unicodedata.normalize("NFD", "Café.pdf.md")
 
 class TestRoundTrip:
     def test_a_written_manifest_reads_back_field_for_field(self, tmp_path):
-        original = {"report.pdf.md": record(used_ocr=True, generated_at="2026-08-18T10:00:00")}
+        """id: ADR-0012"""
+        original = {
+            "report.pdf.md": record(used_ocr=True, generated_at="2026-08-18T10:00:00")
+        }
         write_manifest(tmp_path, original)
 
         assert read_manifest(tmp_path) == original
 
     def test_entries_are_sorted_so_a_rewrite_is_a_real_diff(self, tmp_path):
+        """id: ADR-0012"""
         text = render_manifest({"b.pdf.md": record(), "a.pdf.md": record()})
         names = list(json.loads(text)["sidecars"])
 
         assert names == ["a.pdf.md", "b.pdf.md"]
 
     def test_one_sidecar_can_be_looked_up_directly(self, tmp_path):
+        """id: ADR-0012"""
         write_manifest(tmp_path, {"report.pdf.md": record(used_ocr=True)})
 
         assert recorded_sidecar(tmp_path, "report.pdf.md").used_ocr is True
@@ -65,11 +68,16 @@ class TestRoundTrip:
 
     def test_the_fields_that_replaced_the_retired_history_round_trip(self, tmp_path):
         """`status`, `error_message` and `page_count` are what
-        conversion_history.json held that nothing else did (bug 52)."""
+        conversion_history.json held that nothing else did (bug 52).
+
+        id: ADR-0012
+        """
         original = {
             "scan.pdf.md": record(status="converted", page_count=4),
             "broken.pdf.md": record(
-                source_file="broken.pdf", status="failed", error_message="OCR Error: boom"
+                source_file="broken.pdf",
+                status="failed",
+                error_message="OCR Error: boom",
             ),
         }
         write_manifest(tmp_path, original)
@@ -78,7 +86,10 @@ class TestRoundTrip:
 
     def test_a_manifest_written_before_those_fields_still_reads(self, tmp_path):
         """Defaults, not a version bump: an archive converted last month has
-        rows with three keys missing, and they must read as "not recorded"."""
+        rows with three keys missing, and they must read as "not recorded".
+
+        id: ADR-0012
+        """
         (tmp_path / SIDECAR_MANIFEST_NAME).write_text(
             json.dumps(
                 {
@@ -105,13 +116,20 @@ class TestRoundTrip:
         assert recorded.page_count is None
 
     @pytest.mark.parametrize("pages", ["4", True, None, [4]])
-    def test_a_page_count_that_is_not_a_measurement_reads_as_absent(self, tmp_path, pages):
-        """`isinstance(True, int)` is why the bool is in this list."""
+    def test_a_page_count_that_is_not_a_measurement_reads_as_absent(
+        self, tmp_path, pages
+    ):
+        """`isinstance(True, int)` is why the bool is in this list.
+
+        id: ADR-0012
+        """
         (tmp_path / SIDECAR_MANIFEST_NAME).write_text(
             json.dumps(
                 {
                     "generated_by": GENERATOR,
-                    "sidecars": {"report.pdf.md": {"source_file": "r.pdf", "page_count": pages}},
+                    "sidecars": {
+                        "report.pdf.md": {"source_file": "r.pdf", "page_count": pages}
+                    },
                 }
             ),
             encoding="utf-8",
@@ -122,16 +140,21 @@ class TestRoundTrip:
 
 class TestNothingIsProofButARecord:
     def test_a_directory_with_no_manifest_makes_no_claim(self, tmp_path):
+        """id: ADR-0012"""
         assert read_manifest(tmp_path) == {}
 
     def test_an_unparseable_manifest_makes_no_claim(self, tmp_path):
+        """id: ADR-0012"""
         (tmp_path / SIDECAR_MANIFEST_NAME).write_text("{ not json", encoding="utf-8")
 
         assert read_manifest(tmp_path) == {}
 
     def test_a_manifest_written_by_something_else_makes_no_claim(self, tmp_path):
         """The same refusal the translator's front matter makes: a block we do
-        not recognise is not ours, so it proves nothing about authorship."""
+        not recognise is not ours, so it proves nothing about authorship.
+
+        id: ADR-0012
+        """
         (tmp_path / SIDECAR_MANIFEST_NAME).write_text(
             json.dumps({"generated_by": "some-other-tool", "sidecars": {"a.md": {}}}),
             encoding="utf-8",
@@ -143,20 +166,28 @@ class TestNothingIsProofButARecord:
     def test_a_manifest_whose_entries_are_the_wrong_shape_makes_no_claim(
         self, tmp_path, entries
     ):
+        """id: ADR-0012"""
         (tmp_path / SIDECAR_MANIFEST_NAME).write_text(
-            json.dumps({"generated_by": GENERATOR, "sidecars": entries}), encoding="utf-8"
+            json.dumps({"generated_by": GENERATOR, "sidecars": entries}),
+            encoding="utf-8",
         )
 
         assert read_manifest(tmp_path) == {}
 
     def test_one_malformed_entry_does_not_discard_the_rest(self, tmp_path):
         """A single bad row is a bad row; treating it as a corrupt manifest
-        would throw away provenance for every other file in the folder."""
+        would throw away provenance for every other file in the folder.
+
+        id: ADR-0012
+        """
         (tmp_path / SIDECAR_MANIFEST_NAME).write_text(
             json.dumps(
                 {
                     "generated_by": GENERATOR,
-                    "sidecars": {"good.md": {"source_file": "good.pdf"}, "bad.md": "oops"},
+                    "sidecars": {
+                        "good.md": {"source_file": "good.pdf"},
+                        "bad.md": "oops",
+                    },
                 }
             ),
             encoding="utf-8",
@@ -170,14 +201,20 @@ class TestMerging:
         """A run converts what it was asked to convert. Replacing the manifest
         wholesale would lose provenance every time someone converted one file -
         the "rebuilt from scratch" property that makes conversion_history.json
-        unable to answer anything about a past extraction."""
+        unable to answer anything about a past extraction.
+
+        id: ADR-0012
+        """
         write_manifest(tmp_path, {"old.pdf.md": record(source_file="old.pdf")})
 
-        merged = merged_manifest(tmp_path, {"new.pdf.md": record(source_file="new.pdf")})
+        merged = merged_manifest(
+            tmp_path, {"new.pdf.md": record(source_file="new.pdf")}
+        )
 
         assert set(merged) == {"old.pdf.md", "new.pdf.md"}
 
     def test_a_re_extraction_replaces_its_own_entry(self, tmp_path):
+        """id: ADR-0012"""
         write_manifest(tmp_path, {"report.pdf.md": record(used_ocr=True)})
 
         merged = merged_manifest(tmp_path, {"report.pdf.md": record(used_ocr=False)})
@@ -185,12 +222,17 @@ class TestMerging:
         assert merged["report.pdf.md"].used_ocr is False
 
     def test_a_later_success_merges_over_the_failure_it_left(self, tmp_path):
-        """Which is how a fixed failure stops being reported."""
+        """Which is how a fixed failure stops being reported.
+
+        id: ADR-0012
+        """
         write_manifest(
             tmp_path, {"report.pdf.md": record(status="failed", error_message="boom")}
         )
 
-        merged = merged_manifest(tmp_path, {"report.pdf.md": record(status="converted")})
+        merged = merged_manifest(
+            tmp_path, {"report.pdf.md": record(status="converted")}
+        )
 
         assert merged["report.pdf.md"].status == "converted"
         assert merged["report.pdf.md"].error_message == ""
@@ -202,7 +244,10 @@ class TestMerging:
         drops the other's new row. In-process this cannot happen - the driver
         collects worker results and writes each directory's manifest once, after
         the pool - and a lock is a larger change than the leftover it closes, so
-        the loss is pinned here rather than forgotten."""
+        the loss is pinned here rather than forgotten.
+
+        id: ADR-0012
+        """
         write_manifest(tmp_path, {"a.pdf.md": record(source_file="a.pdf")})
 
         first = merged_manifest(tmp_path, {"c.pdf.md": record(source_file="c.pdf")})
@@ -218,6 +263,7 @@ class TestOnlyAWrittenFileIsAClaim:
     narrower than the manifest in exactly two ways."""
 
     def test_a_recorded_sidecar_that_is_there_is_a_claim(self, tmp_path):
+        """id: ADR-0012"""
         (tmp_path / "report.pdf.md").write_text("extracted text", encoding="utf-8")
         write_manifest(tmp_path, {"report.pdf.md": record(status="converted")})
 
@@ -226,17 +272,29 @@ class TestOnlyAWrittenFileIsAClaim:
     def test_a_failed_attempt_is_not_a_claim(self, tmp_path):
         """It is keyed by the name the attempt *meant* to write. Nothing was
         written under it, and the failure may be that the name was already the
-        user's own document - the false row that once let `--force` drop it."""
-        (tmp_path / "report.pdf.md").write_text("the user's own notes", encoding="utf-8")
+        user's own document - the false row that once let `--force` drop it.
+
+        id: ADR-0012
+        """
+        (tmp_path / "report.pdf.md").write_text(
+            "the user's own notes", encoding="utf-8"
+        )
         write_manifest(
             tmp_path,
-            {"report.pdf.md": record(status="failed", error_message="refused: recorded document")},
+            {
+                "report.pdf.md": record(
+                    status="failed", error_message="refused: recorded document"
+                )
+            },
         )
 
         assert written_sidecars(tmp_path) == {}
-        assert "report.pdf.md" in read_manifest(tmp_path), "the reason is still recorded"
+        assert "report.pdf.md" in read_manifest(tmp_path), (
+            "the reason is still recorded"
+        )
 
     def test_a_record_of_a_file_that_is_not_there_is_not_a_claim(self, tmp_path):
+        """id: ADR-0012"""
         write_manifest(tmp_path, {"deleted.pdf.md": record(status="converted")})
 
         assert written_sidecars(tmp_path) == {}
@@ -245,13 +303,18 @@ class TestOnlyAWrittenFileIsAClaim:
         """The file is written under one spelling and recorded under the other,
         which on APFS is the same directory entry and two different strings. The
         record has to survive the round trip, so the manifest is normalised to
-        NFC on read (bug 64)."""
+        NFC on read (bug 64).
+
+        id: ADR-0012
+        """
         (tmp_path / NFC_SIDECAR).write_text("extracted text", encoding="utf-8")
         (tmp_path / SIDECAR_MANIFEST_NAME).write_text(
             json.dumps(
                 {
                     "generated_by": GENERATOR,
-                    "sidecars": {NFD_SIDECAR: {"source_file": "Café.pdf", "used_ocr": True}},
+                    "sidecars": {
+                        NFD_SIDECAR: {"source_file": "Café.pdf", "used_ocr": True}
+                    },
                 }
             ),
             encoding="utf-8",
@@ -264,7 +327,10 @@ class TestOnlyAWrittenFileIsAClaim:
     def test_an_older_record_with_no_status_is_still_a_claim(self, tmp_path):
         """An empty status means the field did not exist when it was written.
         Reading that as a failure would drop provenance for every sidecar
-        recorded before bug 52's fields were added."""
+        recorded before bug 52's fields were added.
+
+        id: ADR-0012
+        """
         (tmp_path / "report.pdf.md").write_text("extracted text", encoding="utf-8")
         write_manifest(tmp_path, {"report.pdf.md": record()})
 

@@ -74,13 +74,20 @@ class TextMatch:
 
         None when there is no second pass: no trigram table, or no word of three characters.
         """
-        if not self.wants_trigram or self.trigram is None or not trigram.words(self.query):
+        if (
+            not self.wants_trigram
+            or self.trigram is None
+            or not trigram.words(self.query)
+        ):
             return None
         sql = (
             f"p.id IN (SELECT rowid FROM {trigram.TABLE} WHERE {trigram.TABLE} MATCH ?)"
             " AND p.id NOT IN (SELECT rowid FROM passages_fts WHERE passages_fts MATCH ?)"
         )
-        params: list = [trigram.match_expression(self.query, self.trigram), self.query.fts()]
+        params: list = [
+            trigram.match_expression(self.query, self.trigram),
+            self.query.fts(),
+        ]
         rest = trigram.others(self.query)
         if not rest.empty:
             sql += " AND p.id IN (SELECT rowid FROM passages_fts WHERE passages_fts MATCH ?)"
@@ -122,11 +129,16 @@ class TextMatch:
         if self.query.empty:
             return "0", []
         if self.fts:
-            return "p.id IN (SELECT rowid FROM passages_fts WHERE passages_fts MATCH ?)", [self.query.fts()]
+            return (
+                "p.id IN (SELECT rowid FROM passages_fts WHERE passages_fts MATCH ?)",
+                [self.query.fts()],
+            )
         return _contains("passage_tokens(p.text, p.span_kind)", self.query.needles())
 
 
-def ranked(conn: sqlite3.Connection, match: TextMatch, where: str, params: list) -> dict[int, float]:
+def ranked(
+    conn: sqlite3.Connection, match: TextMatch, where: str, params: list
+) -> dict[int, float]:
     """Each unit's lowest (best) ``bm25()`` among the passages ``where`` keeps.
 
     ``bm25`` of ``fts`` and of ``passages_fts`` cannot be compared (the tables

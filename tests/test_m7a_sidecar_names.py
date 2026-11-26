@@ -37,13 +37,16 @@ def metadata_of(unit_dir):
 
 def assert_both_texts_reach_the_model(settings, unit_dir):
     history = run_extraction(settings)
-    assert history.failed == 0, [r.error_message for r in history.records if r.status == "failed"]
+    assert history.failed == 0, [
+        r.error_message for r in history.records if r.status == "failed"
+    ]
     unit = ArchiveStorage(settings.output_dir).load_unit(unit_dir)
     assert unit.documents["brief.txt.md"].strip() == LETTER
     assert unit.documents["imported_brief.txt.md"] == NOTES
 
 
 def test_import_files_keeps_a_sidecar_shaped_document_apart(tmp_path, settings_for):
+    """id: ADR-0005"""
     root = tmp_path / "documents"
     (root / "Vorgang").mkdir(parents=True)
     (root / "Vorgang" / "brief.txt").write_text(LETTER, encoding="utf-8")
@@ -58,8 +61,11 @@ def test_import_files_keeps_a_sidecar_shaped_document_apart(tmp_path, settings_f
 
 
 def test_import_url_keeps_a_sidecar_shaped_document_apart(tmp_path, settings_for):
+    """id: ADR-0005"""
     page = "https://example.org/akte/"
-    html = '<html><title>Akte</title><a href="brief.txt">B</a><a href="brief.txt.md">N</a>'
+    html = (
+        '<html><title>Akte</title><a href="brief.txt">B</a><a href="brief.txt.md">N</a>'
+    )
     served = {
         page: Fetched(url=page, body=html.encode(), content_type="text/html"),
         page + "brief.txt": Fetched(url=page + "brief.txt", body=LETTER.encode()),
@@ -79,6 +85,7 @@ def test_import_url_keeps_a_sidecar_shaped_document_apart(tmp_path, settings_for
 
 
 def test_a_mail_attachment_shaped_like_a_sidecar_is_kept_apart(tmp_path, settings_for):
+    """id: ADR-0005"""
     raw = build_eml(
         attachments=[
             Attachment("brief.txt", LETTER.encode(), "text/plain"),
@@ -90,7 +97,9 @@ def test_a_mail_attachment_shaped_like_a_sidecar_is_kept_apart(tmp_path, setting
     result = extract_body_and_attachments(email.message_from_bytes(raw), unit_dir)
     # What `imap.write_unit_metadata` records about the files: the names written.
     (unit_dir / UNIT_METADATA_FILENAME).write_text(
-        json.dumps({"kind": "mail", "subject": "Brief", "attachments": result.attachments}),
+        json.dumps(
+            {"kind": "mail", "subject": "Brief", "attachments": result.attachments}
+        ),
         encoding="utf-8",
     )
 
@@ -102,8 +111,13 @@ def test_a_re_export_reuses_the_name_an_earlier_export_gave_the_part(tmp_path):
     """A folder exported before the rule holds ``brief.txt.md`` as the
     attachment. Writing a second copy as ``imported_brief.txt.md`` would leave
     the first unrecorded beside ``brief.txt``, where convert takes it for that
-    file's text: the loud refusal would become a silent wrong answer."""
-    raw = build_eml(attachments=[Attachment("brief.txt.md", NOTES.encode(), "text/markdown")])
+    file's text: the loud refusal would become a silent wrong answer.
+
+    id: ADR-0005
+    """
+    raw = build_eml(
+        attachments=[Attachment("brief.txt.md", NOTES.encode(), "text/markdown")]
+    )
     target = tmp_path / "msg"
     target.mkdir()
     (target / "brief.txt.md").write_bytes(NOTES.encode())
@@ -130,5 +144,6 @@ def test_a_re_export_reuses_the_name_an_earlier_export_gave_the_part(tmp_path):
     ],
 )
 def test_which_names_are_sidecar_shaped(name, shaped):
+    """id: ADR-0005"""
     assert is_sidecar_shaped(name) is shaped
     assert clear_of_pipeline_names(name) == (f"imported_{name}" if shaped else name)

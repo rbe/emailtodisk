@@ -41,9 +41,7 @@ MAXIMUM_BYTES = 64 * 1024 * 1024
 _MIB = 1024 * 1024
 _URL = word_list._URL
 
-NOT_A_URL = (
-    "search.word_forms is a local file, never a URL: nothing was read, so no other form was added."
-)
+NOT_A_URL = "search.word_forms is a local file, never a URL: nothing was read, so no other form was added."
 
 
 def _cap(limit: int) -> str:
@@ -52,7 +50,11 @@ def _cap(limit: int) -> str:
 
 def spelled(text: str) -> str:
     """``text`` as the file spells it, compared alike: case and ß/ss folded, diacritics kept."""
-    return text.casefold() if text.isascii() else unicodedata.normalize("NFC", text).casefold()
+    return (
+        text.casefold()
+        if text.isascii()
+        else unicodedata.normalize("NFC", text).casefold()
+    )
 
 
 @dataclass(frozen=True)
@@ -155,8 +157,12 @@ class WordForms:
         index = self.index
         if index is None:
             return []
-        found = [folded] if folded in index.forms_of or folded in index.lemmas_of else []
-        found.extend(term for term in index.accented.get(folded, ()) if term not in found)
+        found = (
+            [folded] if folded in index.forms_of or folded in index.lemmas_of else []
+        )
+        found.extend(
+            term for term in index.accented.get(folded, ()) if term not in found
+        )
         return found
 
     def _pair_lemma_names(self, lemma: str, form: str) -> tuple[str, ...]:
@@ -171,7 +177,9 @@ class WordForms:
         assert index is not None
         return index.pair_forms.get((lemma, form), (form,))
 
-    def _own_form_name(self, lemma: str, form: str, own_names: set[str], typed: str | None) -> str:
+    def _own_form_name(
+        self, lemma: str, form: str, own_names: set[str], typed: str | None
+    ) -> str:
         """How ``form`` is named: as its own line writes it; for a typed ß word, as a line of its own lemma spelling does."""
         names = self._pair_form_names(lemma, form)
         if typed is not None:
@@ -191,7 +199,9 @@ class WordForms:
         if index is None:
             return ()
         every = (index.written[member.spelled], *index.variants.get(member.spelled, ()))
-        return tuple(dict.fromkeys(spelling for spelling in every if spelling != member.written))
+        return tuple(
+            dict.fromkeys(spelling for spelling in every if spelling != member.written)
+        )
 
     def _terms(self, folded: str, exact: str | None) -> list[str]:
         """The file's terms a typed word stands for: its own spelling where the file has it.
@@ -208,7 +218,9 @@ class WordForms:
             return [exact]
         return [] if exact != folded else terms
 
-    def lookup(self, folded: str, exact: str | None = None, typed: str | None = None) -> Lookup:
+    def lookup(
+        self, folded: str, exact: str | None = None, typed: str | None = None
+    ) -> Lookup:
         """The lemmas ``folded`` stands for, as a lemma of its own and as a form of others.
 
         ``exact`` is the typed word as `spelled`; without it every term of the file with that fold counts.
@@ -234,8 +246,12 @@ class WordForms:
                 for written in index.lemma_spellings[term]:
                     entries.append((term, written, base and alike(written), True))
             for lemma in index.lemmas_of.get(term, ()):
-                for lemma_name, form_name in index.pair_lines.get((lemma, term), ((lemma, term),)):
-                    entries.append((lemma, lemma_name, base and alike(form_name), False))
+                for lemma_name, form_name in index.pair_lines.get(
+                    (lemma, term), ((lemma, term),)
+                ):
+                    entries.append(
+                        (lemma, lemma_name, base and alike(form_name), False)
+                    )
         for own in (True, False):
             for lemma, written, flag, is_lemma in entries:
                 if flag != own:
@@ -246,7 +262,11 @@ class WordForms:
                 else:
                     as_form = as_form or own
         reached_own = {written for (_, written), own in lemmas.items() if own}
-        by_fold = tuple(written for (_, written), own in lemmas.items() if not own and written not in reached_own)
+        by_fold = tuple(
+            written
+            for (_, written), own in lemmas.items()
+            if not own and written not in reached_own
+        )
         return Lookup(tuple(lemmas), as_lemma, as_form, by_fold)
 
     def same_fold_as(self, folded: str, typed: str) -> tuple[str, ...]:
@@ -254,7 +274,9 @@ class WordForms:
         index = self.index
         if index is None:
             return ()
-        return tuple(index.written[term] for term in self._spellings(folded) if term != typed)
+        return tuple(
+            index.written[term] for term in self._spellings(folded) if term != typed
+        )
 
     def sz_twins(self, folded: str, typed: str) -> tuple[str, ...]:
         """The spellings of the file with this fold that differ from ``typed`` (case aside, ß kept)."""
@@ -266,9 +288,17 @@ class WordForms:
             for term in self._spellings(folded)
             for name in (index.written[term], *index.variants.get(term, ()))
         )
-        return tuple(dict.fromkeys(name for name in names if unicodedata.normalize("NFC", name).lower() != typed))
+        return tuple(
+            dict.fromkeys(
+                name
+                for name in names
+                if unicodedata.normalize("NFC", name).lower() != typed
+            )
+        )
 
-    def family(self, folded: str, exact: str | None = None, typed: str | None = None) -> list[Member]:
+    def family(
+        self, folded: str, exact: str | None = None, typed: str | None = None
+    ) -> list[Member]:
         """Every form of every lemma ``folded`` belongs to, and those lemmas, other than ``folded`` itself.
 
         A word the index cannot tell from ``folded`` is not another word to it, so it is left
@@ -291,10 +321,14 @@ class WordForms:
             for form in index.forms_of[lemma]:
                 # A lemma key holds the ß and ss spellings of one lemma: a form the file states only
                 # under the spelling reached through the fold is not the typed word's own.
-                if typed is not None and own_names.isdisjoint(self._pair_lemma_names(lemma, form)):
+                if typed is not None and own_names.isdisjoint(
+                    self._pair_lemma_names(lemma, form)
+                ):
                     continue
                 # A form is named as its own line writes it (stand, not the noun Stand).
-                members.setdefault(form, (False, self._own_form_name(lemma, form, own_names, typed)))
+                members.setdefault(
+                    form, (False, self._own_form_name(lemma, form, own_names, typed))
+                )
         family = []
         for term, (is_lemma, written) in members.items():
             fold = match_fold(written)
@@ -315,7 +349,11 @@ class WordForms:
         index = self.index
         if index is None:
             return ()
-        return tuple(index.written[term] for term in self._spellings(member.folded) if term != member.spelled)
+        return tuple(
+            index.written[term]
+            for term in self._spellings(member.folded)
+            if term != member.spelled
+        )
 
 
 def _refused(value: str, reason: str) -> WordForms:
@@ -377,19 +415,33 @@ def parse(text: str, *, path: str = "", digest: str = "") -> WordForms:
         pair = (lemma_key, form_key)
         if lemma != lemma_key or seen or pair in pair_spelled:
             # An earlier line of a pair not stored wrote the spelled lemma itself.
-            pair_spelled.setdefault(pair, {lemma_key: None} if seen else {})[lemma] = None
+            pair_spelled.setdefault(pair, {lemma_key: None} if seen else {})[lemma] = (
+                None
+            )
         if form != form_key or seen or pair in pair_form_spelled:
-            pair_form_spelled.setdefault(pair, {form_key: None} if seen else {})[form] = None
+            pair_form_spelled.setdefault(pair, {form_key: None} if seen else {})[
+                form
+            ] = None
         if lemma != lemma_key or form != form_key or seen or pair in pair_line_spelled:
-            lines = pair_line_spelled.setdefault(pair, {(lemma_key, form_key): None} if seen else {})
+            lines = pair_line_spelled.setdefault(
+                pair, {(lemma_key, form_key): None} if seen else {}
+            )
             lines[(lemma, form)] = None
         lemmas_of.setdefault(form_key, {})[lemma_key] = None
     accented: dict[str, list[str]] = {}
     for term, fold in folds.items():
         accented.setdefault(fold, []).append(term)
     if not pairs:
-        extra = f" ({skipped} line(s) skipped: no tab, an empty field, or a space or hyphen in one)" if skipped else ""
-        return WordForms(path=path, configured=True, reason=f"holds no usable lemma and form pair{extra}")
+        extra = (
+            f" ({skipped} line(s) skipped: no tab, an empty field, or a space or hyphen in one)"
+            if skipped
+            else ""
+        )
+        return WordForms(
+            path=path,
+            configured=True,
+            reason=f"holds no usable lemma and form pair{extra}",
+        )
     index = _Index(
         forms_of=forms_of,
         lemmas_of=lemmas_of,

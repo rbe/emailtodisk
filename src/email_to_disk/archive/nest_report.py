@@ -31,7 +31,10 @@ def exports_lines(scan: ExportScan | None, *, asked: bool) -> list[str]:
     counts: dict[str, int] = {}
     for export in scan.found:
         counts[export.platform] = counts.get(export.platform, 0) + 1
-    kinds = ", ".join(f"{count} {platform_name(platform)}" for platform, count in sorted(counts.items()))
+    kinds = ", ".join(
+        f"{count} {platform_name(platform)}"
+        for platform, count in sorted(counts.items())
+    )
     lines = [
         f"Read {len(scan.found)} export(s) under {scan.shown_root}"
         + (f" ({kinds})" if kinds else "")
@@ -50,7 +53,9 @@ def exports_lines(scan: ExportScan | None, *, asked: bool) -> list[str]:
             )
     unmatched = len(scan.found) - len(scan.matched)
     if unmatched:
-        lines.append(f"  {unmatched} export(s) matched no conversation waiting for its platform.")
+        lines.append(
+            f"  {unmatched} export(s) matched no conversation waiting for its platform."
+        )
     for shown, why in scan.skipped:
         lines.append(f"  Skipped {shown}: {why}")
     if scan.zips:
@@ -77,7 +82,9 @@ def exports_lines(scan: ExportScan | None, *, asked: bool) -> list[str]:
     return lines
 
 
-def recording_lines(sources: SourcePlan, recorded: list[str], *, dry_run: bool) -> list[str]:
+def recording_lines(
+    sources: SourcePlan, recorded: list[str], *, dry_run: bool
+) -> list[str]:
     """Which units get ``platform`` written into their metadata, per tree."""
     if dry_run:
         trees = [item.tree for item in sources.moves if item.record]
@@ -102,7 +109,9 @@ def chat_lines(run: NestRun, *, dry_run: bool, shown_moves: int) -> list[str]:
     sources = run.sources
     if not sources.unsettled:
         return []
-    new_path = {item.move.old: item.move.new for item in sources.moves if item.into_chat}
+    new_path = {
+        item.move.old: item.move.new for item in sources.moves if item.into_chat
+    }
     moved = {move.old for move in run.moved}
     arriving = sum(len(entry.arriving) for entry in sources.unsettled)
     if dry_run:
@@ -111,7 +120,9 @@ def chat_lines(run: NestRun, *, dry_run: bool, shown_moves: int) -> list[str]:
             f"nothing settles; {arriving} unit(s) would move in from the archive root:"
         ]
     else:
-        arrived = sum(1 for entry in sources.unsettled for old in entry.arriving if old in moved)
+        arrived = sum(
+            1 for entry in sources.unsettled for old in entry.arriving if old in moved
+        )
         lines = [
             f"chat/ holds {len(sources.unsettled)} conversation(s) whose platform nothing "
             f"settles; {arrived} unit(s) moved in from the archive root:"
@@ -161,5 +172,7 @@ def hint_lines(sources: SourcePlan) -> list[str]:
         )
         for entry in disputed:
             ident = f"#{entry.short_id}" if entry.short_id else ""
-            lines.append(f'    corpus nest --platform "{entry.conversation}{ident}=..."')
+            lines.append(
+                f'    corpus nest --platform "{entry.conversation}{ident}=..."'
+            )
     return lines

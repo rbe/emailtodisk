@@ -20,7 +20,12 @@ from email_to_disk.acquire.chat.importer import (
     run_chat_import,
 )
 from email_to_disk.acquire.chat.segmentation import adaptive_threshold
-from email_to_disk.archive.storage import BODY_FILENAME, UNIT_METADATA_FILENAME, ArchiveStorage, UnitKind
+from email_to_disk.archive.storage import (
+    BODY_FILENAME,
+    UNIT_METADATA_FILENAME,
+    ArchiveStorage,
+    UnitKind,
+)
 
 START = datetime(2024, 3, 12, 9, 0)
 
@@ -55,12 +60,14 @@ def settings(tmp_path, settings_for):
 
 class TestRecognisingAnExport:
     def test_a_whatsapp_directory_is_recognised(self, tmp_path):
+        """id: ADR-0005"""
         conversation = read_conversation(whatsapp_export(tmp_path / "chat"))
 
         assert conversation is not None
         assert conversation.participants == ("Anna", "Ralf")
 
     def test_a_telegram_directory_is_recognised(self, tmp_path):
+        """id: ADR-0005"""
         directory = tmp_path / "tg"
         directory.mkdir()
         (directory / "messages.html").write_text(
@@ -73,6 +80,7 @@ class TestRecognisingAnExport:
         assert read_conversation(directory).messages[0].sender == "Anna"
 
     def test_something_that_is_neither_is_refused_rather_than_guessed(self, tmp_path):
+        """id: ADR-0005"""
         (tmp_path / "notes").mkdir()
         (tmp_path / "notes" / "readme.md").write_text("nope", encoding="utf-8")
 
@@ -85,7 +93,10 @@ class TestRecognisingAnExport:
 
 
 class TestMaterialisedSegments:
-    def test_each_segment_becomes_a_unit_the_analysis_stage_can_read(self, tmp_path, settings):
+    def test_each_segment_becomes_a_unit_the_analysis_stage_can_read(
+        self, tmp_path, settings
+    ):
+        """id: ADR-0005"""
         run_chat_import(settings, whatsapp_export(tmp_path / "chat"))
 
         storage = archive(tmp_path)
@@ -97,9 +108,14 @@ class TestMaterialisedSegments:
             assert unit is not None
             assert unit.kind is UnitKind.CHAT
 
-    def test_the_segment_text_is_on_disk_so_a_quote_can_be_verified(self, tmp_path, settings):
+    def test_the_segment_text_is_on_disk_so_a_quote_can_be_verified(
+        self, tmp_path, settings
+    ):
         """The constraint, not a detail: a record citing a segment that only
-        existed in memory is unverifiable by construction."""
+        existed in memory is unverifiable by construction.
+
+        id: ADR-0005
+        """
         run_chat_import(settings, whatsapp_export(tmp_path / "chat"))
 
         storage = archive(tmp_path)
@@ -109,6 +125,7 @@ class TestMaterialisedSegments:
         assert "Nachricht 0-0" in unit.source_documents()[BODY_FILENAME]
 
     def test_participants_come_from_the_export_not_the_model(self, tmp_path, settings):
+        """id: ADR-0005"""
         run_chat_import(settings, whatsapp_export(tmp_path / "chat"))
 
         storage = archive(tmp_path)
@@ -122,7 +139,10 @@ class TestMaterialisedSegments:
 
     def test_a_chat_timestamp_is_real_and_says_so(self, tmp_path, settings):
         """Unlike an imported file's mtime, the export states when each line was
-        sent - so this is not a synthesised date and must not be marked as one."""
+        sent - so this is not a synthesised date and must not be marked as one.
+
+        id: ADR-0005
+        """
         run_chat_import(settings, whatsapp_export(tmp_path / "chat"))
 
         metadata = json.loads(
@@ -132,7 +152,10 @@ class TestMaterialisedSegments:
         assert metadata["date_synthesised"] is False
         assert metadata["date"].startswith("2024-03-12T09:00")
 
-    def test_context_from_the_previous_segment_is_carried_and_marked(self, tmp_path, settings):
+    def test_context_from_the_previous_segment_is_carried_and_marked(
+        self, tmp_path, settings
+    ):
+        """id: ADR-0005"""
         run_chat_import(settings, whatsapp_export(tmp_path / "chat"), overlap=3)
 
         body = (archive(tmp_path).list_unit_dirs()[1] / BODY_FILENAME).read_text()
@@ -141,6 +164,7 @@ class TestMaterialisedSegments:
         assert "this segment begins here" in body
 
     def test_overlap_can_be_turned_off(self, tmp_path, settings):
+        """id: ADR-0005"""
         run_chat_import(settings, whatsapp_export(tmp_path / "chat"), overlap=0)
 
         body = (archive(tmp_path).list_unit_dirs()[1] / BODY_FILENAME).read_text()
@@ -154,7 +178,10 @@ class TestMaterialisedSegments:
 
 
 class TestTheFrozenThreshold:
-    def test_the_threshold_is_written_down_on_the_first_import(self, tmp_path, settings):
+    def test_the_threshold_is_written_down_on_the_first_import(
+        self, tmp_path, settings
+    ):
+        """id: ADR-0005"""
         run_chat_import(settings, whatsapp_export(tmp_path / "chat"))
 
         state = json.loads((tmp_path / "box" / CHAT_STATE_FILENAME).read_text())
@@ -164,7 +191,10 @@ class TestTheFrozenThreshold:
     def test_appending_messages_does_not_re_segment_history(self, tmp_path, settings):
         """Measured: without freezing, appending 40 rapid messages drags the
         threshold from 3h down to 20 minutes, which would re-cut every earlier
-        segment and orphan every analysis.json already computed."""
+        segment and orphan every analysis.json already computed.
+
+        id: ADR-0005
+        """
         source = whatsapp_export(tmp_path / "chat")
         run_chat_import(settings, source)
         first_pass = {d.name for d in archive(tmp_path).list_unit_dirs()}
@@ -191,7 +221,10 @@ class TestTheFrozenThreshold:
         assert len(second_pass - first_pass) == 1
         assert (report.imported, report.already_present, report.changed) == (1, 3, 0)
 
-    def test_a_second_import_of_an_unchanged_export_creates_nothing(self, tmp_path, settings):
+    def test_a_second_import_of_an_unchanged_export_creates_nothing(
+        self, tmp_path, settings
+    ):
+        """id: ADR-0005"""
         source = whatsapp_export(tmp_path / "chat")
         run_chat_import(settings, source)
 
@@ -207,6 +240,7 @@ class TestTheFrozenThreshold:
 
 
 def test_a_referenced_file_is_copied_into_the_unit(tmp_path, settings):
+    """id: ADR-0005"""
     source = tmp_path / "chat"
     source.mkdir()
     (source / "_chat.txt").write_text(
@@ -220,7 +254,10 @@ def test_a_referenced_file_is_copied_into_the_unit(tmp_path, settings):
     assert (unit_dir / "IMG-0001.jpg").exists()
 
 
-def test_a_referenced_file_missing_from_the_export_is_reported_not_fatal(tmp_path, settings):
+def test_a_referenced_file_missing_from_the_export_is_reported_not_fatal(
+    tmp_path, settings
+):
+    """id: ADR-0005"""
     source = tmp_path / "chat"
     source.mkdir()
     (source / "_chat.txt").write_text(
@@ -234,6 +271,7 @@ def test_a_referenced_file_missing_from_the_export_is_reported_not_fatal(tmp_pat
 
 
 def test_a_dry_run_writes_nothing(tmp_path, settings):
+    """id: ADR-0005"""
     run_chat_import(settings, whatsapp_export(tmp_path / "chat"), dry_run=True)
 
     assert not (tmp_path / "box").exists() or not any((tmp_path / "box").rglob("*"))
@@ -249,7 +287,8 @@ def undecided_export(directory):
     file says which."""
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "_chat.txt").write_text(
-        "1/3/24, 9:05 AM - Anna: erste\n1/3/24, 9:40 AM - Ralf: zweite\n", encoding="utf-8"
+        "1/3/24, 9:05 AM - Anna: erste\n1/3/24, 9:40 AM - Ralf: zweite\n",
+        encoding="utf-8",
     )
     return directory
 
@@ -259,7 +298,10 @@ def box_is_empty(tmp_path) -> bool:
 
 
 class TestTheDateOrder:
-    def test_an_undecided_export_is_refused_and_nothing_is_written(self, tmp_path, settings, capsys):
+    def test_an_undecided_export_is_refused_and_nothing_is_written(
+        self, tmp_path, settings, capsys
+    ):
+        """id: ADR-0005"""
         report = run_chat_import(settings, undecided_export(tmp_path / "chat"))
 
         out = capsys.readouterr().out
@@ -269,6 +311,7 @@ class TestTheDateOrder:
         assert box_is_empty(tmp_path)
 
     def test_a_stated_order_reaches_the_import(self, tmp_path, settings):
+        """id: ADR-0005"""
         run_chat_import(settings, undecided_export(tmp_path / "chat"), date_order="mdy")
 
         [unit_dir] = archive(tmp_path).list_unit_dirs()
@@ -277,6 +320,7 @@ class TestTheDateOrder:
         assert "[2024-01-03 09:40] Ralf: zweite" in body
 
     def test_and_the_refresh(self, tmp_path, settings, capsys):
+        """id: ADR-0005"""
         source = undecided_export(tmp_path / "chat")
         run_chat_import(settings, source, date_order="mdy")
         capsys.readouterr()
@@ -288,7 +332,13 @@ class TestTheDateOrder:
         assert report.refresh_refused == 0 and report.already_present == 1
 
     def test_and_the_dry_run(self, tmp_path, settings, capsys):
-        run_chat_import(settings, undecided_export(tmp_path / "chat"), dry_run=True, date_order="dmy")
+        """id: ADR-0005"""
+        run_chat_import(
+            settings,
+            undecided_export(tmp_path / "chat"),
+            dry_run=True,
+            date_order="dmy",
+        )
 
         out = capsys.readouterr().out
         assert "would import segment    1  2024-03-01 09:05" in out
@@ -296,17 +346,25 @@ class TestTheDateOrder:
         assert box_is_empty(tmp_path)
 
     def test_the_cli_flag_reaches_the_importer(self, tmp_path, settings):
+        """id: ADR-0005"""
         from email_to_disk.cli import build_parser, run_import_chat
 
         source = undecided_export(tmp_path / "chat")
-        args = build_parser().parse_args(["import-chat", "--from", str(source), "--date-order", "mdy"])
+        args = build_parser().parse_args(
+            ["import-chat", "--from", str(source), "--date-order", "mdy"]
+        )
         run_import_chat(settings, args)
 
         [unit_dir] = archive(tmp_path).list_unit_dirs()
-        assert "[2024-01-03 09:05] Anna: erste" in (unit_dir / BODY_FILENAME).read_text(encoding="utf-8")
+        assert "[2024-01-03 09:05] Anna: erste" in (unit_dir / BODY_FILENAME).read_text(
+            encoding="utf-8"
+        )
 
     def test_the_cli_offers_only_the_two_orders(self):
+        """id: ADR-0005"""
         from email_to_disk.cli import build_parser
 
         with pytest.raises(SystemExit):
-            build_parser().parse_args(["import-chat", "--from", "x", "--date-order", "ymd"])
+            build_parser().parse_args(
+                ["import-chat", "--from", "x", "--date-order", "ymd"]
+            )

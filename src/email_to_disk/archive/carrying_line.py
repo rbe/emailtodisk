@@ -56,20 +56,32 @@ def carrying_line(
         return None
 
 
-def _carrying_line(metadata: Mapping | None, file: str, spans: Sequence[Span]) -> tuple[Span, str] | None:
+def _carrying_line(
+    metadata: Mapping | None, file: str, spans: Sequence[Span]
+) -> tuple[Span, str] | None:
     entries = (metadata or {}).get(MEDIA_LINES)
     if not isinstance(entries, list) or not file:
         return None
-    named = [entry for entry in entries if isinstance(entry, Mapping) and entry.get("file") == file]
+    named = [
+        entry
+        for entry in entries
+        if isinstance(entry, Mapping) and entry.get("file") == file
+    ]
     if len(named) != 1:
         return None
     entry = named[0]
-    ordinal, minute, speaker, how = (entry.get(k) for k in ("ordinal", "minute", "speaker", "how"))
+    ordinal, minute, speaker, how = (
+        entry.get(k) for k in ("ordinal", "minute", "speaker", "how")
+    )
     if type(ordinal) is not int or ordinal < 1 or how not in HOWS:
         return None
     if not isinstance(minute, str) or not isinstance(speaker, str):
         return None
-    own = [span for span in spans if span.kind == SpanKind.CHAT.value and not span.reference_only]
+    own = [
+        span
+        for span in spans
+        if span.kind == SpanKind.CHAT.value and not span.reference_only
+    ]
     if ordinal > len(own):
         return None
     span = own[ordinal - 1]
@@ -79,7 +91,9 @@ def _carrying_line(metadata: Mapping | None, file: str, spans: Sequence[Span]) -
     return span, how
 
 
-def line_seconds(metadata: Mapping | None, spans: Sequence[Span]) -> dict[int, datetime]:
+def line_seconds(
+    metadata: Mapping | None, spans: Sequence[Span]
+) -> dict[int, datetime]:
     """``ordinal -> the line's send time to the second`` for each stored entry the body supports.
 
     ``spans`` is the chat body cut by `chat_spans`. An entry is believed only
@@ -93,15 +107,23 @@ def line_seconds(metadata: Mapping | None, spans: Sequence[Span]) -> dict[int, d
     """
     try:
         return _line_seconds(metadata, spans)
-    except Exception:  # an odd list is no seconds; it must never cost the unit its records
+    except (
+        Exception
+    ):  # an odd list is no seconds; it must never cost the unit its records
         return {}
 
 
-def _line_seconds(metadata: Mapping | None, spans: Sequence[Span]) -> dict[int, datetime]:
+def _line_seconds(
+    metadata: Mapping | None, spans: Sequence[Span]
+) -> dict[int, datetime]:
     entries = (metadata or {}).get(LINE_SECONDS)
     if not isinstance(entries, list):
         return {}
-    own = [span for span in spans if span.kind == SpanKind.CHAT.value and not span.reference_only]
+    own = [
+        span
+        for span in spans
+        if span.kind == SpanKind.CHAT.value and not span.reference_only
+    ]
     counts = Counter(
         entry.get("ordinal") for entry in entries if isinstance(entry, Mapping)
     )
@@ -110,7 +132,11 @@ def _line_seconds(metadata: Mapping | None, spans: Sequence[Span]) -> dict[int, 
         if not isinstance(entry, Mapping):
             continue
         ordinal, text = entry.get("ordinal"), entry.get("time")
-        if type(ordinal) is not int or not 1 <= ordinal <= len(own) or counts[ordinal] != 1:
+        if (
+            type(ordinal) is not int
+            or not 1 <= ordinal <= len(own)
+            or counts[ordinal] != 1
+        ):
             continue
         if not isinstance(text, str) or _SECOND_TIME.fullmatch(text) is None:
             continue
@@ -126,7 +152,9 @@ def _line_seconds(metadata: Mapping | None, spans: Sequence[Span]) -> dict[int, 
 
 
 #: A voice note's file as Telegram names it, with the suffix the collision walk may add.
-_TELEGRAM_VOICE_FILE = re.compile(r"audio_\d+@\d{2}-\d{2}-\d{4}_\d{2}-\d{2}-\d{2}(_\d+)?\.ogg")
+_TELEGRAM_VOICE_FILE = re.compile(
+    r"audio_\d+@\d{2}-\d{2}-\d{4}_\d{2}-\d{2}-\d{2}(_\d+)?\.ogg"
+)
 
 #: What Telegram writes for a recording sent as a file (``telegram._placeholder``).
 _AUDIO_FILE_LINE = "<audio file>"

@@ -53,7 +53,9 @@ def _keys(conn: sqlite3.Connection) -> dict[int, str]:
     }
 
 
-def member_units(conn: sqlite3.Connection, people: Sequence[int], key: str) -> list[int]:
+def member_units(
+    conn: sqlite3.Connection, people: Sequence[int], key: str
+) -> list[int]:
     """Chat units whose conversation has this person (by ``people``, else by ``key``) as a member."""
     # From the mention side: `mentions` is indexed by person and by string, not by participant.
     participants: set[int] = set()
@@ -93,7 +95,9 @@ def member_units(conn: sqlite3.Connection, people: Sequence[int], key: str) -> l
     return sorted(unit_id for unit_id, k in keys.items() if k in wanted)
 
 
-def members_of(conn: sqlite3.Connection, unit_ids: Iterable[int]) -> dict[int, list[Member]]:
+def members_of(
+    conn: sqlite3.Connection, unit_ids: Iterable[int]
+) -> dict[int, list[Member]]:
     """Each chat unit's conversation members, in the order the archive first records them."""
     asked = set(unit_ids)
     if not asked:
@@ -126,7 +130,9 @@ def members_of(conn: sqlite3.Connection, unit_ids: Iterable[int]) -> dict[int, l
         """,
         (json.dumps([int(row[0]) for row in rows]),),
     ):
-        resolution_of.setdefault(int(participant_id), (person_id, resolution, display, person_address))
+        resolution_of.setdefault(
+            int(participant_id), (person_id, resolution, display, person_address)
+        )
     for participant_id, unit_id, name, address in rows:
         person_id, resolution, display, person_address = resolution_of.get(
             int(participant_id), (None, "", "", "")

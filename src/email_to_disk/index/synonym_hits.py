@@ -56,7 +56,7 @@ _TOKEN = re.compile(r"[^\W_]+")
 #: The clause that keeps quoted copies out of every list (`query._text_rows`).
 _VISIBLE = "p.copy_of_unit IS NULL"
 
-NO_LIST ="--synonyms: no word list is set (search.word_list), so no synonym was added."
+NO_LIST = "--synonyms: no word list is set (search.word_list), so no synonym was added."
 
 
 @dataclass(frozen=True)
@@ -116,7 +116,11 @@ class Expansion:
         for term in self.query.terms:
             group = by_word.get(match_fold(term.text), ()) if not term.phrase else ()
             if group:
-                parts.append("(" + " OR ".join([term.fts(), *(s.term.fts() for s in group)]) + ")")
+                parts.append(
+                    "("
+                    + " OR ".join([term.fts(), *(s.term.fts() for s in group)])
+                    + ")"
+                )
             else:
                 parts.append(term.fts())
         # Explicit AND: FTS5 takes an implicit one between phrases, but not between two groups.
@@ -181,7 +185,8 @@ def _present(conn: sqlite3.Connection, synonym: Synonym) -> bool:
     """Whether the archive's word table holds the synonym as a word or a prefix."""
     return (
         conn.execute(
-            "SELECT 1 FROM passages_fts WHERE passages_fts MATCH ? LIMIT 1", (synonym.term.fts(),)
+            "SELECT 1 FROM passages_fts WHERE passages_fts MATCH ? LIMIT 1",
+            (synonym.term.fts(),),
         ).fetchone()
         is not None
     )
@@ -200,7 +205,12 @@ def _strict(text: str) -> str:
 
 
 def _archive_other(
-    conn: sqlite3.Connection, written: str, budget: _Budget, *, whole: bool = False, keep_eszett: bool = False
+    conn: sqlite3.Connection,
+    written: str,
+    budget: _Budget,
+    *,
+    whole: bool = False,
+    keep_eszett: bool = False,
 ) -> tuple[str, bool]:
     """Another word the archive holds under ``written``'s fold, as a passage writes it; whether the search was complete.
 
@@ -241,17 +251,31 @@ def _archive_other(
     return "", complete
 
 
-def _warn_typed(conn: sqlite3.Connection, term: Term, folded: str, text: str, budget: _Budget) -> dict:
+def _warn_typed(
+    conn: sqlite3.Connection, term: Term, folded: str, text: str, budget: _Budget
+) -> dict:
     """What `Word` says of a typed word the index folds: the other spellings of its fold, or nothing."""
     mine = synonym_sets.spelled(term.text)
     if term.phrase or mine == folded:
         return {}
-    others = [other for other in synonym_sets.spellings(text, [folded])[folded] if synonym_sets.spelled(other) != mine]
+    others = [
+        other
+        for other in synonym_sets.spellings(text, [folded])[folded]
+        if synonym_sets.spelled(other) != mine
+    ]
     if others:
-        return {"searched_as": folded, "same_fold_as": tuple(others), "same_fold_where": "list"}
+        return {
+            "searched_as": folded,
+            "same_fold_as": tuple(others),
+            "same_fold_where": "list",
+        }
     other, complete = _archive_other(conn, term.text, budget)
     if other:
-        return {"searched_as": folded, "same_fold_as": (other,), "same_fold_where": "archive"}
+        return {
+            "searched_as": folded,
+            "same_fold_as": (other,),
+            "same_fold_where": "archive",
+        }
     if not complete:
         return {"searched_as": folded, "same_fold_where": "unchecked"}
     return {}
@@ -264,20 +288,37 @@ def resolve(conn: sqlite3.Connection, query: TextQuery, text: str) -> Expansion:
         typed.setdefault(match_fold(term.text), term)
     reasons = {folded: _eligible(term) for folded, term in typed.items()}
     budget = _Budget(SPELLING_BUDGET)
-    warnings = {folded: _warn_typed(conn, term, folded, text, budget) for folded, term in typed.items()}
+    warnings = {
+        folded: _warn_typed(conn, term, folded, text, budget)
+        for folded, term in typed.items()
+    }
     # A set holds the word as the list spells it: Zahlung is not Zählung, whatever the index folds.
     sets = synonym_sets.lookup(
-        text, [synonym_sets.spelled(typed[folded].text) for folded, reason in reasons.items() if not reason]
+        text,
+        [
+            synonym_sets.spelled(typed[folded].text)
+            for folded, reason in reasons.items()
+            if not reason
+        ],
     )
     words: list[Word] = []
     for folded, term in typed.items():
         warned = warnings[folded]
         if reasons[folded]:
-            words.append(Word(word=term.text, folded=folded, reason=reasons[folded], **warned))
+            words.append(
+                Word(word=term.text, folded=folded, reason=reasons[folded], **warned)
+            )
             continue
         found = sets[synonym_sets.spelled(term.text)]
         if not found.sets:
-            words.append(Word(word=term.text, folded=folded, reason="in no synonym set of the list", **warned))
+            words.append(
+                Word(
+                    word=term.text,
+                    folded=folded,
+                    reason="in no synonym set of the list",
+                    **warned,
+                )
+            )
             continue
         why = tuple(f"the list also spells {other}" for _, other in found.collides_with)
         if not found.synonyms:
@@ -315,7 +356,9 @@ def resolve(conn: sqlite3.Connection, query: TextQuery, text: str) -> Expansion:
                 if other or not complete:
                     ambiguous.append(synonym.written)
                     ambiguous_why.append(
-                        f"this archive holds {other}" if other else "its spelling in this archive was not checked to the end"
+                        f"this archive holds {other}"
+                        if other
+                        else "its spelling in this archive was not checked to the end"
                     )
                     continue
             present.append(synonym)
@@ -377,7 +420,10 @@ def notes(expansion: Expansion) -> list[str]:
             text += f"{word.in_archive} of them in this archive, all searched: {_names([s.written for s in word.used])}."
         extra = [
             f"{count} {what}"
-            for count, what in ((word.function_words, "function word(s)"), (word.own_forms, "form(s) the word itself finds"))
+            for count, what in (
+                (word.function_words, "function word(s)"),
+                (word.own_forms, "form(s) the word itself finds"),
+            )
             if count
         ]
         if extra:
@@ -391,20 +437,30 @@ def notes(expansion: Expansion) -> list[str]:
             text += " A synonym is found as a word or at the start of a longer word (Date also finds Dateinamen)."
         lines.append(text)
     lines.extend(
-        f"--synonyms: {word.word}: {_ambiguous(word)}" for word in expansion.words if word.reason and word.ambiguous
+        f"--synonyms: {word.word}: {_ambiguous(word)}"
+        for word in expansion.words
+        if word.reason and word.ambiguous
     )
-    lines.extend(_typed_warning(word) for word in expansion.words if word.same_fold_where)
+    lines.extend(
+        _typed_warning(word) for word in expansion.words if word.same_fold_where
+    )
     lines.extend(_mutual(expansion))
     return lines
 
 
-def _ambiguous(word: Word, noun: str = "synonym", folds: str = "accents and umlauts") -> str:
+def _ambiguous(
+    word: Word, noun: str = "synonym", folds: str = "accents and umlauts"
+) -> str:
     """The synonyms (or ``noun``) left out because the index cannot tell them from another word."""
     named = ", ".join(
         f"{written} (searched as {match_fold(written)}; {why})"
         for written, why in zip(word.ambiguous[:NAMED], word.ambiguous_why[:NAMED])
     )
-    more = f" and {len(word.ambiguous) - NAMED} more" if len(word.ambiguous) > NAMED else ""
+    more = (
+        f" and {len(word.ambiguous) - NAMED} more"
+        if len(word.ambiguous) > NAMED
+        else ""
+    )
     return (
         f"{_plural(len(word.ambiguous), noun)} left out, because the index folds {folds} "
         f"and a search for them would find another word: {named}{more}."
@@ -428,7 +484,10 @@ def _mutual(expansion: Expansion) -> list[str]:
     words = [word for word in expansion.words if word.used]
     for number, first in enumerate(words):
         for second in words[number + 1 :]:
-            if (first.word, second.folded) in used and (second.word, first.folded) in used:
+            if (first.word, second.folded) in used and (
+                second.word,
+                first.folded,
+            ) in used:
                 lines.append(
                     f"--synonyms: {first.word} and {second.word} are each other's synonyms in the list, so a passage "
                     "holding only one of the two words is also in the synonym list."
@@ -455,9 +514,13 @@ def search(
         return None
     if not loaded.usable:
         if loaded.is_url:
-            out.append("--synonyms: search.word_list is a local file, never a URL: nothing was read, so no synonym was added.")
+            out.append(
+                "--synonyms: search.word_list is a local file, never a URL: nothing was read, so no synonym was added."
+            )
         else:
-            out.append(f"--synonyms: search.word_list ({shown}) {loaded.reason}, so no synonym was added.")
+            out.append(
+                f"--synonyms: search.word_list ({shown}) {loaded.reason}, so no synonym was added."
+            )
         return None
     if not synonym_sets.has_sets(loaded.text):
         out.append(
@@ -500,14 +563,24 @@ def rows_for(
         new = (" AND ".join([*base, f"NOT ({second[0]})"]), [*head, *second[1]])
         listed = (" AND ".join([*base, f"({second[0]})"]), [*head, *second[1]])
     units = frozenset(
-        int(row[0]) for row in conn.execute(f"SELECT DISTINCT p.unit_id FROM passages p WHERE {new[0]}", new[1])
+        int(row[0])
+        for row in conn.execute(
+            f"SELECT DISTINCT p.unit_id FROM passages p WHERE {new[0]}", new[1]
+        )
     )
     copies = None
     if _VISIBLE in clauses:
         # The same list over the quoted copies the first list hides: counted, never silently dropped.
         shown = [c for c in clauses if c != _VISIBLE]
         copies = (" AND ".join([*base[:2], "p.copy_of_unit IS NOT NULL", *shown]), head)
-    return Rows(expansion=expansion, new=new, listed_above=listed, units=units, word_list=identity, copies=copies)
+    return Rows(
+        expansion=expansion,
+        new=new,
+        listed_above=listed,
+        units=units,
+        word_list=identity,
+        copies=copies,
+    )
 
 
 @dataclass
@@ -529,7 +602,11 @@ def count(conn: sqlite3.Connection, rows: Rows, unit_ids: list[int]) -> Counts:
     if rows.new is None or not unit_ids:
         return Counts(PassageCounts(), 0, [], {})
     passages = count_passages(conn, unit_ids, *rows.new)
-    above = count_passages(conn, unit_ids, *rows.listed_above).matched if rows.listed_above else 0
+    above = (
+        count_passages(conn, unit_ids, *rows.listed_above).matched
+        if rows.listed_above
+        else 0
+    )
     wanted = {
         int(row[0])
         for row in conn.execute(
@@ -543,7 +620,8 @@ def count(conn: sqlite3.Connection, rows: Rows, unit_ids: list[int]) -> Counts:
         holding = {
             int(row[0])
             for row in conn.execute(
-                "SELECT rowid FROM passages_fts WHERE passages_fts MATCH ?", (synonym.term.fts(),)
+                "SELECT rowid FROM passages_fts WHERE passages_fts MATCH ?",
+                (synonym.term.fts(),),
             )
         } & wanted
         each[(synonym.of, synonym.folded)] = len(holding)
@@ -552,7 +630,9 @@ def count(conn: sqlite3.Connection, rows: Rows, unit_ids: list[int]) -> Counts:
     return Counts(passages, above, by_synonym, each)
 
 
-def unit_pairs(conn: sqlite3.Connection, rows: Rows, unit_ids: list[int]) -> dict[int, list[tuple[str, str]]]:
+def unit_pairs(
+    conn: sqlite3.Connection, rows: Rows, unit_ids: list[int]
+) -> dict[int, list[tuple[str, str]]]:
     """For each unit, the synonyms its list passages hold, in search order, at most `UNIT_NAMED`."""
     if rows.new is None:
         return {}
@@ -588,7 +668,8 @@ def report(rows: Rows | None, counts: Counts | None) -> dict:
                 "in_list": word.in_list,
                 "in_archive": word.in_archive,
                 "used": [
-                    {"synonym": s.written, "passages": each.get((s.of, s.folded), 0)} for s in word.used
+                    {"synonym": s.written, "passages": each.get((s.of, s.folded), 0)}
+                    for s in word.used
                 ],
                 "left_out_by_bound": list(word.left_out_by_bound),
                 "left_out_terms": word.left_out_terms,

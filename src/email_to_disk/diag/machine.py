@@ -34,7 +34,9 @@ def _run(*argv: str) -> str:
     if not shutil.which(argv[0]):
         return ""
     try:
-        done = subprocess.run(argv, capture_output=True, text=True, timeout=5, check=False)
+        done = subprocess.run(
+            argv, capture_output=True, text=True, timeout=5, check=False
+        )
     except (OSError, subprocess.SubprocessError):
         return ""
     return done.stdout.strip().splitlines()[0].strip() if done.stdout.strip() else ""
@@ -58,7 +60,10 @@ def _free_space(path: os.PathLike[str] | str) -> str:
 def host_facts() -> list[Fact]:
     """Machine and interpreter state that changes how a long run behaves."""
     facts = [
-        Fact("Platform", f"{platform.system()} {platform.release()} ({platform.machine()})"),
+        Fact(
+            "Platform",
+            f"{platform.system()} {platform.release()} ({platform.machine()})",
+        ),
         Fact("Python", sys.version.split()[0]),
     ]
     memory = _memory_gb()
@@ -96,7 +101,9 @@ def provider_facts(provider: str) -> list[Fact]:
     if answer and _VERSION.search(answer):
         return [Fact(f"{provider} binary", answer)]
     if answer:
-        return [Fact(f"{provider} binary", "present, but not answering a version query")]
+        return [
+            Fact(f"{provider} binary", "present, but not answering a version query")
+        ]
     return []
 
 
@@ -153,7 +160,7 @@ def speech_facts(settings: PipelineSettings) -> list[Fact]:
 
 
 def _vad_fact(value: str) -> str:
-    """"on" only when the configured model file exists; a name is never shown."""
+    """ "on" only when the configured model file exists; a name is never shown."""
     if not value.strip():
         return "off"
     if hub_cache.is_reference(value):
@@ -173,9 +180,16 @@ def settings_facts(settings: PipelineSettings) -> list[Fact]:
         Fact("Context window", f"{llm.num_ctx} tokens"),
         Fact("Timeout", f"{llm.timeout}s"),
         Fact("Retries", str(llm.max_retries)),
-        Fact("Remote providers", "this run only" if llm.allow_remote_providers else "refused (local-only gate)"),
+        Fact(
+            "Remote providers",
+            "this run only"
+            if llm.allow_remote_providers
+            else "refused (local-only gate)",
+        ),
     ]
-    space = _free_space(settings.output_dir.parent if settings.output_dir.parent.exists() else ".")
+    space = _free_space(
+        settings.output_dir.parent if settings.output_dir.parent.exists() else "."
+    )
     if space:
         facts.append(Fact("Disk", space))
     return facts

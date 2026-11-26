@@ -80,7 +80,9 @@ def classify_unit(unit_dir: Path, archive_root: Path | None = None) -> str:
 
     ``archive_root`` is what a warning about unreadable metadata is relative to.
     """
-    metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root) or {}
+    metadata = (
+        ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root) or {}
+    )
     return classify_metadata(unit_dir, metadata)
 
 
@@ -129,7 +131,9 @@ def plan_sources(
     plan = SourcePlan(archive_root=archive)
     chats: list[tuple[Path, dict]] = []
     for unit_dir in root_units(archive):
-        metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive) or {}
+        metadata = (
+            ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive) or {}
+        )
         kind = classify_metadata(unit_dir, metadata)
         if kind == "mail":
             continue
@@ -139,7 +143,9 @@ def plan_sources(
             tree, why = _document_tree(metadata)
             place(plan, unit_dir, tree, why)
         else:
-            plan.named.append(NamedUnits((relative(unit_dir, archive),), _why_not_a_source(metadata)))
+            plan.named.append(
+                NamedUnits((relative(unit_dir, archive),), _why_not_a_source(metadata))
+            )
     plan_chats(plan, chats, zone=zone, request=request, guard=guard)
     plan.named.sort(key=lambda group: group.units)
     plan.unsettled.sort(key=lambda entry: (entry.tree, entry.short_id))
@@ -205,7 +211,9 @@ def _subdirs(directory: Path) -> list[Path]:
         entries = sorted(directory.iterdir())
     except OSError:
         return []
-    return [entry for entry in entries if entry.is_dir() and not entry.name.startswith(".")]
+    return [
+        entry for entry in entries if entry.is_dir() and not entry.name.startswith(".")
+    ]
 
 
 # ── What a line says ───────────────────────────────────────────────────────
@@ -215,7 +223,9 @@ def describe_moves(plan: SourcePlan) -> list[str]:
     """A refusal's lines: how many units each tree is still waiting for, and from where."""
     lines: list[str] = []
     from_chat = [item for item in plan.moves if item.move.old.startswith(f"{CHAT}/")]
-    from_root = [item for item in plan.moves if not item.move.old.startswith(f"{CHAT}/")]
+    from_root = [
+        item for item in plan.moves if not item.move.old.startswith(f"{CHAT}/")
+    ]
     if from_root:
         lines.append(
             "  Chat, files and web units still sit in dated folders at the archive "

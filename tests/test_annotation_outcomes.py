@@ -36,7 +36,12 @@ UNIT = "2024-01-15_0930_a_1001"
 
 def _unit(tmp_path, nested: str = ""):
     base = tmp_path / nested if nested else tmp_path
-    return unit(base, UNIT, [ANNA], [event(kind=EventKind.REQUEST, description="bitte um Frist")])
+    return unit(
+        base,
+        UNIT,
+        [ANNA],
+        [event(kind=EventKind.REQUEST, description="bitte um Frist")],
+    )
 
 
 def _cli(tmp_path, settings_for, *argv):
@@ -64,10 +69,12 @@ def _annotate(root, payload):
 
 
 def test_the_vocabulary_is_the_three_decided_words():
+    """id: ADR-0008"""
     assert OUTCOMES == ("responded", "fulfilled", "refused")
 
 
 def test_outcome_round_trips_through_the_file(tmp_path):
+    """id: ADR-0008"""
     d = _unit(tmp_path)
     note = Annotation(
         source_file=BODY,
@@ -86,13 +93,19 @@ def test_outcome_round_trips_through_the_file(tmp_path):
 
 
 def test_a_note_written_before_the_field_reads_as_not_stated(tmp_path):
+    """id: ADR-0008"""
     d = _unit(tmp_path)
     annotations_path(d).write_text(
         json.dumps(
             {
                 "schema_version": 1,
                 "annotations": [
-                    {"source_file": BODY, "quote": QUOTE, "note": "Resolved by telephone.", "on": "2024-08-14"}
+                    {
+                        "source_file": BODY,
+                        "quote": QUOTE,
+                        "note": "Resolved by telephone.",
+                        "on": "2024-08-14",
+                    }
                 ],
             }
         ),
@@ -100,43 +113,75 @@ def test_a_note_written_before_the_field_reads_as_not_stated(tmp_path):
     )
 
     (note,) = load(d)
-    assert (note.note, note.outcome, note.outcome_at) == ("Resolved by telephone.", "", "")
+    assert (note.note, note.outcome, note.outcome_at) == (
+        "Resolved by telephone.",
+        "",
+        "",
+    )
 
 
 def test_an_outcome_outside_the_vocabulary_is_refused_on_write(tmp_path):
+    """id: ADR-0008"""
     d = _unit(tmp_path)
     with pytest.raises(AnnotationError, match="not an outcome"):
         add(d, source_file=BODY, quote=QUOTE, note="Done.", outcome="answered")
     with pytest.raises(AnnotationError, match="not an outcome"):
-        save(d, [Annotation(source_file=BODY, quote=QUOTE, note="Done.", outcome="answered")])
+        save(
+            d,
+            [
+                Annotation(
+                    source_file=BODY, quote=QUOTE, note="Done.", outcome="answered"
+                )
+            ],
+        )
     assert not annotations_path(d).exists()
 
 
-def test_an_unknown_outcome_in_the_file_loads_as_not_stated_and_blocks_a_write(tmp_path, capsys):
+def test_an_unknown_outcome_in_the_file_loads_as_not_stated_and_blocks_a_write(
+    tmp_path, capsys
+):
     """A hand edit is never silently dropped: read past with a warning, but a
-    write that would rewrite the file without it is refused."""
+    write that would rewrite the file without it is refused.
+
+    id: ADR-0008
+    """
     d = _unit(tmp_path)
     path = annotations_path(d)
     text = json.dumps(
         {
             "schema_version": 2,
             "annotations": [
-                {"source_file": BODY, "quote": QUOTE, "note": "Typed by hand.", "outcome": "done"},
-                {"source_file": BODY, "quote": QUOTE, "note": "Another.", "outcome": "fulfilled"},
+                {
+                    "source_file": BODY,
+                    "quote": QUOTE,
+                    "note": "Typed by hand.",
+                    "outcome": "done",
+                },
+                {
+                    "source_file": BODY,
+                    "quote": QUOTE,
+                    "note": "Another.",
+                    "outcome": "fulfilled",
+                },
             ],
         }
     )
     path.write_text(text, encoding="utf-8")
 
     notes = load(d)
-    assert [(n.note, n.outcome) for n in notes] == [("Typed by hand.", ""), ("Another.", "fulfilled")]
+    assert [(n.note, n.outcome) for n in notes] == [
+        ("Typed by hand.", ""),
+        ("Another.", "fulfilled"),
+    ]
     warned = capsys.readouterr().out
     assert "'done'" in warned and "not stated" in warned
 
     with pytest.raises(AnnotationError, match="nothing was written"):
         add(d, source_file=BODY, quote=QUOTE, note="New.")
     with pytest.raises(AnnotationError, match="nothing was written"):
-        set_outcome(d, source_file=BODY, quote=QUOTE, note="Another.", outcome="refused")
+        set_outcome(
+            d, source_file=BODY, quote=QUOTE, note="Another.", outcome="refused"
+        )
     assert path.read_text(encoding="utf-8") == text
 
 
@@ -147,14 +192,25 @@ def test_an_unknown_outcome_in_the_file_loads_as_not_stated_and_blocks_a_write(t
 
 @pytest.mark.parametrize("on", ["2024", "2024-06", "2024-06-03", ""])
 def test_an_iso_date_or_none_is_taken(tmp_path, on):
+    """id: ADR-0008"""
     d = _unit(tmp_path)
     assert add(d, source_file=BODY, quote=QUOTE, note="Done.", on=on).on == on
 
 
 @pytest.mark.parametrize(
-    "on", ["05.03.2024", "März 2024", "2024-02-30", "2024-13", "2024-06-03T10:00", "24-06-03", "soon"]
+    "on",
+    [
+        "05.03.2024",
+        "März 2024",
+        "2024-02-30",
+        "2024-13",
+        "2024-06-03T10:00",
+        "24-06-03",
+        "soon",
+    ],
 )
 def test_any_other_date_is_refused_and_nothing_written(tmp_path, on):
+    """id: ADR-0008"""
     d = _unit(tmp_path)
     with pytest.raises(AnnotationError, match="YYYY, YYYY-MM or YYYY-MM-DD"):
         add(d, source_file=BODY, quote=QUOTE, note="Done.", on=on)
@@ -162,9 +218,21 @@ def test_any_other_date_is_refused_and_nothing_written(tmp_path, on):
 
 
 def test_a_stored_note_with_a_bad_date_still_loads_and_survives_a_write(tmp_path):
+    """id: ADR-0008"""
     d = _unit(tmp_path)
     annotations_path(d).write_text(
-        json.dumps({"annotations": [{"source_file": BODY, "quote": QUOTE, "note": "Old.", "on": "Anfang März"}]}),
+        json.dumps(
+            {
+                "annotations": [
+                    {
+                        "source_file": BODY,
+                        "quote": QUOTE,
+                        "note": "Old.",
+                        "on": "Anfang März",
+                    }
+                ]
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -179,6 +247,7 @@ def test_a_stored_note_with_a_bad_date_still_loads_and_survives_a_write(tmp_path
 
 
 def test_set_outcome_keeps_everything_else_about_the_note(tmp_path):
+    """id: ADR-0008"""
     d = _unit(tmp_path)
     original = add(
         d,
@@ -198,7 +267,13 @@ def test_set_outcome_keeps_everything_else_about_the_note(tmp_path):
     assert stored == changed
     assert stored.outcome == "fulfilled"
     assert stored.outcome_at
-    assert (stored.note, stored.on, stored.medium, stored.participants, stored.created_at) == (
+    assert (
+        stored.note,
+        stored.on,
+        stored.medium,
+        stored.participants,
+        stored.created_at,
+    ) == (
         "Resolved by telephone.",
         "2024-08-14",
         "phone",
@@ -208,6 +283,7 @@ def test_set_outcome_keeps_everything_else_about_the_note(tmp_path):
 
 
 def test_set_outcome_refuses_no_note_and_two_notes(tmp_path):
+    """id: ADR-0008"""
     d = _unit(tmp_path)
     with pytest.raises(AnnotationError, match="No note against that quote"):
         set_outcome(d, source_file=BODY, quote=QUOTE, outcome="responded")
@@ -220,13 +296,24 @@ def test_set_outcome_refuses_no_note_and_two_notes(tmp_path):
     assert annotations_path(d).read_bytes() == before
 
     set_outcome(d, source_file=BODY, quote=QUOTE, on="2024-08-20", outcome="refused")
-    assert [(n.note, n.outcome) for n in load(d)] == [("Called.", ""), ("Wrote back.", "refused")]
+    assert [(n.note, n.outcome) for n in load(d)] == [
+        ("Called.", ""),
+        ("Wrote back.", "refused"),
+    ]
 
 
 def test_adding_the_same_note_with_an_outcome_sets_it_without_a_second_entry(tmp_path):
+    """id: ADR-0008"""
     d = _unit(tmp_path)
     add(d, source_file=BODY, quote=QUOTE, note="Called.", on="2024-08-14")
-    add(d, source_file=BODY, quote=QUOTE, note="Called.", on="2024-08-14", outcome="responded")
+    add(
+        d,
+        source_file=BODY,
+        quote=QUOTE,
+        note="Called.",
+        on="2024-08-14",
+        outcome="responded",
+    )
     add(d, source_file=BODY, quote=QUOTE, note="Called.", on="2024-08-14")
 
     assert [(n.note, n.outcome) for n in load(d)] == [("Called.", "responded")]
@@ -237,15 +324,22 @@ def test_adding_the_same_note_with_an_outcome_sets_it_without_a_second_entry(tmp
 # ---------------------------------------------------------------------------
 
 
-def test_cli_sets_the_outcome_of_an_existing_note_without_retyping_it(tmp_path, settings_for, capsys):
+def test_cli_sets_the_outcome_of_an_existing_note_without_retyping_it(
+    tmp_path, settings_for, capsys
+):
+    """id: ADR-0008"""
     d = _unit(tmp_path, nested="2024-01")
-    add(d, source_file=BODY, quote=QUOTE, note="Resolved by telephone.", on="2024-08-14")
+    add(
+        d, source_file=BODY, quote=QUOTE, note="Resolved by telephone.", on="2024-08-14"
+    )
     capsys.readouterr()
 
     _cli(tmp_path, settings_for, UNIT, "--quote", QUOTE, "--outcome", "fulfilled")
 
     out = capsys.readouterr().out
-    assert [(n.note, n.outcome) for n in load(d)] == [("Resolved by telephone.", "fulfilled")]
+    assert [(n.note, n.outcome) for n in load(d)] == [
+        ("Resolved by telephone.", "fulfilled")
+    ]
     (said,) = [line for line in out.splitlines() if line.startswith("Set the outcome")]
     assert said == f"Set the outcome of the note against 2024-01/{UNIT}."
     assert "Outcome: fulfilled." in out
@@ -255,22 +349,45 @@ def test_cli_sets_the_outcome_of_an_existing_note_without_retyping_it(tmp_path, 
 
 
 def test_cli_writes_a_new_note_with_its_outcome(tmp_path, settings_for, capsys):
+    """id: ADR-0008"""
     d = _unit(tmp_path)
-    _cli(tmp_path, settings_for, UNIT, "--quote", QUOTE, "--note", "Abgelehnt.", "--outcome", "refused")
+    _cli(
+        tmp_path,
+        settings_for,
+        UNIT,
+        "--quote",
+        QUOTE,
+        "--note",
+        "Abgelehnt.",
+        "--outcome",
+        "refused",
+    )
 
     assert [(n.note, n.outcome) for n in load(d)] == [("Abgelehnt.", "refused")]
     assert "Outcome: refused." in capsys.readouterr().out
 
 
 def test_cli_says_when_a_new_note_states_no_outcome(tmp_path, settings_for, capsys):
+    """id: ADR-0008"""
     _unit(tmp_path)
     _cli(tmp_path, settings_for, UNIT, "--quote", QUOTE, "--note", "Called.")
     assert "Outcome not stated" in capsys.readouterr().out
 
 
 def test_cli_refuses_a_date_it_cannot_read(tmp_path, settings_for, capsys):
+    """id: ADR-0008"""
     d = _unit(tmp_path)
-    _cli(tmp_path, settings_for, UNIT, "--quote", QUOTE, "--note", "Called.", "--on", "05.03.2024")
+    _cli(
+        tmp_path,
+        settings_for,
+        UNIT,
+        "--quote",
+        QUOTE,
+        "--note",
+        "Called.",
+        "--on",
+        "05.03.2024",
+    )
 
     out = capsys.readouterr().out
     assert "YYYY, YYYY-MM or YYYY-MM-DD" in out
@@ -279,21 +396,40 @@ def test_cli_refuses_a_date_it_cannot_read(tmp_path, settings_for, capsys):
 
 
 def test_cli_outcome_takes_only_the_three_words():
+    """id: ADR-0008"""
     with pytest.raises(SystemExit):
-        build_parser().parse_args(["annotate", UNIT, "--quote", QUOTE, "--outcome", "answered"])
+        build_parser().parse_args(
+            ["annotate", UNIT, "--quote", QUOTE, "--outcome", "answered"]
+        )
 
 
 def test_cli_refuses_with_when_only_setting_an_outcome(tmp_path, settings_for, capsys):
-    """A flag that parses and does nothing is the defect that produced --only."""
+    """A flag that parses and does nothing is the defect that produced --only.
+
+    id: ADR-0008
+    """
     d = _unit(tmp_path)
     add(d, source_file=BODY, quote=QUOTE, note="Called.")
-    _cli(tmp_path, settings_for, UNIT, "--quote", QUOTE, "--outcome", "responded", "--with", "Anna")
+    _cli(
+        tmp_path,
+        settings_for,
+        UNIT,
+        "--quote",
+        QUOTE,
+        "--outcome",
+        "responded",
+        "--with",
+        "Anna",
+    )
 
     assert "--with" in capsys.readouterr().out
     assert [(n.outcome, n.participants) for n in load(d)] == [("", ())]
 
 
-def test_cli_with_neither_note_nor_outcome_says_what_it_needs(tmp_path, settings_for, capsys):
+def test_cli_with_neither_note_nor_outcome_says_what_it_needs(
+    tmp_path, settings_for, capsys
+):
+    """id: ADR-0008"""
     _unit(tmp_path)
     _cli(tmp_path, settings_for, UNIT, "--quote", QUOTE)
     assert "--outcome" in capsys.readouterr().out
@@ -305,10 +441,17 @@ def test_cli_with_neither_note_nor_outcome_says_what_it_needs(tmp_path, settings
 
 
 def test_workshop_note_carries_its_outcome(tmp_path):
+    """id: ADR-0008"""
     d = _unit(tmp_path)
     response = _annotate(
         tmp_path,
-        {"path": UNIT, "source_file": BODY, "quote": QUOTE, "note": "Abgelehnt.", "outcome": "refused"},
+        {
+            "path": UNIT,
+            "source_file": BODY,
+            "quote": QUOTE,
+            "note": "Abgelehnt.",
+            "outcome": "refused",
+        },
     )
     assert response.status == 200, response.body
     assert json.loads(response.body)["outcome"] == "refused"
@@ -319,7 +462,10 @@ def test_workshop_note_carries_its_outcome(tmp_path):
     "extra", [{"on": "05.03.2024"}, {"on": "März 2024"}, {"outcome": "answered"}]
 )
 def test_workshop_refuses_a_bad_date_or_outcome_server_side(tmp_path, extra):
-    """The form checks the date too, but the server is the rule."""
+    """The form checks the date too, but the server is the rule.
+
+    id: ADR-0008
+    """
     d = _unit(tmp_path)
     response = _annotate(
         tmp_path,
@@ -330,6 +476,7 @@ def test_workshop_refuses_a_bad_date_or_outcome_server_side(tmp_path, extra):
 
 
 def test_workshop_sets_the_outcome_of_the_note_it_shows(tmp_path):
+    """id: ADR-0008"""
     d = _unit(tmp_path)
     add(d, source_file=BODY, quote=QUOTE, note="Called.", on="2024-08-14")
     add(d, source_file=BODY, quote=QUOTE, note="Wrote back.", on="2024-08-14")
@@ -347,7 +494,10 @@ def test_workshop_sets_the_outcome_of_the_note_it_shows(tmp_path):
         },
     )
     assert response.status == 200, response.body
-    assert [(n.note, n.outcome) for n in load(d)] == [("Called.", ""), ("Wrote back.", "responded")]
+    assert [(n.note, n.outcome) for n in load(d)] == [
+        ("Called.", ""),
+        ("Wrote back.", "responded"),
+    ]
 
     cleared = _annotate(
         tmp_path,
@@ -366,14 +516,24 @@ def test_workshop_sets_the_outcome_of_the_note_it_shows(tmp_path):
 
 
 def test_the_timeline_hands_the_page_each_notes_outcome(tmp_path):
-    """The page can only offer to set an outcome it is told about."""
+    """The page can only offer to set an outcome it is told about.
+
+    id: ADR-0008
+    """
     from email_to_disk.archive.storage import ArchiveStorage
     from email_to_disk.index.build import build_index
     from email_to_disk.index.timeline import timeline_window
 
     d = _unit(tmp_path)
     add(d, source_file=BODY, quote=QUOTE, note="Called.", on="2024-08-14")
-    add(d, source_file=BODY, quote=QUOTE, note="Abgelehnt.", on="2024-08-20", outcome="refused")
+    add(
+        d,
+        source_file=BODY,
+        quote=QUOTE,
+        note="Abgelehnt.",
+        on="2024-08-20",
+        outcome="refused",
+    )
     build_index(ArchiveStorage(tmp_path))
 
     body = timeline_window(tmp_path, path=UNIT, ordinal=0)
@@ -396,9 +556,18 @@ console.log(JSON.stringify(out));
 def _js(cases: dict) -> dict:
     node = shutil.which("node")
     if node is None:
-        pytest.skip("node is not installed; timeline.js is checked in a browser instead")
+        pytest.skip(
+            "node is not installed; timeline.js is checked in a browser instead"
+        )
     done = subprocess.run(
-        [node, "--input-type=module", "-e", _RUN, (STATIC_DIR / "timeline.js").as_uri(), json.dumps(cases)],
+        [
+            node,
+            "--input-type=module",
+            "-e",
+            _RUN,
+            (STATIC_DIR / "timeline.js").as_uri(),
+            json.dumps(cases),
+        ],
         capture_output=True,
         text=True,
         timeout=60,
@@ -412,6 +581,7 @@ RECORD = {"path": UNIT, "source_file": BODY, "quote": QUOTE}
 
 
 def test_the_form_offers_the_outcome_and_checks_the_date():
+    """id: ADR-0008"""
     out = _js(
         {
             "form": ["renderNoteForm", [RECORD]],
@@ -431,11 +601,21 @@ def test_the_form_offers_the_outcome_and_checks_the_date():
 
 
 def test_a_stored_note_shows_its_outcome_or_says_it_has_none():
+    """id: ADR-0008"""
     evil = "<img src=x onerror=alert(1)>"
     out = _js(
         {
-            "unstated": ["renderNote", [{"note": evil, "on": "2024-08-14", "outcome": ""}, RECORD]],
-            "refused": ["renderNote", [{"note": "Abgelehnt.", "on": "2024-08-14", "outcome": "refused"}, RECORD]],
+            "unstated": [
+                "renderNote",
+                [{"note": evil, "on": "2024-08-14", "outcome": ""}, RECORD],
+            ],
+            "refused": [
+                "renderNote",
+                [
+                    {"note": "Abgelehnt.", "on": "2024-08-14", "outcome": "refused"},
+                    RECORD,
+                ],
+            ],
             "older": ["renderNote", [{"note": "Called.", "on": ""}, RECORD]],
         }
     )
@@ -449,14 +629,35 @@ def test_a_stored_note_shows_its_outcome_or_says_it_has_none():
 
 
 def test_an_edge_says_how_it_is_known_and_a_refusal_is_never_shown_as_an_answer():
-    """The workshop says what `query --unanswered` says: a candidate closes nothing."""
-    edge = {"direction": "out", "type": "fulfilment", "path": UNIT, "ordinal": 1, "description": "x"}
+    """The workshop says what `query --unanswered` says: a candidate closes nothing.
+
+    id: ADR-0008
+    """
+    edge = {
+        "direction": "out",
+        "type": "fulfilment",
+        "path": UNIT,
+        "ordinal": 1,
+        "description": "x",
+    }
     out = _js(
         {
-            "reply": ["renderEdge", [{**edge, "derivation": "reply-edge", "outcome": "responded"}]],
-            "model": ["renderEdge", [{**edge, "derivation": "model", "outcome": "fulfilled"}]],
-            "candidate": ["renderEdge", [{**edge, "derivation": "heuristic", "outcome": ""}]],
-            "refused": ["renderEdge", [{**edge, "derivation": "model", "outcome": "refused"}]],
+            "reply": [
+                "renderEdge",
+                [{**edge, "derivation": "reply-edge", "outcome": "responded"}],
+            ],
+            "model": [
+                "renderEdge",
+                [{**edge, "derivation": "model", "outcome": "fulfilled"}],
+            ],
+            "candidate": [
+                "renderEdge",
+                [{**edge, "derivation": "heuristic", "outcome": ""}],
+            ],
+            "refused": [
+                "renderEdge",
+                [{**edge, "derivation": "model", "outcome": "refused"}],
+            ],
         }
     )
     assert "in a reply" in out["reply"] and "fulfilment to" in out["reply"]
@@ -466,6 +667,7 @@ def test_an_edge_says_how_it_is_known_and_a_refusal_is_never_shown_as_an_answer(
 
 
 def test_the_timeline_hands_the_page_each_edges_outcome(tmp_path):
+    """id: ADR-0008"""
     import sqlite3
 
     from email_to_disk.archive.storage import ArchiveStorage

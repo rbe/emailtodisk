@@ -62,7 +62,9 @@ class CompoundFile:
         self._mini_cutoff = _u32(data, 0x38)
         # Rounded up: some writers leave the last sector short instead of
         # padding it, and the bytes that are there still belong to it.
-        self._sector_count = max(0, -(-(len(data) - self._sector_size) // self._sector_size))
+        self._sector_count = max(
+            0, -(-(len(data) - self._sector_size) // self._sector_size)
+        )
 
         self._fat = self._read_fat(fat_sectors=_u32(data, 0x2C))
         directory = self._chain_bytes(_u32(data, 0x30), self._fat)
@@ -93,7 +95,9 @@ class CompoundFile:
         if size < self._mini_cutoff:
             chain = self._chain(entry["start"], self._mini_fat)
             data = b"".join(
-                self._mini_stream[n * self._mini_sector_size : (n + 1) * self._mini_sector_size]
+                self._mini_stream[
+                    n * self._mini_sector_size : (n + 1) * self._mini_sector_size
+                ]
                 for n in chain
             )
         else:
@@ -108,7 +112,9 @@ class CompoundFile:
         start = (number + 1) * self._sector_size
         if number >= self._sector_count:
             raise CompoundFileError(f"sector {number} lies past the end of the file")
-        return self._data[start : start + self._sector_size].ljust(self._sector_size, b"\0")
+        return self._data[start : start + self._sector_size].ljust(
+            self._sector_size, b"\0"
+        )
 
     def _read_fat(self, fat_sectors: int) -> list[int]:
         locations = [
@@ -143,7 +149,9 @@ class CompoundFile:
         current = start
         while current not in (_FREE, _END_OF_CHAIN):
             if current in seen or current >= len(table):
-                raise CompoundFileError("a sector chain loops or points outside the file")
+                raise CompoundFileError(
+                    "a sector chain loops or points outside the file"
+                )
             seen.add(current)
             chain.append(current)
             current = table[current]

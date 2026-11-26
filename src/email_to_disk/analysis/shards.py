@@ -297,7 +297,11 @@ def write_timeline(
     ``said:`` line in its shard. ``derived`` is the same for which cited files
     are a machine transcript.
     """
-    cut = DEFAULT_NEAR_MISS_THRESHOLD if near_miss_threshold is None else near_miss_threshold
+    cut = (
+        DEFAULT_NEAR_MISS_THRESHOLD
+        if near_miss_threshold is None
+        else near_miss_threshold
+    )
     built = build_shards(
         analyses,
         kinds,

@@ -117,18 +117,27 @@ def begin(
         path=journal_path(root),
         command=command,
         started_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        moves=[PlannedMove(move.old, move.new, platforms.get(move.old, "")) for move in moves],
+        moves=[
+            PlannedMove(move.old, move.new, platforms.get(move.old, ""))
+            for move in moves
+        ],
     )
     payload = {
         "journal_version": JOURNAL_VERSION,
         "command": journal.command,
         "started_at": journal.started_at,
         "moves": [
-            {"old": item.old, "new": item.new, **({"platform": item.platform} if item.platform else {})}
+            {
+                "old": item.old,
+                "new": item.new,
+                **({"platform": item.platform} if item.platform else {}),
+            }
             for item in journal.moves
         ],
     }
-    _write_durably(journal.path, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+    _write_durably(
+        journal.path, json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    )
     return journal
 
 
@@ -172,7 +181,11 @@ def read_journal(archive_root: str | Path) -> Journal | None:
     for item in raw:
         if not isinstance(item, dict) or not item.get("old") or not item.get("new"):
             raise JournalUnreadable("a move without an old and a new path")
-        moves.append(PlannedMove(str(item["old"]), str(item["new"]), str(item.get("platform") or "")))
+        moves.append(
+            PlannedMove(
+                str(item["old"]), str(item["new"]), str(item.get("platform") or "")
+            )
+        )
     return Journal(
         path=path,
         command=str(data.get("command") or "nest or reorganize"),
@@ -353,7 +366,11 @@ def _sync_moves(root: Path, moved: list[_MoveLike], recorded: set[str]) -> None:
     for move in moved:
         for end in (root / move.old, root / move.new):
             directory = end.parent
-            while directory != root and root in directory.parents and directory not in directories:
+            while (
+                directory != root
+                and root in directory.parents
+                and directory not in directories
+            ):
                 directories.add(directory)
                 directory = directory.parent
     for directory in sorted(directories, key=lambda d: len(d.parts), reverse=True):
@@ -363,7 +380,11 @@ def _sync_moves(root: Path, moved: list[_MoveLike], recorded: set[str]) -> None:
     from email_to_disk.index.reanalyze import REANALYZE_FILENAME
 
     files = [relations_path(root), root / REANALYZE_FILENAME]
-    files += [ArchiveStorage.unit_metadata_path(root / move.new) for move in moved if move.old in recorded]
+    files += [
+        ArchiveStorage.unit_metadata_path(root / move.new)
+        for move in moved
+        if move.old in recorded
+    ]
     for path in files:
         _fsync_file(path)
 

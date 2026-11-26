@@ -60,7 +60,9 @@ def marker_free_readings(unit: AnalysisUnit | None) -> dict[str, tuple[str, ...]
         return {}
     plains = tuple(
         span.plain
-        for span in mail_spans(text, UNKNOWN_ENVELOPE, zone=timezone.utc, file=BODY_FILENAME)
+        for span in mail_spans(
+            text, UNKNOWN_ENVELOPE, zone=timezone.utc, file=BODY_FILENAME
+        )
         if span.plain and span.plain != span.text
     )
     return {BODY_FILENAME: plains} if plains else {}
@@ -106,12 +108,19 @@ class QuotedOriginals:
     def of(cls, storage: ArchiveStorage) -> "QuotedOriginals":
         # Here, not at the top: `threads` imports the acquisition package,
         # which the analysis modules importing this one do not otherwise need.
-        from email_to_disk.analysis.threads import build_thread_graph, load_thread_messages
+        from email_to_disk.analysis.threads import (
+            build_thread_graph,
+            load_thread_messages,
+        )
 
         graph = build_thread_graph(load_thread_messages(storage))
         return cls(
             storage,
-            {key: link.parent_key for key, link in graph.parents.items() if link.parent_key},
+            {
+                key: link.parent_key
+                for key, link in graph.parents.items()
+                if link.parent_key
+            },
         )
 
     def ancestors(self, unit_dir: Path) -> list[str]:
@@ -125,7 +134,9 @@ class QuotedOriginals:
         """One ancestor's own text, normalised for matching; read once per run."""
         if key not in self._own:
             try:
-                found = own_texts(self._storage.base_path / key, zone=self._storage.zone)
+                found = own_texts(
+                    self._storage.base_path / key, zone=self._storage.zone
+                )
             except Exception:  # one unreadable original must not stop a run
                 found = ()
             self._own[key] = found
@@ -149,7 +160,9 @@ class QuotedOriginals:
         return False
 
 
-def archived_quotes_as_context(unit: AnalysisUnit, originals: QuotedOriginals | None) -> AnalysisUnit:
+def archived_quotes_as_context(
+    unit: AnalysisUnit, originals: QuotedOriginals | None
+) -> AnalysisUnit:
     """The unit as the model is asked about it: quoted history it already holds, as context.
 
     Feature 40, decision 2. A reply's quoted block whose original is in the
@@ -178,7 +191,8 @@ def archived_quotes_as_context(unit: AnalysisUnit, originals: QuotedOriginals | 
         return unit
     spans = mail_spans(text, UNKNOWN_ENVELOPE, zone=timezone.utc, file=BODY_FILENAME)
     lifted = [
-        span.kind == SpanKind.QUOTED.value and originals.holds(ancestors, span) for span in spans
+        span.kind == SpanKind.QUOTED.value and originals.holds(ancestors, span)
+        for span in spans
     ]
     if not any(lifted):
         return unit

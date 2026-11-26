@@ -124,7 +124,13 @@ import json
 from pathlib import Path
 import re
 
-from email_to_disk.acquire.chat import export_text, media_lines, settling, telegram, whatsapp
+from email_to_disk.acquire.chat import (
+    export_text,
+    media_lines,
+    settling,
+    telegram,
+    whatsapp,
+)
 from email_to_disk.acquire.chat.body_lines import escape_text, unescape_text
 from email_to_disk.acquire.chat.export_text import read_export_text
 from email_to_disk.acquire.chat.media_lines import (  # noqa: F401 - re-exported for callers
@@ -314,7 +320,9 @@ class SeveralExportsError(ValueError):
 
     def __init__(self, directory: Path, candidates: list[Path]) -> None:
         names = ", ".join(path.name for path in candidates)
-        super().__init__(f"{directory} holds {len(candidates)} WhatsApp exports: {names}")
+        super().__init__(
+            f"{directory} holds {len(candidates)} WhatsApp exports: {names}"
+        )
         self.directory = directory
         self.candidates = candidates
 
@@ -333,7 +341,9 @@ def _the_whatsapp_export(directory: Path) -> str | None:
         return None
     if len(candidates) == 1:
         return read_export_text(candidates[0])
-    texts = {path: export_text.decode_export(path.read_bytes())[0] for path in candidates}
+    texts = {
+        path: export_text.decode_export(path.read_bytes())[0] for path in candidates
+    }
     exports = [path for path in candidates if whatsapp.holds_a_header(texts[path])]
     if len(exports) != 1:
         raise SeveralExportsError(directory, exports or candidates)
@@ -539,7 +549,9 @@ def _line(
         target = (by_id or {}).get(message.reply_to)
         if target is not None:
             answered = target.sender or "(system)"
-            marker = f" (reply to {_wall(target.sent_at, zone):%Y-%m-%d %H:%M} {answered})"
+            marker = (
+                f" (reply to {_wall(target.sent_at, zone):%Y-%m-%d %H:%M} {answered})"
+            )
         else:
             # The export names a message it did not include. Kept and marked,
             # never dropped: the same treatment `threads.py` gives a dangling
@@ -570,12 +582,18 @@ def media_lines_for(
     for message in part.messages:
         escaped = _line(message, by_id, zone)
         plain = _line(message, by_id, zone, escape=False)
-        renderings.append((message, (escaped,) if plain == escaped else (escaped, plain)))
+        renderings.append(
+            (message, (escaped,) if plain == escaped else (escaped, plain))
+        )
     return media_lines.link_messages(renderings, body, destinations)
 
 
 def second_lines_for(
-    part: Segment, body: str, *, by_id: dict[str, ChatMessage] | None, zone: tzinfo | str
+    part: Segment,
+    body: str,
+    *,
+    by_id: dict[str, ChatMessage] | None,
+    zone: tzinfo | str,
 ) -> list[dict]:
     """``line_seconds`` of ``part`` against ``body`` on disk: each own line the export gave a second for.
 
@@ -586,9 +604,13 @@ def second_lines_for(
     for message in part.messages:
         escaped = _line(message, by_id, zone)
         plain = _line(message, by_id, zone, escape=False)
-        renderings.append((message, (escaped,) if plain == escaped else (escaped, plain)))
+        renderings.append(
+            (message, (escaped,) if plain == escaped else (escaped, plain))
+        )
     return media_lines.second_lines(
-        renderings, body, lambda message: f"{_wall(message.sent_at, zone):%Y-%m-%d %H:%M:%S}"
+        renderings,
+        body,
+        lambda message: f"{_wall(message.sent_at, zone):%Y-%m-%d %H:%M:%S}",
     )
 
 
@@ -644,7 +666,9 @@ def speaker_of_quote(body: str, quote: str) -> str | None:
     if not needle:
         return None
     speakers = {
-        who for who, text in _rendered_messages(body) if needle in _normalise_space(text)
+        who
+        for who, text in _rendered_messages(body)
+        if needle in _normalise_space(text)
     }
     if len(speakers) != 1:
         return None
@@ -780,7 +804,9 @@ def segment_identity(conversation: str, body: str) -> str:
     return identity_for_documents({conversation: digest_text(body)})
 
 
-def burst_anchor(part: Segment, zone: tzinfo | str = time_frame.DEFAULT_TIME_ZONE) -> str:
+def burst_anchor(
+    part: Segment, zone: tzinfo | str = time_frame.DEFAULT_TIME_ZONE
+) -> str:
     """Where a burst begins, on the declared zone's clock to the minute.
 
     What an existing burst is found by. Not its position: the segment number
@@ -873,12 +899,16 @@ def _copy_media(
         if copied:
             report.media_copied += 1
             if file != Path(name).name:
-                report.media_suffixed.append(f"{shown_dir}/{file}" if shown_dir else file)
+                report.media_suffixed.append(
+                    f"{shown_dir}/{file}" if shown_dir else file
+                )
         destinations[name] = file
     return destinations
 
 
-def _known_destinations(part: Segment, source_root: Path, unit_dir: Path, stored: dict) -> dict[str, str]:
+def _known_destinations(
+    part: Segment, source_root: Path, unit_dir: Path, stored: dict
+) -> dict[str, str]:
     """``destinations`` for a metadata-only write, which copies nothing.
 
     Each attachment is the file the stored map names for it, else the file of
@@ -898,21 +928,32 @@ def _known_destinations(part: Segment, source_root: Path, unit_dir: Path, stored
     return destinations
 
 
-def _count_links(part: Segment, computed: list[dict], lines: list[dict], report: ImportReport) -> None:
+def _count_links(
+    part: Segment, computed: list[dict], lines: list[dict], report: ImportReport
+) -> None:
     """Count what this run linked from the export, and apart from it what it only kept.
 
     ``lines`` is ``computed`` plus the reconstructed links carried forward; the
     export names no reference for those, so they are neither linked nor unlinked.
     """
     report.media_linked += len(computed)
-    report.media_unlinked += len(media_lines.attachments_of(part.messages)) - len(computed)
+    report.media_unlinked += len(media_lines.attachments_of(part.messages)) - len(
+        computed
+    )
     report.media_carried += len(lines) - len(computed)
 
 
 def _metadata_needs_update(
-    unit_dir: Path, unit_id: str, parents: list[str], edges: list[dict[str, str]],
-    *, fingerprint: str = "", segment: int | None = None, total: int | None = None,
-    platform: str = "", archive_root: Path | None = None,
+    unit_dir: Path,
+    unit_id: str,
+    parents: list[str],
+    edges: list[dict[str, str]],
+    *,
+    fingerprint: str = "",
+    segment: int | None = None,
+    total: int | None = None,
+    platform: str = "",
+    archive_root: Path | None = None,
     media_map: list[dict] | None = None,
     seconds: list[dict] | None = None,
 ) -> bool:
@@ -929,7 +970,9 @@ def _metadata_needs_update(
     when it differs from the stored one or none is stored: that is how an
     unchanged export gives an older unit its map for free.
     """
-    stored = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root) or {}
+    stored = (
+        ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root) or {}
+    )
     if media_map is not None and stored.get(media_lines.MEDIA_LINES) != media_map:
         return True
     # Absent and empty say the same: an export that gave no second stores none.
@@ -992,7 +1035,9 @@ def _write_metadata(
     burst imported before it was recorded gains it when it is next touched. A
     conversation that states none keeps what the unit already says.
     """
-    stored = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root) or {}
+    stored = (
+        ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root) or {}
+    )
     if documents is None:
         documents = [str(d) for d in (stored.get("documents") or [BODY_FILENAME])]
     metadata = {
@@ -1003,7 +1048,9 @@ def _write_metadata(
         "conversation": conversation.name,
         # What `--refresh` checks before it overwrites this body in place: the
         # name above is a folder basename and two conversations can share one.
-        "conversation_fingerprint": conversation_fingerprint(conversation.messages, zone),
+        "conversation_fingerprint": conversation_fingerprint(
+            conversation.messages, zone
+        ),
         "segment": index,
         "segments_total": total,
         "title": f"{conversation.name} {index}/{total}",
@@ -1056,7 +1103,9 @@ def _store_metadata(unit_dir: Path, metadata: dict) -> None:
     atomic_write_text(unit_dir / UNIT_METADATA_FILENAME, json.dumps(metadata, indent=2))
 
 
-def record_platform(unit_dir: Path, platform: str, archive_root: Path | None = None) -> bool:
+def record_platform(
+    unit_dir: Path, platform: str, archive_root: Path | None = None
+) -> bool:
     """Add ``platform`` to a stored burst's metadata, and nothing else.
 
     The settling write (``settling``): every other field stays as the import
@@ -1143,28 +1192,53 @@ def import_segment(
         except (OSError, ValueError):
             on_disk = body
         computed = media_lines_for(
-            part, on_disk,
+            part,
+            on_disk,
             _known_destinations(part, source_root, stored.unit_dir, stored.metadata),
-            by_id=by_id, zone=zone,
+            by_id=by_id,
+            zone=zone,
         )
         seconds = media_lines.seconds_carried_forward(
-            second_lines_for(part, on_disk, by_id=by_id, zone=zone), stored.metadata, on_disk
+            second_lines_for(part, on_disk, by_id=by_id, zone=zone),
+            stored.metadata,
+            on_disk,
         )
         lines = media_lines.carried_forward(
             computed, stored.metadata, on_disk, stored.unit_dir, seconds=seconds
         )
         if not _metadata_needs_update(
-            stored.unit_dir, unit_id, parents, edges,
+            stored.unit_dir,
+            unit_id,
+            parents,
+            edges,
             fingerprint=conversation_fingerprint(conversation.messages, zone),
-            segment=index, total=total, platform=conversation.platform,
-            archive_root=storage.archive_root, media_map=lines, seconds=seconds,
+            segment=index,
+            total=total,
+            platform=conversation.platform,
+            archive_root=storage.archive_root,
+            media_map=lines,
+            seconds=seconds,
         ):
             return "already_present", stored.unit_dir
         # The identity stays the one of the body on disk, which is not rewritten.
         kept = str(stored.metadata.get("message_identity") or identity)
-        _write_metadata(stored.unit_dir, conversation, part, index, total, source_root, kept,
-                        unit_id, parents, edges, documents=None, media_map=lines,
-                        seconds=seconds, archive_root=storage.archive_root, **stamps)
+        _write_metadata(
+            stored.unit_dir,
+            conversation,
+            part,
+            index,
+            total,
+            source_root,
+            kept,
+            unit_id,
+            parents,
+            edges,
+            documents=None,
+            media_map=lines,
+            seconds=seconds,
+            archive_root=storage.archive_root,
+            **stamps,
+        )
         _count_links(part, computed, lines, report)
         return "metadata_refreshed", stored.unit_dir
 
@@ -1185,9 +1259,9 @@ def import_segment(
             part.started_at,
             f"{conversation.name} {index:04d}",
             f"c{identity[7:15]}",
-            tree=tree if tree is not None else layout.chat_tree(
-                conversation.platform, conversation.name
-            ),
+            tree=tree
+            if tree is not None
+            else layout.chat_tree(conversation.platform, conversation.name),
         )
     replaced = ""
     if stored is not None:
@@ -1198,7 +1272,10 @@ def import_segment(
             pass
     (unit_dir / BODY_FILENAME).write_text(body, encoding="utf-8")
     destinations = _copy_media(
-        part, source_root, unit_dir, report,
+        part,
+        source_root,
+        unit_dir,
+        report,
         stored=stored.metadata if stored is not None else None,
         shown_dir=storage.relative_dir(unit_dir),
     )
@@ -1206,7 +1283,9 @@ def import_segment(
     seconds = second_lines_for(part, body, by_id=by_id, zone=zone)
     if stored is not None:
         # A second an earlier export gave and this one does not, for a line that stayed.
-        seconds = media_lines.seconds_carried_forward(seconds, stored.metadata, body, before=replaced)
+        seconds = media_lines.seconds_carried_forward(
+            seconds, stored.metadata, body, before=replaced
+        )
         # A reconstructed link the export no longer restates (feature 42 §3, path 3).
         lines = media_lines.carried_forward(
             computed, stored.metadata, body, unit_dir, before=replaced, seconds=seconds
@@ -1222,14 +1301,29 @@ def import_segment(
         # was made from it left behind unowned.
         for name in stored.metadata.get("documents") or []:
             name = str(name)
-            if name == Path(name).name and name not in documents and (unit_dir / name).is_file():
+            if (
+                name == Path(name).name
+                and name not in documents
+                and (unit_dir / name).is_file()
+            ):
                 documents.append(name)
 
     _write_metadata(
-        unit_dir, conversation, part, index, total, source_root, identity,
-        unit_id, parents, edges,
+        unit_dir,
+        conversation,
+        part,
+        index,
+        total,
+        source_root,
+        identity,
+        unit_id,
+        parents,
+        edges,
         documents=documents,
-        media_map=lines, seconds=seconds, archive_root=storage.archive_root, **stamps,
+        media_map=lines,
+        seconds=seconds,
+        archive_root=storage.archive_root,
+        **stamps,
     )
     known[identity] = storage.relative_dir(unit_dir)
     return status, unit_dir
@@ -1243,9 +1337,12 @@ def import_segment(
 def existing_identities(storage: ArchiveStorage) -> dict[str, str]:
     found: dict[str, str] = {}
     for unit_dir in storage.list_unit_dirs():
-        metadata = ArchiveStorage.load_unit_metadata(
-            unit_dir, archive_root=storage.archive_root
-        ) or {}
+        metadata = (
+            ArchiveStorage.load_unit_metadata(
+                unit_dir, archive_root=storage.archive_root
+            )
+            or {}
+        )
         identity = str(metadata.get("message_identity", "") or "")
         if identity:
             found.setdefault(identity, storage.relative_dir(unit_dir))
@@ -1302,9 +1399,12 @@ def stored_bursts(storage: ArchiveStorage, conversation: str) -> list[StoredBurs
     """
     found: list[StoredBurst] = []
     for unit_dir in sorted(storage.list_unit_dirs()):
-        metadata = ArchiveStorage.load_unit_metadata(
-            unit_dir, archive_root=storage.archive_root
-        ) or {}
+        metadata = (
+            ArchiveStorage.load_unit_metadata(
+                unit_dir, archive_root=storage.archive_root
+            )
+            or {}
+        )
         if metadata.get("kind") != UnitKind.CHAT.value:
             continue
         if str(metadata.get("conversation") or "") != conversation:
@@ -1322,7 +1422,11 @@ def stored_bursts(storage: ArchiveStorage, conversation: str) -> list[StoredBurs
         anchor = f"{own[0].sent_at:%Y-%m-%d %H:%M}" if own else ""
         found.append(
             StoredBurst(
-                unit_dir, metadata, anchor, message_lines(body), len(own),
+                unit_dir,
+                metadata,
+                anchor,
+                message_lines(body),
+                len(own),
                 analysed=(unit_dir / ANALYSIS_FILENAME).exists(),
             )
         )
@@ -1330,7 +1434,10 @@ def stored_bursts(storage: ArchiveStorage, conversation: str) -> list[StoredBurs
 
 
 def match_bursts(
-    parts: list[Segment], bodies: list[str], bursts: list[StoredBurst], zone: tzinfo | str
+    parts: list[Segment],
+    bodies: list[str],
+    bursts: list[StoredBurst],
+    zone: tzinfo | str,
 ) -> tuple[list[StoredBurst | None], list[StoredBurst]]:
     """Pair each new burst with the stored one that begins where it begins.
 
@@ -1347,7 +1454,9 @@ def match_bursts(
     matches: list[StoredBurst | None] = []
     for part, body in zip(parts, bodies):
         candidates = [
-            b for b in by_anchor.get(burst_anchor(part, zone), []) if id(b) not in claimed
+            b
+            for b in by_anchor.get(burst_anchor(part, zone), [])
+            if id(b) not in claimed
         ]
         if not candidates:
             matches.append(None)
@@ -1372,7 +1481,9 @@ def another_messenger(burst: StoredBurst, fingerprint: str, platform: str) -> bo
     ) not in ("", platform)
 
 
-def begins_any(parts: list[Segment], bursts: list[StoredBurst], zone: tzinfo | str) -> bool:
+def begins_any(
+    parts: list[Segment], bursts: list[StoredBurst], zone: tzinfo | str
+) -> bool:
     """Whether one of these new bursts begins where one of the stored ``bursts`` begins."""
     anchors = {burst_anchor(part, zone) for part in parts}
     return any(burst.anchor in anchors for burst in bursts)
@@ -1469,7 +1580,11 @@ def conversation_bursts(
         return list(bursts), []
     candidates = [burst for burst in bursts if burst.fingerprint in ("", fingerprint)]
     blank = any(not burst.fingerprint for burst in candidates)
-    if blank and in_state in ("", fingerprint) and _opens_as(candidates, fingerprint, zone):
+    if (
+        blank
+        and in_state in ("", fingerprint)
+        and _opens_as(candidates, fingerprint, zone)
+    ):
         own = candidates
     else:
         own = [burst for burst in bursts if burst.fingerprint == fingerprint]
@@ -1522,7 +1637,9 @@ def _opens_as(bursts: list[StoredBurst], fingerprint: str, zone: tzinfo | str) -
             return False
         by_segment[burst.segment] = burst.unit_dir
     opening = opening_messages_from_units(by_segment)
-    return opening is not None and conversation_fingerprint(opening, zone) == fingerprint
+    return (
+        opening is not None and conversation_fingerprint(opening, zone) == fingerprint
+    )
 
 
 def refuse_refresh(
@@ -1642,8 +1759,13 @@ def plan_conversation_settlement(
     stamped = [burst for burst in others if id(burst) in pairs]
     others = [burst for burst in others if id(burst) not in pairs]
     settlement = settling.plan_settlement(
-        storage, conversation.platform, tree, own, others,
-        fingerprint=fingerprint, stamped=stamped,
+        storage,
+        conversation.platform,
+        tree,
+        own,
+        others,
+        fingerprint=fingerprint,
+        stamped=stamped,
     )
     settlement.filing = filing
     if settlement.unproven:
@@ -1652,7 +1774,10 @@ def plan_conversation_settlement(
 
 
 def new_bursts(
-    name: str, bodies: list[str], matches: list[StoredBurst | None], known: dict[str, str]
+    name: str,
+    bodies: list[str],
+    matches: list[StoredBurst | None],
+    known: dict[str, str],
 ) -> int:
     """How many bursts ``import_segment`` files as new: paired with none, and not present."""
     return len(
@@ -1665,7 +1790,10 @@ def new_bursts(
 
 
 def already_filed(
-    name: str, bodies: list[str], matches: list[StoredBurst | None], known: dict[str, str]
+    name: str,
+    bodies: list[str],
+    matches: list[StoredBurst | None],
+    known: dict[str, str],
 ) -> int:
     """How many segments the archive already holds: paired with a stored burst, or present."""
     return sum(
@@ -1676,22 +1804,31 @@ def already_filed(
 
 
 def preview_settlement(
-    storage: ArchiveStorage, name: str, settlement: settling.Settlement, report: ImportReport
+    storage: ArchiveStorage,
+    name: str,
+    settlement: settling.Settlement,
+    report: ImportReport,
 ) -> bool:
     """A dry run's account of the settling. True when the real run would write no burst."""
     if settlement.contradicting:
         report.platform_refused = [
-            storage.relative_dir(burst.unit_dir) for burst, _why in settlement.contradicting
+            storage.relative_dir(burst.unit_dir)
+            for burst, _why in settlement.contradicting
         ]
     else:
-        report.awaiting_nest = [storage.relative_dir(b.unit_dir) for b in settlement.unnested]
+        report.awaiting_nest = [
+            storage.relative_dir(b.unit_dir) for b in settlement.unnested
+        ]
     for line in settling.preview_lines(settlement, name, storage):
         print(line)
     return bool(settlement.contradicting or settlement.unnested)
 
 
 def settle_conversation(
-    storage: ArchiveStorage, name: str, settlement: settling.Settlement, report: ImportReport
+    storage: ArchiveStorage,
+    name: str,
+    settlement: settling.Settlement,
+    report: ImportReport,
 ) -> bool:
     """Record the platform this export settles, before any burst is written.
 
@@ -1706,7 +1843,8 @@ def settle_conversation(
     """
     if settlement.contradicting:
         report.platform_refused = [
-            storage.relative_dir(burst.unit_dir) for burst, _why in settlement.contradicting
+            storage.relative_dir(burst.unit_dir)
+            for burst, _why in settlement.contradicting
         ]
         print()
         for line in settling.contradiction_lines(settlement, name, storage):
@@ -1721,12 +1859,19 @@ def settle_conversation(
 
 
 def refuse_for_nest(
-    storage: ArchiveStorage, name: str, settlement: settling.Settlement, report: ImportReport
+    storage: ArchiveStorage,
+    name: str,
+    settlement: settling.Settlement,
+    report: ImportReport,
 ) -> None:
     """Raise ``RelocationRefused``: bursts of this conversation wait for ``corpus nest``."""
-    report.awaiting_nest = [storage.relative_dir(b.unit_dir) for b in settlement.unnested]
+    report.awaiting_nest = [
+        storage.relative_dir(b.unit_dir) for b in settlement.unnested
+    ]
     message = "\n".join(
-        settling.relocation_lines(settlement, name, storage, len(report.platform_recorded))
+        settling.relocation_lines(
+            settlement, name, storage, len(report.platform_recorded)
+        )
     )
     print()
     print(message)
@@ -1788,7 +1933,9 @@ def run_chat_import(
         return report
     refuse_until_nested(settings)
     try:
-        conversation = read_conversation(source_root, date_order=date_order, zone=source_zone)
+        conversation = read_conversation(
+            source_root, date_order=date_order, zone=source_zone
+        )
     except whatsapp.DateOrderError as refused:
         # Refused whole, before anything is written, and the same way on a
         # plain import, a --refresh and a dry run - all three read the file
@@ -1810,7 +1957,7 @@ def run_chat_import(
             print(f"  {path.name}")
         print(
             f"  Import one at a time by pointing --from at the file itself, e.g. "
-            f"corpus import-chat --from \"{several.candidates[0]}\"."
+            f'corpus import-chat --from "{several.candidates[0]}".'
         )
         print(
             f"  Imported that way, each is named after this folder ('{source_root.name}'). "
@@ -1854,9 +2001,16 @@ def run_chat_import(
     compatible = [b for b in named if not another_messenger(b, fingerprint, platform)]
     state = load_chat_state(storage)
     entry = conversation_entry(
-        state, conversation.name, fingerprint, platform, named, compatible,
+        state,
+        conversation.name,
+        fingerprint,
+        platform,
+        named,
+        compatible,
         lambda frozen, stored: begins_any(
-            segment(conversation.messages, frozen, overlap_messages=overlap), stored, filing
+            segment(conversation.messages, frozen, overlap_messages=overlap),
+            stored,
+            filing,
         ),
         vouched=reparse,
     )
@@ -1872,7 +2026,11 @@ def run_chat_import(
     report.format_states_replies = conversation.states_replies
 
     hours = threshold.total_seconds() / 3600
-    origin = "frozen on an earlier import" if report.threshold_was_frozen else "derived from this conversation"
+    origin = (
+        "frozen on an earlier import"
+        if report.threshold_was_frozen
+        else "derived from this conversation"
+    )
     print(
         f"'{conversation.name}': {len(conversation.messages)} message(s), "
         f"{len(parts)} segment(s) at a {hours:.1f}h silence threshold ({origin})."
@@ -1909,12 +2067,16 @@ def run_chat_import(
     # the collision is what the operator has to hear about.
     if refresh and named and not reparse:
         agreed, reconstructed_fp = (
-            refresh_agrees(bursts, fingerprint, in_state, filing) if bursts else (False, "")
+            refresh_agrees(bursts, fingerprint, in_state, filing)
+            if bursts
+            else (False, "")
         )
         if not agreed:
             refused = bursts or named
             report.refresh_refused = len(refused)
-            stored_shown = sorted(f for f in fingerprints_of_bursts(refused) | {in_state} if f)
+            stored_shown = sorted(
+                f for f in fingerprints_of_bursts(refused) | {in_state} if f
+            )
             if not stored_shown and reconstructed_fp:
                 stored_shown = [reconstructed_fp]
             refuse_refresh(
@@ -1934,8 +2096,14 @@ def run_chat_import(
     # --refresh guard that passed vouches for the bursts it pairs, not for
     # every burst under the name (``conversation_bursts``).
     settlement = plan_conversation_settlement(
-        storage, conversation, tree, bursts, in_state, vouched=reparse,
-        paired=matches if refresh and not reparse else None, filing=filing_new,
+        storage,
+        conversation,
+        tree,
+        bursts,
+        in_state,
+        vouched=reparse,
+        paired=matches if refresh and not reparse else None,
+        filing=filing_new,
         named=named,
     )
 
@@ -1965,7 +2133,9 @@ def run_chat_import(
         # it an informed one. What can be checked without guessing is checked:
         # a re-parse corrects how one conversation was read, so somebody who
         # spoke in it before must speak in it now.
-        before = {str(p) for b in bursts for p in (b.metadata.get("participants") or [])}
+        before = {
+            str(p) for b in bursts for p in (b.metadata.get("participants") or [])
+        }
         if before and not before & set(conversation.participants):
             report.refresh_refused = len(bursts)
             print(
@@ -1994,8 +2164,14 @@ def run_chat_import(
             )
             return report
         print_reparse_plan(
-            storage, conversation, parts, bodies, matches, unclaimed,
-            sorted(f for f in on_disk | {in_state} if f), fingerprint,
+            storage,
+            conversation,
+            parts,
+            bodies,
+            matches,
+            unclaimed,
+            sorted(f for f in on_disk | {in_state} if f),
+            fingerprint,
         )
         if dry_run:
             preview_settlement(storage, conversation.name, settlement, report)
@@ -2009,7 +2185,9 @@ def run_chat_import(
     # Resolved, because it is recorded as ``source_path``: a relative --from
     # names nothing once the import's working directory is gone, and nest
     # looks for the export there only at an absolute path. As import-files.
-    root_for_media = (source_root if source_root.is_dir() else source_root.parent).resolve()
+    root_for_media = (
+        source_root if source_root.is_dir() else source_root.parent
+    ).resolve()
     for index, (part, match) in enumerate(zip(parts, matches), 1):
         if settlement.refresh_first and match is None:
             # Stopping for nest below: the refresh stamps what it pairs, and
@@ -2054,11 +2232,14 @@ def run_chat_import(
         # analysis rather than deleted, as every superseded unit is.
         leaving = [storage.relative_dir(burst.unit_dir) for burst in unclaimed]
         storage.supersede_unit_dirs(
-            leaving, label=f"reparse-{conversation_key(conversation.name)}-{fingerprint[:12]}"
+            leaving,
+            label=f"reparse-{conversation_key(conversation.name)}-{fingerprint[:12]}",
         )
         # Only what actually left: a folder that could not be moved was warned
         # about, and is still where it was.
-        report.moved_aside = [r for r in leaving if not (storage.base_path / r).exists()]
+        report.moved_aside = [
+            r for r in leaving if not (storage.base_path / r).exists()
+        ]
     report.reparsed = reparse
 
     if not report.threshold_was_frozen:
@@ -2073,9 +2254,13 @@ def run_chat_import(
             platform=platform,
         )
     elif reparse:
-        replace_fingerprint(storage, state, entry, conversation.name, fingerprint, platform)
+        replace_fingerprint(
+            storage, state, entry, conversation.name, fingerprint, platform
+        )
     else:
-        remember_fingerprint(storage, state, entry, conversation.name, fingerprint, platform)
+        remember_fingerprint(
+            storage, state, entry, conversation.name, fingerprint, platform
+        )
 
     print(
         f"\nFinished. Imported {report.imported}, "
@@ -2201,7 +2386,9 @@ class BackfillReport:
     refused_disagreement: int = 0
 
 
-def _group_chat_units(storage: ArchiveStorage) -> tuple[dict[str, dict[int, Path]], dict[str, int]]:
+def _group_chat_units(
+    storage: ArchiveStorage,
+) -> tuple[dict[str, dict[int, Path]], dict[str, int]]:
     """Group chat units by conversation name, mapping segment → unit dir.
 
     When two units claim the same segment, the value is set to None as a
@@ -2211,9 +2398,12 @@ def _group_chat_units(storage: ArchiveStorage) -> tuple[dict[str, dict[int, Path
     groups: dict[str, dict[int, Path]] = {}
     counts: dict[str, int] = {}
     for unit_dir in storage.list_unit_dirs():
-        metadata = ArchiveStorage.load_unit_metadata(
-            unit_dir, archive_root=storage.archive_root
-        ) or {}
+        metadata = (
+            ArchiveStorage.load_unit_metadata(
+                unit_dir, archive_root=storage.archive_root
+            )
+            or {}
+        )
         if metadata.get("kind") != UnitKind.CHAT.value:
             continue
         name = str(metadata.get("conversation") or "")
@@ -2256,9 +2446,12 @@ def backfill_verdict(storage: ArchiveStorage, dirs: dict[int, Path]) -> tuple[st
         return "", settling.UNREADABLE
     fp = conversation_fingerprint(opening, storage.zone)
     for unit_dir in dirs.values():
-        metadata = ArchiveStorage.load_unit_metadata(
-            unit_dir, archive_root=storage.archive_root
-        ) or {}
+        metadata = (
+            ArchiveStorage.load_unit_metadata(
+                unit_dir, archive_root=storage.archive_root
+            )
+            or {}
+        )
         if str(metadata.get("conversation_fingerprint") or "") not in ("", fp):
             return "", settling.DISAGREEMENT
     return fp, ""
@@ -2313,9 +2506,12 @@ def run_fingerprint_backfill(settings, *, dry_run: bool = False) -> BackfillRepo
 
         units_to_stamp: list[Path] = []
         for unit_dir in dirs.values():
-            metadata = ArchiveStorage.load_unit_metadata(
-                unit_dir, archive_root=storage.archive_root
-            ) or {}
+            metadata = (
+                ArchiveStorage.load_unit_metadata(
+                    unit_dir, archive_root=storage.archive_root
+                )
+                or {}
+            )
             existing_fp = str(metadata.get("conversation_fingerprint") or "")
             if existing_fp == fp:
                 report.already_had += 1
@@ -2330,9 +2526,12 @@ def run_fingerprint_backfill(settings, *, dry_run: bool = False) -> BackfillRepo
             continue
 
         for unit_dir in units_to_stamp:
-            metadata = ArchiveStorage.load_unit_metadata(
-                unit_dir, archive_root=storage.archive_root
-            ) or {}
+            metadata = (
+                ArchiveStorage.load_unit_metadata(
+                    unit_dir, archive_root=storage.archive_root
+                )
+                or {}
+            )
             metadata["conversation_fingerprint"] = fp
             (unit_dir / UNIT_METADATA_FILENAME).write_text(
                 json.dumps(metadata, indent=2), encoding="utf-8"
@@ -2352,7 +2551,12 @@ def run_fingerprint_backfill(settings, *, dry_run: bool = False) -> BackfillRepo
 
 
 def refuse_media_lines_backfill(
-    *, refresh: bool, reparse: bool, process: bool, source: str | None, fingerprints: bool
+    *,
+    refresh: bool,
+    reparse: bool,
+    process: bool,
+    source: str | None,
+    fingerprints: bool,
 ) -> str:
     """Why ``--backfill-media-lines`` cannot run beside these flags, or "" when it can.
 
@@ -2366,7 +2570,9 @@ def refuse_media_lines_backfill(
     if source:
         return "--backfill-media-lines reads the archive, not an export; omit --from."
     if fingerprints:
-        return "--backfill-media-lines and --backfill-fingerprints are run one at a time."
+        return (
+            "--backfill-media-lines and --backfill-fingerprints are run one at a time."
+        )
     return ""
 
 
@@ -2411,8 +2617,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.backfill_media_lines:
         refusal = refuse_media_lines_backfill(
-            refresh=args.refresh, reparse=args.reparse, process=False,
-            source=args.source, fingerprints=args.backfill_fingerprints,
+            refresh=args.refresh,
+            reparse=args.reparse,
+            process=False,
+            source=args.source,
+            fingerprints=args.backfill_fingerprints,
         )
         if refusal:
             print(refusal)
@@ -2422,10 +2631,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.backfill_fingerprints:
         if args.refresh or args.reparse:
-            print("--backfill-fingerprints cannot be combined with --refresh or --reparse.")
+            print(
+                "--backfill-fingerprints cannot be combined with --refresh or --reparse."
+            )
             return 1
         if args.source:
-            print("--backfill-fingerprints reads the archive, not an export; omit --from.")
+            print(
+                "--backfill-fingerprints reads the archive, not an export; omit --from."
+            )
             return 1
         run_fingerprint_backfill(settings, dry_run=args.dry_run)
         return 0

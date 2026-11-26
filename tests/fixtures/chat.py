@@ -154,7 +154,11 @@ def _telegram_message(line: ChatLine, *, joined: bool) -> str:
     classes = "message default clearfix" + (" joined" if joined else "")
     if line.is_system_note:
         classes = "message service"
-    name = "" if joined or line.is_system_note else f'<div class="from_name">{line.sender}</div>'
+    name = (
+        ""
+        if joined or line.is_system_note
+        else f'<div class="from_name">{line.sender}</div>'
+    )
     reply = (
         f'<div class="reply_to details">In reply to '
         f'<a href="#go_to_{line.reply_to}" onclick="return GoToMessage(1)">this message</a></div>'
@@ -177,7 +181,11 @@ def _telegram_message(line: ChatLine, *, joined: bool) -> str:
     stamp = _telegram_stamp(line.sent_at)
     # Telegram writes a bare <br> for a line break, and no text div at all for
     # a message that is only media - the two shapes RC1 and RC3 were about.
-    text = f'<div class="text">{line.text.replace(chr(10), "<br>")}</div>' if line.text else ""
+    text = (
+        f'<div class="text">{line.text.replace(chr(10), "<br>")}</div>'
+        if line.text
+        else ""
+    )
     if line.forwarded_from:
         # The author sits in a second from_name inside the forwarded body, with
         # the original date as a span glued to the name.
@@ -203,7 +211,9 @@ def write_telegram(directory: Path, spec: ChatExportSpec) -> Path:
     chunks: list[str] = []
     last_sender = ""
     for line in spec.lines:
-        joined = bool(line.sender) and line.sender == last_sender and not line.is_system_note
+        joined = (
+            bool(line.sender) and line.sender == last_sender and not line.is_system_note
+        )
         chunks.append(_telegram_message(line, joined=joined))
         if line.sender:
             last_sender = line.sender
@@ -230,7 +240,9 @@ def write_chat_export(directory: Path, spec: ChatExportSpec) -> Path:
 def parse_written(directory: Path, spec: ChatExportSpec) -> ChatConversation:
     """Round-trip through the production parser, not a second reader."""
     if spec.kind == "whatsapp":
-        return parse_chat((directory / "_chat.txt").read_text(encoding="utf-8"), name=spec.name)
+        return parse_chat(
+            (directory / "_chat.txt").read_text(encoding="utf-8"), name=spec.name
+        )
     conversation = parse_export(directory)
     conversation.name = spec.name
     return conversation
@@ -410,7 +422,12 @@ def whatsapp_voice_note() -> ChatExportSpec:
         clock="ios",
         lines=(
             ChatLine(start, "Anna", "Ich sprech dir das kurz drauf"),
-            ChatLine(start + timedelta(minutes=1), "Anna", "", attachments=(WHATSAPP_VOICE_FILE,)),
+            ChatLine(
+                start + timedelta(minutes=1),
+                "Anna",
+                "",
+                attachments=(WHATSAPP_VOICE_FILE,),
+            ),
             ChatLine(start + timedelta(minutes=2), "Ralf", "Hör ich mir an"),
         ),
     )

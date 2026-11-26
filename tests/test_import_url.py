@@ -63,6 +63,7 @@ def fetcher_for(mapping: dict[str, Fetched]):
 
 
 def test_linked_html_is_not_an_attachment():
+    """id: ADR-0005"""
     urls = attachment_urls(HTML.decode("utf-8"), PAGE, suffixes=document_suffixes())
     assert "https://example.com/files/rules.pdf" in urls
     assert "https://example.com/files/plan.png" in urls
@@ -70,6 +71,7 @@ def test_linked_html_is_not_an_attachment():
 
 
 def test_a_linked_doc_or_invitation_is_fetched_and_a_linked_zip_is_not():
+    """id: ADR-0005"""
     page = (
         '<a href="https://example.com/files/antrag.doc">Antrag</a>'
         '<a href="https://example.com/files/termin.ics">Termin</a>'
@@ -86,6 +88,7 @@ def test_a_linked_doc_or_invitation_is_fetched_and_a_linked_zip_is_not():
 
 
 def test_a_link_no_parser_can_read_is_dropped_not_fatal():
+    """id: ADR-0005"""
     page = '<a href="https://[oops/x.pdf">broken</a><a href="/files/a.pdf">A</a>'
 
     urls = attachment_urls(page, PAGE, suffixes=document_suffixes())
@@ -94,14 +97,22 @@ def test_a_link_no_parser_can_read_is_dropped_not_fatal():
 
 
 def test_credentials_on_a_link_or_the_page_address_are_not_carried_into_a_link():
+    """id: ADR-0005"""
     page = '<a href="https://them:pw@example.com/files/a.pdf">A</a><a href="/files/b.pdf">B</a>'
 
-    urls = attachment_urls(page, "https://user:secret@example.com/info/rules", suffixes=document_suffixes())
+    urls = attachment_urls(
+        page, "https://user:secret@example.com/info/rules", suffixes=document_suffixes()
+    )
 
-    assert urls == ["https://example.com/files/a.pdf", "https://example.com/files/b.pdf"]
+    assert urls == [
+        "https://example.com/files/a.pdf",
+        "https://example.com/files/b.pdf",
+    ]
 
 
 def test_http_is_refused_before_any_fetch(tmp_path, settings_for):
+    """id: ADR-0005"""
+
     def boom(url: str) -> Fetched:
         raise AssertionError(f"must not fetch {url}")
 
@@ -110,6 +121,7 @@ def test_http_is_refused_before_any_fetch(tmp_path, settings_for):
 
 
 def test_a_redirect_off_https_is_refused():
+    """id: ADR-0005"""
     handler = HttpsOnlyRedirectHandler()
     req = urllib.request.Request(PAGE)
     with pytest.raises(UrlImportError, match="left HTTPS"):
@@ -117,12 +129,17 @@ def test_a_redirect_off_https_is_refused():
 
 
 def test_one_page_and_its_documents_are_one_unit(tmp_path, settings_for):
-    run_url_import(settings_for(tmp_path), PAGE, knowledge=True, fetcher=fetcher_for(pages()))
+    """id: ADR-0005"""
+    run_url_import(
+        settings_for(tmp_path), PAGE, knowledge=True, fetcher=fetcher_for(pages())
+    )
 
     storage = ArchiveStorage(tmp_path)
     dirs = storage.list_unit_dirs()
     assert len(dirs) == 1
-    metadata = json.loads((dirs[0] / UNIT_METADATA_FILENAME).read_text(encoding="utf-8"))
+    metadata = json.loads(
+        (dirs[0] / UNIT_METADATA_FILENAME).read_text(encoding="utf-8")
+    )
     assert metadata["kind"] == "document"
     assert metadata["register"] == REGISTER_KNOWLEDGE
     assert metadata["source_url"] == PAGE
@@ -136,6 +153,7 @@ def test_one_page_and_its_documents_are_one_unit(tmp_path, settings_for):
 
 
 def test_a_pdf_url_is_a_one_file_unit(tmp_path, settings_for):
+    """id: ADR-0005"""
     pdf = "https://example.com/files/alone.pdf"
     mapping = {
         pdf: Fetched(url=pdf, body=b"%PDF-1.4 x", content_type="application/pdf"),
@@ -144,7 +162,9 @@ def test_a_pdf_url_is_a_one_file_unit(tmp_path, settings_for):
 
     storage = ArchiveStorage(tmp_path)
     metadata = json.loads(
-        (storage.list_unit_dirs()[0] / UNIT_METADATA_FILENAME).read_text(encoding="utf-8")
+        (storage.list_unit_dirs()[0] / UNIT_METADATA_FILENAME).read_text(
+            encoding="utf-8"
+        )
     )
     assert metadata["register"] == REGISTER_CORRESPONDENCE
     assert len(metadata["documents"]) == 1
@@ -152,6 +172,7 @@ def test_a_pdf_url_is_a_one_file_unit(tmp_path, settings_for):
 
 
 def test_the_same_page_is_not_imported_twice(tmp_path, settings_for):
+    """id: ADR-0005"""
     configured = settings_for(tmp_path)
     get = fetcher_for(pages())
     run_url_import(configured, PAGE, fetcher=get)
@@ -160,15 +181,21 @@ def test_the_same_page_is_not_imported_twice(tmp_path, settings_for):
 
 
 def test_a_dry_run_writes_nothing(tmp_path, settings_for):
+    """id: ADR-0005"""
     run_url_import(
         settings_for(tmp_path), PAGE, dry_run=True, fetcher=fetcher_for(pages())
     )
     assert not any(tmp_path.rglob(UNIT_METADATA_FILENAME))
 
 
-def test_last_modified_is_an_instant_filed_in_the_declared_zone(tmp_path, settings_for, monkeypatch):
+def test_last_modified_is_an_instant_filed_in_the_declared_zone(
+    tmp_path, settings_for, monkeypatch
+):
     """HTTP dates are GMT; the unit is filed in the archive's zone, not the
-    clock of the machine that fetched it (DECISIONS #32)."""
+    clock of the machine that fetched it (DECISIONS #32).
+
+    id: ADR-0005
+    """
     import time
 
     pdf = "https://example.com/files/late.pdf"

@@ -94,7 +94,9 @@ def sidecar_shows_ocr(path: Path) -> bool:
     [bug 53](../../../docs/bugs/extraction.md).
     """
     try:
-        return bool(OCR_MARKER.search(path.read_text(encoding="utf-8", errors="ignore")))
+        return bool(
+            OCR_MARKER.search(path.read_text(encoding="utf-8", errors="ignore"))
+        )
     except OSError:
         return False
 
@@ -103,7 +105,16 @@ def sidecar_shows_ocr(path: Path) -> bool:
 #: row for an audio file's sidecar is a transcript whoever writes the row, and
 #: this package must not import that one.
 AUDIO_SUFFIXES = (
-    ".opus", ".ogg", ".oga", ".m4a", ".mp3", ".wav", ".aac", ".amr", ".caf", ".flac",
+    ".opus",
+    ".ogg",
+    ".oga",
+    ".m4a",
+    ".mp3",
+    ".wav",
+    ".aac",
+    ".amr",
+    ".caf",
+    ".flac",
 )
 
 
@@ -266,7 +277,9 @@ def _read_transcript(entry: dict) -> dict[str, object]:
             tuple(str(item) for item in suspect) if isinstance(suspect, list) else ()
         ),
         "replaced_bytes": (
-            replaced if isinstance(replaced, int) and not isinstance(replaced, bool) else 0
+            replaced
+            if isinstance(replaced, int) and not isinstance(replaced, bool)
+            else 0
         ),
         "local": local if isinstance(local, bool) else None,
     }
@@ -362,7 +375,9 @@ def read_manifest(directory: Path) -> dict[str, SidecarRecord]:
             error_message=str(entry.get("error_message", "")),
             # A page count is a measurement or it is absent; a bool is neither,
             # and `isinstance(True, int)` would otherwise let one through.
-            page_count=pages if isinstance(pages, int) and not isinstance(pages, bool) else None,
+            page_count=pages
+            if isinstance(pages, int) and not isinstance(pages, bool)
+            else None,
             sha256=_digest_field(entry.get("sha256")),
             # Only a literal true marks a file: anything else read as "edited"
             # would make `convert --force` refuse a file nobody touched.

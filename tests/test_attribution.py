@@ -106,16 +106,27 @@ def cut(*pieces: dict) -> tuple[str, list[Span]]:
 # A mail: the sender's own text, and the history it quotes
 # ---------------------------------------------------------------------------
 
-RALF = Party(name="Ralf Bensmann", address="ralf@example.test", evidence=HEADERS, cue="From: Ralf")
-ANNA = Party(name="Anna Schmidt", address="anna@example.test", evidence=HEADERS, cue="To: Anna")
+RALF = Party(
+    name="Ralf Bensmann",
+    address="ralf@example.test",
+    evidence=HEADERS,
+    cue="From: Ralf",
+)
+ANNA = Party(
+    name="Anna Schmidt", address="anna@example.test", evidence=HEADERS, cue="To: Anna"
+)
 ANNA_QUOTED = Party(
     name="Anna Schmidt",
     address="anna@example.test",
     evidence=QUOTED_HEADER,
     cue="Am 07.06.2018 um 10:00 schrieb Anna Schmidt <anna@example.test>:",
 )
-REPLY_SENT = Moment(stamp="2018-06-08T09:00:00+02:00", precision="second", evidence=HEADERS)
-QUOTED_SENT = Moment(stamp="2018-06-07T10:00", precision="minute", evidence=QUOTED_HEADER)
+REPLY_SENT = Moment(
+    stamp="2018-06-08T09:00:00+02:00", precision="second", evidence=HEADERS
+)
+QUOTED_SENT = Moment(
+    stamp="2018-06-07T10:00", precision="minute", evidence=QUOTED_HEADER
+)
 
 QUOTED_TEXT = (
     "Am 07.06.2018 um 10:00 schrieb Anna Schmidt <anna@example.test>:\n"
@@ -142,12 +153,15 @@ def own_text(text: str, author: Party = RALF) -> dict:
     }
 
 
-def reply(own: str = "Hallo Anna,\nich habe die Rechnung bezahlt.\n\n", **quoted) -> SpanIndex:
+def reply(
+    own: str = "Hallo Anna,\nich habe die Rechnung bezahlt.\n\n", **quoted
+) -> SpanIndex:
     _, spans = cut(own_text(own), quoted_block(**quoted))
     return SpanIndex(spans)
 
 
 def test_a_quote_from_the_quoted_history_is_its_author_s_never_the_replier_s():
+    """id: ADR-0007"""
     found = attribute("Die Miete ist seit März offen", reply())
 
     assert found.location == LOCATION_QUOTE
@@ -159,6 +173,7 @@ def test_a_quote_from_the_quoted_history_is_its_author_s_never_the_replier_s():
 
 
 def test_the_replier_s_own_sentence_is_the_replier_s():
+    """id: ADR-0007"""
     found = attribute("ich habe die Rechnung bezahlt", reply())
 
     assert found.location == LOCATION_QUOTE
@@ -169,6 +184,7 @@ def test_the_replier_s_own_sentence_is_the_replier_s():
 
 
 def test_a_quote_across_two_quoted_lines_is_found_through_the_plain_form():
+    """id: ADR-0007"""
     quote = "seit März offen. Bitte zahlen Sie"
 
     found = attribute(quote, reply())
@@ -183,6 +199,7 @@ def test_a_quote_across_two_quoted_lines_is_found_through_the_plain_form():
 
 
 def test_the_same_words_in_own_text_and_in_another_author_s_history_are_ambiguous():
+    """id: ADR-0007"""
     spans = reply("Sie schreiben: Die Miete ist seit März offen. Das stimmt nicht.\n\n")
 
     found = attribute("Die Miete ist seit März offen", spans)
@@ -193,8 +210,13 @@ def test_the_same_words_in_own_text_and_in_another_author_s_history_are_ambiguou
 
 
 def test_one_author_in_own_text_and_quoted_history_is_read_from_the_own_text():
-    """Anna answering her own mail: the record is hers, and not a copy."""
-    anna_writes = Party(name="anna  SCHMIDT", address="Anna@Example.Test", evidence=HEADERS)
+    """Anna answering her own mail: the record is hers, and not a copy.
+
+    id: ADR-0007
+    """
+    anna_writes = Party(
+        name="anna  SCHMIDT", address="Anna@Example.Test", evidence=HEADERS
+    )
     _, spans = cut(
         own_text("Wie gesagt: Die Miete ist seit März offen.\n\n", author=anna_writes),
         quoted_block(),
@@ -213,8 +235,13 @@ def test_one_author_in_own_text_and_quoted_history_is_read_from_the_own_text():
 
 
 def test_below_the_quoted_history_the_own_text_is_still_where_it_is_read_from():
-    """A bottom-posted reply: the quoted history comes first in the file."""
-    anna_writes = Party(name="Anna Schmidt", address="anna@example.test", evidence=HEADERS)
+    """A bottom-posted reply: the quoted history comes first in the file.
+
+    id: ADR-0007
+    """
+    anna_writes = Party(
+        name="Anna Schmidt", address="anna@example.test", evidence=HEADERS
+    )
     _, spans = cut(
         quoted_block(),
         own_text("\nWie gesagt: Die Miete ist seit März offen.\n", author=anna_writes),
@@ -228,7 +255,10 @@ def test_below_the_quoted_history_the_own_text_is_still_where_it_is_read_from():
 
 
 def test_every_field_two_copies_disagree_on_becomes_unknown():
-    """A notice forwarded twice: one author, one forwarder, two times of passing it on."""
+    """A notice forwarded twice: one author, one forwarder, two times of passing it on.
+
+    id: ADR-0007
+    """
     author = Party(name="Hausverwaltung Nord", evidence=Evidence.FORWARDED.value)
 
     def forward(text: str, minute: str, cue: str, signer: Party | None) -> dict:
@@ -237,7 +267,9 @@ def test_every_field_two_copies_disagree_on_becomes_unknown():
             "kind": SpanKind.FORWARDED.value,
             "envelope": Envelope(
                 authors=(author,),
-                passed_on_by=Party(name="Ralf Bensmann", address="RALF@example.test", cue=cue),
+                passed_on_by=Party(
+                    name="Ralf Bensmann", address="RALF@example.test", cue=cue
+                ),
                 passed_on_at=Moment(stamp=f"2018-06-08T{minute}", precision="minute"),
                 signed_by=signer,
                 public=False,
@@ -261,9 +293,14 @@ def test_every_field_two_copies_disagree_on_becomes_unknown():
 
 
 def test_a_name_stated_once_with_and_once_without_an_address_is_one_author():
-    """The From header and an attribution line naming the same "Anna Schmidt" in one mail."""
+    """The From header and an attribution line naming the same "Anna Schmidt" in one mail.
+
+    id: ADR-0007
+    """
     name_only = Party(name="anna  SCHMIDT", evidence=QUOTED_HEADER)
-    anna_writes = Party(name="Anna Schmidt", address="anna@example.test", evidence=HEADERS)
+    anna_writes = Party(
+        name="Anna Schmidt", address="anna@example.test", evidence=HEADERS
+    )
     _, spans = cut(
         own_text("Wie gesagt: Die Miete ist seit März offen.\n\n", author=anna_writes),
         quoted_block(author=name_only),
@@ -277,8 +314,13 @@ def test_a_name_stated_once_with_and_once_without_an_address_is_one_author():
 
 
 def test_one_name_on_two_addresses_is_two_people():
-    other_anna = Party(name="Anna Schmidt", address="a.schmidt@other.test", evidence=QUOTED_HEADER)
-    anna_writes = Party(name="Anna Schmidt", address="anna@example.test", evidence=HEADERS)
+    """id: ADR-0007"""
+    other_anna = Party(
+        name="Anna Schmidt", address="a.schmidt@other.test", evidence=QUOTED_HEADER
+    )
+    anna_writes = Party(
+        name="Anna Schmidt", address="anna@example.test", evidence=HEADERS
+    )
     _, spans = cut(
         own_text("Wie gesagt: Die Miete ist seit März offen.\n\n", author=anna_writes),
         quoted_block(author=other_anna),
@@ -290,32 +332,57 @@ def test_one_name_on_two_addresses_is_two_people():
 
 
 def test_one_address_under_two_names_is_one_person():
-    renamed = Party(name="A. Schmidt", address="ANNA@example.test", evidence=QUOTED_HEADER)
-    anna_writes = Party(name="Anna Schmidt", address="anna@example.test", evidence=HEADERS)
+    """id: ADR-0007"""
+    renamed = Party(
+        name="A. Schmidt", address="ANNA@example.test", evidence=QUOTED_HEADER
+    )
+    anna_writes = Party(
+        name="Anna Schmidt", address="anna@example.test", evidence=HEADERS
+    )
     _, spans = cut(
         own_text("Wie gesagt: Die Miete ist seit März offen.\n\n", author=anna_writes),
         quoted_block(author=renamed),
     )
 
-    assert attribute("Die Miete ist seit März offen", SpanIndex(spans)).location == LOCATION_QUOTE
+    assert (
+        attribute("Die Miete ist seit März offen", SpanIndex(spans)).location
+        == LOCATION_QUOTE
+    )
 
 
 def test_a_bare_name_does_not_join_two_addresses_into_one_person():
-    """'Anna' matches each of two Annas, and they still do not match each other."""
+    """'Anna' matches each of two Annas, and they still do not match each other.
+
+    id: ADR-0007
+    """
     _, spans = cut(
-        own_text("Die Miete ist offen.\n", author=Party(name="Anna", address="a@one.test")),
+        own_text(
+            "Die Miete ist offen.\n", author=Party(name="Anna", address="a@one.test")
+        ),
         own_text("Die Miete ist offen.\n", author=Party(name="Anna")),
-        own_text("Die Miete ist offen.\n", author=Party(name="Anna", address="a@two.test")),
+        own_text(
+            "Die Miete ist offen.\n", author=Party(name="Anna", address="a@two.test")
+        ),
     )
 
-    assert attribute("Die Miete ist offen", SpanIndex(spans)).location == LOCATION_AMBIGUOUS
-    assert attribute("Die Miete ist offen", SpanIndex(spans[:2])).location == LOCATION_QUOTE
+    assert (
+        attribute("Die Miete ist offen", SpanIndex(spans)).location
+        == LOCATION_AMBIGUOUS
+    )
+    assert (
+        attribute("Die Miete ist offen", SpanIndex(spans[:2])).location
+        == LOCATION_QUOTE
+    )
     assert same_party(Party(name="Anna"), Party(name="anna", address="a@one.test"))
-    assert not same_party(Party(name="Anna", address="a@one.test"), Party(name="Anna", address="a@two.test"))
+    assert not same_party(
+        Party(name="Anna", address="a@one.test"),
+        Party(name="Anna", address="a@two.test"),
+    )
     assert not same_party(Party(name=""), Party(name=""))
 
 
 def test_words_inside_a_longer_word_are_not_an_occurrence():
+    """id: ADR-0007"""
     found = attribute("zahlen", reply("Ich habe bezahlen wollen.\n\n"))
 
     # "zahlen" sits in the quoted block on its own, and inside "bezahlen" in
@@ -326,6 +393,7 @@ def test_words_inside_a_longer_word_are_not_an_occurrence():
 
 
 def test_odd_quotes_and_odd_spans_never_raise():
+    """id: ADR-0007"""
     _, spans = cut(
         {"text": "", "kind": SpanKind.OWN.value, "envelope": Envelope(authors=(RALF,))},
         own_text("Betrag (1.250,00 €)? Ja.\n"),
@@ -343,9 +411,13 @@ def test_odd_quotes_and_odd_spans_never_raise():
 # ---------------------------------------------------------------------------
 
 
-def chat_message(minute: str, who: str, text: str, *, to: str = "Ralf", **extra) -> dict:
+def chat_message(
+    minute: str, who: str, text: str, *, to: str = "Ralf", **extra
+) -> dict:
     prefix = f"[2024-03-01 {minute}] {who}:"
-    authors = (Party(name=who, evidence=HEADERS, cue=prefix),) if who != "(system)" else ()
+    authors = (
+        (Party(name=who, evidence=HEADERS, cue=prefix),) if who != "(system)" else ()
+    )
     return {
         "text": f"{prefix} {text}\n",
         "kind": SpanKind.CHAT.value,
@@ -353,8 +425,12 @@ def chat_message(minute: str, who: str, text: str, *, to: str = "Ralf", **extra)
             authors=authors,
             # The same addressee on every line, with that line's own cue: equal
             # as a person, never as an object.
-            addressees=(Party(name=to, evidence=CONVERSATION, cue=prefix),) if to else (),
-            said_at=Moment(stamp=f"2024-03-01T{minute}", precision="minute", evidence=HEADERS),
+            addressees=(Party(name=to, evidence=CONVERSATION, cue=prefix),)
+            if to
+            else (),
+            said_at=Moment(
+                stamp=f"2024-03-01T{minute}", precision="minute", evidence=HEADERS
+            ),
         ),
         **extra,
     }
@@ -367,6 +443,7 @@ HEADER = {
 
 
 def test_one_speaker_saying_it_twice_is_one_speaker():
+    """id: ADR-0007"""
     _, spans = cut(
         HEADER,
         chat_message("10:00", "Anna", "Ich zahle nichts mehr"),
@@ -387,6 +464,7 @@ def test_one_speaker_saying_it_twice_is_one_speaker():
 
 
 def test_a_system_note_holding_the_same_words_makes_the_quote_ambiguous():
+    """id: ADR-0007"""
     _, spans = cut(
         HEADER,
         chat_message("10:00", "(system)", "Anna hat die Gruppe erstellt", to=""),
@@ -405,6 +483,7 @@ def test_a_system_note_holding_the_same_words_makes_the_quote_ambiguous():
 
 
 def test_a_system_note_alone_is_located_and_names_no_author():
+    """id: ADR-0007"""
     _, spans = cut(
         HEADER,
         chat_message("10:00", "(system)", "Anna hat die Gruppe erstellt", to=""),
@@ -418,6 +497,7 @@ def test_a_system_note_alone_is_located_and_names_no_author():
 
 
 def test_header_lines_are_never_a_location_and_never_an_author():
+    """id: ADR-0007"""
     _, spans = cut(
         HEADER,
         chat_message("10:00", "Anna", "Familie Schmidt zahlt nicht"),
@@ -442,6 +522,7 @@ def test_header_lines_are_never_a_location_and_never_an_author():
 
 
 def test_context_from_the_previous_burst_is_not_where_a_record_is_read_from():
+    """id: ADR-0007"""
     _, spans = cut(
         HEADER,
         chat_message("09:00", "Anna", "Ich zahle nichts mehr", reference_only=True),
@@ -459,6 +540,7 @@ def test_context_from_the_previous_burst_is_not_where_a_record_is_read_from():
 
 
 def test_a_paraphrase_in_one_author_s_text_is_a_citation():
+    """id: ADR-0007"""
     _, spans = cut(own_text("Hallo Anna,\nich habe die Rechnung bezahlt.\n"))
 
     found = attribute("Ich habe gezahlt", SpanIndex(spans))
@@ -469,6 +551,7 @@ def test_a_paraphrase_in_one_author_s_text_is_a_citation():
 
 
 def test_a_paraphrase_in_two_authors_text_is_unlocated():
+    """id: ADR-0007"""
     found = attribute("Ich habe gezahlt", reply())
 
     assert found.location == LOCATION_UNLOCATED
@@ -477,7 +560,10 @@ def test_a_paraphrase_in_two_authors_text_is_unlocated():
 
 
 def test_a_citation_over_one_author_s_two_spans_keeps_only_what_they_agree_on():
-    anna_writes = Party(name="Anna Schmidt", address="anna@example.test", evidence=HEADERS)
+    """id: ADR-0007"""
+    anna_writes = Party(
+        name="Anna Schmidt", address="anna@example.test", evidence=HEADERS
+    )
     _, spans = cut(own_text("Siehe unten.\n\n", author=anna_writes), quoted_block())
 
     found = attribute("Bitte bald zahlen", SpanIndex(spans))
@@ -490,6 +576,7 @@ def test_a_citation_over_one_author_s_two_spans_keeps_only_what_they_agree_on():
 
 
 def test_a_file_that_was_not_cut_is_no_source():
+    """id: ADR-0007"""
     assert attribute("Die Miete", None).location == LOCATION_NO_SOURCE
     assert attribute("Die Miete", SpanIndex([])).location == LOCATION_NO_SOURCE
     assert attribute("Die Miete", None).envelope == UNKNOWN_ENVELOPE
@@ -497,6 +584,7 @@ def test_a_file_that_was_not_cut_is_no_source():
 
 
 def test_an_empty_quote_is_not_located_and_the_citation_rule_decides():
+    """id: ADR-0007"""
     _, one_author = cut(own_text("Hallo Anna.\n"))
 
     for empty in ("", "   \n ", None):
@@ -511,10 +599,18 @@ def test_an_empty_quote_is_not_located_and_the_citation_rule_decides():
 
 
 def test_occurs_normalised_is_the_rule_match_quote_verifies_by():
+    """id: ADR-0007"""
     source = "Ich habe die Rechnung bezahlt. Sie ist unzumutbar."
     haystack = normalise_for_matching(source)
 
-    for quote in ("die Rechnung bezahlt", "RECHNUNG", "zahlt", "zumutbar", "unzumutbar.", ""):
+    for quote in (
+        "die Rechnung bezahlt",
+        "RECHNUNG",
+        "zahlt",
+        "zumutbar",
+        "unzumutbar.",
+        "",
+    ):
         needle = normalise_for_matching(quote)
         assert occurs_normalised(needle, haystack) == (
             match_quote(quote, source, fuzzy_threshold=1.0) == ""
@@ -522,6 +618,7 @@ def test_occurs_normalised_is_the_rule_match_quote_verifies_by():
 
 
 def test_the_same_statement_is_equal_or_one_inside_the_other():
+    """id: ADR-0007"""
     assert same_statement("Die Miete ist offen.", "die  miete ist OFFEN.")
     assert same_statement("„Ich zahle nicht“", '"Ich zahle nicht"')
     assert same_statement("Die Miete ist seit März offen", "seit März offen")
@@ -529,6 +626,7 @@ def test_the_same_statement_is_equal_or_one_inside_the_other():
 
 
 def test_a_statement_is_not_found_inside_a_longer_word():
+    """id: ADR-0007"""
     assert not same_statement("zahlen", "Bitte bezahlen Sie")
     assert not same_statement("Bitte bezahlen Sie", "zahlen")
     assert not same_statement("Die Miete ist offen", "Die Rechnung ist offen")
@@ -537,6 +635,7 @@ def test_a_statement_is_not_found_inside_a_longer_word():
 
 
 def test_the_normalised_twin_decides_as_same_statement_does():
+    """id: ADR-0007"""
     pairs = [
         ("Die Miete ist seit März offen", "seit März offen"),
         ("zahlen", "Bitte bezahlen Sie"),
@@ -556,6 +655,7 @@ def test_the_normalised_twin_decides_as_same_statement_does():
 
 
 def test_the_mail_s_own_envelope_is_read_from_its_headers(tmp_path):
+    """id: ADR-0007"""
     (tmp_path / "email.eml").write_text(
         "From: =?utf-8?q?Schmidt=2C_Anna?= <anna@example.test>\n"
         "To: Ralf Bensmann <ralf@example.test>, bernd@example.test\n"
@@ -576,13 +676,16 @@ def test_the_mail_s_own_envelope_is_read_from_its_headers(tmp_path):
     ]
     assert envelope.authors[0].cue == 'From: "Schmidt, Anna" <anna@example.test>'
     assert envelope.addressees[2].cue.startswith("Cc: ")
-    assert {p.evidence for p in (*envelope.authors, *envelope.addressees)} == {"headers"}
+    assert {p.evidence for p in (*envelope.authors, *envelope.addressees)} == {
+        "headers"
+    }
     assert envelope.said_at == Moment(
         stamp="2018-06-07T10:00:00+02:00", precision="second", evidence="headers"
     )
 
 
 def test_without_an_eml_the_analysis_s_header_participants_stand_in(tmp_path):
+    """id: ADR-0007"""
     analysed = EmailAnalysis(
         schema_version=SCHEMA_VERSION,
         message_uid="1",
@@ -590,10 +693,22 @@ def test_without_an_eml_the_analysis_s_header_participants_stand_in(tmp_path):
         subject="s",
         language="German",
         participants=(
-            Participant("Anna Schmidt", "anna@example.test", "sender", provenance="headers"),
-            Participant("ralf@example.test", "ralf@example.test", "recipient", provenance="headers"),
-            Participant("Bernd Krause", "", "recipient", provenance="document",
-                        source=SourceRef("brief.pdf.md", "Bernd Krause")),
+            Participant(
+                "Anna Schmidt", "anna@example.test", "sender", provenance="headers"
+            ),
+            Participant(
+                "ralf@example.test",
+                "ralf@example.test",
+                "recipient",
+                provenance="headers",
+            ),
+            Participant(
+                "Bernd Krause",
+                "",
+                "recipient",
+                provenance="document",
+                source=SourceRef("brief.pdf.md", "Bernd Krause"),
+            ),
         ),
         gist="g",
         events=(),
@@ -611,8 +726,17 @@ def test_without_an_eml_the_analysis_s_header_participants_stand_in(tmp_path):
 
 
 def test_named_in_is_the_verified_document_participants_of_one_file():
+    """id: ADR-0007"""
+
     def named(name, role, file="brief.md", **kwargs):
-        return Participant(name, "", role, provenance="document", source=SourceRef(file, name), **kwargs)
+        return Participant(
+            name,
+            "",
+            role,
+            provenance="document",
+            source=SourceRef(file, name),
+            **kwargs,
+        )
 
     analysed = EmailAnalysis(
         schema_version=SCHEMA_VERSION,
@@ -634,12 +758,18 @@ def test_named_in_is_the_verified_document_participants_of_one_file():
         generated_at="2024",
     )
 
-    assert [p.name for p in named_in(analysed, "brief.md")] == ["Anna Schmidt", "Bernd Krause"]
-    assert [p.name for p in named_in(analysed, "brief.md", role="mentioned")] == ["Bernd Krause"]
+    assert [p.name for p in named_in(analysed, "brief.md")] == [
+        "Anna Schmidt",
+        "Bernd Krause",
+    ]
+    assert [p.name for p in named_in(analysed, "brief.md", role="mentioned")] == [
+        "Bernd Krause"
+    ]
     assert named_in(analysed, "brief.md")[1].quote == "Bernd Krause"
 
 
 def test_a_chat_unit_s_members_are_the_archive_s_and_its_own():
+    """id: ADR-0007"""
     members = {"familie schmidt": ("Anna", "Bob")}
     metadata = {"conversation": "Familie  SCHMIDT", "participants": ["Dora", "Anna"]}
 
@@ -649,6 +779,7 @@ def test_a_chat_unit_s_members_are_the_archive_s_and_its_own():
 
 
 def test_a_mail_s_own_text_leaves_its_quoted_history_out(tmp_path):
+    """id: ADR-0007"""
     (tmp_path / "message_body.txt").write_text(
         "Erledigt.\n\nAm 07.06.2018 um 10:00 schrieb Anna Schmidt:\n> Bitte zahlen Sie.\n",
         encoding="utf-8",
@@ -686,6 +817,7 @@ MATCHER = AliasMatcher(ENTRIES, shared=["buchhaltung nord"])
 
 
 def test_an_address_is_found_anywhere_casefolded():
+    """id: ADR-0007"""
     for quote in (
         "Bitte an <ANNA@Example.Test> schicken.",
         "mailto:anna@example.test",
@@ -696,6 +828,7 @@ def test_an_address_is_found_anywhere_casefolded():
 
 
 def test_an_address_inside_a_longer_address_is_not_found():
+    """id: ADR-0007"""
     for quote in (
         "hanna@example.test",
         "anna@example.test.de",
@@ -707,7 +840,10 @@ def test_an_address_inside_a_longer_address_is_not_found():
 
 
 def test_a_name_is_found_on_word_boundaries_after_quote_normalisation():
-    assert MATCHER.people_in("Gestern rief anna\n  SCHMIDT an.") == [(1, "Anna Schmidt")]
+    """id: ADR-0007"""
+    assert MATCHER.people_in("Gestern rief anna\n  SCHMIDT an.") == [
+        (1, "Anna Schmidt")
+    ]
     assert MATCHER.people_in("„Bernd Krause“ hat gezahlt") == [(2, "Bernd Krause")]
     assert MATCHER.people_in("Johanna Schmidtke hat gezahlt") == []
     # Exact means exact: no inflection, no honorific dropped or added.
@@ -717,6 +853,7 @@ def test_a_name_is_found_on_word_boundaries_after_quote_normalisation():
 
 
 def test_a_one_word_name_needs_people_json_or_its_own_conversation():
+    """id: ADR-0007"""
     assert MATCHER.people_in("Anna hat gezahlt") == []
     assert MATCHER.people_in("Krause hat gezahlt") == [(2, "Krause")]
     assert MATCHER.people_in("Nancy hat gezahlt", conversation=CHAT) == [(3, "Nancy")]
@@ -726,15 +863,20 @@ def test_a_one_word_name_needs_people_json_or_its_own_conversation():
 
 
 def test_a_display_name_is_an_alias_only_inside_its_conversation():
+    """id: ADR-0007"""
     assert MATCHER.people_in("Nancy hat gezahlt") == []
     assert MATCHER.people_in("Nancy Miller hat gezahlt") == []
-    assert MATCHER.people_in("Nancy Miller hat gezahlt", conversation="Telegram Gruppe") == []
+    assert (
+        MATCHER.people_in("Nancy Miller hat gezahlt", conversation="Telegram Gruppe")
+        == []
+    )
     assert MATCHER.people_in("Nancy Miller hat gezahlt", conversation=CHAT) == [
         (3, "Nancy Miller")
     ]
 
 
 def test_a_conversation_s_own_speaker_wins_over_a_corpus_wide_alias():
+    """id: ADR-0007"""
     matcher = AliasMatcher(
         [
             ("Bernd Krause", 2, "name", "", False),
@@ -742,21 +884,31 @@ def test_a_conversation_s_own_speaker_wins_over_a_corpus_wide_alias():
         ]
     )
 
-    assert matcher.people_in("Bernd Krause zahlt", conversation="Gruppe") == [(12, "Bernd Krause")]
-    assert matcher.people_in("Bernd Krause zahlt", conversation="Andere") == [(2, "Bernd Krause")]
+    assert matcher.people_in("Bernd Krause zahlt", conversation="Gruppe") == [
+        (12, "Bernd Krause")
+    ]
+    assert matcher.people_in("Bernd Krause zahlt", conversation="Andere") == [
+        (2, "Bernd Krause")
+    ]
     assert matcher.people_in("Bernd Krause zahlt") == [(2, "Bernd Krause")]
 
 
 def test_an_ambiguous_or_shared_name_never_matches():
+    """id: ADR-0007"""
     assert MATCHER.people_in("Maria Weber hat gezahlt") == []
     assert MATCHER.people_in("Die Buchhaltung Nord mahnt") == []
     # Shared outranks people.json here: the list says it names no one person.
-    shared_and_manual = AliasMatcher([("Support", 1, "name", "", True)], shared=["support"])
+    shared_and_manual = AliasMatcher(
+        [("Support", 1, "name", "", True)], shared=["support"]
+    )
     assert shared_and_manual.people_in("Support schreibt") == []
 
 
 def test_the_longer_occurrence_decides():
-    assert MATCHER.people_in("Anna Maria Schmidt hat gezahlt") == [(7, "Anna Maria Schmidt")]
+    """id: ADR-0007"""
+    assert MATCHER.people_in("Anna Maria Schmidt hat gezahlt") == [
+        (7, "Anna Maria Schmidt")
+    ]
     assert MATCHER.people_in("Maria Schmidt hat gezahlt") == [(8, "Maria Schmidt")]
 
     ambiguous_longer = AliasMatcher(
@@ -771,14 +923,20 @@ def test_the_longer_occurrence_decides():
 
 
 def test_a_name_inside_an_address_is_not_a_name():
+    """id: ADR-0007"""
     matcher = AliasMatcher([("Schmidt", 11, "name", "", True)])
 
     assert matcher.people_in("Bitte an anna.schmidt@firma.test") == []
-    assert matcher.people_in("Schmidt, bitte an anna.schmidt@firma.test") == [(11, "Schmidt")]
+    assert matcher.people_in("Schmidt, bitte an anna.schmidt@firma.test") == [
+        (11, "Schmidt")
+    ]
 
 
 def test_each_person_once_in_text_order():
-    quote = "Bernd Krause schrieb an anna@example.test, Kopie an Anna Schmidt und Krause"
+    """id: ADR-0007"""
+    quote = (
+        "Bernd Krause schrieb an anna@example.test, Kopie an Anna Schmidt und Krause"
+    )
 
     assert MATCHER.people_in(quote) == [(2, "Bernd Krause"), (1, "anna@example.test")]
     assert MATCHER.people_in("") == []
@@ -786,6 +944,7 @@ def test_each_person_once_in_text_order():
 
 
 def test_tens_of_thousands_of_aliases_are_indexed_by_their_first_word():
+    """id: ADR-0007"""
     entries = [(f"Vorname{i} Nachname{i}", i, "name", "", False) for i in range(30_000)]
     entries.append(("Anna Schmidt", 99_999, "name", "", False))
     matcher = AliasMatcher(entries)
@@ -843,7 +1002,9 @@ def _chat(root: Path, name: str, conversation: str, speakers) -> None:
     unit.mkdir(parents=True)
     (unit / BODY).write_text("[2024-03-01 10:00] Nancy: hallo\n", encoding="utf-8")
     (unit / "unit_metadata.json").write_text(
-        json.dumps({"kind": "chat", "conversation": conversation, "participants": speakers}),
+        json.dumps(
+            {"kind": "chat", "conversation": conversation, "participants": speakers}
+        ),
         encoding="utf-8",
     )
 
@@ -854,16 +1015,36 @@ def people_archive(root: Path) -> sqlite3.Connection:
     _mail(
         root,
         "2024-01-01_0900_a_0001",
-        [p("Anna Schmidt", "anna@example.test", "sender"), p("Bernd Krause", "bernd@example.test", "recipient")],
+        [
+            p("Anna Schmidt", "anna@example.test", "sender"),
+            p("Bernd Krause", "bernd@example.test", "recipient"),
+        ],
         ["Anna Schmidt", "Krause", "Maria Weber", "Buchhaltung", "Unbekannt"],
     )
-    _mail(root, "2024-01-02_0900_b_0002", [p("Maria Weber", "maria@one.test", "sender")])
-    _mail(root, "2024-01-03_0900_c_0003", [p("Maria Weber", "maria@two.test", "sender")])
+    _mail(
+        root, "2024-01-02_0900_b_0002", [p("Maria Weber", "maria@one.test", "sender")]
+    )
+    _mail(
+        root, "2024-01-03_0900_c_0003", [p("Maria Weber", "maria@two.test", "sender")]
+    )
     for i in range(3):
-        _mail(root, f"2024-01-1{i}_0900_d_00{10 + i}", [p("Buchhaltung", f"b{i}@firma.test", "sender")])
+        _mail(
+            root,
+            f"2024-01-1{i}_0900_d_00{10 + i}",
+            [p("Buchhaltung", f"b{i}@firma.test", "sender")],
+        )
     _chat(root, "2024-02-01_1000_chat_0040", "WhatsApp mit N", ["Nancy", "Ralf"])
     (root / MANUAL_PEOPLE_FILENAME).write_text(
-        json.dumps({"people": [{"name": "Bernd Krause", "aliases": ["bernd@example.test", "Krause"]}]}),
+        json.dumps(
+            {
+                "people": [
+                    {
+                        "name": "Bernd Krause",
+                        "aliases": ["bernd@example.test", "Krause"],
+                    }
+                ]
+            }
+        ),
         encoding="utf-8",
     )
     build_index(ArchiveStorage(root))
@@ -871,11 +1052,18 @@ def people_archive(root: Path) -> sqlite3.Connection:
 
 
 def _unit_id(conn: sqlite3.Connection, name: str) -> int:
-    [unit_id] = [i for i, path in conn.execute("SELECT id, path FROM units") if path.endswith(name)]
+    [unit_id] = [
+        i
+        for i, path in conn.execute("SELECT id, path FROM units")
+        if path.endswith(name)
+    ]
     return unit_id
 
 
-def test_the_resolver_read_back_from_the_index_is_the_rule_mentions_were_resolved_by(tmp_path):
+def test_the_resolver_read_back_from_the_index_is_the_rule_mentions_were_resolved_by(
+    tmp_path,
+):
+    """id: ADR-0007"""
     conn = people_archive(tmp_path)
     resolver = PersonResolver.from_index(conn)
     rows = conn.execute(
@@ -890,14 +1078,23 @@ def test_the_resolver_read_back_from_the_index_is_the_rule_mentions_were_resolve
     for value, origin, person_id, resolution, conversation, address in rows:
         if origin == "actor":
             address = value if "@" in value else ""
-        found = resolver.resolve(value, address=address or "", conversation=conversation)
+        found = resolver.resolve(
+            value, address=address or "", conversation=conversation
+        )
         assert (found.person_id, found.resolution) == (person_id, resolution), value
     assert {row[3] for row in rows} == {
-        "address", "conversation", "name", "manual", "shared", "ambiguous", "unknown",
+        "address",
+        "conversation",
+        "name",
+        "manual",
+        "shared",
+        "ambiguous",
+        "unknown",
     }
 
 
 def test_record_roles_are_resolved_by_that_rule_and_are_not_mentions(tmp_path):
+    """id: ADR-0007"""
     conn = people_archive(tmp_path)
     mail_unit = _unit_id(conn, "a_0001")
     chat_unit = _unit_id(conn, "chat_0040")
@@ -906,7 +1103,13 @@ def test_record_roles_are_resolved_by_that_rule_and_are_not_mentions(tmp_path):
     # `about` rows from their actors, which this rule test does not ask about.
     conn.execute("DELETE FROM record_roles")
     roles = [
-        (mail_unit, "speaker", "Anna Schmidt <anna@example.test>", "Anna Schmidt", "anna@example.test"),
+        (
+            mail_unit,
+            "speaker",
+            "Anna Schmidt <anna@example.test>",
+            "Anna Schmidt",
+            "anna@example.test",
+        ),
         (mail_unit, "addressee", "Krause", "Krause", ""),
         (mail_unit, "about", "Maria Weber", "Maria Weber", ""),
         (mail_unit, "about", "Buchhaltung", "Buchhaltung", ""),
@@ -938,13 +1141,26 @@ def test_record_roles_are_resolved_by_that_rule_and_are_not_mentions(tmp_path):
     ]
     assert resolved[0][2] == "anna schmidt"
     assert [row[3] for row in resolved] == [1, 1, 0, 0, 0, 1, 0]
-    assert (stats.rows, stats.resolved, stats.ambiguous, stats.shared, stats.unresolved) == (
-        7, 3, 1, 1, 2,
+    assert (
+        stats.rows,
+        stats.resolved,
+        stats.ambiguous,
+        stats.shared,
+        stats.unresolved,
+    ) == (
+        7,
+        3,
+        1,
+        1,
+        2,
     )
-    assert conn.execute("SELECT count(*) FROM mentions").fetchone()[0] == mentions_before
+    assert (
+        conn.execute("SELECT count(*) FROM mentions").fetchone()[0] == mentions_before
+    )
 
 
 def test_a_matcher_from_the_index_finds_only_people_the_resolver_agrees_on(tmp_path):
+    """id: ADR-0007"""
     conn = people_archive(tmp_path)
     resolver = PersonResolver.from_index(conn)
     matcher = AliasMatcher(alias_entries(conn), shared=shared_name_keys(conn))
@@ -974,17 +1190,32 @@ def test_a_matcher_from_the_index_finds_only_people_the_resolver_agrees_on(tmp_p
     assert found[quotes[4]] == []
 
 
-def test_matcher_and_resolver_agree_where_a_speaker_shares_an_overridden_header_name(tmp_path):
-    """"Buchhaltung" is three mailboxes' display name, people.json gives it to one,
+def test_matcher_and_resolver_agree_where_a_speaker_shares_an_overridden_header_name(
+    tmp_path,
+):
+    """ "Buchhaltung" is three mailboxes' display name, people.json gives it to one,
     and a chat member is called that too. The member has no alias row - the
     demoted name is not written for anyone but the people.json person - and
-    still names the member inside their own chat."""
+    still names the member inside their own chat.
+
+    id: ADR-0007
+    """
     p = Participant
     for i in range(3):
-        _mail(tmp_path, f"2024-01-1{i}_0900_d_00{10 + i}", [p("Buchhaltung", f"b{i}@firma.test", "sender")])
+        _mail(
+            tmp_path,
+            f"2024-01-1{i}_0900_d_00{10 + i}",
+            [p("Buchhaltung", f"b{i}@firma.test", "sender")],
+        )
     _chat(tmp_path, "2024-02-01_1000_chat_0040", "Verein", ["Buchhaltung", "Ralf"])
     (tmp_path / MANUAL_PEOPLE_FILENAME).write_text(
-        json.dumps({"people": [{"name": "Buchhaltung", "aliases": ["b0@firma.test", "Buchhaltung"]}]}),
+        json.dumps(
+            {
+                "people": [
+                    {"name": "Buchhaltung", "aliases": ["b0@firma.test", "Buchhaltung"]}
+                ]
+            }
+        ),
         encoding="utf-8",
     )
     build_index(ArchiveStorage(tmp_path))
@@ -999,7 +1230,9 @@ def test_matcher_and_resolver_agree_where_a_speaker_shares_an_overridden_header_
     assert matcher.people_in("Die Buchhaltung mahnt", conversation="Verein") == [
         (member.person_id, "Buchhaltung")
     ]
-    assert matcher.people_in("Die Buchhaltung mahnt") == [(owner.person_id, "Buchhaltung")]
+    assert matcher.people_in("Die Buchhaltung mahnt") == [
+        (owner.person_id, "Buchhaltung")
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -1012,6 +1245,7 @@ def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
 
 
 def test_a_fresh_index_is_version_nineteen_with_statements_and_record_roles():
+    """id: ADR-0007"""
     conn = sqlite3.connect(":memory:")
     create_schema(conn)
 
@@ -1050,16 +1284,23 @@ def test_a_fresh_index_is_version_nineteen_with_statements_and_record_roles():
         "disputed",
         "cue",
     ]
-    names = [row[1] for row in conn.execute("PRAGMA index_list(record_roles)").fetchall()]
+    names = [
+        row[1] for row in conn.execute("PRAGMA index_list(record_roles)").fetchall()
+    ]
     indexed = {
         tuple(info[2] for info in conn.execute(f"PRAGMA index_info({name})").fetchall())
         for name in names
     }
     # By record, by person, and by the string a person query falls back to.
-    assert {("record_kind", "record_id"), ("person_id", "role"), ("normalised", "role")} <= indexed
+    assert {
+        ("record_kind", "record_id"),
+        ("person_id", "role"),
+        ("normalised", "role"),
+    } <= indexed
 
 
 def test_one_statement_row_per_record():
+    """id: ADR-0007"""
     conn = sqlite3.connect(":memory:")
     create_schema(conn)
     conn.execute(

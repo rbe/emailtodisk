@@ -75,16 +75,46 @@ COMMENTS_HEADING = "<!-- PDF comments (annotations, not page text) -->"
 #: characters. 0x7F, 0x9F and 0xAD are undefined there and are left as latin-1
 #: reads them, as is every other byte.
 _PDFDOC_OVER_LATIN1 = {
-    0x18: "˘", 0x19: "ˇ", 0x1A: "ˆ", 0x1B: "˙",
-    0x1C: "˝", 0x1D: "˛", 0x1E: "˚", 0x1F: "˜",
-    0x80: "•", 0x81: "†", 0x82: "‡", 0x83: "…",
-    0x84: "—", 0x85: "–", 0x86: "ƒ", 0x87: "⁄",
-    0x88: "‹", 0x89: "›", 0x8A: "−", 0x8B: "‰",
-    0x8C: "„", 0x8D: "“", 0x8E: "”", 0x8F: "‘",
-    0x90: "’", 0x91: "‚", 0x92: "™", 0x93: "ﬁ",
-    0x94: "ﬂ", 0x95: "Ł", 0x96: "Œ", 0x97: "Š",
-    0x98: "Ÿ", 0x99: "Ž", 0x9A: "ı", 0x9B: "ł",
-    0x9C: "œ", 0x9D: "š", 0x9E: "ž", 0xA0: "€",
+    0x18: "˘",
+    0x19: "ˇ",
+    0x1A: "ˆ",
+    0x1B: "˙",
+    0x1C: "˝",
+    0x1D: "˛",
+    0x1E: "˚",
+    0x1F: "˜",
+    0x80: "•",
+    0x81: "†",
+    0x82: "‡",
+    0x83: "…",
+    0x84: "—",
+    0x85: "–",
+    0x86: "ƒ",
+    0x87: "⁄",
+    0x88: "‹",
+    0x89: "›",
+    0x8A: "−",
+    0x8B: "‰",
+    0x8C: "„",
+    0x8D: "“",
+    0x8E: "”",
+    0x8F: "‘",
+    0x90: "’",
+    0x91: "‚",
+    0x92: "™",
+    0x93: "ﬁ",
+    0x94: "ﬂ",
+    0x95: "Ł",
+    0x96: "Œ",
+    0x97: "Š",
+    0x98: "Ÿ",
+    0x99: "Ž",
+    0x9A: "ı",
+    0x9B: "ł",
+    0x9C: "œ",
+    0x9D: "š",
+    0x9E: "ž",
+    0xA0: "€",
 }
 
 
@@ -143,7 +173,7 @@ def _quad_boxes(annot, resolve1) -> list[tuple[float, float, float, float]]:
         return []
     boxes: list[tuple[float, float, float, float]] = []
     for i in range(0, len(nums), 8):
-        xs, ys = nums[i:i + 8:2], nums[i + 1:i + 8:2]
+        xs, ys = nums[i : i + 8 : 2], nums[i + 1 : i + 8 : 2]
         boxes.append((min(xs), min(ys), max(xs), max(ys)))
     return boxes
 
@@ -331,7 +361,9 @@ def _ocr_page(pdf_path: Path, index: int, lang: str, auto_rotate: bool) -> str:
     return f"{page_marker(index, rotation)}\n{text.strip()}"
 
 
-def ocr_pdf_to_text(pdf_path: Path, lang: str = "deu+eng", auto_rotate: bool = True) -> str:
+def ocr_pdf_to_text(
+    pdf_path: Path, lang: str = "deu+eng", auto_rotate: bool = True
+) -> str:
     """Fallback OCR engine: converts PDF pages to images and extracts text via Tesseract."""
     pages, _ = _ocr_pdf_pages(pdf_path, lang=lang, auto_rotate=auto_rotate)
     return "\n\n".join(pages)
@@ -453,7 +485,11 @@ def _ocr_listed_pages(
             read_any = True
 
     if unread:
-        which = f"page {unread[0]}" if len(unread) == 1 else f"pages {', '.join(map(str, unread))}"
+        which = (
+            f"page {unread[0]}"
+            if len(unread) == 1
+            else f"pages {', '.join(map(str, unread))}"
+        )
         emit(
             f"⚠️ Could not OCR {which} of {shown} ({first_error}). No text"
             " layer there either: marked as not read in the sidecar."
@@ -495,8 +531,10 @@ class PdfConverter(Converter):
 
             if ocr_text.strip():
                 return ConversionResult.success(
-                    _with_comments(ocr_text, path, shown), self.name,
-                    used_ocr=True, page_count=page_count,
+                    _with_comments(ocr_text, path, shown),
+                    self.name,
+                    used_ocr=True,
+                    page_count=page_count,
                 )
             return ConversionResult.failure(
                 self.name,
@@ -504,7 +542,9 @@ class PdfConverter(Converter):
                 used_ocr=True,
             )
         except Exception as ocr_err:
-            return ConversionResult.failure(self.name, f"OCR Error: {ocr_err}", used_ocr=True)
+            return ConversionResult.failure(
+                self.name, f"OCR Error: {ocr_err}", used_ocr=True
+            )
 
     def _text_layer_result(
         self, text_layer: str, path: Path, settings: "PipelineSettings", shown: str
@@ -525,9 +565,13 @@ class PdfConverter(Converter):
                 f"⚠️ Could not check {shown} for pages without a text layer"
                 f" ({e}); keeping the text layer as it is."
             )
-            return ConversionResult.success(_with_comments(text_layer, path, shown), self.name)
+            return ConversionResult.success(
+                _with_comments(text_layer, path, shown), self.name
+            )
         if not missing:
-            return ConversionResult.success(_with_comments(text_layer, path, shown), self.name)
+            return ConversionResult.success(
+                _with_comments(text_layer, path, shown), self.name
+            )
 
         announce_ocr(path, settings, f"{len(missing)} page(s) with no text layer")
         sections, read_any = _ocr_listed_pages(
@@ -557,5 +601,8 @@ class PdfConverter(Converter):
         if sections:
             combined = f"{text_layer.rstrip()}\n\n" + "\n\n".join(sections)
         return ConversionResult.success(
-            _with_comments(combined, path, shown), self.name, used_ocr=read_any, page_count=total
+            _with_comments(combined, path, shown),
+            self.name,
+            used_ocr=read_any,
+            page_count=total,
         )

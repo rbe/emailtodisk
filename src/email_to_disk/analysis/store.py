@@ -59,7 +59,9 @@ MIGRATIONS: dict[int, Migration] = {}
 def register_migration(from_version: int) -> Callable[[Migration], Migration]:
     def decorator(func: Migration) -> Migration:
         if from_version in MIGRATIONS:
-            raise ValueError(f"A migration from version {from_version} is already registered")
+            raise ValueError(
+                f"A migration from version {from_version} is already registered"
+            )
         MIGRATIONS[from_version] = func
         return func
 
@@ -105,7 +107,9 @@ def _migrate_1_to_2(data: dict[str, Any]) -> dict[str, Any]:
         if records is None:
             continue
         if not isinstance(records, list):
-            print(f"⚠️  Migration to schema 2: '{key}' is {type(records).__name__}, not a list - ignoring it.")
+            print(
+                f"⚠️  Migration to schema 2: '{key}' is {type(records).__name__}, not a list - ignoring it."
+            )
             upgraded[key] = []
             continue
         migrated = []
@@ -115,7 +119,9 @@ def _migrate_1_to_2(data: dict[str, Any]) -> dict[str, Any]:
                 # the dataclass defaults fill it in - including verified=True -
                 # so a v1 file's junk became empty *verified* events that the
                 # renderer printed and that inflated the verified count.
-                print(f"⚠️  Migration to schema 2: dropping a '{key}' entry that is not an object.")
+                print(
+                    f"⚠️  Migration to schema 2: dropping a '{key}' entry that is not an object."
+                )
                 continue
             record = dict(record)
             is_verified = bool(record.get("verified", True))
@@ -249,7 +255,11 @@ def _migrate_3_to_4(data: dict[str, Any]) -> dict[str, Any]:
     records = upgraded.get("events")
     if isinstance(records, list):
         upgraded["events"] = [
-            {**record, "amount": record.get("amount"), "currency": record.get("currency", "")}
+            {
+                **record,
+                "amount": record.get("amount"),
+                "currency": record.get("currency", ""),
+            }
             for record in records
             if isinstance(record, dict)
         ]
@@ -318,7 +328,9 @@ def load(
         raw = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as e:
         # An OSError's own text repeats the absolute path just named.
-        raise AnalysisReadError(f"Could not read {where}: {getattr(e, 'strerror', None) or e}") from e
+        raise AnalysisReadError(
+            f"Could not read {where}: {getattr(e, 'strerror', None) or e}"
+        ) from e
 
     if not isinstance(raw, dict):
         raise AnalysisReadError(f"Could not read {where}: expected a JSON object")
@@ -415,7 +427,9 @@ def load_quietly(
     which is not the same as "nothing is there".
     """
     try:
-        return load(unit_dir, archive_root=archive_root, remind_reverify=remind_reverify)
+        return load(
+            unit_dir, archive_root=archive_root, remind_reverify=remind_reverify
+        )
     except AnalysisStoreError as e:
         print(f"⚠️  Skipping stored analysis: {e}")
         return None

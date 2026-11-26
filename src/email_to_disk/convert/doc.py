@@ -54,13 +54,19 @@ class DocConverter(Converter):
         try:
             text = _read(path, data)
         except (WordFormatError, CompoundFileError, RtfError) as e:
-            return ConversionResult.failure(self.name, f"Not a readable Word document: {e}")
-        except Exception as e:  # the fail-soft contract: one bad file never stops the batch
+            return ConversionResult.failure(
+                self.name, f"Not a readable Word document: {e}"
+            )
+        except (
+            Exception
+        ) as e:  # the fail-soft contract: one bad file never stops the batch
             return ConversionResult.failure(
                 self.name, f"Word extraction failed: {type(e).__name__}: {e}"
             )
         if not text.strip():
-            return ConversionResult.failure(self.name, "Document contained no extractable text")
+            return ConversionResult.failure(
+                self.name, "Document contained no extractable text"
+            )
         return ConversionResult.success(text, self.name)
 
 
@@ -100,7 +106,9 @@ def _renamed_docx(path: Path) -> str:
 
     from email_to_disk.convert.engine import markitdown_engine
 
-    result = markitdown_engine().convert(str(path), stream_info=StreamInfo(extension=".docx"))
+    result = markitdown_engine().convert(
+        str(path), stream_info=StreamInfo(extension=".docx")
+    )
     return result.text_content if result else ""
 
 
@@ -115,7 +123,9 @@ def _web_archive(data: bytes) -> str:
 
 def _decode_html(data: bytes, head: bytes) -> str:
     declared = _CHARSET.search(head)
-    for encoding in ((declared.group(1).decode("ascii"),) if declared else ()) + ("utf-8",):
+    for encoding in ((declared.group(1).decode("ascii"),) if declared else ()) + (
+        "utf-8",
+    ):
         try:
             return data.decode(encoding)
         except (LookupError, UnicodeDecodeError):

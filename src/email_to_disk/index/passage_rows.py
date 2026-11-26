@@ -27,7 +27,11 @@ from email_to_disk.archive.envelope import Evidence, SpanKind
 from email_to_disk.archive.provenance import written_sidecars
 from email_to_disk.archive.units import BODY_FILENAME, UnitKind
 from email_to_disk.index import passages as cutting
-from email_to_disk.index.record_roles import envelope_roles, moment_columns, strongest_evidence
+from email_to_disk.index.record_roles import (
+    envelope_roles,
+    moment_columns,
+    strongest_evidence,
+)
 from email_to_disk.index import trigram
 from email_to_disk.index.search_fold import search_fold
 
@@ -89,7 +93,9 @@ class _Marks:
     suspect: tuple[str, ...] = ()
 
 
-def source_label(name: str, *, unit_kind: UnitKind, span_kind: str, transcribed: bool) -> str:
+def source_label(
+    name: str, *, unit_kind: UnitKind, span_kind: str, transcribed: bool
+) -> str:
     """Which kind of file a passage is in: ``body``, ``attachment``, ``transcript``, ``imported``, ``page``.
 
     A transcript is one wherever it lies, so its doubt is never lost under
@@ -134,7 +140,10 @@ def write_unit(
             if unit_kind is UnitKind.CHAT and span.kind == SpanKind.VOICE.value:
                 voice_notes[name] = span.voice_link or UNLINKED
             label = source_label(
-                name, unit_kind=unit_kind, span_kind=span.kind, transcribed=mark.transcribed
+                name,
+                unit_kind=unit_kind,
+                span_kind=span.kind,
+                transcribed=mark.transcribed,
             )
             suspect = mark.transcribed and _holds_any(passage.text, mark.suspect)
             passage_id = _insert(conn, unit_id, passage, label, mark, suspect, zone)
@@ -146,8 +155,20 @@ def write_unit(
                 if trigram_mode:
                     trigram.insert(conn, passage_id, passage.indexed, trigram_mode)
             roles = [
-                (passage_id, unit_id, role, party.value, party.name, party.address, evidence, disputed, cue)
-                for role, party, evidence, disputed, cue in envelope_roles(span.envelope)
+                (
+                    passage_id,
+                    unit_id,
+                    role,
+                    party.value,
+                    party.name,
+                    party.address,
+                    evidence,
+                    disputed,
+                    cue,
+                )
+                for role, party, evidence, disputed, cue in envelope_roles(
+                    span.envelope
+                )
                 # A chat line addressed to "everyone else" states no addressee of its own:
                 # one row per member on every line tripped the build-time gate (feature 42
                 # §4, remedy 1). The members are the unit's participants.
@@ -189,7 +210,9 @@ def _insert(
     zone: tzinfo | str,
 ) -> int:
     span = passage.span
-    said_at, instant, as_stated, precision, how = moment_columns(span.envelope.said_at, zone)
+    said_at, instant, as_stated, precision, how = moment_columns(
+        span.envelope.said_at, zone
+    )
     cursor = conn.execute(
         """
         INSERT INTO passages (
@@ -227,13 +250,19 @@ def _insert(
 def _marks(conn: sqlite3.Connection, unit_id: int, unit_dir: Path) -> dict[str, _Marks]:
     """Each file's OCR, hand-edit and transcript marks, as its ``documents`` row records them."""
     rows = conn.execute(
-        "SELECT filename, used_ocr, edited, transcribed FROM documents WHERE unit_id = ?", (unit_id,)
+        "SELECT filename, used_ocr, edited, transcribed FROM documents WHERE unit_id = ?",
+        (unit_id,),
     ).fetchall()
     suspects: dict[str, tuple[str, ...]] = {}
     if any(row[3] for row in rows):
         try:
-            suspects = {name: record.suspect for name, record in written_sidecars(unit_dir).items()}
-        except Exception:  # no manifest to read: nothing flagged, the words are still marked
+            suspects = {
+                name: record.suspect
+                for name, record in written_sidecars(unit_dir).items()
+            }
+        except (
+            Exception
+        ):  # no manifest to read: nothing flagged, the words are still marked
             suspects = {}
     return {
         # 2 is a ZIP's mixed sidecar (`build.TRANSCRIBED_MIXED`): possibly a
@@ -264,12 +293,16 @@ def format_passages(stats: PassageStats, *, records: int, fts: bool) -> list[str
         ]
     known = sum(n for evidence, n in stats.speakers.items() if evidence != _UNKNOWN)
     by_evidence = " · ".join(
-        f"{evidence} {n}" for evidence, n in stats.speakers.most_common() if evidence != _UNKNOWN
+        f"{evidence} {n}"
+        for evidence, n in stats.speakers.most_common()
+        if evidence != _UNKNOWN
     )
     lines = [
         f"  searchable text   records {records} · passages {stats.passages}",
-        "  passages          " + " · ".join(f"{word} {stats.by_source.get(key, 0)}" for key, word in SOURCES),
-        f"  said by           known {known}" + (f" ({by_evidence})" if by_evidence else "")
+        "  passages          "
+        + " · ".join(f"{word} {stats.by_source.get(key, 0)}" for key, word in SOURCES),
+        f"  said by           known {known}"
+        + (f" ({by_evidence})" if by_evidence else "")
         + f" · unknown {stats.speakers.get(_UNKNOWN, 0)}",
         f"  quoted copies     {stats.copies_hidden} hidden (original in the archive)",
         f"  from OCR          {stats.from_ocr} · from a transcript {stats.from_transcript}"

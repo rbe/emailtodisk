@@ -25,9 +25,10 @@ def read(rtf: str) -> str:
 
 
 def test_a_unicode_character_drops_its_fallback():
-    assert read("{\\rtf1\\ansi\\uc1 Preis 100 \\u8364\\'80, Gr\\u252\\'fc\\u223\\'dfe\\par}") == (
-        "Preis 100 €, Grüße"
-    )
+    """id: ADR-0006"""
+    assert read(
+        "{\\rtf1\\ansi\\uc1 Preis 100 \\u8364\\'80, Gr\\u252\\'fc\\u223\\'dfe\\par}"
+    ) == ("Preis 100 €, Grüße")
 
 
 @pytest.mark.parametrize(
@@ -35,22 +36,35 @@ def test_a_unicode_character_drops_its_fallback():
     [
         ("{\\rtf1\\uc2 A\\u8364??B\\par}", "A€B"),
         ("{\\rtf1\\uc0 A\\u8364 B\\par}", "A€B"),
-        ("{\\rtf1 A{\\uc2 \\u8364??}\\u8364?B\\par}", "A€€B"),  # \\uc is scoped to its group
+        (
+            "{\\rtf1 A{\\uc2 \\u8364??}\\u8364?B\\par}",
+            "A€€B",
+        ),  # \\uc is scoped to its group
     ],
 )
 def test_uc_says_how_many_fallback_characters_follow(rtf, shown):
+    """id: ADR-0006"""
     assert read(rtf) == shown
 
 
 def test_a_character_beyond_the_basic_plane_is_joined_from_its_halves():
-    assert read("{\\rtf1 Smiley \\u-10179?\\u-8704? Ende\\par}") == "Smiley \U0001F600 Ende"
+    """id: ADR-0006"""
+    assert (
+        read("{\\rtf1 Smiley \\u-10179?\\u-8704? Ende\\par}")
+        == "Smiley \U0001f600 Ende"
+    )
 
 
 def test_hex_bytes_are_in_the_document_code_page():
-    assert read("{\\rtf1\\ansi\\ansicpg1251 \\'cf\\'f0\\'e8\\'e2\\'e5\\'f2\\par}") == "Привет"
+    """id: ADR-0006"""
+    assert (
+        read("{\\rtf1\\ansi\\ansicpg1251 \\'cf\\'f0\\'e8\\'e2\\'e5\\'f2\\par}")
+        == "Привет"
+    )
 
 
 def test_a_fonts_charset_decides_the_code_page_of_its_bytes():
+    """id: ADR-0006"""
     rtf = (
         "{\\rtf1\\ansi\\ansicpg1252{\\fonttbl{\\f0\\fswiss\\fcharset0 Arial;}"
         "{\\f1\\froman\\fcharset204 Times New Roman Cyr;}}"
@@ -63,12 +77,14 @@ def test_a_fonts_charset_decides_the_code_page_of_its_bytes():
 def test_east_asian_bytes_are_decoded_in_pairs():
     # Shift-JIS spends two bytes on each character; the second byte of 本 is
     # 0x7b, a brace, which is why bytes are collected before decoding.
+    """id: ADR-0006"""
     rtf = "{\\rtf1{\\fonttbl{\\f1\\fcharset128 MS Mincho;}}\\f1 \\'93\\'fa\\'96\\'7b\\par}"
 
     assert read(rtf) == "日本"
 
 
 def test_what_describes_the_document_is_not_its_text():
+    """id: ADR-0006"""
     rtf = (
         "{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}{\\colortbl;\\red0\\green0\\blue0;}"
         "{\\stylesheet{\\s0 Normal;}}{\\info{\\title Geheimer Titel}{\\author A}}"
@@ -82,10 +98,12 @@ def test_what_describes_the_document_is_not_its_text():
 def test_binary_data_is_skipped_by_its_length():
     # Without counting \\bin's bytes, the brace inside them would end the
     # picture early and "Text" would leak into the document.
+    """id: ADR-0006"""
     assert read("{\\rtf1 Vor{\\pict\\bin6 x}Text}Nach\\par}") == "VorNach"
 
 
 def test_list_numbers_written_for_older_readers_are_kept():
+    """id: ADR-0006"""
     rtf = "{\\rtf1{\\listtext 1.\\tab}Erster Punkt\\par{\\listtext 2.\\tab}Zweiter Punkt\\par}"
 
     assert read(rtf) == "1.\tErster Punkt\n\n2.\tZweiter Punkt"
@@ -93,6 +111,7 @@ def test_list_numbers_written_for_older_readers_are_kept():
 
 def test_lines_tabs_dashes_and_quotes():
     # One space after a control word ends it and is not text; a second one is.
+    """id: ADR-0006"""
     rtf = (
         "{\\rtf1 Zeile\\line neu\\tab Tab \\emdash  \\ldblquote zitiert\\rdblquote"
         "  \\{Klammer\\}\\rquote s Silben\\-trennung\\~Raum\\par}"
@@ -102,10 +121,12 @@ def test_lines_tabs_dashes_and_quotes():
 
 
 def test_a_backslash_before_a_line_break_ends_a_paragraph():
+    """id: ADR-0006"""
     assert read("{\\rtf1 Eins\\\r\nZwei\\par}") == "Eins\n\nZwei"
 
 
 def test_notes_and_comments_become_markdown_footnotes():
+    """id: ADR-0006"""
     rtf = (
         "{\\rtf1 Frist{\\super\\chftn{\\footnote\\pard\\plain{\\super\\chftn} Gesetzlich.}}"
         " endet bald{\\super\\chftn{\\*\\footnote\\ftnalt\\chftn Siehe Anlage.}}."
@@ -132,6 +153,7 @@ def test_notes_and_comments_become_markdown_footnotes():
 
 
 def test_a_link_keeps_its_address_and_a_bookmark_link_does_not():
+    """id: ADR-0006"""
     rtf = (
         '{\\rtf1 {\\field{\\*\\fldinst { HYPERLINK "https://example.org/a" }}{\\fldrslt {\\ul Seite A}}}'
         ' und {\\field{\\*\\fldinst HYPERLINK \\\\l "Anker"}{\\fldrslt Abschnitt}}'
@@ -142,6 +164,7 @@ def test_a_link_keeps_its_address_and_a_bookmark_link_does_not():
 
 
 def test_a_table_becomes_a_markdown_table():
+    """id: ADR-0006"""
     rtf = (
         "{\\rtf1 Vorher\\par"
         "\\trowd\\cellx1000\\cellx2000\\pard\\intbl Posten\\cell Betrag\\cell\\row"
@@ -165,6 +188,7 @@ def test_a_table_becomes_a_markdown_table():
 
 
 def test_headers_and_footers_follow_the_body_once():
+    """id: ADR-0006"""
     rtf = (
         "{\\rtf1{\\header\\pard Briefkopf\\par}{\\headerf\\pard Briefkopf\\par}"
         "{\\footer\\pard Seite {\\field{\\*\\fldinst PAGE}{\\fldrslt 1}}\\par}Text\\par}"
@@ -174,11 +198,13 @@ def test_headers_and_footers_follow_the_body_once():
 
 
 def test_what_is_not_rtf_is_refused():
+    """id: ADR-0006"""
     with pytest.raises(RtfError):
         rtf_to_markdown(b"Kein RTF, nur Text.")
 
 
 def test_damaged_rtf_reads_as_something_or_is_refused_never_crashes():
+    """id: ADR-0006"""
     original = (FILES / "letter.rtf").read_bytes()
     rng = random.Random(1981)
     for _ in range(200):

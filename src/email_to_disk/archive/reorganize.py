@@ -81,7 +81,9 @@ class ReorganizeStats:
 # ── Planning ───────────────────────────────────────────────────────────────
 
 
-def day_folder_for(unit_dir: Path, archive_root: str | Path | None = None) -> str | None:
+def day_folder_for(
+    unit_dir: Path, archive_root: str | Path | None = None
+) -> str | None:
     """Which ``YYYY-MM-DD`` this unit belongs under, or None if nothing says.
 
     The folder name is asked first and the metadata second, which is the
@@ -94,7 +96,9 @@ def day_folder_for(unit_dir: Path, archive_root: str | Path | None = None) -> st
     head = unit_dir.name[:10]
     if _DAY.fullmatch(head):
         return head
-    metadata = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root) or {}
+    metadata = (
+        ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root) or {}
+    )
     recorded = str(metadata.get("date") or "")[:10]
     return recorded if _DAY.fullmatch(recorded) else None
 
@@ -207,7 +211,9 @@ def _folded(name: str) -> str:
 
 def _spelt_alike_everywhere(name: str) -> bool:
     """No normalising file system stores ``name`` in another form than it was given."""
-    return unicodedata.normalize("NFC", name) == name == unicodedata.normalize("NFD", name)
+    return (
+        unicodedata.normalize("NFC", name) == name == unicodedata.normalize("NFD", name)
+    )
 
 
 #: HFS+ decomposes every name except characters in these ranges, which it
@@ -326,7 +332,9 @@ class _OnDiskSpelling:
         planned = _parts(move.new)
         parts: list[str] = []
         for depth, part in enumerate(planned, start=1):
-            parts.append(self._entry(tuple(parts), part, made_empty=depth < len(planned)))
+            parts.append(
+                self._entry(tuple(parts), part, made_empty=depth < len(planned))
+            )
         if tuple(parts) == planned:
             return move
         return Move(old=move.old, new=str(PurePath(*parts)))
@@ -345,7 +353,9 @@ class _OnDiskSpelling:
                 return part
             # Absent when listed and nothing folds to it, so this run made it.
             made = _folded(part) not in listing.folded
-            if made and (_spelt_alike_everywhere(part) or self._keeps.get(_form(part), False)):
+            if made and (
+                _spelt_alike_everywhere(part) or self._keeps.get(_form(part), False)
+            ):
                 listing.add(part)
                 if made_empty:
                     self._listed[(*directory, part)] = _Listing()
@@ -359,7 +369,12 @@ class _OnDiskSpelling:
             listing.add(name)
         self._listed[directory] = listing
         form = _form(part)
-        if made and form and form not in self._keeps and _folded(part) in listing.folded:
+        if (
+            made
+            and form
+            and form not in self._keeps
+            and _folded(part) in listing.folded
+        ):
             self._keeps[form] = part in listing.names
         return listing.match(part)
 
@@ -472,7 +487,9 @@ def rebuild_acquisition_stores(settings: PipelineSettings) -> list[Path]:
     """Rederive each stream's store from the units in that stream's tree."""
     written: list[Path] = []
     for root in stream_roots(settings):
-        storage = ArchiveStorage(root, zone=settings.time_zone, archive_root=settings.output_dir)
+        storage = ArchiveStorage(
+            root, zone=settings.time_zone, archive_root=settings.output_dir
+        )
         store = storage.acquisition_store()
         try:
             state = store.rebuild_from_tree(storage)
@@ -548,10 +565,16 @@ def reorganize_archive(
         # the journal is what the next run finishes the rewrite from.
         journal = move_journal.begin(storage.base_path, "reorganize", stats.plan.moves)
         try:
-            apply_moves(storage, stats.plan, moved=stats.moved, collisions=stats.collisions)
+            apply_moves(
+                storage, stats.plan, moved=stats.moved, collisions=stats.collisions
+            )
         finally:
-            stats.relations_rewritten = rewrite_relation_keys(storage.base_path, stats.moved)
-            stats.reanalyze_rewritten = rewrite_reanalyze_paths(storage.base_path, stats.moved)
+            stats.relations_rewritten = rewrite_relation_keys(
+                storage.base_path, stats.moved
+            )
+            stats.reanalyze_rewritten = rewrite_reanalyze_paths(
+                storage.base_path, stats.moved
+            )
         move_journal.close(journal, stats.moved)
 
     stats.stores = rebuild_acquisition_stores(settings)
@@ -587,13 +610,17 @@ def _refuse_until_nested(pending: NestPending) -> None:
         )
     if pending.sources.moves:
         if not pending.mail:
-            lines.append("ERROR: this archive has not been nested into one tree per source yet.")
+            lines.append(
+                "ERROR: this archive has not been nested into one tree per source yet."
+            )
         lines.extend(describe_moves(pending.sources))
         lines.append(
             "  nest files them first, so that reorganize re-shards each unit once, "
             "in the tree it stays in."
         )
-    lines.append("  Refusing. Run 'corpus nest --dry-run', then 'corpus nest', then reorganize.")
+    lines.append(
+        "  Refusing. Run 'corpus nest --dry-run', then 'corpus nest', then reorganize."
+    )
     print("\n".join(lines))
     raise SystemExit(1)
 
@@ -614,7 +641,9 @@ def format_stats(stats: ReorganizeStats, *, dry_run: bool, keep_layout: bool) ->
 
     lines.append(f"  already day-sharded {plan.already_sharded:>6}")
     if stats.collisions:
-        lines.append(f"  collisions          {len(stats.collisions):>6}  (source left in place)")
+        lines.append(
+            f"  collisions          {len(stats.collisions):>6}  (source left in place)"
+        )
     if plan.left_in_place:
         lines.append(f"  left in place       {len(plan.left_in_place):>6}")
         for relative, reason in plan.left_in_place[:5]:
@@ -624,9 +653,13 @@ def format_stats(stats: ReorganizeStats, *, dry_run: bool, keep_layout: bool) ->
     if stats.reanalyze_rewritten:
         lines.append(f"  reanalyze.json entries rewritten {stats.reanalyze_rewritten}")
     for path in stats.stores:
-        lines.append(f"  acquisition state rebuilt at {shown_path(path, stats.archive_root)}")
+        lines.append(
+            f"  acquisition state rebuilt at {shown_path(path, stats.archive_root)}"
+        )
     if not dry_run and not stats.stores:
-        lines.append("  no acquisition state rebuilt: no configured stream has a directory yet")
+        lines.append(
+            "  no acquisition state rebuilt: no configured stream has a directory yet"
+        )
     if stats.indexed:
         lines.append("  query index rebuilt")
     if stats.rendered:

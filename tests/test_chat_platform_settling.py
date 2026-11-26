@@ -72,7 +72,9 @@ def export_of(tmp_path: Path, kind: str, days: int = 3) -> Path:
 
 def units(settings) -> list[str]:
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
-    return sorted(Path(storage.relative_dir(unit)).as_posix() for unit in storage.list_unit_dirs())
+    return sorted(
+        Path(storage.relative_dir(unit)).as_posix() for unit in storage.list_unit_dirs()
+    )
 
 
 def metadata(settings, relative: str) -> dict:
@@ -142,6 +144,7 @@ def without_platform(recorded: dict) -> dict:
 def test_bursts_under_chat_record_the_platform_and_the_import_stops_for_nest(
     tmp_path, settings_for, kind, flags, days
 ):
+    """id: ADR-0005"""
     settings = settings_for(tmp_path / "archive")
     run_chat_import(settings, export_of(tmp_path, kind))
     stored = as_unsettled(settings, tmp_path / "deleted-export")
@@ -167,11 +170,14 @@ def test_bursts_under_chat_record_the_platform_and_the_import_stops_for_nest(
         after = metadata(settings, relative)
         assert after["platform"] == kind
         assert without_platform(after) == before[relative], "that key and nothing else"
-        assert (Path(settings.output_dir) / relative / BODY_FILENAME).read_bytes() == bodies[relative]
+        assert (
+            Path(settings.output_dir) / relative / BODY_FILENAME
+        ).read_bytes() == bodies[relative]
     assert (Path(settings.output_dir) / CHAT_STATE_FILENAME).read_bytes() == state
 
 
 def test_through_the_command_line_the_refusal_exits_1(tmp_path, settings_for, capsys):
+    """id: ADR-0005"""
     settings = settings_for(tmp_path / "archive")
     run_chat_import(settings, export_of(tmp_path, "whatsapp"))
     stored = as_unsettled(settings, tmp_path / "deleted-export")
@@ -194,6 +200,7 @@ def test_through_the_command_line_the_refusal_exits_1(tmp_path, settings_for, ca
 def test_an_archive_from_before_fingerprints_is_shown_to_be_this_conversation_by_its_bodies(
     tmp_path, settings_for
 ):
+    """id: ADR-0005"""
     settings = settings_for(tmp_path / "archive")
     run_chat_import(settings, export_of(tmp_path, "whatsapp"))
     stored = as_unsettled(settings, tmp_path / "deleted-export", fingerprints=False)
@@ -201,7 +208,9 @@ def test_an_archive_from_before_fingerprints_is_shown_to_be_this_conversation_by
     with pytest.raises(RelocationRefused):
         run_chat_import(settings, export_of(tmp_path, "whatsapp"))
 
-    assert [metadata(settings, relative).get("platform") for relative in stored] == ["whatsapp"] * 3
+    assert [metadata(settings, relative).get("platform") for relative in stored] == [
+        "whatsapp"
+    ] * 3
     assert all("conversation_fingerprint" not in metadata(settings, r) for r in stored)
 
 
@@ -212,6 +221,8 @@ def test_bursts_whose_opening_cannot_be_shown_to_be_this_one_are_left_alone(
 
     The reconstruction cannot say whose opening it read, so nothing is
     recorded on a maybe: the import goes on, and says what it left.
+
+    id: ADR-0005
     """
     settings = settings_for(tmp_path / "archive")
     run_chat_import(settings, export_of(tmp_path, "whatsapp"))
@@ -229,7 +240,9 @@ def test_bursts_whose_opening_cannot_be_shown_to_be_this_one_are_left_alone(
     out = capsys.readouterr().out
     assert "4 burst(s) under 'Anna' record neither a platform nor a fingerprint" in out
     assert "the name holds more than one conversation (or one burst twice)" in out
-    assert "stamps a fingerprint from their bodies" not in out, "backfill skips such a name"
+    assert "stamps a fingerprint from their bodies" not in out, (
+        "backfill skips such a name"
+    )
     assert "two places" not in out, "nothing new was filed"
     assert report.platform_recorded == []
 
@@ -244,6 +257,7 @@ def test_bursts_whose_opening_cannot_be_shown_to_be_this_one_are_left_alone(
 def test_bursts_already_in_their_tree_record_the_platform_and_the_import_goes_on(
     tmp_path, settings_for, kind, flags, capsys
 ):
+    """id: ADR-0005"""
     settings = settings_for(tmp_path / "archive")
     run_chat_import(settings, export_of(tmp_path, kind))
     stored = units(settings)
@@ -255,14 +269,17 @@ def test_bursts_already_in_their_tree_record_the_platform_and_the_import_goes_on
 
     report = run_chat_import(settings, export_of(tmp_path, kind, days=4), **flags)
 
-    assert [metadata(settings, relative).get("platform") for relative in stored] == [kind] * 3
+    assert [metadata(settings, relative).get("platform") for relative in stored] == [
+        kind
+    ] * 3
     assert report.imported == 1
     [new] = report.created
     assert Path(new).parts[:2] == chat_tree(kind, "Anna").parts
     assert sorted(units(settings)) == sorted([*stored, new])
     assert metadata(settings, new)["platform"] == kind
-    assert f"Recorded platform {kind} on 3 burst(s) imported before it was recorded" in (
-        capsys.readouterr().out
+    assert (
+        f"Recorded platform {kind} on 3 burst(s) imported before it was recorded"
+        in (capsys.readouterr().out)
     )
     assert sorted(report.platform_recorded) == stored
 
@@ -272,7 +289,10 @@ def test_bursts_already_in_their_tree_record_the_platform_and_the_import_goes_on
 # ---------------------------------------------------------------------------
 
 
-def test_a_same_named_conversation_from_the_other_messenger_is_untouched(tmp_path, settings_for):
+def test_a_same_named_conversation_from_the_other_messenger_is_untouched(
+    tmp_path, settings_for
+):
+    """id: ADR-0005"""
     settings = settings_for(tmp_path / "archive")
     telegram_export = write_chat_export(
         tmp_path / "exports" / "telegram" / "Anna", telegram_one_to_one_with_replies()
@@ -284,15 +304,24 @@ def test_a_same_named_conversation_from_the_other_messenger_is_untouched(tmp_pat
     [other] = [r for r in stored if Path(r).name == Path(telegram_burst).name]
     whatsapp_bursts = [r for r in stored if r != other]
     assert len(whatsapp_bursts) == 3
-    assert metadata(settings, other)["conversation"] == "Anna", "the same name, another chat"
-    untouched = (Path(settings.output_dir) / other / UNIT_METADATA_FILENAME).read_bytes()
+    assert metadata(settings, other)["conversation"] == "Anna", (
+        "the same name, another chat"
+    )
+    untouched = (
+        Path(settings.output_dir) / other / UNIT_METADATA_FILENAME
+    ).read_bytes()
 
     with pytest.raises(RelocationRefused) as refused:
         run_chat_import(settings, export_of(tmp_path, "whatsapp"))
 
-    assert "3 earlier burst(s) of 'Anna' now record platform whatsapp" in refused.value.message
+    assert (
+        "3 earlier burst(s) of 'Anna' now record platform whatsapp"
+        in refused.value.message
+    )
     assert other not in refused.value.message
-    assert (Path(settings.output_dir) / other / UNIT_METADATA_FILENAME).read_bytes() == untouched
+    assert (
+        Path(settings.output_dir) / other / UNIT_METADATA_FILENAME
+    ).read_bytes() == untouched
     assert "platform" not in metadata(settings, other)
     assert {metadata(settings, r)["platform"] for r in whatsapp_bursts} == {"whatsapp"}
 
@@ -306,6 +335,7 @@ def test_a_same_named_conversation_from_the_other_messenger_is_untouched(tmp_pat
 def test_a_burst_recording_the_other_platform_refuses_and_nothing_is_written(
     tmp_path, settings_for, capsys, flags
 ):
+    """id: ADR-0005"""
     settings = settings_for(tmp_path / "archive")
     run_chat_import(settings, export_of(tmp_path, "whatsapp"))
     first, second, _third = units(settings)
@@ -320,7 +350,9 @@ def test_a_burst_recording_the_other_platform_refuses_and_nothing_is_written(
 
     report = run_chat_import(settings, export_of(tmp_path, "whatsapp", days=4), **flags)
 
-    assert snapshot(settings) == before, "nothing written: not the new burst, not the platform"
+    assert snapshot(settings) == before, (
+        "nothing written: not the new burst, not the platform"
+    )
     out = capsys.readouterr().out
     assert (
         "Refusing to import 'Anna': this export is whatsapp, and 1 burst(s) already "
@@ -336,14 +368,19 @@ def test_a_burst_recording_the_other_platform_refuses_and_nothing_is_written(
 # ---------------------------------------------------------------------------
 
 
-def test_a_dry_run_writes_nothing_and_says_what_it_would_record(tmp_path, settings_for, capsys):
+def test_a_dry_run_writes_nothing_and_says_what_it_would_record(
+    tmp_path, settings_for, capsys
+):
+    """id: ADR-0005"""
     settings = settings_for(tmp_path / "archive")
     run_chat_import(settings, export_of(tmp_path, "whatsapp"))
     stored = as_unsettled(settings, tmp_path / "deleted-export")
     before = snapshot(settings)
     capsys.readouterr()
 
-    report = run_chat_import(settings, export_of(tmp_path, "whatsapp", days=4), dry_run=True)
+    report = run_chat_import(
+        settings, export_of(tmp_path, "whatsapp", days=4), dry_run=True
+    )
 
     assert snapshot(settings) == before
     out = capsys.readouterr().out
@@ -351,7 +388,10 @@ def test_a_dry_run_writes_nothing_and_says_what_it_would_record(tmp_path, settin
         "Would record platform whatsapp on 3 burst(s) of this conversation that record "
         "none (unit_metadata.json only)."
     ) in out
-    assert "'corpus nest' has to move them to whatsapp/Anna/ first, then this import is re-run." in out
+    assert (
+        "'corpus nest' has to move them to whatsapp/Anna/ first, then this import is re-run."
+        in out
+    )
     assert "Dry run: nothing was written, and this import would create no unit" in out
     assert report.awaiting_nest == stored
     assert report.platform_recorded == []
@@ -366,28 +406,63 @@ def test_a_dry_run_writes_nothing_and_says_what_it_would_record(tmp_path, settin
     ("relative", "recorded", "expected"),
     [
         ("whatsapp/Anna/2024-03-12/2024-03-12_0900_Anna_0001_c1", "", ("unrecorded",)),
-        ("chat/Anna/2024-03-12/2024-03-12_0900_Anna_0001_c1", "", ("unrecorded", "unnested")),
+        (
+            "chat/Anna/2024-03-12/2024-03-12_0900_Anna_0001_c1",
+            "",
+            ("unrecorded", "unnested"),
+        ),
         ("2024-03-12/2024-03-12_0900_Anna_0001_c1", "", ("unrecorded", "unnested")),
-        ("chat/Anna/2024-03-12/2024-03-12_0900_Anna_0001_c1", "whatsapp", ("unnested",)),
-        ("whatsapp/Older-Name/2024-03-12/2024-03-12_0900_Anna_0001_c1", "", ("unrecorded",)),
-        ("telegram/Anna/2024-03-12/2024-03-12_0900_Anna_0001_c1", "", ("contradicting",)),
-        ("whatsapp/Anna/2024-03-12/2024-03-12_0900_Anna_0001_c1", "Telegram", ("contradicting",)),
+        (
+            "chat/Anna/2024-03-12/2024-03-12_0900_Anna_0001_c1",
+            "whatsapp",
+            ("unnested",),
+        ),
+        (
+            "whatsapp/Older-Name/2024-03-12/2024-03-12_0900_Anna_0001_c1",
+            "",
+            ("unrecorded",),
+        ),
+        (
+            "telegram/Anna/2024-03-12/2024-03-12_0900_Anna_0001_c1",
+            "",
+            ("contradicting",),
+        ),
+        (
+            "whatsapp/Anna/2024-03-12/2024-03-12_0900_Anna_0001_c1",
+            "Telegram",
+            ("contradicting",),
+        ),
     ],
-    ids=["home", "chat", "root", "chat-recorded", "other-name", "other-tree", "other-record"],
+    ids=[
+        "home",
+        "chat",
+        "root",
+        "chat-recorded",
+        "other-name",
+        "other-tree",
+        "other-record",
+    ],
 )
 def test_where_a_burst_sits_and_what_it_records_decide_what_settling_takes(
     tmp_path, relative, recorded, expected
 ):
+    """id: ADR-0005"""
     from email_to_disk.acquire.chat.settling import plan_settlement
 
     storage = ArchiveStorage(tmp_path / "archive")
     unit_dir = storage.base_path / relative
     unit_dir.mkdir(parents=True)
     burst = StoredBurst(
-        unit_dir, {"kind": "chat", "conversation": "Anna", "platform": recorded}, "", "", 0
+        unit_dir,
+        {"kind": "chat", "conversation": "Anna", "platform": recorded},
+        "",
+        "",
+        0,
     )
 
-    settlement = plan_settlement(storage, "whatsapp", chat_tree("whatsapp", "Anna"), [burst], [])
+    settlement = plan_settlement(
+        storage, "whatsapp", chat_tree("whatsapp", "Anna"), [burst], []
+    )
 
     found = tuple(
         name

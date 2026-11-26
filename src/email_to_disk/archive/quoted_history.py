@@ -183,9 +183,38 @@ _ATTRIBUTION_WORDS = ("schrieb", "wrote", "writes", "geschrieben", "zitat von")
 #: the writer's own letter, and naming "ich Ihnen" as its author would be a guess.
 _NOT_A_NAME = frozenset(
     {
-        "ich", "du", "er", "es", "wir", "ihr", "sie", "ihnen", "mir", "dir", "uns", "euch",
-        "mich", "dich", "man", "wie", "als", "dass", "was",
-        "i", "you", "he", "she", "we", "they", "me", "us", "him", "them", "as", "what", "which",
+        "ich",
+        "du",
+        "er",
+        "es",
+        "wir",
+        "ihr",
+        "sie",
+        "ihnen",
+        "mir",
+        "dir",
+        "uns",
+        "euch",
+        "mich",
+        "dich",
+        "man",
+        "wie",
+        "als",
+        "dass",
+        "was",
+        "i",
+        "you",
+        "he",
+        "she",
+        "we",
+        "they",
+        "me",
+        "us",
+        "him",
+        "them",
+        "as",
+        "what",
+        "which",
     }
 )
 _ANGLE_OPEN = re.compile(r"<\s+")
@@ -225,7 +254,9 @@ _AFTER_CLOCK = re.compile(
     + r"))\)?(?![a-z]))?",
     re.IGNORECASE,
 )
-_DATE_IN_TEXT = re.compile(r"(?<![\w@.])(?:\d{1,2}[./]\d{1,2}[./]\d{2,4}|\d{4})(?![\w@])")
+_DATE_IN_TEXT = re.compile(
+    r"(?<![\w@.])(?:\d{1,2}[./]\d{1,2}[./]\d{2,4}|\d{4})(?![\w@])"
+)
 
 # --------------------------------------------------------------------------
 # Dates (decision 7)
@@ -277,7 +308,9 @@ _MONTHS = {
 _MONTH_WORDS = "|".join(sorted(_MONTHS, key=len, reverse=True))
 _LETTER = r"[^\W\d_]"
 
-_ISO_DAY = re.compile(r"(?<!\d)(?P<year>\d{4})[-/.](?P<month>\d{1,2})[-/.](?P<day>\d{1,2})(?!\d)")
+_ISO_DAY = re.compile(
+    r"(?<!\d)(?P<year>\d{4})[-/.](?P<month>\d{1,2})[-/.](?P<day>\d{1,2})(?!\d)"
+)
 _DOTTED_DAY = re.compile(
     r"(?<![\d.:])(?P<day>\d{1,2})\.\s?(?P<month>\d{1,2})\.\s?(?P<year>\d{4}|\d{2})(?!\d|\.\d)"
 )
@@ -304,7 +337,9 @@ _CLOCK = re.compile(
     r"(?<![\d:.+-])(?P<hour>\d{1,2}):(?P<minute>\d{2})(?::(?P<second>\d{2}))?(?![\d:])"
 )
 _CLOCK_UHR = re.compile(
-    r"(?<![\d:.+-])(?P<hour>\d{1,2})(?:[.:](?P<minute>\d{2}))?\s*uhr(?!" + _LETTER + r")"
+    r"(?<![\d:.+-])(?P<hour>\d{1,2})(?:[.:](?P<minute>\d{2}))?\s*uhr(?!"
+    + _LETTER
+    + r")"
 )
 _MERIDIEM = re.compile(r"\s*(?P<half>[ap])\.?\s?m\.?(?![a-z])")
 _UHR = re.compile(r"\s*uhr(?![a-z])")
@@ -329,9 +364,12 @@ _MAILTO_ADDRESS = re.compile(
     r"(?P<name>[^\[\]]*?)\s*\[\s*mailto:\s*(?P<address>[^\[\]\s]*)\s*\]", re.IGNORECASE
 )
 _PAREN_ADDRESS = re.compile(
-    r"(?P<name>[^()]*?)\s*\(\s*(?:mailto:)?(?P<address>[^()\s]+@[^()\s]+)\s*\)", re.IGNORECASE
+    r"(?P<name>[^()]*?)\s*\(\s*(?:mailto:)?(?P<address>[^()\s]+@[^()\s]+)\s*\)",
+    re.IGNORECASE,
 )
-_ADDRESS_THEN_NAME = re.compile(r"(?P<address>[^\s()<>\"]+@[^\s()<>\"]+)\s*\((?P<name>[^()]*)\)")
+_ADDRESS_THEN_NAME = re.compile(
+    r"(?P<address>[^\s()<>\"]+@[^\s()<>\"]+)\s*\((?P<name>[^()]*)\)"
+)
 _BARE_ADDRESS = re.compile(
     r"(?:mailto:)?(?P<address>[^\s<>()\[\]\"',;:]+@[^\s<>()\[\]\"',;:]+)", re.IGNORECASE
 )
@@ -464,12 +502,16 @@ class _Line:
 
     __slots__ = ("start", "end", "stop", "visible", "marks")
 
-    def __init__(self, start: int, end: int, stop: int, visible: int, marks: tuple[int, ...]) -> None:
+    def __init__(
+        self, start: int, end: int, stop: int, visible: int, marks: tuple[int, ...]
+    ) -> None:
         self.start = start  # first character
         self.end = end  # after the line break
         self.stop = stop  # before the line break and a "\r"
         self.visible = visible  # after the last character that is not whitespace
-        self.marks = marks  # after the first, second, ... ">" and the space it may carry
+        self.marks = (
+            marks  # after the first, second, ... ">" and the space it may carry
+        )
 
 
 def _read_lines(text: str) -> list[_Line]:
@@ -543,24 +585,39 @@ class _Reading:
 def _inside_markers(level: _Level, envelope: Envelope) -> _Level:
     """The level of a ``>`` run: one more marker removed, one level deeper."""
     return _Level(
-        level.strip + 1, level.depth + 1, _QUOTED, envelope,
-        level.passed_by, level.passed_at, level.nesting + 1,
+        level.strip + 1,
+        level.depth + 1,
+        _QUOTED,
+        envelope,
+        level.passed_by,
+        level.passed_at,
+        level.nesting + 1,
     )
 
 
 def _unmarked(level: _Level, envelope: Envelope) -> _Level:
     """The level of a quote with no markers: under a header block or attribution."""
     return _Level(
-        level.strip, level.depth + 1, _QUOTED, envelope,
-        level.passed_by, level.passed_at, level.nesting + 1,
+        level.strip,
+        level.depth + 1,
+        _QUOTED,
+        envelope,
+        level.passed_by,
+        level.passed_at,
+        level.nesting + 1,
     )
 
 
 def _forwarded(level: _Level, envelope: Envelope) -> _Level:
     """The level of a forwarded body: everything in it was passed on by its forwarder."""
     return _Level(
-        level.strip, level.depth, _FORWARDED, envelope,
-        envelope.passed_on_by, envelope.passed_on_at, level.nesting + 1,
+        level.strip,
+        level.depth,
+        _FORWARDED,
+        envelope,
+        envelope.passed_on_by,
+        envelope.passed_on_at,
+        level.nesting + 1,
     )
 
 
@@ -599,7 +656,9 @@ class _Cutter:
         return len(self.lines[index].marks) > strip
 
     def _blank(self, index: int, strip: int) -> bool:
-        return not self._deeper(index, strip) and self.lines[index].visible <= self._begin(index, strip)
+        return not self._deeper(index, strip) and self.lines[
+            index
+        ].visible <= self._begin(index, strip)
 
     def _content(self, index: int, strip: int, limit: int = _MAX_CUE) -> str | None:
         """The line read under ``strip`` markers, or None when longer than ``limit``."""
@@ -617,7 +676,9 @@ class _Cutter:
 
     # -- blocks ---------------------------------------------------------------
 
-    def _cut(self, first: int, last: int, level: _Level, opened: int | None = None) -> list[_Piece]:
+    def _cut(
+        self, first: int, last: int, level: _Level, opened: int | None = None
+    ) -> list[_Piece]:
         """Cut lines ``first`` to ``last`` at ``level``; ``opened`` ends a run's own header lines."""
         if first >= last:
             return []
@@ -669,13 +730,19 @@ class _Cutter:
         if index < limit and self._blank(index, 0):
             index += 1
         envelope = self._forward_envelope(fields, level, _EXPORTER)
-        pieces = [_Piece(opening, index, _FORWARDED, envelope, level.depth, 0, header=True)]
+        pieces = [
+            _Piece(opening, index, _FORWARDED, envelope, level.depth, 0, header=True)
+        ]
         pieces += self._cut(index, limit, _forwarded(level, envelope))
         if close is not None:
-            pieces.append(_Piece(close, close + 1, _FORWARDED, envelope, level.depth, 0))
+            pieces.append(
+                _Piece(close, close + 1, _FORWARDED, envelope, level.depth, 0)
+            )
         return pieces
 
-    def _scan(self, first: int, last: int, level: _Level, opened: int | None = None) -> list[_Piece]:
+    def _scan(
+        self, first: int, last: int, level: _Level, opened: int | None = None
+    ) -> list[_Piece]:
         """Cut one block that holds no exporter forward, at one quoting level."""
         strip = level.strip
         pieces: list[_Piece] = []
@@ -685,7 +752,15 @@ class _Cutter:
         if opened is not None and first < opened <= last:
             # The run's own header lines (a header block or an attribution at its top).
             pieces.append(
-                _Piece(first, opened, level.kind, level.envelope, level.depth, strip, header=True)
+                _Piece(
+                    first,
+                    opened,
+                    level.kind,
+                    level.envelope,
+                    level.depth,
+                    strip,
+                    header=True,
+                )
             )
             own_from = opened
         while index < last:
@@ -694,7 +769,9 @@ class _Cutter:
                 envelope, header_end, headed = self._opening(index, end, level)
                 if envelope is not None:
                     carried = envelope
-                elif carried is not None and not self._introduced(own_from, index, strip):
+                elif carried is not None and not self._introduced(
+                    own_from, index, strip
+                ):
                     envelope = carried
                 else:
                     envelope = _nobody(level)
@@ -702,9 +779,19 @@ class _Cutter:
                 pieces += self._own(own_from, index if top is None else top, level)
                 if top is not None:
                     pieces.append(
-                        _Piece(top, index, _QUOTED, envelope, level.depth + 1, strip, header=True)
+                        _Piece(
+                            top,
+                            index,
+                            _QUOTED,
+                            envelope,
+                            level.depth + 1,
+                            strip,
+                            header=True,
+                        )
                     )
-                pieces += self._cut(index, end, _inside_markers(level, envelope), header_end)
+                pieces += self._cut(
+                    index, end, _inside_markers(level, envelope), header_end
+                )
                 own_from = index = end
                 continue
             if self._blank(index, strip):
@@ -714,16 +801,36 @@ class _Cutter:
             if found is not None:
                 pieces += self._own(own_from, index, level)
                 pieces.append(
-                    _Piece(index, found.end, _FORWARDED, found.envelope, level.depth, strip, header=True)
+                    _Piece(
+                        index,
+                        found.end,
+                        _FORWARDED,
+                        found.envelope,
+                        level.depth,
+                        strip,
+                        header=True,
+                    )
                 )
-                return pieces + self._cut(found.end, last, _forwarded(level, found.envelope))
+                return pieces + self._cut(
+                    found.end, last, _forwarded(level, found.envelope)
+                )
             found = self._header_block(index, last, level)
             if found is not None:
                 pieces += self._own(own_from, index, level)
                 pieces.append(
-                    _Piece(index, found.end, _QUOTED, found.envelope, level.depth + 1, strip, header=True)
+                    _Piece(
+                        index,
+                        found.end,
+                        _QUOTED,
+                        found.envelope,
+                        level.depth + 1,
+                        strip,
+                        header=True,
+                    )
                 )
-                return pieces + self._cut(found.end, last, _unmarked(level, found.envelope))
+                return pieces + self._cut(
+                    found.end, last, _unmarked(level, found.envelope)
+                )
             found = self._attribution(index, last, level)
             if found is not None:
                 quote = self._quote_after(found.end, last, strip)
@@ -731,9 +838,19 @@ class _Cutter:
                     end = self._run_end(quote, last, strip)
                     pieces += self._own(own_from, index, level)
                     pieces.append(
-                        _Piece(index, quote, _QUOTED, found.envelope, level.depth + 1, strip, header=True)
+                        _Piece(
+                            index,
+                            quote,
+                            _QUOTED,
+                            found.envelope,
+                            level.depth + 1,
+                            strip,
+                            header=True,
+                        )
                     )
-                    pieces += self._cut(quote, end, _inside_markers(level, found.envelope))
+                    pieces += self._cut(
+                        quote, end, _inside_markers(level, found.envelope)
+                    )
                     carried = found.envelope
                     own_from = index = end
                     continue
@@ -742,11 +859,18 @@ class _Cutter:
                     pieces += self._own(own_from, index, level)
                     pieces.append(
                         _Piece(
-                            index, found.end, _QUOTED, found.envelope, level.depth + 1, strip,
+                            index,
+                            found.end,
+                            _QUOTED,
+                            found.envelope,
+                            level.depth + 1,
+                            strip,
                             header=True,
                         )
                     )
-                    return pieces + self._cut(found.end, last, _unmarked(level, found.envelope))
+                    return pieces + self._cut(
+                        found.end, last, _unmarked(level, found.envelope)
+                    )
             index += 1
         return pieces + self._own(own_from, last, level)
 
@@ -781,7 +905,9 @@ class _Cutter:
                 return None
         return None
 
-    def _opening(self, index: int, end: int, level: _Level) -> tuple[Envelope | None, int | None, bool]:
+    def _opening(
+        self, index: int, end: int, level: _Level
+    ) -> tuple[Envelope | None, int | None, bool]:
         """What a run states at its own top: a header block, or an attribution (Apple Mail).
 
         Returns the envelope, the line after that header, and whether it was a
@@ -812,7 +938,9 @@ class _Cutter:
             return line is not None and line.rstrip().endswith(":")
         return False
 
-    def _separator_above(self, own_from: int, index: int, strip: int, headed: bool) -> int | None:
+    def _separator_above(
+        self, own_from: int, index: int, strip: int, headed: bool
+    ) -> int | None:
         """An Outlook separator just above a run whose header is inside it: it opens that quote."""
         probe = index - 1
         if probe >= own_from and self._blank(probe, strip):
@@ -857,7 +985,10 @@ class _Cutter:
                 return _Found(end, self._quoted_envelope(fields, level))
             return _Found(index + 1, _nobody(level)) if named else None
         match = _HEADER_LINE.match(line)
-        if match is None or _HEADER_NAMES[match.group("key").lower()] not in ("from", "date"):
+        if match is None or _HEADER_NAMES[match.group("key").lower()] not in (
+            "from",
+            "date",
+        ):
             return None
         end, fields = self._header_fields(index, last, strip)
         keys = list(fields)
@@ -867,7 +998,9 @@ class _Cutter:
             return None  # GMX writes the date first and the sender second; nothing else is a block
         return _Found(end, self._quoted_envelope(fields, level))
 
-    def _header_fields(self, first: int, last: int, strip: int) -> tuple[int, dict[str, list[str]]]:
+    def _header_fields(
+        self, first: int, last: int, strip: int
+    ) -> tuple[int, dict[str, list[str]]]:
         """Consecutive header lines from ``first``: the line after them, and key to [value, lines]."""
         fields: dict[str, list[str]] = {}
         current = ""
@@ -879,7 +1012,11 @@ class _Cutter:
             if not line.strip():
                 # An HTML conversion that puts each header in a <div> leaves a blank line between.
                 following = self._header_key(index + 1, last, strip)
-                if fields and following not in ("", "other") and following not in fields:
+                if (
+                    fields
+                    and following not in ("", "other")
+                    and following not in fields
+                ):
                     index += 1
                     continue
                 break
@@ -908,7 +1045,9 @@ class _Cutter:
         match = _HEADER_LINE.match(line) if line else None
         return _HEADER_NAMES[match.group("key").lower()] if match else ""
 
-    def _forward_envelope(self, fields: dict[str, list[str]], level: _Level, evidence: str) -> Envelope:
+    def _forward_envelope(
+        self, fields: dict[str, list[str]], level: _Level, evidence: str
+    ) -> Envelope:
         """A forwarded message's envelope. Its forwarder is the author of the text around it."""
         enclosing = level.envelope
         return Envelope(
@@ -935,7 +1074,9 @@ class _Cutter:
         value, cue = fields["from"]
         return parties_of(value, evidence, cue)[:1]
 
-    def _addressees(self, fields: dict[str, list[str]], evidence: str) -> tuple[Party, ...]:
+    def _addressees(
+        self, fields: dict[str, list[str]], evidence: str
+    ) -> tuple[Party, ...]:
         found: list[Party] = []
         seen: set[tuple[str, str]] = set()
         for key in ("to", "cc", "bcc"):
@@ -1026,8 +1167,9 @@ class _Cutter:
                 break
             header_end = self.lines[piece.last - 1].end - start
             plain_header_end += sum(
-                self.lines[index].end - self._begin(index, piece.strip) if plain else
-                self.lines[index].end - self.lines[index].start
+                self.lines[index].end - self._begin(index, piece.strip)
+                if plain
+                else self.lines[index].end - self.lines[index].start
                 for index in range(piece.first, piece.last)
             )
         return Span(
@@ -1046,7 +1188,8 @@ class _Cutter:
     def _plain(self, group: list[_Piece]) -> str:
         """The span without the markers its lines were read under; "" when it had none."""
         marked = any(
-            piece.strip and any(self.lines[index].marks for index in range(piece.first, piece.last))
+            piece.strip
+            and any(self.lines[index].marks for index in range(piece.first, piece.last))
             for piece in group
         )
         if not marked:
@@ -1130,13 +1273,15 @@ def _split_on(rest: str) -> tuple[str, str]:
 
 def _dated(who: str, when: str) -> _Reading | None:
     who, when = who.strip(), when.strip().strip(",").strip()
-    if not any(character.isdigit() for character in when) or not _plausible_author(who, 8):
+    if not any(character.isdigit() for character in when) or not _plausible_author(
+        who, 8
+    ):
         return None
     return _Reading(who, when, strong=True)
 
 
 def _undated(who: str) -> _Reading | None:
-    """"Anna Schmidt schrieb:": an attribution only above ``>`` lines, unless it has an address."""
+    """ "Anna Schmidt schrieb:": an attribution only above ``>`` lines, unless it has an address."""
     who = who.strip()
     if not _plausible_author(who, 5):
         return None
@@ -1208,7 +1353,9 @@ def _read_time(written: str, not_after: date | None) -> tuple[str, str] | None:
         return day.isoformat(), "day"
     hour, minute, second, offset = clock
     zone = None if offset is None else timezone(timedelta(minutes=offset))
-    moment = datetime(day.year, day.month, day.day, hour, minute, second or 0, tzinfo=zone)
+    moment = datetime(
+        day.year, day.month, day.day, hour, minute, second or 0, tzinfo=zone
+    )
     if second is None:
         return moment.isoformat(timespec="minutes"), "minute"
     return moment.isoformat(timespec="seconds"), "second"
@@ -1220,7 +1367,9 @@ def _read_days(text: str) -> list[date]:
         for match in pattern.finditer(text):
             month = match.group("month")
             number = int(month) if month.isdigit() else _MONTHS[month]
-            day = _calendar_day(_year(match.group("year")), number, int(match.group("day")))
+            day = _calendar_day(
+                _year(match.group("year")), number, int(match.group("day"))
+            )
             if day is not None:
                 return [day]
     for match in _SLASH_DAY.finditer(text):
@@ -1261,7 +1410,11 @@ def _read_clock(text: str) -> tuple[int, int, int | None, int | None] | bool | N
         match = _CLOCK_UHR.search(text)
         if match is None:
             return None
-        hour, minute, second = int(match.group("hour")), int(match.group("minute") or 0), None
+        hour, minute, second = (
+            int(match.group("hour")),
+            int(match.group("minute") or 0),
+            None,
+        )
     position = match.end()
     if second is not None:
         # "08:00:00.000Z": the fraction sits between the seconds and the zone.
@@ -1282,7 +1435,7 @@ def _read_clock(text: str) -> tuple[int, int, int | None, int | None] | bool | N
 
 
 def _german_am(text: str, meridiem: re.Match[str]) -> bool:
-    """"10:00 am 7. Juni" is German "on": English AM ends the date or comes before a zone."""
+    """ "10:00 am 7. Juni" is German "on": English AM ends the date or comes before a zone."""
     if meridiem.group("half") != "a":
         return False
     rest = text[meridiem.end() :].lstrip(" ,")

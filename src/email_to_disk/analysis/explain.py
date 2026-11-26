@@ -44,7 +44,10 @@ from email_to_disk.analysis.analyzers.structured import (
 from email_to_disk.analysis.progress import SHOW_OUTPUT_NOTICE, output_block
 from email_to_disk.analysis.prompts import extraction_schema_id, prompt_id, prompt_path
 from email_to_disk.analysis.pipeline import _translation_languages, select_unit_dirs
-from email_to_disk.analysis.quoted_readings import QuotedOriginals, archived_quotes_as_context
+from email_to_disk.analysis.quoted_readings import (
+    QuotedOriginals,
+    archived_quotes_as_context,
+)
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.storage import (
@@ -123,7 +126,10 @@ class ExplainTrace:
         Empty ``analysis_prompt_hash`` means there is no analysis beside this
         trace, not that the ids match. A missing analysis is not a disagreement.
         """
-        return bool(self.analysis_prompt_hash) and self.analysis_prompt_hash != self.prompt_id
+        return (
+            bool(self.analysis_prompt_hash)
+            and self.analysis_prompt_hash != self.prompt_id
+        )
 
 
 @dataclass(frozen=True)
@@ -220,7 +226,9 @@ def explain_mailbox(
             print(f"❌ {e}")
             return 1
         except Exception as e:
-            print(f"❌ Error explaining {shown_path(unit_dir, storage.archive_root)}: {e}")
+            print(
+                f"❌ Error explaining {shown_path(unit_dir, storage.archive_root)}: {e}"
+            )
             failed += 1
             continue
 
@@ -245,13 +253,17 @@ def explain_mailbox(
 def _stamp_for(settings: PipelineSettings) -> _PromptStamp:
     text = system_prompt_for(settings)
     try:
-        path = str(prompt_path("structured_system", settings.analysis.prompt_dir or None))
+        path = str(
+            prompt_path("structured_system", settings.analysis.prompt_dir or None)
+        )
     except OSError:
         path = "<unavailable>"
     return _PromptStamp(
         text=text,
         path=path,
-        prompt_id=prompt_id(text, settings.analysis.prompt_dir or None, settings=settings),
+        prompt_id=prompt_id(
+            text, settings.analysis.prompt_dir or None, settings=settings
+        ),
         schema_id=extraction_schema_id(),
         chunk_budget=chunk_budget_for(settings),
         model=settings.llm.model,
@@ -259,7 +271,9 @@ def _stamp_for(settings: PipelineSettings) -> _PromptStamp:
     )
 
 
-def _explain_one(ctx, llm, settings: PipelineSettings, stamp: _PromptStamp) -> ExplainTrace:
+def _explain_one(
+    ctx, llm, settings: PipelineSettings, stamp: _PromptStamp
+) -> ExplainTrace:
     chunks: list[ExplainChunk] = []
     plan = chunk_prompts(ctx, settings)
     planned = sum(len(prompts) for _, prompts in plan)
@@ -273,7 +287,10 @@ def _explain_one(ctx, llm, settings: PipelineSettings, stamp: _PromptStamp) -> E
             # the unit-relative ``label``; the screen names the file in the archive.
             chunk_started = datetime.now()
             source = shown_path(ctx.unit_dir / filename, settings.output_dir)
-            print(f"   [{chunk_started:%H:%M:%S}] asking about {source}{part}...", flush=True)
+            print(
+                f"   [{chunk_started:%H:%M:%S}] asking about {source}{part}...",
+                flush=True,
+            )
             completion = llm.generate_explained(prompt, system_prompt=stamp.text)
             elapsed = (datetime.now() - chunk_started).total_seconds()
             print(
@@ -448,7 +465,11 @@ def render_unit_markdown(trace: ExplainTrace) -> str:
         parts.append("_No source documents to send._\n")
         return "".join(parts)
     parts.append("---\n\n")
-    parts.append("\n".join(_chunk_markdown(c, num_predict=trace.num_predict) for c in trace.chunks))
+    parts.append(
+        "\n".join(
+            _chunk_markdown(c, num_predict=trace.num_predict) for c in trace.chunks
+        )
+    )
     return "".join(parts)
 
 
@@ -481,6 +502,8 @@ def render_run_markdown(traces: list[ExplainTrace], *, failed: int) -> str:
         if not trace.chunks:
             bits.append("_No source documents to send._\n")
         else:
-            bits.extend(_chunk_markdown(c, num_predict=trace.num_predict) for c in trace.chunks)
+            bits.extend(
+                _chunk_markdown(c, num_predict=trace.num_predict) for c in trace.chunks
+            )
         sections.append("\n".join(bits))
     return "".join(header) + "\n".join(sections)

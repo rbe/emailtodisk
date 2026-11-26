@@ -31,9 +31,7 @@ def indexed(root: Path):
     build_index(ArchiveStorage(root))
     conn = open_index(root)
     try:
-        return unresolved_people(
-            conn, QuerySpec(unresolved_people=True, limit=0)
-        )
+        return unresolved_people(conn, QuerySpec(unresolved_people=True, limit=0))
     finally:
         if conn is not None:
             conn.close()
@@ -53,17 +51,19 @@ def args(**kwargs):
 
 
 def test_an_unknown_string_becomes_a_stub(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
         [Participant("Anna Beispiel", "anna@example.test", "sender")],
-        [event(actors=("die Sachbearbeiterin",)), event(actors=("die Sachbearbeiterin",))],
+        [
+            event(actors=("die Sachbearbeiterin",)),
+            event(actors=("die Sachbearbeiterin",)),
+        ],
     )
     listing = indexed(tmp_path)
 
-    document, added, review_n = build_draft(
-        listing, {}, replace=False, min_mentions=2
-    )
+    document, added, review_n = build_draft(listing, {}, replace=False, min_mentions=2)
 
     assert added == 1
     assert review_n == 0
@@ -73,7 +73,12 @@ def test_an_unknown_string_becomes_a_stub(tmp_path):
 
 
 def test_an_ambiguous_name_goes_to_review_not_people(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [Participant("Anna", "one@example.test", "sender")])
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [Participant("Anna", "one@example.test", "sender")],
+    )
     unit(
         tmp_path,
         "2024-02-15_0930_b_1002",
@@ -82,9 +87,7 @@ def test_an_ambiguous_name_goes_to_review_not_people(tmp_path):
     )
     listing = indexed(tmp_path)
 
-    document, added, review_n = build_draft(
-        listing, {}, replace=False, min_mentions=2
-    )
+    document, added, review_n = build_draft(listing, {}, replace=False, min_mentions=2)
 
     assert added == 0
     assert review_n == 1
@@ -94,6 +97,7 @@ def test_an_ambiguous_name_goes_to_review_not_people(tmp_path):
 
 
 def test_a_shared_name_is_not_offered(tmp_path):
+    """id: ADR-0008"""
     for n in range(5):
         unit(
             tmp_path,
@@ -104,9 +108,7 @@ def test_a_shared_name_is_not_offered(tmp_path):
         )
     listing = indexed(tmp_path)
 
-    document, added, review_n = build_draft(
-        listing, {}, replace=False, min_mentions=1
-    )
+    document, added, review_n = build_draft(listing, {}, replace=False, min_mentions=1)
 
     names = {row["name"] for row in document["people"]}
     review = {row["value"] for row in document["review"]}
@@ -116,6 +118,7 @@ def test_a_shared_name_is_not_offered(tmp_path):
 
 
 def test_a_one_off_is_skipped_until_min_mentions_is_one(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -134,18 +137,20 @@ def test_a_one_off_is_skipped_until_min_mentions_is_one(tmp_path):
 
 
 def test_ignore_stops_a_stub_coming_back(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
         [Participant("Anna Beispiel", "anna@example.test", "sender")],
-        [event(actors=("die Sachbearbeiterin",)), event(actors=("die Sachbearbeiterin",))],
+        [
+            event(actors=("die Sachbearbeiterin",)),
+            event(actors=("die Sachbearbeiterin",)),
+        ],
     )
     listing = indexed(tmp_path)
     existing = {"people": [], "ignore": ["die Sachbearbeiterin"]}
 
-    document, added, _ = build_draft(
-        listing, existing, replace=True, min_mentions=2
-    )
+    document, added, _ = build_draft(listing, existing, replace=True, min_mentions=2)
 
     assert added == 0
     assert document["people"] == []
@@ -153,6 +158,7 @@ def test_ignore_stops_a_stub_coming_back(tmp_path):
 
 
 def test_add_keeps_a_hand_edit(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -174,9 +180,7 @@ def test_add_keeps_a_hand_edit(tmp_path):
         ]
     }
 
-    document, added, _ = build_draft(
-        listing, existing, replace=False, min_mentions=2
-    )
+    document, added, _ = build_draft(listing, existing, replace=False, min_mentions=2)
 
     assert added == 1
     assert document["people"][0]["aliases"] == [
@@ -187,11 +191,15 @@ def test_add_keeps_a_hand_edit(tmp_path):
 
 
 def test_run_people_writes_the_file_and_index_reads_it(tmp_path, settings_for, capsys):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
         [Participant("Anna Beispiel", "anna@example.test", "sender")],
-        [event(actors=("die Sachbearbeiterin",)), event(actors=("die Sachbearbeiterin",))],
+        [
+            event(actors=("die Sachbearbeiterin",)),
+            event(actors=("die Sachbearbeiterin",)),
+        ],
     )
     build_index(ArchiveStorage(tmp_path))
     settings = settings_for(tmp_path)
@@ -212,6 +220,7 @@ def test_run_people_writes_the_file_and_index_reads_it(tmp_path, settings_for, c
 
 
 def test_the_flag_is_wired_to_the_command():
+    """id: ADR-0008"""
     from email_to_disk.cli import build_parser
 
     parsed = build_parser().parse_args(
@@ -230,6 +239,7 @@ def test_the_flag_is_wired_to_the_command():
 
 
 def test_ignore_below_moves_unedited_stubs_and_keeps_edits(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -272,6 +282,7 @@ def test_ignore_below_moves_unedited_stubs_and_keeps_edits(tmp_path):
 
 
 def test_counts_and_ignore_below_run_against_the_file(tmp_path, settings_for, capsys):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -295,7 +306,9 @@ def test_counts_and_ignore_below_run_against_the_file(tmp_path, settings_for, ca
 
     run_people(settings, args(ignore_below=3))
     assert "Moved 1 name(s) to ignore" in capsys.readouterr().out
-    payload = json.loads((tmp_path / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
+    payload = json.loads(
+        (tmp_path / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8")
+    )
     names = {row["name"] for row in payload["people"]}
     assert "Menu 1" not in names
     assert "die Sachbearbeiterin" in names
@@ -305,6 +318,7 @@ def test_counts_and_ignore_below_run_against_the_file(tmp_path, settings_for, ca
 def test_ignore_below_still_moves_stubs_after_they_were_indexed(
     tmp_path, settings_for, capsys
 ):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -330,7 +344,9 @@ def test_ignore_below_still_moves_stubs_after_they_were_indexed(
 
     run_people(settings, args(ignore_below=3))
     assert "Moved 1 name(s) to ignore" in capsys.readouterr().out
-    payload = json.loads((tmp_path / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
+    payload = json.loads(
+        (tmp_path / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8")
+    )
     names = {row["name"] for row in payload["people"]}
     assert "Menu 1" not in names
     assert "die Sachbearbeiterin" in names
@@ -339,11 +355,15 @@ def test_ignore_below_still_moves_stubs_after_they_were_indexed(
 def test_redraft_after_deleting_people_json_warns_until_the_index_is_rebuilt(
     tmp_path, settings_for, capsys
 ):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
         [Participant("Anna Beispiel", "anna@example.test", "sender")],
-        [event(actors=("die Sachbearbeiterin",)), event(actors=("die Sachbearbeiterin",))],
+        [
+            event(actors=("die Sachbearbeiterin",)),
+            event(actors=("die Sachbearbeiterin",)),
+        ],
     )
     build_index(ArchiveStorage(tmp_path))
     settings = settings_for(tmp_path)
@@ -364,12 +384,19 @@ def test_redraft_after_deleting_people_json_warns_until_the_index_is_rebuilt(
     out = capsys.readouterr().out
     assert "Wrote 1 people stub(s)" in out
     assert "still resolves" not in out
-    payload = json.loads((tmp_path / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
+    payload = json.loads(
+        (tmp_path / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8")
+    )
     assert payload["people"][0]["name"] == "die Sachbearbeiterin"
 
 
 def test_distinct_is_not_put_back_in_review(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [Participant("Anna", "one@example.test", "sender")])
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [Participant("Anna", "one@example.test", "sender")],
+    )
     unit(
         tmp_path,
         "2024-02-15_0930_b_1002",

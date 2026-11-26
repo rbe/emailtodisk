@@ -19,7 +19,10 @@ from email_to_disk.analysis.analyzers import (
     UnknownAnalyzerError,
     get_analyzer,
 )
-from email_to_disk.analysis.analyzers.prose import build_analysis_prompt, get_system_prompt
+from email_to_disk.analysis.analyzers.prose import (
+    build_analysis_prompt,
+    get_system_prompt,
+)
 from email_to_disk.analysis.analyzers.structured import (
     ChunkRecords,
     count_unspecified_other,
@@ -37,7 +40,11 @@ from email_to_disk.analysis.schema import (
 )
 from email_to_disk.analysis.serde import analysis_to_dict
 from email_to_disk.analysis.verify import verify_analysis
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage, is_generated_markdown
+from email_to_disk.archive.storage import (
+    UNIT_METADATA_FILENAME,
+    ArchiveStorage,
+    is_generated_markdown,
+)
 from tests.fixtures import MailboxSpec, build_mailbox, make_large_document_text
 
 MARKER_RE = re.compile(r"MARKER-\d{4}")
@@ -68,7 +75,9 @@ class FakeProvider:
         self.prompts.append(prompt)
         return self.text
 
-    def generate_structured(self, prompt: str, system_prompt: str = "", schema=None) -> dict:
+    def generate_structured(
+        self, prompt: str, system_prompt: str = "", schema=None
+    ) -> dict:
         self.structured_prompts.append(prompt)
         self.schemas.append(schema)
         return self._structured(prompt)
@@ -114,12 +123,14 @@ def patch_provider(monkeypatch, provider) -> None:
 
 
 def test_registry_exposes_both_strategies():
+    """id: ADR-0007"""
     assert set(ANALYZER_REGISTRY) == {"prose", "structured"}
     assert isinstance(get_analyzer("prose"), ProseAnalyzer)
     assert isinstance(get_analyzer("structured"), StructuredAnalyzer)
 
 
 def test_unknown_strategy_names_the_available_ones():
+    """id: ADR-0007"""
     with pytest.raises(UnknownAnalyzerError) as excinfo:
         get_analyzer("telepathy")
     assert "structured" in str(excinfo.value)
@@ -145,15 +156,23 @@ def large_document_context(mailbox_root: Path):
 def test_chunked_extraction_recovers_markers_from_start_middle_and_end(
     synthetic_mailbox: Path, settings_for
 ):
+    """id: ADR-0007"""
     ctx, text = large_document_context(synthetic_mailbox)
-    assert len(text) > 100_000  # the fixture exists precisely to be too big for one call
+    assert (
+        len(text) > 100_000
+    )  # the fixture exists precisely to be too big for one call
 
     provider = FakeProvider(structured=marker_echo)
-    analysis = StructuredAnalyzer().analyze(ctx, provider, settings_for(synthetic_mailbox))
+    analysis = StructuredAnalyzer().analyze(
+        ctx, provider, settings_for(synthetic_mailbox)
+    )
 
     # The document really was split: a single call could not have covered it.
     assert len(provider.structured_prompts) > 1
-    assert provider.schemas[0] is not None and "events" in provider.schemas[0]["properties"]
+    assert (
+        provider.schemas[0] is not None
+        and "events" in provider.schemas[0]["properties"]
+    )
 
     found = {m for e in analysis.events for m in MARKER_RE.findall(e.description)}
     assert "MARKER-0001" in found, "beginning of the document was lost"
@@ -165,9 +184,12 @@ def test_chunked_extraction_recovers_markers_from_start_middle_and_end(
 def test_every_recovered_marker_survives_quote_verification(
     synthetic_mailbox: Path, settings_for
 ):
+    """id: ADR-0007"""
     ctx, _ = large_document_context(synthetic_mailbox)
     provider = FakeProvider(structured=marker_echo)
-    analysis = StructuredAnalyzer().analyze(ctx, provider, settings_for(synthetic_mailbox))
+    analysis = StructuredAnalyzer().analyze(
+        ctx, provider, settings_for(synthetic_mailbox)
+    )
 
     checked = verify_analysis(analysis, ctx.source_documents())
 
@@ -182,9 +204,12 @@ def test_every_recovered_marker_survives_quote_verification(
 def test_extraction_attributes_records_to_the_file_they_came_from(
     synthetic_mailbox: Path, settings_for
 ):
+    """id: ADR-0007"""
     ctx, _ = large_document_context(synthetic_mailbox)
     provider = FakeProvider(structured=marker_echo)
-    analysis = StructuredAnalyzer().analyze(ctx, provider, settings_for(synthetic_mailbox))
+    analysis = StructuredAnalyzer().analyze(
+        ctx, provider, settings_for(synthetic_mailbox)
+    )
 
     # The stub deliberately lies about its filename; we know better than it does.
     assert {e.source.file for e in analysis.events} == {"Grosses_Dokument.pdf.md"}
@@ -193,6 +218,7 @@ def test_extraction_attributes_records_to_the_file_they_came_from(
 def test_overlapping_chunks_do_not_produce_duplicate_events(
     synthetic_mailbox: Path, settings_for
 ):
+    """id: ADR-0007"""
     ctx, _ = large_document_context(synthetic_mailbox)
     settings = settings_for(synthetic_mailbox, **{"analysis.chunk_overlap_tokens": 512})
     provider = FakeProvider(structured=marker_echo)
@@ -211,11 +237,16 @@ def test_overlapping_chunks_do_not_produce_duplicate_events(
 def test_structured_output_validates_against_the_stored_json_schema(
     synthetic_mailbox: Path, settings_for
 ):
+    """id: ADR-0007"""
     ctx, _ = large_document_context(synthetic_mailbox)
     provider = FakeProvider(structured=marker_echo)
-    analysis = StructuredAnalyzer().analyze(ctx, provider, settings_for(synthetic_mailbox))
+    analysis = StructuredAnalyzer().analyze(
+        ctx, provider, settings_for(synthetic_mailbox)
+    )
 
-    assert validate_against_schema(analysis_to_dict(analysis), ANALYSIS_JSON_SCHEMA) == []
+    assert (
+        validate_against_schema(analysis_to_dict(analysis), ANALYSIS_JSON_SCHEMA) == []
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -250,6 +281,7 @@ def extraction(
 
 
 def test_the_same_event_from_two_chunks_is_merged_once_with_unioned_actors():
+    """id: ADR-0007"""
     merged = merge_results(
         [
             extraction("Zahlung   faellig", actors=("Anna",), confidence=0.6),
@@ -265,7 +297,13 @@ def test_the_same_event_from_two_chunks_is_merged_once_with_unioned_actors():
 
 
 def test_events_differing_in_date_or_kind_are_kept_apart():
-    merged = merge_results([extraction("Zahlung", date="2024-02-01"), extraction("Zahlung", date="2024-03-01")])
+    """id: ADR-0007"""
+    merged = merge_results(
+        [
+            extraction("Zahlung", date="2024-02-01"),
+            extraction("Zahlung", date="2024-03-01"),
+        ]
+    )
     assert len(merged.events) == 2
 
 
@@ -276,13 +314,21 @@ def test_two_events_citing_different_quotes_are_never_merged():
     two share completely - so the second record was deleted along with its
     quote, uncounted. The quote is what tells them apart, and nothing else in
     the record does.
+
+    id: ADR-0007
     """
     merged = merge_results(
         [
-            extraction("Zahlung geleistet", actors=("Mueller",),
-                       quote="Zahlung von 1.250,00 EUR an Mueller"),
-            extraction("Zahlung geleistet", actors=("Schneider",),
-                       quote="Zahlung von 8.900,00 EUR an Schneider"),
+            extraction(
+                "Zahlung geleistet",
+                actors=("Mueller",),
+                quote="Zahlung von 1.250,00 EUR an Mueller",
+            ),
+            extraction(
+                "Zahlung geleistet",
+                actors=("Schneider",),
+                quote="Zahlung von 8.900,00 EUR an Schneider",
+            ),
         ]
     )
 
@@ -298,10 +344,13 @@ def test_merging_can_never_reduce_records_that_cite_distinct_quotes():
 
     Every record here is identical except for its quote - the worst case for a
     key that does not include one.
+
+    id: ADR-0007
     """
     for count in (1, 2, 5, 20):
         results = [
-            extraction("Zahlung geleistet", quote=f"Beleg Nr. {i}") for i in range(count)
+            extraction("Zahlung geleistet", quote=f"Beleg Nr. {i}")
+            for i in range(count)
         ]
         merged = merge_results(results)
 
@@ -310,6 +359,8 @@ def test_merging_can_never_reduce_records_that_cite_distinct_quotes():
 
 
 def test_action_items_citing_different_quotes_are_never_merged():
+    """id: ADR-0007"""
+
     def action(quote: str) -> ChunkRecords:
         return parse_extraction(
             {
@@ -346,6 +397,8 @@ def test_a_non_object_model_response_is_an_error_not_an_empty_extraction(payload
     unchecked, so a top-level array, string, number or null gets here. Treating
     it as an empty extraction dropped the chunk's records with no exception, no
     warning and no counter.
+
+    id: ADR-0007
     """
     with pytest.raises(TypeError):
         parse_extraction(payload, "message_body.txt")
@@ -354,8 +407,11 @@ def test_a_non_object_model_response_is_an_error_not_an_empty_extraction(payload
 def test_a_chunk_the_model_answers_with_a_list_is_counted_as_a_failure(
     tmp_path: Path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0007"""
     root = small_mailbox(tmp_path)
-    patch_provider(monkeypatch, FakeProvider(structured=lambda prompt: [{"events": []}]))
+    patch_provider(
+        monkeypatch, FakeProvider(structured=lambda prompt: [{"events": []}])
+    )
 
     process_mailbox_timeline(settings_for(root, **{"analysis.strategy": "structured"}))
 
@@ -397,6 +453,7 @@ def one_event(**overrides) -> dict:
 
 @pytest.mark.parametrize("subtype", ["", "   ", "\n\t"])
 def test_an_other_event_without_a_subtype_is_kept_and_marked(subtype):
+    """id: ADR-0007"""
     result = parse_extraction(one_event(subtype=subtype), "message_body.txt")
 
     assert len(result.events) == 1  # kept, never dropped
@@ -406,6 +463,7 @@ def test_an_other_event_without_a_subtype_is_kept_and_marked(subtype):
 
 
 def test_a_named_subtype_survives_and_is_only_trimmed():
+    """id: ADR-0007"""
     result = parse_extraction(one_event(subtype="  geruecht  "), "message_body.txt")
 
     assert result.events[0].subtype == "geruecht"
@@ -414,6 +472,7 @@ def test_a_named_subtype_survives_and_is_only_trimmed():
 
 def test_a_missing_subtype_on_a_classified_event_is_left_empty():
     # The contract is about 'other' only: a payment has nothing to refine.
+    """id: ADR-0007"""
     result = parse_extraction(one_event(kind="payment", subtype=""), "message_body.txt")
 
     assert result.events[0].kind is EventKind.PAYMENT
@@ -424,6 +483,7 @@ def test_a_missing_subtype_on_a_classified_event_is_left_empty():
 def test_unspecified_other_events_are_counted_once_after_the_merge(
     tmp_path: Path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0007"""
     root = small_mailbox(tmp_path)
     patch_provider(
         monkeypatch,
@@ -442,10 +502,12 @@ def test_unspecified_other_events_are_counted_once_after_the_merge(
 
 
 def test_merge_of_nothing_is_empty_not_an_error():
+    """id: ADR-0007"""
     assert merge_results([]) == ChunkRecords()
 
 
 def test_merge_picks_the_dominant_language_and_the_first_gist():
+    """id: ADR-0007"""
     a = ChunkRecords(language="German", gist="")
     b = ChunkRecords(language="German", gist="Erste Zusammenfassung.")
     c = ChunkRecords(language="English", gist="Second summary.")
@@ -479,6 +541,7 @@ def small_mailbox(tmp_path: Path, group: str = "plain_text") -> Path:
 def test_prose_strategy_still_produces_its_old_style_output(
     tmp_path: Path, settings_for, monkeypatch
 ):
+    """id: ADR-0007"""
     root = small_mailbox(tmp_path)
     provider = FakeProvider(text=PROSE_OUTPUT)
     patch_provider(monkeypatch, provider)
@@ -499,6 +562,7 @@ def test_prose_strategy_still_produces_its_old_style_output(
 
 
 def test_prose_prompt_is_domain_neutral_and_does_not_switch_language():
+    """id: ADR-0007"""
     system_prompt = get_system_prompt()
     lowered = system_prompt.lower()
 
@@ -511,6 +575,7 @@ def test_prose_prompt_is_domain_neutral_and_does_not_switch_language():
 def test_prose_prompt_no_longer_truncates_attachments_at_4000_characters(
     tmp_path: Path, settings_for, monkeypatch
 ):
+    """id: ADR-0007"""
     root = small_mailbox(tmp_path, group="large_document")
     pdf = next(root.rglob("Grosses_Dokument.pdf"))
     text = make_large_document_text(MailboxSpec().seed, num_markers=160)
@@ -528,6 +593,7 @@ def test_prose_prompt_no_longer_truncates_attachments_at_4000_characters(
 
 
 def test_build_analysis_prompt_keeps_the_original_section_headers(tmp_path: Path):
+    """id: ADR-0007"""
     root = small_mailbox(tmp_path)
     unit_dir = next(p for p in ArchiveStorage(root).list_unit_dirs())
     ctx = ArchiveStorage(root).load_unit(unit_dir)
@@ -550,11 +616,14 @@ def test_build_analysis_prompt_keeps_the_original_section_headers(tmp_path: Path
 def make_email_dir(root: Path, folder: str) -> Path:
     unit_dir = root / "2024-01" / folder
     unit_dir.mkdir(parents=True)
-    (unit_dir / "message_body.txt").write_text("Hallo Ralf,\n\nkurze Nachricht.", encoding="utf-8")
+    (unit_dir / "message_body.txt").write_text(
+        "Hallo Ralf,\n\nkurze Nachricht.", encoding="utf-8"
+    )
     return unit_dir
 
 
 def test_load_unit_prefers_export_metadata_over_the_folder_name(tmp_path: Path):
+    """id: ADR-0007"""
     root = tmp_path / "mailbox"
     unit_dir = make_email_dir(root, "2024-01-15_0930_Re_Rechnung_Nr_4711_1001")
     (unit_dir / UNIT_METADATA_FILENAME).write_text(
@@ -576,6 +645,7 @@ def test_load_unit_prefers_export_metadata_over_the_folder_name(tmp_path: Path):
 
 
 def test_folder_name_parsing_is_still_the_fallback_without_metadata(tmp_path: Path):
+    """id: ADR-0007"""
     root = tmp_path / "mailbox"
     unit_dir = make_email_dir(root, "2024-01-15_0930_Kurzer_Betreff_1001")
 
@@ -587,6 +657,7 @@ def test_folder_name_parsing_is_still_the_fallback_without_metadata(tmp_path: Pa
 
 
 def test_unreadable_metadata_falls_back_instead_of_crashing(tmp_path: Path, capsys):
+    """id: ADR-0007"""
     root = tmp_path / "mailbox"
     unit_dir = make_email_dir(root, "2024-01-15_0930_Betreff_1001")
     (unit_dir / UNIT_METADATA_FILENAME).write_text("{oops", encoding="utf-8")
@@ -601,6 +672,7 @@ def test_unreadable_metadata_falls_back_instead_of_crashing(tmp_path: Path, caps
 
 
 def test_generated_files_are_never_read_back_as_input(tmp_path: Path):
+    """id: ADR-0007"""
     root = tmp_path / "mailbox"
     unit_dir = make_email_dir(root, "2024-01-15_0930_Betreff_1001")
 
@@ -612,7 +684,9 @@ def test_generated_files_are_never_read_back_as_input(tmp_path: Path):
     (unit_dir / "unit_summary.md").write_text("frueherer Bericht", encoding="utf-8")
     # The name render wrote before feature 29. A leftover copy in an existing
     # archive must stay as invisible to analysis as the current name is.
-    (unit_dir / "email_summary.md").write_text("noch frueherer Bericht", encoding="utf-8")
+    (unit_dir / "email_summary.md").write_text(
+        "noch frueherer Bericht", encoding="utf-8"
+    )
     (unit_dir / "summary.md").write_text("noch aelterer Bericht", encoding="utf-8")
     (unit_dir / "summary_2024.md").write_text("legacy", encoding="utf-8")
     (unit_dir / "MASTER_TIMELINE.md").write_text("timeline", encoding="utf-8")
@@ -627,10 +701,13 @@ def test_generated_files_are_never_read_back_as_input(tmp_path: Path):
 def test_a_translation_is_excluded_by_configured_language_even_without_its_source(
     tmp_path: Path,
 ):
+    """id: ADR-0007"""
     root = tmp_path / "mailbox"
     unit_dir = make_email_dir(root, "2024-01-15_0930_Betreff_1001")
     (unit_dir / "notizen.txt.md").write_text("Original", encoding="utf-8")
-    (unit_dir / "verwaist_German.md").write_text("Uebersetzung ohne Quelle", encoding="utf-8")
+    (unit_dir / "verwaist_German.md").write_text(
+        "Uebersetzung ohne Quelle", encoding="utf-8"
+    )
 
     storage = ArchiveStorage(root)
     without = storage.load_unit(unit_dir)
@@ -642,12 +719,14 @@ def test_a_translation_is_excluded_by_configured_language_even_without_its_sourc
 
 
 def test_is_generated_markdown_prefers_the_new_sidecar_name_over_the_legacy_one():
+    """id: ADR-0007"""
     siblings = {"report.pdf", "report.pdf.md", "report.md", "message_body.txt"}
     assert is_generated_markdown("report.md", siblings)
     assert not is_generated_markdown("report.pdf.md", siblings)
 
 
 def test_a_genuine_markdown_attachment_without_a_twin_is_still_an_input():
+    """id: ADR-0007"""
     siblings = {"notizen.txt", "notizen.txt.md", "message_body.txt"}
     assert not is_generated_markdown("notizen.txt.md", siblings)
 
@@ -655,6 +734,7 @@ def test_a_genuine_markdown_attachment_without_a_twin_is_still_an_input():
 def test_a_second_run_never_feeds_the_model_its_own_summary(
     tmp_path: Path, settings_for, monkeypatch
 ):
+    """id: ADR-0007"""
     root = small_mailbox(tmp_path)
     fingerprint = "ZZZ-SUMMARY-FINGERPRINT-ZZZ"
     provider = FakeProvider(text=f"{PROSE_OUTPUT}\n{fingerprint}\n")
@@ -665,7 +745,9 @@ def test_a_second_run_never_feeds_the_model_its_own_summary(
     process_mailbox_timeline(settings)
 
     assert len(provider.prompts) == 2
-    assert fingerprint in (root.rglob("unit_summary.md").__next__()).read_text(encoding="utf-8")
+    assert fingerprint in (root.rglob("unit_summary.md").__next__()).read_text(
+        encoding="utf-8"
+    )
     # The second prompt must not contain the first run's own output.
     assert fingerprint not in provider.prompts[1]
     assert "analysis.json" not in provider.prompts[1]
@@ -679,7 +761,10 @@ def test_a_second_run_never_feeds_the_model_its_own_summary(
 def test_master_timeline_is_written_once_after_the_loop(
     tmp_path: Path, settings_for, monkeypatch
 ):
-    root = build_mailbox(tmp_path / "mailbox", MailboxSpec(groups=frozenset({"thread"})))
+    """id: ADR-0007"""
+    root = build_mailbox(
+        tmp_path / "mailbox", MailboxSpec(groups=frozenset({"thread"}))
+    )
     writes = []
     original = ArchiveStorage.write_master_timeline
 
@@ -699,6 +784,7 @@ def test_master_timeline_is_written_once_after_the_loop(
 def test_a_rerun_reuses_stored_analyses_instead_of_calling_the_model(
     tmp_path: Path, settings_for, monkeypatch
 ):
+    """id: ADR-0007"""
     root = small_mailbox(tmp_path)
     provider = FakeProvider(text=PROSE_OUTPUT)
     patch_provider(monkeypatch, provider)
@@ -716,7 +802,9 @@ def test_a_rerun_reuses_stored_analyses_instead_of_calling_the_model(
 @pytest.mark.parametrize(
     "contents",
     [
-        pytest.param('{"schema_version": 99, "message_uid": "precious"}', id="future-version"),
+        pytest.param(
+            '{"schema_version": 99, "message_uid": "precious"}', id="future-version"
+        ),
         pytest.param('{"schema_version": 2, "events": [', id="corrupt"),
     ],
 )
@@ -730,8 +818,9 @@ def test_an_unreadable_analysis_is_never_overwritten(
     it inverted the store's whole reason for being versioned. Checked under
     --force too: the user asked for a re-analysis, not for an artifact this
     build cannot read to be replaced by a downgraded one.
+
+    id: ADR-0007
     """
-    import json
 
     root = small_mailbox(tmp_path)
     provider = FakeProvider(text=PROSE_OUTPUT)
@@ -752,7 +841,10 @@ def test_an_unreadable_analysis_is_never_overwritten(
 def test_a_readable_stored_analysis_is_still_replaced_under_force(
     tmp_path: Path, settings_for, monkeypatch
 ):
-    """The skip is for unreadable files only - --force must keep working."""
+    """The skip is for unreadable files only - --force must keep working.
+
+    id: ADR-0007
+    """
     root = small_mailbox(tmp_path)
     provider = FakeProvider(text=PROSE_OUTPUT)
     patch_provider(monkeypatch, provider)
@@ -760,7 +852,9 @@ def test_a_readable_stored_analysis_is_still_replaced_under_force(
     process_mailbox_timeline(settings_for(root, **{"analysis.strategy": "prose"}))
     assert len(provider.prompts) == 1
 
-    process_mailbox_timeline(settings_for(root, force=True, **{"analysis.strategy": "prose"}))
+    process_mailbox_timeline(
+        settings_for(root, force=True, **{"analysis.strategy": "prose"})
+    )
     assert len(provider.prompts) == 2
 
 
@@ -769,7 +863,10 @@ def test_redo_changed_sources_does_not_redo_a_unit_for_its_translation(
 ):
     """The translate stage writes after the analysis it translates, so a check
     that counted every *.md re-analysed each translated unit. Only a file the
-    loader reads may bring a unit back, and the body still does."""
+    loader reads may bring a unit back, and the body still does.
+
+    id: ADR-0007
+    """
     import os
     import time
 
@@ -800,6 +897,7 @@ def test_redo_changed_sources_does_not_redo_a_unit_for_its_translation(
 def test_preflight_health_check_runs_before_any_email_is_processed(
     tmp_path: Path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0007"""
     root = small_mailbox(tmp_path)
 
     class UnhealthyProvider(FakeProvider):
@@ -819,7 +917,10 @@ def test_preflight_health_check_runs_before_any_email_is_processed(
 def test_a_failing_model_call_does_not_abort_the_batch(
     tmp_path: Path, settings_for, monkeypatch, capsys
 ):
-    root = build_mailbox(tmp_path / "mailbox", MailboxSpec(groups=frozenset({"thread"})))
+    """id: ADR-0007"""
+    root = build_mailbox(
+        tmp_path / "mailbox", MailboxSpec(groups=frozenset({"thread"}))
+    )
 
     class FlakyProvider(FakeProvider):
         def generate(self, prompt, system_prompt=""):
@@ -840,6 +941,7 @@ def test_a_failing_model_call_does_not_abort_the_batch(
 def test_verification_drop_rate_is_reported_per_email(
     tmp_path: Path, settings_for, monkeypatch, capsys
 ):
+    """id: ADR-0007"""
     root = small_mailbox(tmp_path)
 
     def hallucinate(prompt: str) -> dict:
@@ -855,7 +957,10 @@ def test_verification_drop_rate_is_reported_per_email(
                     "subtype": "",
                     "description": "Frei erfunden",
                     "actors": [],
-                    "source": {"file": "message_body.txt", "quote": "das steht dort nicht"},
+                    "source": {
+                        "file": "message_body.txt",
+                        "quote": "das steht dort nicht",
+                    },
                     "confidence": 0.9,
                 }
             ],
@@ -886,6 +991,7 @@ def test_verification_drop_rate_is_reported_per_email(
 def test_kept_unverified_records_are_stored_flagged(
     tmp_path: Path, settings_for, monkeypatch
 ):
+    """id: ADR-0007"""
     root = small_mailbox(tmp_path)
 
     def hallucinate(prompt: str) -> dict:
@@ -901,7 +1007,10 @@ def test_kept_unverified_records_are_stored_flagged(
                     "subtype": "geruecht",
                     "description": "Frei erfunden",
                     "actors": [],
-                    "source": {"file": "message_body.txt", "quote": "das steht dort nicht"},
+                    "source": {
+                        "file": "message_body.txt",
+                        "quote": "das steht dort nicht",
+                    },
                     "confidence": 0.9,
                 }
             ],
@@ -909,9 +1018,7 @@ def test_kept_unverified_records_are_stored_flagged(
         }
 
     patch_provider(monkeypatch, FakeProvider(structured=hallucinate))
-    process_mailbox_timeline(
-        settings_for(root, **{"analysis.drop_unverified": False})
-    )
+    process_mailbox_timeline(settings_for(root, **{"analysis.drop_unverified": False}))
 
     stored = store.load(next(root.rglob("analysis.json")).parent)
     assert len(stored.events) == 1
@@ -926,14 +1033,23 @@ def test_kept_unverified_records_are_stored_flagged(
 
 
 def test_redo_before_treats_an_older_analysis_as_absent():
+    """id: ADR-0007"""
     from email_to_disk.analysis.pipeline import _is_stale
     from email_to_disk.analysis.schema import EmailAnalysis, SCHEMA_VERSION
 
     def at(ts: str) -> EmailAnalysis:
         return EmailAnalysis(
-            schema_version=SCHEMA_VERSION, message_uid="1", sent_at="x", subject="s",
-            language="de", participants=(), gist="g", events=(), action_items=(),
-            model="m", generated_at=ts,
+            schema_version=SCHEMA_VERSION,
+            message_uid="1",
+            sent_at="x",
+            subject="s",
+            language="de",
+            participants=(),
+            gist="g",
+            events=(),
+            action_items=(),
+            model="m",
+            generated_at=ts,
         )
 
     cutoff = "2026-08-10T17:01"
@@ -984,12 +1100,17 @@ def test_a_repeated_record_is_deduped_even_in_a_single_chunk_message(
     here, because merge_results also dedupes. A single-chunk message is the
     common case, so for most of an archive the model's raw output was stored
     verbatim: one real message held 25 events collapsing to 1 and 15 action
-    items collapsing to 1, both at the schema cap."""
+    items collapsing to 1, both at the schema cap.
+
+    id: ADR-0007
+    """
     unit_dir = next(iter(ArchiveStorage(synthetic_mailbox).list_unit_dirs()))
     ctx = ArchiveStorage(synthetic_mailbox).load_unit(unit_dir)
     provider = FakeProvider(structured=_repeating_payload)
 
-    analysis = StructuredAnalyzer().analyze(ctx, provider, settings_for(synthetic_mailbox))
+    analysis = StructuredAnalyzer().analyze(
+        ctx, provider, settings_for(synthetic_mailbox)
+    )
 
     assert len(analysis.events) == 1
     assert len(analysis.action_items) == 1
@@ -1001,12 +1122,17 @@ def test_the_repetition_is_reported_not_only_cleaned_up(
     """Deduping hides the symptom and does not recover what it cost: a model
     that spends 19 of its 25 permitted events on one fact never reached the
     rest of the message, and every duplicate verifies because the quote really
-    is in the source."""
+    is in the source.
+
+    id: ADR-0007
+    """
     unit_dir = next(iter(ArchiveStorage(synthetic_mailbox).list_unit_dirs()))
     ctx = ArchiveStorage(synthetic_mailbox).load_unit(unit_dir)
 
     StructuredAnalyzer().analyze(
-        ctx, FakeProvider(structured=_repeating_payload), settings_for(synthetic_mailbox)
+        ctx,
+        FakeProvider(structured=_repeating_payload),
+        settings_for(synthetic_mailbox),
     )
 
     out = capsys.readouterr().out
@@ -1017,7 +1143,10 @@ def test_the_repetition_is_reported_not_only_cleaned_up(
 def test_an_ordinary_result_says_nothing_about_repetition(
     synthetic_mailbox: Path, settings_for, capsys
 ):
-    """A warning printed when nothing is wrong is how the real one gets skipped."""
+    """A warning printed when nothing is wrong is how the real one gets skipped.
+
+    id: ADR-0007
+    """
     unit_dir = next(iter(ArchiveStorage(synthetic_mailbox).list_unit_dirs()))
     ctx = ArchiveStorage(synthetic_mailbox).load_unit(unit_dir)
 

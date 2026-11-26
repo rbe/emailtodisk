@@ -81,12 +81,17 @@ def _analysis(events=(), action_items=(), participants=()) -> EmailAnalysis:
 
 
 def _checked(quote: str, source: str, **kwargs) -> Event:
-    return verify_analysis(_analysis(events=(_event(quote),)), {BODY: source}, **kwargs).events[0]
+    return verify_analysis(
+        _analysis(events=(_event(quote),)), {BODY: source}, **kwargs
+    ).events[0]
 
 
 def _grade(record) -> VerificationGrade:
     return grade_for(
-        record.verified, record.overlap, CUT, verification_reason=record.verification_reason
+        record.verified,
+        record.overlap,
+        CUT,
+        verification_reason=record.verification_reason,
     )
 
 
@@ -109,7 +114,10 @@ MEANING_CHANGING_EDITS = [
 
 
 @pytest.mark.parametrize(("original", "edited", "source"), MEANING_CHANGING_EDITS)
-def test_a_one_character_word_edit_is_a_near_miss_and_never_verified(original, edited, source):
+def test_a_one_character_word_edit_is_a_near_miss_and_never_verified(
+    original, edited, source
+):
+    """id: ADR-0007"""
     quote = re.sub(rf"\b{original}\b", edited, source, count=1).rstrip(".")
     assert quote != source.rstrip(".") and len(quote) >= 24
 
@@ -128,7 +136,10 @@ def test_a_one_character_word_edit_is_a_near_miss_and_never_verified(original, e
 def test_ocr_noise_grades_near_miss_even_when_its_overlap_is_below_the_cut():
     """The case the near-miss path exists for. The damaged character sits in
     the second word, so the longest verbatim run is short and the overlap alone
-    would call this invented; the reason is what keeps it grounded."""
+    would call this invented; the reason is what keeps it grounded.
+
+    id: ADR-0007
+    """
     source = "Die Rechnunq wurde am Montag zugestellt."
     quote = "Die Rechnung wurde am Montag zugestellt"
 
@@ -141,6 +152,7 @@ def test_ocr_noise_grades_near_miss_even_when_its_overlap_is_below_the_cut():
 
 
 def test_fuzzy_threshold_one_still_switches_the_near_miss_path_off():
+    """id: ADR-0007"""
     source = "Die Rechnunq wurde am Montag zugestellt."
     quote = "Die Rechnung wurde am Montag zugestellt"
 
@@ -152,9 +164,14 @@ def test_fuzzy_threshold_one_still_switches_the_near_miss_path_off():
 
 
 def test_a_near_miss_is_counted_unverified_not_verified():
+    """id: ADR-0007"""
     source = "Wir haben bis heute keine Rechnung für die Lieferung erhalten."
     checked = verify_analysis(
-        _analysis(events=(_event("Wir haben bis heute eine Rechnung für die Lieferung erhalten"),)),
+        _analysis(
+            events=(
+                _event("Wir haben bis heute eine Rechnung für die Lieferung erhalten"),
+            )
+        ),
         {BODY: source},
     )
     assert checked.verification.verified == 0
@@ -162,9 +179,12 @@ def test_a_near_miss_is_counted_unverified_not_verified():
 
 
 def test_action_items_and_participants_go_through_the_same_rule():
+    """id: ADR-0007"""
     source = "Bitte senden Sie uns keine weiteren Unterlagen per Post zu. Mit Gruessen, Firma Beispiel"
     near = "Bitte senden Sie uns eine weiteren Unterlagen per Post zu"
-    item = ActionItem(description="d", owner="o", due=None, source=SourceRef(file=BODY, quote=near))
+    item = ActionItem(
+        description="d", owner="o", due=None, source=SourceRef(file=BODY, quote=near)
+    )
     person = Participant(
         name="Firma Beispiel",
         address="",
@@ -187,13 +207,18 @@ def test_action_items_and_participants_go_through_the_same_rule():
 def test_the_near_miss_reason_still_means_same_words_and_same_digits():
     """The reason now carries a grade on its own, regardless of overlap, so
     the path that stamps it must stay as narrow as it was when it certified:
-    a changed digit or an inserted word is a plain failed quote."""
+    a changed digit or an inserted word is a plain failed quote.
+
+    id: ADR-0007
+    """
     source = "Die Rechnung Nr. 4711 ueber 1.250,00 EUR ist am 15. Juli 2024 faellig."
     quote = source.rstrip(".")
     stamped = []
     for position, char in enumerate(quote):
         if char.isdigit():
-            altered = quote[:position] + ("1" if char != "1" else "2") + quote[position + 1 :]
+            altered = (
+                quote[:position] + ("1" if char != "1" else "2") + quote[position + 1 :]
+            )
             if _checked(altered, source).verification_reason == "near-miss":
                 stamped.append(altered)
     for intruder in ("nicht", "kein"):
@@ -204,16 +229,32 @@ def test_the_near_miss_reason_still_means_same_words_and_same_digits():
 
 
 def test_grade_for_reads_the_near_miss_reason_and_nothing_else_changes():
-    assert grade_for(False, 0.1, CUT, verification_reason="near-miss") is VerificationGrade.NEAR_MISS
-    assert grade_for(False, -1.0, 1.01, verification_reason="near-miss") is VerificationGrade.NEAR_MISS
+    """id: ADR-0007"""
+    assert (
+        grade_for(False, 0.1, CUT, verification_reason="near-miss")
+        is VerificationGrade.NEAR_MISS
+    )
+    assert (
+        grade_for(False, -1.0, 1.01, verification_reason="near-miss")
+        is VerificationGrade.NEAR_MISS
+    )
     # Callers that pass no reason, and the other reasons, keep their behaviour.
     assert grade_for(False, 0.1, CUT) is VerificationGrade.UNSUPPORTED
-    assert grade_for(False, 0.1, CUT, verification_reason="quote") is VerificationGrade.UNSUPPORTED
-    assert grade_for(False, 0.9, CUT, verification_reason="confidence") is VerificationGrade.NEAR_MISS
-    assert grade_for(True, 1.0, CUT, verification_reason="") is VerificationGrade.VERIFIED
+    assert (
+        grade_for(False, 0.1, CUT, verification_reason="quote")
+        is VerificationGrade.UNSUPPORTED
+    )
+    assert (
+        grade_for(False, 0.9, CUT, verification_reason="confidence")
+        is VerificationGrade.NEAR_MISS
+    )
+    assert (
+        grade_for(True, 1.0, CUT, verification_reason="") is VerificationGrade.VERIFIED
+    )
 
 
 def test_the_reason_is_one_constant_shared_by_verify_and_grading():
+    """id: ADR-0007"""
     from email_to_disk.analysis import schema, verify
 
     assert schema.NEAR_MISS_REASON == "near-miss"
@@ -229,12 +270,16 @@ def test_the_reason_is_one_constant_shared_by_verify_and_grading():
 @pytest.mark.parametrize(
     ("quote", "source"),
     [
-        ("able to attend the meeting on Monday", "He is unable to attend the meeting on Monday."),
+        (
+            "able to attend the meeting on Monday",
+            "He is unable to attend the meeting on Monday.",
+        ),
         ("zumutbar für alle Beteiligten", "Das ist unzumutbar für alle Beteiligten."),
         ("ja", "Januar 2024: Termin"),
     ],
 )
 def test_a_match_only_inside_a_longer_word_is_not_verified(quote, source):
+    """id: ADR-0007"""
     record = _checked(quote, source)
 
     assert record.verified is False
@@ -247,6 +292,7 @@ def test_a_match_only_inside_a_longer_word_is_not_verified(quote, source):
 
 
 def test_partial_word_does_not_depend_on_the_near_miss_switch():
+    """id: ADR-0007"""
     record = _checked("ja", "Januar 2024: Termin", fuzzy_threshold=1.0)
     assert record.verification_reason == "partial-word"
 
@@ -267,6 +313,7 @@ def test_partial_word_does_not_depend_on_the_near_miss_switch():
     ],
 )
 def test_a_match_on_word_boundaries_still_verifies(quote, source):
+    """id: ADR-0007"""
     record = _checked(quote, source)
     assert record.verified is True
     assert record.verification_reason == ""
@@ -295,24 +342,30 @@ def test_a_match_on_word_boundaries_still_verifies(quote, source):
     ],
 )
 def test_normalisation_undoes_line_break_and_soft_hyphens(raw, expected):
+    """id: ADR-0007"""
     assert normalise_for_matching(raw) == expected
 
 
 def test_a_correct_quote_of_hyphenated_pdf_text_verifies():
+    """id: ADR-0007"""
     source = "Bitte senden Sie uns die Zahlungs-\nerinnerung bis Freitag zurueck."
     record = _checked("Bitte senden Sie uns die Zahlungserinnerung bis Freitag", source)
     assert record.verified is True
 
 
 def test_a_correct_quote_across_a_soft_hyphen_verifies():
+    """id: ADR-0007"""
     source = "Die Zah­lungs­erinnerung ist am Montag eingegangen."
     record = _checked("Die Zahlungserinnerung ist am Montag eingegangen", source)
     assert record.verified is True
 
 
 def test_a_hyphenated_compound_keeps_its_hyphen_and_verifies_exactly():
+    """id: ADR-0007"""
     source = "Bitte bestaetigen Sie per E-\nMail den Termin am Montag."
-    record = _checked("Bitte bestaetigen Sie per E-Mail den Termin", source, fuzzy_threshold=1.0)
+    record = _checked(
+        "Bitte bestaetigen Sie per E-Mail den Termin", source, fuzzy_threshold=1.0
+    )
     assert record.verified is True
 
 
@@ -320,7 +373,13 @@ def test_a_hyphenated_compound_keeps_its_hyphen_and_verifies_exactly():
 # RV2 (interim): the prompt's own example shape parses to checkable records
 # ---------------------------------------------------------------------------
 
-PROMPT = Path(__file__).resolve().parents[1] / "src" / "email_to_disk" / "prompts" / "structured_system.md"
+PROMPT = (
+    Path(__file__).resolve().parents[1]
+    / "src"
+    / "email_to_disk"
+    / "prompts"
+    / "structured_system.md"
+)
 
 
 def _prompt_example() -> dict:
@@ -331,13 +390,17 @@ def _prompt_example() -> dict:
 
 
 def test_the_prompt_example_itself_parses_to_verifiable_records():
-    """Feed the literal example through parse_extraction and verify_analysis."""
+    """Feed the literal example through parse_extraction and verify_analysis.
+
+    id: ADR-0007
+    """
     payload = _prompt_example()
     source = "Verbatim quote from text. Verbatim text naming them."
 
     records = parse_extraction(payload, BODY)
     checked = verify_analysis(
-        _analysis(events=records.events, action_items=records.action_items), {BODY: source}
+        _analysis(events=records.events, action_items=records.action_items),
+        {BODY: source},
     )
 
     assert checked.events and checked.action_items
@@ -381,7 +444,10 @@ FLAT_SOURCE = (
 
 def test_the_flat_shape_has_exactly_the_prompt_examples_keys():
     """So the literal fixture below keeps testing the prompt's shape even after
-    the example is rewritten."""
+    the example is rewritten.
+
+    id: ADR-0007
+    """
     example = _prompt_example()
     if "quote" not in example["events"][0]:
         pytest.skip("the prompt example no longer shows the flat shape")
@@ -390,45 +456,73 @@ def test_the_flat_shape_has_exactly_the_prompt_examples_keys():
 
 
 def test_a_flat_shaped_response_parses_and_verifies():
+    """id: ADR-0007"""
     records = parse_extraction(FLAT_SHAPE, BODY)
     checked = verify_analysis(
-        _analysis(events=records.events, action_items=records.action_items), {BODY: FLAT_SOURCE}
+        _analysis(events=records.events, action_items=records.action_items),
+        {BODY: FLAT_SOURCE},
     )
 
     event, item = checked.events[0], checked.action_items[0]
-    assert event.source == SourceRef(file=BODY, quote="Die Rechnung ist bis zum 15. Juli 2024 zu bezahlen")
-    assert item.source == SourceRef(file=BODY, quote="Bitte senden Sie die Unterlagen bis Freitag")
+    assert event.source == SourceRef(
+        file=BODY, quote="Die Rechnung ist bis zum 15. Juli 2024 zu bezahlen"
+    )
+    assert item.source == SourceRef(
+        file=BODY, quote="Bitte senden Sie die Unterlagen bis Freitag"
+    )
     assert item.due == "2024-07-12"
     assert event.verified is True and item.verified is True
 
 
 def test_a_schema_shaped_response_parses_exactly_as_before():
     """A usable ``source`` wins over a stray flat ``quote``, and ``due`` over
-    ``due_date``: the flat shape is a fallback, never an override."""
+    ``due_date``: the flat shape is a fallback, never an override.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.serde import action_item_from_dict, event_from_dict
 
     event_dict = {
-        "kind": "payment", "subtype": "", "description": "d", "actors": ["Anna"],
+        "kind": "payment",
+        "subtype": "",
+        "description": "d",
+        "actors": ["Anna"],
         "source": {"file": "elsewhere.txt", "quote": "the schema quote"},
-        "quote": "a stray flat quote", "date": "2024-07-15", "precision": "day",
-        "confidence": 0.9, "amount": None, "currency": "",
+        "quote": "a stray flat quote",
+        "date": "2024-07-15",
+        "precision": "day",
+        "confidence": 0.9,
+        "amount": None,
+        "currency": "",
     }
     item_dict = {
-        "description": "d", "owner": "Ralf", "due": "2024-07-01", "due_date": "1999-01-01",
+        "description": "d",
+        "owner": "Ralf",
+        "due": "2024-07-01",
+        "due_date": "1999-01-01",
         "source": {"file": "elsewhere.txt", "quote": "the schema quote"},
         "quote": "a stray flat quote",
     }
 
-    records = parse_extraction({"events": [event_dict], "action_items": [item_dict]}, BODY)
+    records = parse_extraction(
+        {"events": [event_dict], "action_items": [item_dict]}, BODY
+    )
 
     stamped = SourceRef(file=BODY, quote="the schema quote")
     assert records.events[0] == replace(event_from_dict(event_dict), source=stamped)
-    assert records.action_items[0] == replace(action_item_from_dict(item_dict), source=stamped)
+    assert records.action_items[0] == replace(
+        action_item_from_dict(item_dict), source=stamped
+    )
     assert records.action_items[0].due == "2024-07-01"
 
 
 def test_an_empty_schema_source_falls_back_to_the_flat_quote():
-    payload = {"events": [{"kind": "statement", "source": {"file": "", "quote": ""}, "quote": "flat"}]}
+    """id: ADR-0007"""
+    payload = {
+        "events": [
+            {"kind": "statement", "source": {"file": "", "quote": ""}, "quote": "flat"}
+        ]
+    }
     records = parse_extraction(payload, BODY)
     assert records.events[0].source == SourceRef(file=BODY, quote="flat")
 
@@ -447,24 +541,38 @@ def test_an_empty_schema_source_falls_back_to_the_flat_quote():
     "source, quote",
     [
         ("Er sagte: „Ich komme nicht.“", 'Er sagte: "Ich komme nicht."'),
-        ("Sie schrieb: »Das Paket ist angekommen.«", 'Sie schrieb: "Das Paket ist angekommen."'),
-        ("The customer said she won’t accept the delivery.", "The customer said she won't accept the delivery."),
+        (
+            "Sie schrieb: »Das Paket ist angekommen.«",
+            'Sie schrieb: "Das Paket ist angekommen."',
+        ),
+        (
+            "The customer said she won’t accept the delivery.",
+            "The customer said she won't accept the delivery.",
+        ),
         ("Lieferung am 3.–5. Mai möglich", "Lieferung am 3.-5. Mai möglich"),
-        ("Die Frist – so der Vermieter – läuft ab.", "Die Frist - so der Vermieter - läuft ab."),
+        (
+            "Die Frist – so der Vermieter – läuft ab.",
+            "Die Frist - so der Vermieter - läuft ab.",
+        ),
     ],
 )
 def test_typographic_punctuation_verifies_exactly(source, quote):
+    """id: ADR-0007"""
     assert quote_occurs(quote, source)
     assert normalise_for_matching(quote) == normalise_for_matching(source)
 
 
 def test_folding_punctuation_does_not_let_a_changed_word_through():
+    """id: ADR-0007"""
     source = "Er sagte: „Ich komme nicht.“"
     assert not quote_occurs('Er sagte: "Ich komme nun."', source)
 
 
 def test_each_failure_reason_is_captioned_as_what_it_is():
-    """A one-letter change is not a paraphrase, and a reader must be told which it is."""
+    """A one-letter change is not a paraphrase, and a reader must be told which it is.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.render import _grade_caveat
     from email_to_disk.analysis.verify import PARTIAL_WORD_REASON, QUOTE_REASON
     from email_to_disk.analysis.schema import NEAR_MISS_REASON
@@ -489,7 +597,10 @@ def _regex_rule(needle: str, haystack: str) -> bool:
 
 
 def test_the_boundary_scan_agrees_with_the_regex_rule_it_replaced():
-    """Same verdict as `(?<!\\w)…(?!\\w)` on every pair, overlapping occurrences included."""
+    """Same verdict as `(?<!\\w)…(?!\\w)` on every pair, overlapping occurrences included.
+
+    id: ADR-0007
+    """
     from random import Random
 
     from email_to_disk.analysis.verify import occurs_normalised
@@ -535,8 +646,12 @@ def _mail_unit(tmp_path: Path, body: str, *, kind: str | None = None):
     unit_dir.mkdir(parents=True)
     (unit_dir / BODY).write_text(body, encoding="utf-8")
     if kind is not None:
-        (unit_dir / UNIT_METADATA_FILENAME).write_text(json.dumps({"kind": kind}), encoding="utf-8")
-    return ArchiveStorage(tmp_path / "archive", zone="Europe/Berlin").load_unit(unit_dir)
+        (unit_dir / UNIT_METADATA_FILENAME).write_text(
+            json.dumps({"kind": kind}), encoding="utf-8"
+        )
+    return ArchiveStorage(tmp_path / "archive", zone="Europe/Berlin").load_unit(
+        unit_dir
+    )
 
 
 def _verified_in_unit(unit, *quotes: str) -> tuple[Event, ...]:
@@ -552,6 +667,7 @@ def _verified_in_unit(unit, *quotes: str) -> tuple[Event, ...]:
 
 
 def test_a_quote_wrapping_across_two_quoted_lines_verifies_exactly(tmp_path: Path):
+    """id: ADR-0007"""
     (record,) = _verified_in_unit(_mail_unit(tmp_path, WRAPPED_BODY), WRAPPED_QUOTE)
 
     assert record.verified is True
@@ -560,7 +676,10 @@ def test_a_quote_wrapping_across_two_quoted_lines_verifies_exactly(tmp_path: Pat
 
 
 def test_a_short_quote_across_the_wrap_verifies_too(tmp_path: Path):
-    """Under the near-miss floor, so it used to fail as a plain ``quote``."""
+    """Under the near-miss floor, so it used to fail as a plain ``quote``.
+
+    id: ADR-0007
+    """
     (record,) = _verified_in_unit(_mail_unit(tmp_path, WRAPPED_BODY), "Juni am 05.06")
 
     assert record.verified is True
@@ -569,30 +688,49 @@ def test_a_short_quote_across_the_wrap_verifies_too(tmp_path: Path):
 @pytest.mark.parametrize(
     "quote",
     [
-        pytest.param("ich habe die Miete fuer Juli am 05.06.2018 ueberwiesen", id="one-letter"),
-        pytest.param("ich habe die Miete fuer Juni am 06.06.2018 ueberwiesen", id="one-digit"),
-        pytest.param("ich habe die Miete fuer Juni nicht am 05.06.2018 ueberwiesen", id="inserted"),
+        pytest.param(
+            "ich habe die Miete fuer Juli am 05.06.2018 ueberwiesen", id="one-letter"
+        ),
+        pytest.param(
+            "ich habe die Miete fuer Juni am 06.06.2018 ueberwiesen", id="one-digit"
+        ),
+        pytest.param(
+            "ich habe die Miete fuer Juni nicht am 05.06.2018 ueberwiesen",
+            id="inserted",
+        ),
     ],
 )
 def test_a_changed_quote_across_the_wrap_stays_unverified(tmp_path: Path, quote: str):
+    """id: ADR-0007"""
     (record,) = _verified_in_unit(_mail_unit(tmp_path, WRAPPED_BODY), quote)
 
     assert record.verified is False
     assert record.overlap < 1.0
 
 
-def test_a_one_letter_change_across_the_wrap_is_still_graded_a_near_miss(tmp_path: Path):
-    """The reason comes from the file as before; a reading can only add a verdict."""
+def test_a_one_letter_change_across_the_wrap_is_still_graded_a_near_miss(
+    tmp_path: Path,
+):
+    """The reason comes from the file as before; a reading can only add a verdict.
+
+    id: ADR-0007
+    """
     (record,) = _verified_in_unit(
-        _mail_unit(tmp_path, WRAPPED_BODY), "ich habe die Miete fuer Juli am 05.06.2018 ueberwiesen"
+        _mail_unit(tmp_path, WRAPPED_BODY),
+        "ich habe die Miete fuer Juli am 05.06.2018 ueberwiesen",
     )
 
     assert record.verification_reason == "near-miss"
     assert _grade(record) is VerificationGrade.NEAR_MISS
 
 
-def test_a_quote_joining_the_repliers_line_to_the_quoted_line_does_not_verify(tmp_path: Path):
-    """One quoted block at a time: stripping every marker would make this "verbatim"."""
+def test_a_quote_joining_the_repliers_line_to_the_quoted_line_does_not_verify(
+    tmp_path: Path,
+):
+    """One quoted block at a time: stripping every marker would make this "verbatim".
+
+    id: ADR-0007
+    """
     unit = _mail_unit(tmp_path, INLINE_BODY)
     joined, wrapped = _verified_in_unit(
         unit, "das passt so. ich habe die Miete fuer Juni", WRAPPED_QUOTE
@@ -603,15 +741,20 @@ def test_a_quote_joining_the_repliers_line_to_the_quoted_line_does_not_verify(tm
 
 
 def test_a_partial_word_across_the_wrap_does_not_verify(tmp_path: Path):
+    """id: ADR-0007"""
     (record,) = _verified_in_unit(
-        _mail_unit(tmp_path, WRAPPED_BODY), "habe die Miete fuer Juni am 05.06.2018 ueberwies"
+        _mail_unit(tmp_path, WRAPPED_BODY),
+        "habe die Miete fuer Juni am 05.06.2018 ueberwies",
     )
 
     assert record.verified is False
 
 
 def test_without_readings_the_verifier_reads_the_file_as_before():
-    """``readings`` is opt-in: the same call without it is the old near miss."""
+    """``readings`` is opt-in: the same call without it is the old near miss.
+
+    id: ADR-0007
+    """
     record = _checked(WRAPPED_QUOTE, WRAPPED_BODY)
 
     assert record.verified is False
@@ -619,12 +762,20 @@ def test_without_readings_the_verifier_reads_the_file_as_before():
 
 
 def test_action_items_and_participants_read_the_quoted_block_too(tmp_path: Path):
+    """id: ADR-0007"""
     from email_to_disk.analysis.quoted_readings import marker_free_readings
 
     unit = _mail_unit(tmp_path, WRAPPED_BODY)
-    item = ActionItem(description="x", owner="", due=None, source=SourceRef(file=BODY, quote=WRAPPED_QUOTE))
+    item = ActionItem(
+        description="x",
+        owner="",
+        due=None,
+        source=SourceRef(file=BODY, quote=WRAPPED_QUOTE),
+    )
     person = Participant(
-        name="Anna", address="", role="sender",
+        name="Anna",
+        address="",
+        role="sender",
         provenance=ParticipantSource.DOCUMENT.value,
         source=SourceRef(file=BODY, quote=WRAPPED_QUOTE),
     )
@@ -639,17 +790,28 @@ def test_action_items_and_participants_read_the_quoted_block_too(tmp_path: Path)
 
 
 def test_only_a_mail_body_is_read_without_its_markers(tmp_path: Path):
-    """A chat body is cut by its own rules; a ``>`` a speaker typed stays in the text."""
+    """A chat body is cut by its own rules; a ``>`` a speaker typed stays in the text.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.quoted_readings import marker_free_readings
 
-    assert marker_free_readings(_mail_unit(tmp_path / "chat", WRAPPED_BODY, kind="chat")) == {}
-    assert marker_free_readings(_mail_unit(tmp_path / "mail", "Kein Zitat hier.\n")) == {}
+    assert (
+        marker_free_readings(_mail_unit(tmp_path / "chat", WRAPPED_BODY, kind="chat"))
+        == {}
+    )
+    assert (
+        marker_free_readings(_mail_unit(tmp_path / "mail", "Kein Zitat hier.\n")) == {}
+    )
 
 
 def test_reverify_verifies_a_stored_wrapped_quote_without_the_model(
     tmp_path: Path, settings_for, monkeypatch
 ):
-    """An existing archive takes the fix with ``reverify`` alone."""
+    """An existing archive takes the fix with ``reverify`` alone.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis import store
     from email_to_disk.analysis.pipeline import reverify_mailbox
 
@@ -658,8 +820,12 @@ def test_reverify_verifies_a_stored_wrapped_quote_without_the_model(
 
     monkeypatch.setattr("email_to_disk.analysis.pipeline.create_provider", no_model)
     unit = _mail_unit(tmp_path, WRAPPED_BODY)
-    stored = verify_analysis(_analysis(events=(_event(WRAPPED_QUOTE),)), unit.source_documents())
-    assert stored.events[0].verification_reason == "near-miss"  # as the old verifier stored it
+    stored = verify_analysis(
+        _analysis(events=(_event(WRAPPED_QUOTE),)), unit.source_documents()
+    )
+    assert (
+        stored.events[0].verification_reason == "near-miss"
+    )  # as the old verifier stored it
     store.save(unit.unit_dir, stored)
 
     assert reverify_mailbox(settings_for(tmp_path / "archive")) == 1

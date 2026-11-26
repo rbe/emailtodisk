@@ -28,7 +28,10 @@ from tests.test_relations_phase2 import ANNA, BOB, headers
 
 
 def _unit_with_actors(root: Path, prompt_hash: str) -> None:
-    named = replace(event(EventKind.REQUEST, description="Frist fuer Maria"), actors=("Maria Weber",))
+    named = replace(
+        event(EventKind.REQUEST, description="Frist fuer Maria"),
+        actors=("Maria Weber",),
+    )
     d = unit(root, "2024-01-15_0930_a_1001", [named], participants=headers(ANNA, BOB))
     path = store.analysis_path(d)
     raw = json.loads(path.read_text(encoding="utf-8"))
@@ -41,12 +44,14 @@ def _actor_rows(root: Path) -> list[str]:
     return [
         r[0]
         for r in conn.execute(
-            "SELECT value FROM record_roles WHERE role = 'about' AND evidence = ?", (ABOUT_ACTORS,)
+            "SELECT value FROM record_roles WHERE role = 'about' AND evidence = ?",
+            (ABOUT_ACTORS,),
         )
     ]
 
 
 def test_an_older_prompts_actors_are_not_read_as_about_and_are_counted(tmp_path):
+    """id: ADR-0008"""
     _unit_with_actors(tmp_path, prompt_hash="old000000000")
 
     stats = build_index(ArchiveStorage(tmp_path), actors_prompt="new111111111")
@@ -57,6 +62,7 @@ def test_an_older_prompts_actors_are_not_read_as_about_and_are_counted(tmp_path)
 
 
 def test_the_current_prompts_actors_are_read_as_about(tmp_path):
+    """id: ADR-0008"""
     _unit_with_actors(tmp_path, prompt_hash="new111111111")
 
     stats = build_index(ArchiveStorage(tmp_path), actors_prompt="new111111111")
@@ -66,7 +72,10 @@ def test_the_current_prompts_actors_are_read_as_about(tmp_path):
     assert "older prompt" not in format_stats(stats, "index")
 
 
-def test_build_index_for_passes_the_owner_and_the_prompt_in_force(tmp_path, settings_for, monkeypatch):
+def test_build_index_for_passes_the_owner_and_the_prompt_in_force(
+    tmp_path, settings_for, monkeypatch
+):
+    """id: ADR-0008"""
     settings = settings_for(tmp_path, owner_addresses=["anna@example.test"])
     seen: dict = {}
 
@@ -85,7 +94,10 @@ def test_build_index_for_passes_the_owner_and_the_prompt_in_force(tmp_path, sett
 
 
 def test_every_rebuilding_command_goes_through_build_index_for():
-    """A bare `build_index` call in a command would rebuild without the owner or the prompt."""
+    """A bare `build_index` call in a command would rebuild without the owner or the prompt.
+
+    id: ADR-0008
+    """
     root = Path(build_module.__file__).resolve().parents[1]
     offenders = []
     for path in root.rglob("*.py"):
@@ -93,7 +105,12 @@ def test_every_rebuilding_command_goes_through_build_index_for():
             continue
         text = path.read_text(encoding="utf-8")
         for number, line in enumerate(text.splitlines(), 1):
-            if re.search(r"(?<![\w.])build_index\(", line) and "def build_index" not in line:
+            if (
+                re.search(r"(?<![\w.])build_index\(", line)
+                and "def build_index" not in line
+            ):
                 offenders.append(f"{path.relative_to(root)}:{number}: {line.strip()}")
     # The workshop's settings-less dispatch (a test calling `dispatch` directly) is the one exception.
-    assert offenders == ["serve/http.py:384: return build_index(_archive(root, settings))"]
+    assert offenders == [
+        "serve/http.py:402: return build_index(_archive(root, settings))"
+    ]

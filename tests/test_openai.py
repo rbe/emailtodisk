@@ -28,7 +28,9 @@ def _ok(payload: dict) -> MagicMock:
     return response
 
 
-def _completion(content: str, finish_reason: str = "stop", completion_tokens: int = 10) -> dict:
+def _completion(
+    content: str, finish_reason: str = "stop", completion_tokens: int = 10
+) -> dict:
     return {
         "choices": [{"message": {"content": content}, "finish_reason": finish_reason}],
         "usage": {"completion_tokens": completion_tokens},
@@ -37,15 +39,22 @@ def _completion(content: str, finish_reason: str = "stop", completion_tokens: in
 
 
 def test_hosted_openai_host_rewrites_only_the_ollama_default():
+    """id: ADR-0011"""
     assert hosted_openai_host("http://localhost:11434") == DEFAULT_OPENAI_HOST
-    assert hosted_openai_host("https://api.together.xyz/v1") == "https://api.together.xyz/v1"
+    assert (
+        hosted_openai_host("https://api.together.xyz/v1")
+        == "https://api.together.xyz/v1"
+    )
     assert hosted_openai_host("http://127.0.0.1:8080/v1") == "http://127.0.0.1:8080/v1"
     assert hosted_openai_host("") == DEFAULT_OPENAI_HOST
 
 
 def test_openai_is_never_local_even_on_loopback():
     """A loopback proxy forwarding to a hosted API would satisfy is_loopback_host.
-    This class does not consult the host."""
+    This class does not consult the host.
+
+    id: ADR-0011
+    """
     settings = LLMSettings(
         provider="openai",
         host="http://127.0.0.1:8080/v1",
@@ -57,11 +66,13 @@ def test_openai_is_never_local_even_on_loopback():
 
 
 def test_openai_without_the_flag_is_refused_even_when_host_is_loopback():
+    """id: ADR-0011"""
     with pytest.raises(RemoteProviderNotAllowedError):
         create_provider(LLMSettings(provider="openai", host="http://127.0.0.1:8080/v1"))
 
 
 def test_generate_posts_chat_completions_through_transport(monkeypatch):
+    """id: ADR-0011"""
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     provider = OpenAIProvider.from_settings(
         LLMSettings(provider="openai", model="gpt-4o", allow_remote_providers=True)
@@ -78,6 +89,7 @@ def test_generate_posts_chat_completions_through_transport(monkeypatch):
 
 
 def test_structured_sends_json_schema_response_format(monkeypatch):
+    """id: ADR-0011"""
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     provider = OpenAIProvider.from_settings(
         LLMSettings(provider="openai", model="gpt-4o", allow_remote_providers=True)
@@ -91,6 +103,7 @@ def test_structured_sends_json_schema_response_format(monkeypatch):
 
 
 def test_check_health_refuses_before_any_request_when_there_is_no_key(monkeypatch):
+    """id: ADR-0011"""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("EMAIL_TO_DISK_LLM_API_KEY", raising=False)
     monkeypatch.setattr("email_to_disk.llm.omlx.resolve_api_key", lambda: "")
@@ -102,17 +115,25 @@ def test_check_health_refuses_before_any_request_when_there_is_no_key(monkeypatc
 
 
 def test_unload_is_not_a_hosted_operation():
+    """id: ADR-0011"""
     provider = OpenAIProvider(model="gpt-4o", api_key="k")
     with pytest.raises(NotImplementedError, match="hosted"):
         provider.unload()
 
 
 def test_openai_api_key_wins_over_the_project_slot(monkeypatch):
+    """id: ADR-0011"""
     monkeypatch.setenv("OPENAI_API_KEY", "sk-openai")
     monkeypatch.setenv("EMAIL_TO_DISK_LLM_API_KEY", "sk-project")
     assert resolve_openai_api_key() == "sk-openai"
 
 
 def test_is_local_for_is_false_on_every_host():
-    assert OpenAIProvider.is_local_for(LLMSettings(host="http://localhost:11434")) is False
-    assert OpenAIProvider.is_local_for(LLMSettings(host="https://api.openai.com/v1")) is False
+    """id: ADR-0011"""
+    assert (
+        OpenAIProvider.is_local_for(LLMSettings(host="http://localhost:11434")) is False
+    )
+    assert (
+        OpenAIProvider.is_local_for(LLMSettings(host="https://api.openai.com/v1"))
+        is False
+    )

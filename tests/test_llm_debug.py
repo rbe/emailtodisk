@@ -34,11 +34,18 @@ _OMLX_OK = {
 
 def test_message_content_is_never_printed():
     """This pipeline processes sensitive correspondence. A body reaching a log
-    because someone wanted to know which code path ran is not a trade to make."""
+    because someone wanted to know which code path ran is not a trade to make.
+
+    id: ADR-0011
+    """
     secret = "Betreff: Kündigung. Sehr geehrte Frau Petersen, hiermit..."
     line = describe_payload(
         "generate",
-        {"model": "m", "messages": [{"role": "user", "content": secret}], "max_tokens": 10},
+        {
+            "model": "m",
+            "messages": [{"role": "user", "content": secret}],
+            "max_tokens": 10,
+        },
     )
     assert secret not in line
     assert "Petersen" not in line
@@ -46,21 +53,32 @@ def test_message_content_is_never_printed():
 
 
 def test_a_bare_prompt_field_is_also_reduced():
+    """id: ADR-0011"""
     line = describe_payload("generate", {"prompt": "x" * 900, "system": "y" * 40})
     assert "x" * 20 not in line
     assert "900 chars" in line and "40 chars" in line
 
 
 def test_the_schema_body_is_not_dumped():
-    """It is large, it never changes, and its presence is the fact of interest."""
+    """It is large, it never changes, and its presence is the fact of interest.
+
+    id: ADR-0011
+    """
     line = describe_payload(
-        "g", {"response_format": {"type": "json_schema", "json_schema": {"schema": {"k": "v"}}}}
+        "g",
+        {
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"schema": {"k": "v"}},
+            }
+        },
     )
     assert "response_format=json_schema" in line
     assert '"k"' not in line and "'k'" not in line
 
 
 def test_the_caller_is_named():
+    """id: ADR-0011"""
     line = describe_payload("generate_structured[2/3 json_object]", {"model": "m"})
     assert "generate_structured[2/3 json_object]" in line
 
@@ -69,12 +87,18 @@ def test_the_caller_is_named():
     "call,expected",
     [
         (lambda p: p.generate("u"), "generate"),
-        (lambda p: p.generate_structured("u", schema={"type": "object"}), "1/3 json_schema"),
+        (
+            lambda p: p.generate_structured("u", schema={"type": "object"}),
+            "1/3 json_schema",
+        ),
         (lambda p: p.generate_explained("u"), "generate_explained"),
     ],
 )
 def test_omlx_names_the_path_that_sent_the_request(call, expected, capsys):
-    provider = OMLXProvider(model="m", host="http://h/v1", api_key="k", debug_payloads=True)
+    """id: ADR-0011"""
+    provider = OMLXProvider(
+        model="m", host="http://h/v1", api_key="k", debug_payloads=True
+    )
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_OMLX_OK)
         call(provider)
@@ -83,8 +107,13 @@ def test_omlx_names_the_path_that_sent_the_request(call, expected, capsys):
 
 
 def test_ollama_names_the_path_too(capsys):
-    """The same question is askable of the other provider, so it answers too."""
-    provider = OllamaProvider(model="m", host="http://localhost:11434", debug_payloads=True)
+    """The same question is askable of the other provider, so it answers too.
+
+    id: ADR-0011
+    """
+    provider = OllamaProvider(
+        model="m", host="http://localhost:11434", debug_payloads=True
+    )
     with patch("email_to_disk.llm.ollama.urlopen") as urlopen:
         urlopen.return_value = _ok({"response": '{"a": 1}', "done_reason": "stop"})
         provider.generate_structured("u", schema={"type": "object"})
@@ -93,6 +122,7 @@ def test_ollama_names_the_path_too(capsys):
 
 
 def test_nothing_is_printed_when_the_flag_is_off(capsys):
+    """id: ADR-0011"""
     provider = OMLXProvider(model="m", host="http://h/v1", api_key="k")
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_OMLX_OK)
@@ -103,8 +133,13 @@ def test_nothing_is_printed_when_the_flag_is_off(capsys):
 
 def test_the_absent_fields_that_started_this_are_visible_by_their_absence(capsys):
     """The original payload had neither response_format nor chat_template_kwargs,
-    and only generate_explained produces that combination."""
-    provider = OMLXProvider(model="m", host="http://h/v1", api_key="k", debug_payloads=True)
+    and only generate_explained produces that combination.
+
+    id: ADR-0011
+    """
+    provider = OMLXProvider(
+        model="m", host="http://h/v1", api_key="k", debug_payloads=True
+    )
     with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
         urlopen.return_value = _ok(_OMLX_OK)
         provider.generate_explained("u")
@@ -122,7 +157,10 @@ def test_the_absent_fields_that_started_this_are_visible_by_their_absence(capsys
 
 def test_a_setting_a_provider_ignores_is_reported_not_swallowed():
     """llm.enable_thinking tripled recall on one backend and is actively
-    harmful on another, and nothing said which you had."""
+    harmful on another, and nothing said which you had.
+
+    id: ADR-0011
+    """
     from email_to_disk.llm.ollama import OllamaProvider
     from email_to_disk.llm.omlx import OMLXProvider
     from email_to_disk.settings import LLMSettings
@@ -138,6 +176,7 @@ def test_a_setting_a_provider_ignores_is_reported_not_swallowed():
 
 
 def test_omlx_reports_a_top_k_it_cannot_send():
+    """id: ADR-0011"""
     from email_to_disk.llm.ollama import OllamaProvider
     from email_to_disk.llm.omlx import OMLXProvider
     from email_to_disk.settings import LLMSettings
@@ -149,6 +188,7 @@ def test_omlx_reports_a_top_k_it_cannot_send():
 
 
 def test_nothing_is_reported_when_the_setting_is_off():
+    """id: ADR-0011"""
     from email_to_disk.llm.ollama import OllamaProvider
     from email_to_disk.llm.omlx import OMLXProvider
     from email_to_disk.settings import LLMSettings
@@ -159,7 +199,10 @@ def test_nothing_is_reported_when_the_setting_is_off():
 
 def test_each_provider_declares_where_deliberation_goes():
     """The distinction that cost a run: Ollama returns an empty answer with
-    thinking on (bug 40), oMLX returns a better one."""
+    thinking on (bug 40), oMLX returns a better one.
+
+    id: ADR-0011
+    """
     from email_to_disk.llm.factory import PROVIDER_REGISTRY
 
     channels = {n: c.thinking_channel for n, c in PROVIDER_REGISTRY.items()}

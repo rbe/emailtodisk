@@ -35,7 +35,9 @@ ODD = "2024-03-05/2024-03-05_0900_Odd-1-1_o1"
 NAMELESS = "2024-03-06/2024-03-06_0900_Chat-1-1_n1"
 
 
-def chat_unit(archive: Path, relative: str, conversation: str, body: str = "", **recorded) -> Path:
+def chat_unit(
+    archive: Path, relative: str, conversation: str, body: str = "", **recorded
+) -> Path:
     unit = archive / relative
     unit.mkdir(parents=True, exist_ok=True)
     metadata = {
@@ -58,7 +60,12 @@ def chat_unit(archive: Path, relative: str, conversation: str, body: str = "", *
 def old_chats(archive: Path) -> Path:
     """One conversation per outcome, as old imports left them at the root."""
     chat_unit(archive, WANDA, "Wanda", message_id="")
-    chat_unit(archive, TOM, "Tom", reply_edges=[{"from": "message2", "to": "message1", "to_unit": ""}])
+    chat_unit(
+        archive,
+        TOM,
+        "Tom",
+        reply_edges=[{"from": "message2", "to": "message1", "to_unit": ""}],
+    )
     chat_unit(archive, QUIET, "Quiet")
     chat_unit(
         archive,
@@ -103,30 +110,45 @@ def a_source_folder(tmp_path: Path) -> Path:
 # ── Stage 3: chat/ ─────────────────────────────────────────────────────────
 
 
-def test_after_nest_no_chat_is_left_at_the_root_but_one_with_no_conversation(tmp_path, settings_for):
+def test_after_nest_no_chat_is_left_at_the_root_but_one_with_no_conversation(
+    tmp_path, settings_for
+):
+    """id: ADR-0012"""
     archive = old_chats(tmp_path / "archive")
 
     run = nest_archive(settings_for(archive))
     text = format_run(run, dry_run=False)
 
-    root_units = sorted(path.relative_to(archive).as_posix() for path in archive.glob("2024-*/*"))
+    root_units = sorted(
+        path.relative_to(archive).as_posix() for path in archive.glob("2024-*/*")
+    )
     assert root_units == [NAMELESS]
     assert (archive / "whatsapp" / "Wanda" / WANDA).is_dir()
     assert (archive / "telegram" / "Tom" / TOM).is_dir()
     for relative, conversation in ((QUIET, "Quiet"), (MIXED, "Mixed"), (ODD, "Odd")):
         assert (archive / "chat" / conversation / relative).is_dir(), conversation
-    assert "platform" not in metadata_of(archive / "chat" / "Quiet" / QUIET), "chat/ claims nothing"
+    assert "platform" not in metadata_of(archive / "chat" / "Quiet" / QUIET), (
+        "chat/ claims nothing"
+    )
     assert "platform" not in metadata_of(archive / "chat" / "Mixed" / MIXED)
-    assert metadata_of(archive / "chat" / "Odd" / ODD)["platform"] == "signal", "kept as it was"
+    assert metadata_of(archive / "chat" / "Odd" / ODD)["platform"] == "signal", (
+        "kept as it was"
+    )
 
-    assert "chat/ holds 3 conversation(s) whose platform nothing settles; 3 unit(s) moved in" in text
+    assert (
+        "chat/ holds 3 conversation(s) whose platform nothing settles; 3 unit(s) moved in"
+        in text
+    )
     assert "  chat/Quiet/  Quiet#fpQuiet  1 unit(s)" in text
     assert "nothing says whether it is WhatsApp or Telegram" in text
     assert (
         "Chat whose evidence disagrees (Telegram by its reply edges; WhatsApp by its "
         "media names), so it claims neither platform." in text
     )
-    assert "Chat that records platform 'signal', which is neither WhatsApp nor Telegram" in text
+    assert (
+        "Chat that records platform 'signal', which is neither WhatsApp nor Telegram"
+        in text
+    )
     assert f"  {NAMELESS}" in text and "records no conversation" in text
     for hint in (
         "corpus nest --exports DIR",
@@ -137,16 +159,25 @@ def test_after_nest_no_chat_is_left_at_the_root_but_one_with_no_conversation(tmp
     assert str(tmp_path) not in text
 
 
-def test_a_dry_run_lists_what_would_go_to_chat_and_writes_nothing(tmp_path, settings_for):
+def test_a_dry_run_lists_what_would_go_to_chat_and_writes_nothing(
+    tmp_path, settings_for
+):
+    """id: ADR-0012"""
     archive = old_chats(tmp_path / "archive")
     before = snapshot(archive)
 
     text = format_run(nest_archive(settings_for(archive), dry_run=True), dry_run=True)
 
     assert snapshot(archive) == before
-    assert "chat/ would hold 3 conversation(s) whose platform nothing settles; 3 unit(s) would move" in text
+    assert (
+        "chat/ would hold 3 conversation(s) whose platform nothing settles; 3 unit(s) would move"
+        in text
+    )
     assert f"    {QUIET} -> chat/Quiet/{QUIET}" in text
-    assert 'Would record "platform" in 2 unit(s)\' unit_metadata.json, so the decision is on record:' in text
+    assert (
+        'Would record "platform" in 2 unit(s)\' unit_metadata.json, so the decision is on record:'
+        in text
+    )
 
 
 # ── Stage 4: moving on from chat/ ──────────────────────────────────────────
@@ -155,6 +186,7 @@ def test_a_dry_run_lists_what_would_go_to_chat_and_writes_nothing(tmp_path, sett
 def test_a_chat_group_that_gains_a_platform_blocks_imports_until_the_next_nest_moves_it(
     tmp_path, settings_for
 ):
+    """id: ADR-0012"""
     archive = old_chats(tmp_path / "archive")
     settings = settings_for(archive)
     nest_archive(settings)
@@ -167,15 +199,21 @@ def test_a_chat_group_that_gains_a_platform_blocks_imports_until_the_next_nest_m
         run_import(settings, a_source_folder(tmp_path))
 
     message = refused.value.message
-    assert message.startswith("ERROR: corpus nest has chats to move out of chat/ into their platform's tree.")
+    assert message.startswith(
+        "ERROR: corpus nest has chats to move out of chat/ into their platform's tree."
+    )
     assert "Chats under chat/ now record their platform" in message
     assert "    telegram/Quiet/: 1 unit(s)" in message
-    assert "dated folders at the archive root" not in message, "nothing is left there to move"
+    assert "dated folders at the archive root" not in message, (
+        "nothing is left there to move"
+    )
 
     run = nest_archive(settings)
 
     assert (archive / "telegram" / "Quiet" / QUIET / UNIT_METADATA_FILENAME).is_file()
-    assert not (archive / "chat" / "Quiet").exists(), "the emptied conversation directory goes"
+    assert not (archive / "chat" / "Quiet").exists(), (
+        "the emptied conversation directory goes"
+    )
     assert (archive / "chat").is_dir(), "Mixed and Odd are still there"
     assert run.recorded == [], "it recorded its platform already"
     refuse_until_nested(settings)
@@ -188,14 +226,20 @@ def test_import_chat_refresh_records_the_platform_and_the_next_nest_moves_the_co
     """The hint's third route, end to end: an old WhatsApp conversation nothing
     settles goes to chat/; re-importing its export with --refresh is allowed,
     writes ``platform`` into the bursts where they are, and from then on imports
-    wait for nest, which files them under whatsapp/."""
+    wait for nest, which files them under whatsapp/.
+
+    id: ADR-0012
+    """
     start = datetime(2024, 3, 12, 9, 0)
     export = write_chat_export(
         tmp_path / "export" / "Quiet",
         ChatExportSpec(
             name="Quiet",
             kind="whatsapp",
-            lines=(ChatLine(start, "Anna", "hallo"), ChatLine(start.replace(minute=3), "Ralf", "hi")),
+            lines=(
+                ChatLine(start, "Anna", "hallo"),
+                ChatLine(start.replace(minute=3), "Ralf", "hi"),
+            ),
         ),
     )
     scratch, archive = tmp_path / "scratch", tmp_path / "archive"
@@ -231,7 +275,10 @@ def test_import_chat_refresh_records_the_platform_and_the_next_nest_moves_the_co
     run_chat_import(settings, export, refresh=True)
 
 
-def test_a_settled_chat_group_whose_destination_exists_stays_and_does_not_block(tmp_path, settings_for):
+def test_a_settled_chat_group_whose_destination_exists_stays_and_does_not_block(
+    tmp_path, settings_for
+):
+    """id: ADR-0012"""
     archive = old_chats(tmp_path / "archive")
     settings = settings_for(archive)
     nest_archive(settings)
@@ -242,7 +289,9 @@ def test_a_settled_chat_group_whose_destination_exists_stays_and_does_not_block(
     plan = plan_sources(archive)
     refuse_until_nested(settings)
 
-    assert f"chat/Quiet/{QUIET}" in [unit for group in plan.named for unit in group.units]
+    assert f"chat/Quiet/{QUIET}" in [
+        unit for group in plan.named for unit in group.units
+    ]
     assert not [item for item in plan.moves if item.tree == "telegram/Quiet"]
     assert list(taken.iterdir()) == []
 
@@ -250,6 +299,7 @@ def test_a_settled_chat_group_whose_destination_exists_stays_and_does_not_block(
 def test_the_guard_reads_no_body_of_a_chat_conversation_that_records_no_platform(
     tmp_path, settings_for, monkeypatch
 ):
+    """id: ADR-0012"""
     archive = old_chats(tmp_path / "archive")
     settings = settings_for(archive)
     nest_archive(settings)
@@ -263,18 +313,25 @@ def test_the_guard_reads_no_body_of_a_chat_conversation_that_records_no_platform
     monkeypatch.setattr(chat_evidence, "_read_body", spy)
 
     refuse_until_nested(settings)
-    assert read == [], "chat/ holds nothing that records a platform, at the root nothing is left"
+    assert read == [], (
+        "chat/ holds nothing that records a platform, at the root nothing is left"
+    )
 
     record_platform(archive / "chat" / "Quiet" / QUIET, "telegram")
     with pytest.raises(RelocationRefused):
         refuse_until_nested(settings)
-    assert [path.relative_to(archive.resolve()).as_posix() for path in read] == [f"chat/Quiet/{QUIET}"]
+    assert [path.relative_to(archive.resolve()).as_posix() for path in read] == [
+        f"chat/Quiet/{QUIET}"
+    ]
 
 
 # ── Recording ──────────────────────────────────────────────────────────────
 
 
-def test_the_platform_is_recorded_on_a_move_and_not_on_a_dry_run(tmp_path, settings_for):
+def test_the_platform_is_recorded_on_a_move_and_not_on_a_dry_run(
+    tmp_path, settings_for
+):
+    """id: ADR-0012"""
     archive = tmp_path / "archive"
     chat_unit(archive, WANDA, "Wanda", message_id="")
     before = metadata_of(archive / WANDA)
@@ -292,10 +349,15 @@ def test_the_platform_is_recorded_on_a_move_and_not_on_a_dry_run(tmp_path, setti
     assert after.pop("platform") == "whatsapp"
     assert after == before, "that key only"
     assert run.recorded == [f"whatsapp/Wanda/{WANDA}"]
-    assert 'Recorded "platform" in 1 unit(s)\' unit_metadata.json:' in format_run(run, dry_run=False)
+    assert 'Recorded "platform" in 1 unit(s)\' unit_metadata.json:' in format_run(
+        run, dry_run=False
+    )
 
 
-def test_a_conversation_whose_units_all_record_their_platform_is_not_rewritten(tmp_path, settings_for):
+def test_a_conversation_whose_units_all_record_their_platform_is_not_rewritten(
+    tmp_path, settings_for
+):
+    """id: ADR-0012"""
     archive = tmp_path / "archive"
     unit = chat_unit(archive, WANDA, "Wanda", platform="WhatsApp")
     written = (unit / UNIT_METADATA_FILENAME).read_bytes()
@@ -303,13 +365,16 @@ def test_a_conversation_whose_units_all_record_their_platform_is_not_rewritten(t
     run = nest_archive(settings_for(archive))
 
     assert run.recorded == []
-    assert (archive / "whatsapp" / "Wanda" / WANDA / UNIT_METADATA_FILENAME).read_bytes() == written
+    assert (
+        archive / "whatsapp" / "Wanda" / WANDA / UNIT_METADATA_FILENAME
+    ).read_bytes() == written
 
 
 # ── Twice ──────────────────────────────────────────────────────────────────
 
 
 def test_nest_twice_in_a_row_is_a_no_op_the_second_time(tmp_path, settings_for):
+    """id: ADR-0012"""
     archive = old_chats(tmp_path / "archive")
     settings = settings_for(archive)
     nest_archive(settings)
@@ -321,4 +386,7 @@ def test_nest_twice_in_a_row_is_a_no_op_the_second_time(tmp_path, settings_for):
     assert snapshot(archive) == before
     assert run.moved == [] and run.recorded == [] and not run.indexed
     assert text.startswith("Nothing to nest that can be moved")
-    assert "chat/ holds 3 conversation(s) whose platform nothing settles; 0 unit(s) moved in" in text
+    assert (
+        "chat/ holds 3 conversation(s) whose platform nothing settles; 0 unit(s) moved in"
+        in text
+    )

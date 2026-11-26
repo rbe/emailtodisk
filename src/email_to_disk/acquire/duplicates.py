@@ -79,7 +79,9 @@ class DuplicateGroup:
     @property
     def why_untouched(self) -> str:
         """What disagrees, for the report; "" for an actionable group."""
-        unread = sum(1 for e in (self.keep, *self.redundant) if not e.attachments_digest)
+        unread = sum(
+            1 for e in (self.keep, *self.redundant) if not e.attachments_digest
+        )
         differing = [] if self.bodies_agree else ["bodies"]
         if not self.attachments_agree and not unread:
             differing.append("attachments")
@@ -122,7 +124,9 @@ def _message_id(folder: Path) -> str:
         return ""
     try:
         with eml.open("rb") as handle:
-            header = BytesHeaderParser(policy=MESSAGE_POLICY).parse(handle).get("Message-ID")
+            header = (
+                BytesHeaderParser(policy=MESSAGE_POLICY).parse(handle).get("Message-ID")
+            )
         return parse_message_id(None if header is None else str(header))
     except OSError:
         return ""
@@ -213,7 +217,8 @@ def scan(settings: PipelineSettings) -> tuple[list[DuplicateGroup], int, int]:
         # over one that has one, because -1 would win otherwise.
         ordered = sorted(exports, key=lambda e: (e.uid < 0, e.uid, e.relative))
         ordered = [
-            replace(e, attachments_digest=_attachments_digest(root / e.relative)) for e in ordered
+            replace(e, attachments_digest=_attachments_digest(root / e.relative))
+            for e in ordered
         ]
         digests = {e.body_digest for e in exports}
         attachments = {e.attachments_digest for e in ordered}
@@ -233,7 +238,9 @@ def dedupe_mailbox(settings: PipelineSettings, apply: bool = False) -> int:
     """Report duplicate exports, and optionally move the redundant ones aside."""
     groups, scanned, without_id = scan(settings)
 
-    print(f"{scanned} exported message folder(s) scanned, {without_id} with no Message-ID.")
+    print(
+        f"{scanned} exported message folder(s) scanned, {without_id} with no Message-ID."
+    )
     if not groups:
         print("No Message-ID was exported more than once.")
         return 0
@@ -257,8 +264,10 @@ def dedupe_mailbox(settings: PipelineSettings, apply: bool = False) -> int:
         # Same identifier, different text or files. Never resolved
         # automatically: one of these is a message we would otherwise destroy
         # on the strength of a header anyone can write.
-        print(f"\n⚠️  {group.message_id} appears in {len(group.redundant) + 1} folders"
-              f" {group.why_untouched}. Left untouched - inspect these by hand:")
+        print(
+            f"\n⚠️  {group.message_id} appears in {len(group.redundant) + 1} folders"
+            f" {group.why_untouched}. Left untouched - inspect these by hand:"
+        )
         for export in (group.keep, *group.redundant):
             print(f"    {export.relative}")
 

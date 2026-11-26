@@ -41,7 +41,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
-from email_to_disk.archive.envelope import Envelope, Evidence, Moment, NamedInText, Party
+from email_to_disk.archive.envelope import (
+    Envelope,
+    Evidence,
+    Moment,
+    NamedInText,
+    Party,
+)
 from email_to_disk.archive.quoted_history import stated_moment
 
 _LETTER = Evidence.LETTER.value
@@ -84,7 +90,7 @@ _INVISIBLE = dict.fromkeys((0x00AD, 0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF))
 _FOOTNOTE_REF = re.compile(r"\[\^[^\]\s]{1,24}\]")
 _MARKDOWN_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|])")
 _LEADING_NOISE = " |'\"‚„“”‘’»«•·~°*_\\.,;:"
-_TRAILING_NOISE = " |*_\\\"“”"
+_TRAILING_NOISE = ' |*_\\"“”'
 _HEADING = re.compile(r"#{1,6}(?:\s|$)")
 _HAS_DIGIT = re.compile(r"\d")
 
@@ -143,10 +149,52 @@ def _token(word: str) -> str:
 #: Lowercase words a name or an organisation may hold between capitalised ones.
 _PARTICLES = frozenset(
     {
-        "von", "vom", "van", "der", "den", "dem", "des", "de", "del", "della", "di", "da",
-        "du", "dos", "das", "die", "la", "le", "les", "zu", "zum", "zur", "y", "of", "the",
-        "and", "und", "or", "oder", "für", "fuer", "et", "am", "an", "im", "in", "bei",
-        "auf", "for", "on", "upon", "&", "+", "-", "–", "—",
+        "von",
+        "vom",
+        "van",
+        "der",
+        "den",
+        "dem",
+        "des",
+        "de",
+        "del",
+        "della",
+        "di",
+        "da",
+        "du",
+        "dos",
+        "das",
+        "die",
+        "la",
+        "le",
+        "les",
+        "zu",
+        "zum",
+        "zur",
+        "y",
+        "of",
+        "the",
+        "and",
+        "und",
+        "or",
+        "oder",
+        "für",
+        "fuer",
+        "et",
+        "am",
+        "an",
+        "im",
+        "in",
+        "bei",
+        "auf",
+        "for",
+        "on",
+        "upon",
+        "&",
+        "+",
+        "-",
+        "–",
+        "—",
     }
 )
 
@@ -154,17 +202,64 @@ _PARTICLES = frozenset(
 #: are compared, and a salutation that holds nothing else names nobody.
 _HONORIFICS = frozenset(
     {
-        "frau", "herr", "herrn", "fr", "hr", "hrn", "dr", "drs", "dres", "prof", "professor",
-        "professorin", "dipl", "ing", "mr", "mrs", "ms", "miss", "mx", "sir", "madam",
-        "madame", "dame", "lady", "lord", "rev", "hon", "jr", "sr", "familie", "family",
+        "frau",
+        "herr",
+        "herrn",
+        "fr",
+        "hr",
+        "hrn",
+        "dr",
+        "drs",
+        "dres",
+        "prof",
+        "professor",
+        "professorin",
+        "dipl",
+        "ing",
+        "mr",
+        "mrs",
+        "ms",
+        "miss",
+        "mx",
+        "sir",
+        "madam",
+        "madame",
+        "dame",
+        "lady",
+        "lord",
+        "rev",
+        "hon",
+        "jr",
+        "sr",
+        "familie",
+        "family",
     }
 )
 #: Degrees and title parts that are also given names or words ("Phil", "Ma"):
 #: titles only when written with a dot.
 _DOTTED_TITLES = frozenset(
     {
-        "med", "dent", "vet", "rer", "nat", "pol", "phil", "jur", "oec", "habil", "kfm",
-        "kffr", "ma", "ba", "msc", "bsc", "mba", "llm", "phd", "mag", "eng",
+        "med",
+        "dent",
+        "vet",
+        "rer",
+        "nat",
+        "pol",
+        "phil",
+        "jur",
+        "oec",
+        "habil",
+        "kfm",
+        "kffr",
+        "ma",
+        "ba",
+        "msc",
+        "bsc",
+        "mba",
+        "llm",
+        "phd",
+        "mag",
+        "eng",
     }
 )
 
@@ -172,57 +267,237 @@ _DOTTED_TITLES = frozenset(
 #: not a person: "Damen und Herren", "Hi all", "Liebe Kolleginnen".
 _GENERIC = frozenset(
     {
-        "damen", "herren", "zusammen", "allerseits", "alle", "ihr", "euch", "leute", "team",
-        "kunde", "kundin", "kunden", "kundinnen", "kollege", "kollegin", "kollegen",
-        "kolleginnen", "mitglied", "mitglieder", "mieter", "mieterin", "mieterinnen",
-        "vermieter", "vermieterin", "eigentümer", "eigentümerin", "eigentümerinnen",
-        "nachbarn", "nachbarin", "nachbar", "eltern", "freunde", "freundinnen",
-        "mitarbeiter", "mitarbeiterin", "mitarbeiterinnen", "mitarbeitende", "teilnehmer",
-        "teilnehmerin", "teilnehmende", "bewerber", "bewerberin", "interessent",
-        "interessentin", "interessenten", "patient", "patientin", "versicherte",
-        "versicherter", "abonnent", "abonnentin", "nutzer", "nutzerin", "empfänger",
-        "leser", "leserin", "leserinnen", "geschäftspartner", "all", "everyone",
-        "everybody", "there", "folks", "guys", "people", "colleague", "colleagues",
-        "customer", "customers", "client", "clients", "member", "members", "friend",
-        "friends", "tenant", "tenants", "applicant", "applicants", "parents", "neighbour",
-        "neighbours", "neighbor", "neighbors", "resident", "residents", "patients",
-        "subscriber", "subscribers", "user", "users", "valued", "supporters", "partners",
-        "reader", "readers", "owner", "owners", "homeowner", "sirs", "moin",
+        "damen",
+        "herren",
+        "zusammen",
+        "allerseits",
+        "alle",
+        "ihr",
+        "euch",
+        "leute",
+        "team",
+        "kunde",
+        "kundin",
+        "kunden",
+        "kundinnen",
+        "kollege",
+        "kollegin",
+        "kollegen",
+        "kolleginnen",
+        "mitglied",
+        "mitglieder",
+        "mieter",
+        "mieterin",
+        "mieterinnen",
+        "vermieter",
+        "vermieterin",
+        "eigentümer",
+        "eigentümerin",
+        "eigentümerinnen",
+        "nachbarn",
+        "nachbarin",
+        "nachbar",
+        "eltern",
+        "freunde",
+        "freundinnen",
+        "mitarbeiter",
+        "mitarbeiterin",
+        "mitarbeiterinnen",
+        "mitarbeitende",
+        "teilnehmer",
+        "teilnehmerin",
+        "teilnehmende",
+        "bewerber",
+        "bewerberin",
+        "interessent",
+        "interessentin",
+        "interessenten",
+        "patient",
+        "patientin",
+        "versicherte",
+        "versicherter",
+        "abonnent",
+        "abonnentin",
+        "nutzer",
+        "nutzerin",
+        "empfänger",
+        "leser",
+        "leserin",
+        "leserinnen",
+        "geschäftspartner",
+        "all",
+        "everyone",
+        "everybody",
+        "there",
+        "folks",
+        "guys",
+        "people",
+        "colleague",
+        "colleagues",
+        "customer",
+        "customers",
+        "client",
+        "clients",
+        "member",
+        "members",
+        "friend",
+        "friends",
+        "tenant",
+        "tenants",
+        "applicant",
+        "applicants",
+        "parents",
+        "neighbour",
+        "neighbours",
+        "neighbor",
+        "neighbors",
+        "resident",
+        "residents",
+        "patients",
+        "subscriber",
+        "subscribers",
+        "user",
+        "users",
+        "valued",
+        "supporters",
+        "partners",
+        "reader",
+        "readers",
+        "owner",
+        "owners",
+        "homeowner",
+        "sirs",
+        "moin",
     }
 )
 
 #: First words of a line that labels something rather than naming someone.
 _LABELS = frozenset(
     {
-        "tel", "telefon", "telephone", "phone", "fon", "fax", "telefax", "mobil", "mobile",
-        "handy", "cell", "e-mail", "email", "mail", "web", "internet", "homepage",
-        "website", "url", "iban", "bic", "swift", "blz", "konto", "kontonummer",
-        "bankverbindung", "sitz", "handelsregister", "hrb", "hra",
-        "ust", "ust-id", "ust-idnr", "steuernummer", "steuer-nr", "vat", "anlage",
-        "anlagen", "beilage", "beilagen", "enclosure", "enclosures", "encl", "attachment",
-        "attachments", "cc", "bcc", "kopie", "copy", "verteiler", "ps", "p.s", "pps",
-        "seite", "page", "postfach", "betreff", "betr", "re", "subject", "datum", "date",
-        "ort", "aktenzeichen", "az", "zeichen", "nachricht", "schreiben", "durchwahl",
-        "zimmer", "raum", "sprechzeiten", "öffnungszeiten", "geschäftszeiten", "hinweis",
-        "note", "anmerkung", "wichtig", "important",
+        "tel",
+        "telefon",
+        "telephone",
+        "phone",
+        "fon",
+        "fax",
+        "telefax",
+        "mobil",
+        "mobile",
+        "handy",
+        "cell",
+        "e-mail",
+        "email",
+        "mail",
+        "web",
+        "internet",
+        "homepage",
+        "website",
+        "url",
+        "iban",
+        "bic",
+        "swift",
+        "blz",
+        "konto",
+        "kontonummer",
+        "bankverbindung",
+        "sitz",
+        "handelsregister",
+        "hrb",
+        "hra",
+        "ust",
+        "ust-id",
+        "ust-idnr",
+        "steuernummer",
+        "steuer-nr",
+        "vat",
+        "anlage",
+        "anlagen",
+        "beilage",
+        "beilagen",
+        "enclosure",
+        "enclosures",
+        "encl",
+        "attachment",
+        "attachments",
+        "cc",
+        "bcc",
+        "kopie",
+        "copy",
+        "verteiler",
+        "ps",
+        "p.s",
+        "pps",
+        "seite",
+        "page",
+        "postfach",
+        "betreff",
+        "betr",
+        "re",
+        "subject",
+        "datum",
+        "date",
+        "ort",
+        "aktenzeichen",
+        "az",
+        "zeichen",
+        "nachricht",
+        "schreiben",
+        "durchwahl",
+        "zimmer",
+        "raum",
+        "sprechzeiten",
+        "öffnungszeiten",
+        "geschäftszeiten",
+        "hinweis",
+        "note",
+        "anmerkung",
+        "wichtig",
+        "important",
     }
 )
 
 #: What stands where a signature goes: "(Unterschrift)", "[signature]".
 _PLACEHOLDERS = frozenset(
     {
-        "unterschrift", "unterschriften", "unterzeichner", "unterzeichnet", "signatur",
-        "signature", "signed", "gezeichnet", "unleserlich", "illegible", "stempel",
-        "firmenstempel", "siegel", "seal", "stamp", "name", "vorname", "nachname",
+        "unterschrift",
+        "unterschriften",
+        "unterzeichner",
+        "unterzeichnet",
+        "signatur",
+        "signature",
+        "signed",
+        "gezeichnet",
+        "unleserlich",
+        "illegible",
+        "stempel",
+        "firmenstempel",
+        "siegel",
+        "seal",
+        "stamp",
+        "name",
+        "vorname",
+        "nachname",
     }
 )
 
 #: Whole lines that follow a closing without naming anyone.
 _NOT_NAMES = frozenset(
     {
-        "vielen dank", "danke", "danke schön", "dankeschön", "herzlichen dank",
-        "besten dank", "thank you", "thanks", "many thanks", "thank you very much",
-        "alles gute", "bis bald", "bis dann", "see you", "cheers",
+        "vielen dank",
+        "danke",
+        "danke schön",
+        "dankeschön",
+        "herzlichen dank",
+        "besten dank",
+        "thank you",
+        "thanks",
+        "many thanks",
+        "thank you very much",
+        "alles gute",
+        "bis bald",
+        "bis dann",
+        "see you",
+        "cheers",
     }
 )
 
@@ -230,19 +505,79 @@ _NOT_NAMES = frozenset(
 #: writes for ("Sachbearbeiter", "Kundenservice").
 _ROLES = frozenset(
     {
-        "sachbearbeiter", "sachbearbeiterin", "sachbearbeitung", "kundenservice",
-        "kundenbetreuung", "kundenberater", "kundenberaterin", "kundendienst", "berater",
-        "beraterin", "assistent", "assistentin", "assistenz", "sekretariat", "sekretärin",
-        "referent", "referentin", "leiter", "leiterin", "leitung", "abteilung",
-        "abteilungsleiter", "abteilungsleiterin", "geschäftsführer", "geschäftsführerin",
-        "geschäftsführung", "vorstand", "vorsitzender", "vorsitzende", "prokurist",
-        "prokuristin", "team", "teamleiter", "teamleiterin", "mitarbeiter", "mitarbeiterin",
-        "bereich", "fachbereich", "service", "support", "buchhaltung", "vertrieb",
-        "manager", "director", "assistant", "officer", "secretary", "department", "dept",
-        "head", "representative", "advisor", "adviser", "consultant", "clerk",
-        "accountant", "ceo", "cfo", "coo", "cto", "president", "chairman", "chair",
-        "associate", "executive", "coordinator", "specialist", "administrator",
-        "administration", "accounts", "billing", "sales", "office",
+        "sachbearbeiter",
+        "sachbearbeiterin",
+        "sachbearbeitung",
+        "kundenservice",
+        "kundenbetreuung",
+        "kundenberater",
+        "kundenberaterin",
+        "kundendienst",
+        "berater",
+        "beraterin",
+        "assistent",
+        "assistentin",
+        "assistenz",
+        "sekretariat",
+        "sekretärin",
+        "referent",
+        "referentin",
+        "leiter",
+        "leiterin",
+        "leitung",
+        "abteilung",
+        "abteilungsleiter",
+        "abteilungsleiterin",
+        "geschäftsführer",
+        "geschäftsführerin",
+        "geschäftsführung",
+        "vorstand",
+        "vorsitzender",
+        "vorsitzende",
+        "prokurist",
+        "prokuristin",
+        "team",
+        "teamleiter",
+        "teamleiterin",
+        "mitarbeiter",
+        "mitarbeiterin",
+        "bereich",
+        "fachbereich",
+        "service",
+        "support",
+        "buchhaltung",
+        "vertrieb",
+        "manager",
+        "director",
+        "assistant",
+        "officer",
+        "secretary",
+        "department",
+        "dept",
+        "head",
+        "representative",
+        "advisor",
+        "adviser",
+        "consultant",
+        "clerk",
+        "accountant",
+        "ceo",
+        "cfo",
+        "coo",
+        "cto",
+        "president",
+        "chairman",
+        "chair",
+        "associate",
+        "executive",
+        "coordinator",
+        "specialist",
+        "administrator",
+        "administration",
+        "accounts",
+        "billing",
+        "sales",
+        "office",
     }
 )
 
@@ -276,8 +611,24 @@ _NAME_TAIL = re.compile(r",|\s[-–—]\s")
 _NOT_IN_NAMES = frozenset(":·•|§%€$£=<>{}[]#*@")
 #: Lowercase parts of a title or a name: "Dr. med.", "Dr. h.c.", "i. L.".
 _TITLE_PARTS = frozenset(
-    {"med.", "dent.", "vet.", "rer.", "nat.", "pol.", "phil.", "jur.", "oec.", "habil.",
-     "mult.", "h.c.", "jun.", "sen.", "dipl.", "ing."}
+    {
+        "med.",
+        "dent.",
+        "vet.",
+        "rer.",
+        "nat.",
+        "pol.",
+        "phil.",
+        "jur.",
+        "oec.",
+        "habil.",
+        "mult.",
+        "h.c.",
+        "jun.",
+        "sen.",
+        "dipl.",
+        "ing.",
+    }
 )
 _INITIAL = re.compile(r"[^\W\d_]\.")
 
@@ -307,12 +658,14 @@ def _name_from(text: str) -> str:
     text = text.strip()
     possessive = _POSSESSIVE.match(text)
     if possessive:
-        text = text[possessive.end():]
+        text = text[possessive.end() :]
     signed = _SIGNED.match(text)
     if signed:
-        text = text[signed.end():]
+        text = text[signed.end() :]
     if text[:1] in "([" and text[-1:] in ")]":
-        text = text[1:-1].strip()  # the name printed under a signature: "(Max Mustermann)"
+        text = text[
+            1:-1
+        ].strip()  # the name printed under a signature: "(Max Mustermann)"
     tail = _NAME_TAIL.search(text)
     if tail:
         text = text[: tail.start()]
@@ -339,7 +692,9 @@ def _name_from(text: str) -> str:
         return ""  # a sentence
     if not all(_name_word(word, digits=company) for word in words):
         return ""
-    if not any(word[:1].isupper() and sum(ch.isalpha() for ch in word) >= 2 for word in words):
+    if not any(
+        word[:1].isupper() and sum(ch.isalpha() for ch in word) >= 2 for word in words
+    ):
         return ""
     if words[0].casefold() in _PARTICLES and not words[0][:1].isupper():
         return ""
@@ -362,7 +717,12 @@ def _comparable(name: str) -> _Comparable:
         if (
             joined in _HONORIFICS
             or (dotted and joined in _DOTTED_TITLES)
-            or (parts and all(p in _HONORIFICS or (dotted and p in _DOTTED_TITLES) for p in parts))
+            or (
+                parts
+                and all(
+                    p in _HONORIFICS or (dotted and p in _DOTTED_TITLES) for p in parts
+                )
+            )
         ):
             continue
         for word in re.findall(r"[^\W_]+", token):
@@ -426,7 +786,9 @@ def _salutation_name(words: list[str]) -> list[str]:
             and word.casefold() not in _TITLE_PARTS
             and word[:-1].casefold() not in _HONORIFICS | _DOTTED_TITLES
         ):
-            taken.append(word[:-1])  # "Hallo Anna. Wie geht's" - the sentence ends the name
+            taken.append(
+                word[:-1]
+            )  # "Hallo Anna. Wie geht's" - the sentence ends the name
             break
         taken.append(word)
     while taken and taken[-1].casefold() in _PARTICLES:
@@ -441,7 +803,8 @@ def _addresses_nobody(words: list[str]) -> bool:
     tokens = [
         _token(word)
         for word in words
-        if _token(word).replace(".", "") not in _HONORIFICS and word.casefold() not in _PARTICLES
+        if _token(word).replace(".", "") not in _HONORIFICS
+        and word.casefold() not in _PARTICLES
     ]
     return not tokens or tokens[0] in _GENERIC
 
@@ -455,7 +818,7 @@ def _salutation(line: str) -> tuple[bool, str]:
     greeting = _GREETING.match(line)
     if greeting is None:
         return False, ""
-    rest = line[greeting.end():]
+    rest = line[greeting.end() :]
     end = _NAME_END.search(rest)
     words = (rest[: end.start()] if end else rest).split()
     taken = _salutation_name(words)
@@ -503,7 +866,7 @@ def _closing(line: str) -> str | None:
     match = _CLOSING.match(line)
     if match is None or line.endswith("?") or len(line.split()) > 12:
         return None
-    rest = line[match.end():].lstrip(" ,.;:!-–—")
+    rest = line[match.end() :].lstrip(" ,.;:!-–—")
     if rest and match.group("single") and not (_PROXY.match(rest) or _name_from(rest)):
         return None  # "Regards to your family" is a sentence, not a closing
     return rest
@@ -521,10 +884,10 @@ class _Signature:
 def _signature_line(cue: str, text: str) -> _Signature:
     signed = _SIGNED.match(text)
     if signed:
-        text = text[signed.end():]
+        text = text[signed.end() :]
     proxy = _PROXY.match(text)
     if proxy:
-        return _Signature(cue, True, _name_from(text[proxy.end():]))
+        return _Signature(cue, True, _name_from(text[proxy.end() :]))
     return _Signature(cue, False, _name_from(text))
 
 
@@ -544,7 +907,11 @@ def _window(lines: list[str], at: int, rest: str, cue: str) -> list[_Signature]:
         text = _clean(raw)
         if not text:
             continue
-        if _is_boundary(raw, text) or _closing(text) is not None or _salutation(text)[0]:
+        if (
+            _is_boundary(raw, text)
+            or _closing(text) is not None
+            or _salutation(text)[0]
+        ):
             break
         counted += 1
         window.append(_signature_line(raw.strip(), _clean(_first_column(raw))))
@@ -565,11 +932,17 @@ def _signed(window: list[_Signature]) -> tuple[Party | None, Party | None]:
             (
                 i
                 for i in range(proxy + 1, len(window))
-                if window[i].name and not window[i].proxy and not _has_company_form(window[i].name)
+                if window[i].name
+                and not window[i].proxy
+                and not _has_company_form(window[i].name)
             ),
             None,
         )
-    others = [i for i, line in enumerate(window) if line.name and not line.proxy and i != signer]
+    others = [
+        i
+        for i, line in enumerate(window)
+        if line.name and not line.proxy and i != signer
+    ]
     organisation = next((i for i in others if _has_company_form(window[i].name)), None)
     if organisation is None:
         organisation = next((i for i in others if not _is_role(window[i].name)), None)
@@ -601,8 +974,29 @@ _DATE_AT_END = re.compile(rf"(?:{_DATE_FORMS})\.?$", re.IGNORECASE)
 _DATE_LABEL = re.compile(r"(?:datum|date|dated)(?![^\W\d_])\s*:?", re.IGNORECASE)
 #: Words a place may hold besides capitalised ones: "Frankfurt am Main", "Halle (Saale)".
 _PLACE_PARTICLES = frozenset(
-    {"am", "an", "der", "die", "das", "den", "im", "in", "ob", "bei", "vor", "upon", "on",
-     "sur", "le", "la", "de", "del", "di", "du", "near"}
+    {
+        "am",
+        "an",
+        "der",
+        "die",
+        "das",
+        "den",
+        "im",
+        "in",
+        "ob",
+        "bei",
+        "vor",
+        "upon",
+        "on",
+        "sur",
+        "le",
+        "la",
+        "de",
+        "del",
+        "di",
+        "du",
+        "near",
+    }
 )
 _PLACE_ABBREVIATION = re.compile(r"[^\W\d_]{1,3}\.")  # "Frankfurt a. M.", "v. d. Höhe"
 #: What looks like a date line whose date did not survive OCR: "Berlin, 07.O6.2018".
@@ -657,7 +1051,7 @@ def _garbled(text: str) -> bool:
     """A line that says it is a date, by a label or a place and comma, and holds none that reads."""
     label = _DATE_LABEL.match(text)
     if label:
-        body = text[label.end():].strip()
+        body = text[label.end() :].strip()
     else:
         place, comma, body = text.partition(",")
         if not comma or not _place(place.strip()):
@@ -691,7 +1085,9 @@ def _date_line(text: str, not_after: date | None) -> tuple[str, bool] | None:
     return None
 
 
-def _dated(raw: str, cleaned: str, not_after: date | None) -> tuple[Moment, bool] | None:
+def _dated(
+    raw: str, cleaned: str, not_after: date | None
+) -> tuple[Moment, bool] | None:
     """The date line in ``raw`` (any of its columns), and whether it is qualified.
 
     ``cleaned`` is ``raw`` already cleaned, read as is when there is one column.
@@ -727,7 +1123,9 @@ class LetterCues:
     """What a document's fixed places state. None where nothing does."""
 
     addressee: Party | None  # from the salutation
-    author: Party | None  # the name under the closing; for "i.A."/"i.V."/"ppa." the organisation
+    author: (
+        Party | None
+    )  # the name under the closing; for "i.A."/"i.V."/"ppa." the organisation
     signed_by: Party | None  # the signer of an "i.A."/"i.V."/"ppa." letter
     date: Moment | None  # the date line
 
@@ -799,7 +1197,9 @@ def letter_cues(text: str, *, not_after: date | None = None) -> LetterCues:
     if closing is not None:
         at, rest, cue = closing
         author, signed_by = _signed(_window(lines, at, rest, cue))
-    return LetterCues(addressee=addressee, author=author, signed_by=signed_by, date=moment)
+    return LetterCues(
+        addressee=addressee, author=author, signed_by=signed_by, date=moment
+    )
 
 
 # --------------------------------------------------------------------------
@@ -838,7 +1238,7 @@ def _settle(stated: Party | None, named: list[Party]) -> tuple[tuple[Party, ...]
                 evidence=_LETTER,
                 cue=stated.cue,
             )
-            return (merged, *named[:index], *named[index + 1:]), False
+            return (merged, *named[:index], *named[index + 1 :]), False
     if not named:
         return (stated,), False
     return (stated, *named), True
@@ -906,12 +1306,19 @@ def document_envelope(
     cues = letter_cues(text, not_after=_sent_on(passed_on_at))
     senders = _named(named, "sender")
     if cues.signed_by is not None:
-        senders = [party for party in senders if not _agree(party.name, cues.signed_by.name)]
+        senders = [
+            party for party in senders if not _agree(party.name, cues.signed_by.name)
+        ]
     authors, author_disputed = _settle(cues.author, senders)
-    addressees, addressees_disputed = _settle(cues.addressee, _named(named, "recipient"))
+    addressees, addressees_disputed = _settle(
+        cues.addressee, _named(named, "recipient")
+    )
     disputed = {
         field
-        for field, flag in (("author", author_disputed), ("addressees", addressees_disputed))
+        for field, flag in (
+            ("author", author_disputed),
+            ("addressees", addressees_disputed),
+        )
         if flag
     }
     return Envelope(

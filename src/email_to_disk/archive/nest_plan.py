@@ -87,7 +87,9 @@ class SourcePlan:
         return grouped
 
 
-def place(plan: SourcePlan, unit_dir: Path, tree: Path, why: str, record: str = "") -> bool:
+def place(
+    plan: SourcePlan, unit_dir: Path, tree: Path, why: str, record: str = ""
+) -> bool:
     """Plan one unit into ``tree/<period>/<unit>``, or name it when that is taken.
 
     ``unit_dir`` sits at ``<period>/<unit>`` under the archive root or under a
@@ -97,9 +99,13 @@ def place(plan: SourcePlan, unit_dir: Path, tree: Path, why: str, record: str = 
     old = relative(unit_dir, plan.archive_root)
     new = PurePath(tree, unit_dir.parent.name, unit_dir.name)
     if (plan.archive_root / new).exists():
-        plan.named.append(NamedUnits((old,), f"{new.as_posix()} already exists, so it stays."))
+        plan.named.append(
+            NamedUnits((old,), f"{new.as_posix()} already exists, so it stays.")
+        )
         return False
-    plan.moves.append(SourceMove(Move(old=old, new=new.as_posix()), tree.as_posix(), why, record))
+    plan.moves.append(
+        SourceMove(Move(old=old, new=new.as_posix()), tree.as_posix(), why, record)
+    )
     return True
 
 

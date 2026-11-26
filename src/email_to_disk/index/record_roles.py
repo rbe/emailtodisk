@@ -59,7 +59,13 @@ from email_to_disk.analysis.schema import EmailAnalysis
 from email_to_disk.analysis.verify import normalise_for_matching, occurs_normalised
 from email_to_disk.archive import time_frame
 from email_to_disk.archive.carrying_line import HOWS
-from email_to_disk.archive.envelope import EVIDENCE_ORDER, Envelope, Moment, Party, SpanKind
+from email_to_disk.archive.envelope import (
+    EVIDENCE_ORDER,
+    Envelope,
+    Moment,
+    Party,
+    SpanKind,
+)
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.archive.units import BODY_FILENAME, UnitKind
 from email_to_disk.index.people import alias_entries, is_address, shared_name_keys
@@ -177,13 +183,17 @@ def rows_for(
     half of itself in the index (`unattributed` stands in).
     """
     rows = UnitRows()
-    html_only = bool((metadata or {}).get("body_from_html")) and unit_kind is UnitKind.MAIL
+    html_only = (
+        bool((metadata or {}).get("body_from_html")) and unit_kind is UnitKind.MAIL
+    )
     voice_notes: dict[str, str] = {}
     for record in records:
         attribution = record.attribution
         envelope = attribution.envelope
         span = attribution.span
-        said_at, instant, as_stated, precision, how = moment_columns(envelope.said_at, zone)
+        said_at, instant, as_stated, precision, how = moment_columns(
+            envelope.said_at, zone
+        )
         rows.statements.append(
             (
                 record.kind,
@@ -204,7 +214,13 @@ def rows_for(
         roles = _envelope_roles(envelope)
         if span is not None and span.kind == SpanKind.DOCUMENT.value:
             roles += [
-                (ROLE_ABOUT, Party(person.name, person.address), ABOUT_NAMED, 0, person.quote)
+                (
+                    ROLE_ABOUT,
+                    Party(person.name, person.address),
+                    ABOUT_NAMED,
+                    0,
+                    person.quote,
+                )
                 for person in named_in(analysis, record.file, role="mentioned")
             ]
         for role, party, evidence, disputed, cue in roles:
@@ -214,13 +230,19 @@ def rows_for(
                     + (party.name, party.address, evidence, disputed, cue)
                 )
         _count(rows.stats, record, unit_kind, html_only)
-        if unit_kind is UnitKind.CHAT and span is not None and span.kind == SpanKind.VOICE.value:
+        if (
+            unit_kind is UnitKind.CHAT
+            and span is not None
+            and span.kind == SpanKind.VOICE.value
+        ):
             voice_notes[span.file] = span.voice_link or UNLINKED
     rows.stats.voice_notes.update(voice_notes.values())
     return rows
 
 
-def unattributed(*, unit_id: int, records: Sequence[Located], unit_kind: UnitKind) -> UnitRows:
+def unattributed(
+    *, unit_id: int, records: Sequence[Located], unit_kind: UnitKind
+) -> UnitRows:
     """Rows for a unit whose files could not be attributed: each record ``no-source``, nobody named."""
     rows = UnitRows()
     for record in records:
@@ -270,7 +292,13 @@ def moment_columns(
                 instant = time_frame.instant_key(stamp, zone) or None
         except (ValueError, OverflowError):
             wall = instant = None
-    return wall, instant, stamp or (moment.text or ""), moment.precision or "", moment.evidence or ""
+    return (
+        wall,
+        instant,
+        stamp or (moment.text or ""),
+        moment.precision or "",
+        moment.evidence or "",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -287,14 +315,27 @@ def add_quote_about(conn: sqlite3.Connection) -> None:
     """
     matcher = AliasMatcher(alias_entries(conn), shared=shared_name_keys(conn))
     rows: list[tuple] = []
-    for kind, record_id, unit_id, source_kind, conversation, quote in conn.execute(_QUOTES).fetchall():
+    for kind, record_id, unit_id, source_kind, conversation, quote in conn.execute(
+        _QUOTES
+    ).fetchall():
         scope = conversation if source_kind == UnitKind.CHAT.value else ""
         for _person, alias in matcher.people_in(quote or "", conversation=scope or ""):
             # The alias as the person model holds it is the cue; the index
             # resolves the row by its own rule, which names the same person.
             name, address = ("", alias) if is_address(alias) else (alias, "")
             rows.append(
-                (kind, record_id, unit_id, ROLE_ABOUT, alias, name, address, ABOUT_IN_QUOTE, 0, alias)
+                (
+                    kind,
+                    record_id,
+                    unit_id,
+                    ROLE_ABOUT,
+                    alias,
+                    name,
+                    address,
+                    ABOUT_IN_QUOTE,
+                    0,
+                    alias,
+                )
             )
     _insert_roles(conn, rows)
 
@@ -365,7 +406,9 @@ def link_quoted_copies(
             match = next(
                 (
                     other
-                    for other, other_quote in _own_records(conn, own_records, ancestor, kind)
+                    for other, other_quote in _own_records(
+                        conn, own_records, ancestor, kind
+                    )
                     if same_normalised_statement(needle, other_quote)
                 ),
                 None,
@@ -423,9 +466,13 @@ def format_attribution(stats: AttributionStats) -> list[str]:
     for label, counts in (("speaker", stats.speakers), ("addressee", stats.addressees)):
         sources = sorted({source for source, _evidence in counts})
         for position, source in enumerate(sources):
-            by_evidence = Counter({evidence: n for (s, evidence), n in counts.items() if s == source})
+            by_evidence = Counter(
+                {evidence: n for (s, evidence), n in counts.items() if s == source}
+            )
             heading = label if position == 0 else ""
-            lines.append(f"    {heading:<12} {source}: {_listed(by_evidence, _EVIDENCE_LISTING)}")
+            lines.append(
+                f"    {heading:<12} {source}: {_listed(by_evidence, _EVIDENCE_LISTING)}"
+            )
     if stats.about:
         lines.append(
             f"    about        {_listed(stats.about, (ABOUT_IN_QUOTE, ABOUT_NAMED, ABOUT_ACTORS))}"
@@ -444,7 +491,9 @@ def format_attribution(stats: AttributionStats) -> list[str]:
             f"{stats.quoted_from} with the original here, {stats.duplicates} hidden as copies"
         )
     if stats.reference_only:
-        lines.append(f"    context      {stats.reference_only} read from a previous burst's context")
+        lines.append(
+            f"    context      {stats.reference_only} read from a previous burst's context"
+        )
     if stats.html_only:
         lines.append(
             "    HTML-only    "
@@ -503,9 +552,17 @@ def _envelope_roles(envelope: Envelope) -> list[tuple[str, Party, str, int, str]
     """``(role, party, evidence, disputed, cue)`` for every party the envelope states."""
     author_disputed = int("author" in envelope.disputed)
     addressees_disputed = int("addressees" in envelope.disputed)
-    roles = [(ROLE_SPEAKER, p, p.evidence, author_disputed, p.cue) for p in envelope.authors]
-    roles += [(ROLE_ADDRESSEE, p, p.evidence, addressees_disputed, p.cue) for p in envelope.addressees]
-    for role, party in ((ROLE_PASSED_ON_BY, envelope.passed_on_by), (ROLE_SIGNER, envelope.signed_by)):
+    roles = [
+        (ROLE_SPEAKER, p, p.evidence, author_disputed, p.cue) for p in envelope.authors
+    ]
+    roles += [
+        (ROLE_ADDRESSEE, p, p.evidence, addressees_disputed, p.cue)
+        for p in envelope.addressees
+    ]
+    for role, party in (
+        (ROLE_PASSED_ON_BY, envelope.passed_on_by),
+        (ROLE_SIGNER, envelope.signed_by),
+    ):
         if party is not None:
             roles.append((role, party, party.evidence, 0, party.cue))
     return roles
@@ -545,7 +602,9 @@ def _insert_roles(conn: sqlite3.Connection, rows: Iterable[tuple]) -> None:
     )
 
 
-def _count(stats: AttributionStats, record: Located, unit_kind: UnitKind, html_only: bool) -> None:
+def _count(
+    stats: AttributionStats, record: Located, unit_kind: UnitKind, html_only: bool
+) -> None:
     attribution = record.attribution
     span = attribution.span
     source = _source(record, unit_kind)
@@ -556,7 +615,11 @@ def _count(stats: AttributionStats, record: Located, unit_kind: UnitKind, html_o
     if addressed == UNKNOWN and attribution.envelope.public:
         addressed = PUBLIC
     stats.addressees[(source, addressed)] += 1
-    if span is not None and span.kind == SpanKind.QUOTED.value and attribution.location == LOCATION_QUOTE:
+    if (
+        span is not None
+        and span.kind == SpanKind.QUOTED.value
+        and attribution.location == LOCATION_QUOTE
+    ):
         stats.from_quoted += 1
     if span is not None and span.reference_only:
         stats.reference_only += 1
@@ -592,7 +655,9 @@ def _strongest(parties: Iterable[Party]) -> str:
     stated = [party.evidence for party in parties if party.name or party.address]
     if not stated:
         return UNKNOWN
-    return min(stated, key=lambda evidence: _EVIDENCE_RANK.get(evidence, len(_EVIDENCE_RANK)))
+    return min(
+        stated, key=lambda evidence: _EVIDENCE_RANK.get(evidence, len(_EVIDENCE_RANK))
+    )
 
 
 def _listed(counts: Mapping[str, int], order: Sequence[str]) -> str:
@@ -646,7 +711,9 @@ def _own_text(
     """The sender's own text of one mail, cut again: its original may never have been analysed."""
     if unit_id not in cache:
         found: tuple[str, ...] = ()
-        row = conn.execute("SELECT path, source_kind FROM units WHERE id = ?", (unit_id,)).fetchone()
+        row = conn.execute(
+            "SELECT path, source_kind FROM units WHERE id = ?", (unit_id,)
+        ).fetchone()
         if row is not None and row[1] == UnitKind.MAIL.value:
             try:
                 found = own_texts(storage.base_path / row[0], zone=storage.zone)

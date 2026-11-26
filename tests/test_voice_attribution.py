@@ -79,7 +79,9 @@ def event(quote: str, file: str, actors: tuple[str, ...] = ("Jemand",)) -> Event
     )
 
 
-def save(unit: Path, *events: Event, participants: tuple[Participant, ...] = ()) -> None:
+def save(
+    unit: Path, *events: Event, participants: tuple[Participant, ...] = ()
+) -> None:
     store.save(
         unit,
         EmailAnalysis(
@@ -100,7 +102,9 @@ def save(unit: Path, *events: Event, participants: tuple[Participant, ...] = ())
 
 def imported(tmp_path: Path, settings_for, spec) -> tuple[Path, Path]:
     root = tmp_path / "box"
-    run_chat_import(settings_for(root), write_chat_export(tmp_path / "export" / spec.name, spec))
+    run_chat_import(
+        settings_for(root), write_chat_export(tmp_path / "export" / spec.name, spec)
+    )
     [unit] = ArchiveStorage(root).list_unit_dirs()
     return root, unit
 
@@ -111,7 +115,9 @@ def sidecar(unit: Path, source: str, text: str, **record) -> str:
     (unit / name).write_text(f"{text}.\n", encoding="utf-8")
     path = unit / SIDECAR_MANIFEST_NAME
     rows = dict(read_manifest(unit)) if path.exists() else {}
-    rows[name] = SidecarRecord(source_file=source, extractor="audio", status="converted", **record)
+    rows[name] = SidecarRecord(
+        source_file=source, extractor="audio", status="converted", **record
+    )
     path.write_text(render_manifest(rows), encoding="utf-8")
     return name
 
@@ -139,14 +145,19 @@ def indexed(root: Path) -> sqlite3.Connection:
 
 
 def statement(conn: sqlite3.Connection, quote: str) -> sqlite3.Row:
-    [(event_id,)] = conn.execute("SELECT id FROM events WHERE quote = ?", (quote,)).fetchall()
+    [(event_id,)] = conn.execute(
+        "SELECT id FROM events WHERE quote = ?", (quote,)
+    ).fetchall()
     return conn.execute(
-        "SELECT * FROM statements WHERE record_kind = 'event' AND record_id = ?", (event_id,)
+        "SELECT * FROM statements WHERE record_kind = 'event' AND record_id = ?",
+        (event_id,),
     ).fetchone()
 
 
 def roles(conn: sqlite3.Connection, quote: str, role: str) -> list[tuple[str, str]]:
-    [(event_id,)] = conn.execute("SELECT id FROM events WHERE quote = ?", (quote,)).fetchall()
+    [(event_id,)] = conn.execute(
+        "SELECT id FROM events WHERE quote = ?", (quote,)
+    ).fetchall()
     return [
         (row["value"], row["evidence"])
         for row in conn.execute(
@@ -172,7 +183,10 @@ def actors(conn: sqlite3.Connection, quote: str) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def test_a_whatsapp_voice_note_is_said_by_the_speaker_of_its_line(tmp_path, settings_for):
+def test_a_whatsapp_voice_note_is_said_by_the_speaker_of_its_line(
+    tmp_path, settings_for
+):
+    """id: ADR-0007"""
     root, unit = imported(tmp_path, settings_for, whatsapp_voice_note())
     save(unit, event(SAID, transcript(unit, WHATSAPP_VOICE_FILE)))
 
@@ -181,19 +195,29 @@ def test_a_whatsapp_voice_note_is_said_by_the_speaker_of_its_line(tmp_path, sett
 
     assert (row["span_kind"], row["location"]) == ("voice", "quote")
     assert roles(conn, SAID, "speaker") == [("Anna", "headers")]
-    [(cue,)] = conn.execute("SELECT cue FROM record_roles WHERE role = 'speaker'").fetchall()
+    [(cue,)] = conn.execute(
+        "SELECT cue FROM record_roles WHERE role = 'speaker'"
+    ).fetchall()
     # The line's prefix, as for a typed message: the marker is its text.
     assert cue == "[2024-03-12 14:41] Anna: "
     # No reply target: everyone else in the conversation.
     assert roles(conn, SAID, "addressee") == [("Ralf", "conversation")]
     assert roles(conn, SAID, "passed_on_by") == []
-    assert (row["said_at"], row["said_at_precision"]) == ("2024-03-12T14:41:00", "second")
+    assert (row["said_at"], row["said_at_precision"]) == (
+        "2024-03-12T14:41:00",
+        "second",
+    )
     # The line's speaker replaces whatever the model wrote, as for a typed message.
     assert actors(conn, SAID) == ["Anna"]
 
 
-def test_a_telegram_voice_note_is_said_by_the_speaker_of_its_line(tmp_path, settings_for):
-    root, unit = imported(tmp_path, settings_for, telegram_forward_voice_and_line_break())
+def test_a_telegram_voice_note_is_said_by_the_speaker_of_its_line(
+    tmp_path, settings_for
+):
+    """id: ADR-0007"""
+    root, unit = imported(
+        tmp_path, settings_for, telegram_forward_voice_and_line_break()
+    )
     save(unit, event(SAID, transcript(unit, TELEGRAM_FILE)))
 
     conn = indexed(root)
@@ -208,10 +232,11 @@ def test_a_telegram_voice_note_is_said_by_the_speaker_of_its_line(tmp_path, sett
 def test_a_forwarded_voice_note_is_its_recorder_s_passed_on_by_the_forwarder(
     tmp_path, settings_for
 ):
+    """id: ADR-0007"""
     root, unit = imported(tmp_path, settings_for, telegram_voice_notes())
-    assert [e for e in metadata_of(unit)["media_lines"] if e["file"] == FORWARDED_FILE][0][
-        "speaker"
-    ] == "Bob"
+    assert [e for e in metadata_of(unit)["media_lines"] if e["file"] == FORWARDED_FILE][
+        0
+    ]["speaker"] == "Bob"
     save(unit, event(SAID, transcript(unit, FORWARDED_FILE)))
 
     conn = indexed(root)
@@ -228,10 +253,19 @@ def test_a_forwarded_voice_note_is_its_recorder_s_passed_on_by_the_forwarder(
 
 
 def test_a_transcript_is_not_read_for_letter_cues(tmp_path, settings_for):
-    """"Hallo Ralf, ..." is speech, not a salutation."""
+    """ "Hallo Ralf, ..." is speech, not a salutation.
+
+    id: ADR-0007
+    """
     root, unit = imported(tmp_path, settings_for, whatsapp_voice_note())
     spoken = "Hallo Ralf,\n\nich bringe die Unterlagen morgen vorbei.\n\nViele Grüße\n\nBernd"
-    save(unit, event("ich bringe die Unterlagen morgen vorbei", transcript(unit, WHATSAPP_VOICE_FILE, spoken)))
+    save(
+        unit,
+        event(
+            "ich bringe die Unterlagen morgen vorbei",
+            transcript(unit, WHATSAPP_VOICE_FILE, spoken),
+        ),
+    )
 
     conn = indexed(root)
     quote = "ich bringe die Unterlagen morgen vorbei"
@@ -246,11 +280,19 @@ def test_a_transcript_is_not_read_for_letter_cues(tmp_path, settings_for):
 # ---------------------------------------------------------------------------
 
 
-def test_a_photo_in_a_chat_is_passed_on_by_the_speaker_of_its_line(tmp_path, settings_for):
+def test_a_photo_in_a_chat_is_passed_on_by_the_speaker_of_its_line(
+    tmp_path, settings_for
+):
+    """id: ADR-0007"""
     root, unit = imported(tmp_path, settings_for, whatsapp_system_and_media())
     assert [e["file"] for e in metadata_of(unit)["media_lines"]] == ["IMG-0001.jpg"]
     quote = "Rechnung Nr. 4711 über 120 Euro"
-    save(unit, event(quote, sidecar(unit, "IMG-0001.jpg", quote, used_ocr=True), actors=("Anna",)))
+    save(
+        unit,
+        event(
+            quote, sidecar(unit, "IMG-0001.jpg", quote, used_ocr=True), actors=("Anna",)
+        ),
+    )
 
     conn = indexed(root)
     row = statement(conn, quote)
@@ -267,11 +309,17 @@ def test_a_photo_in_a_chat_is_passed_on_by_the_speaker_of_its_line(tmp_path, set
 def test_a_recording_sent_as_a_file_is_passed_on_not_said(tmp_path, settings_for):
     """Telegram's ``<audio file>`` line: Anna sent a recording, she did not record
     a voice note. Its words are nobody's by the line; she passed it on, and the
-    model's actors stay (decision 1a covers a voice note only)."""
+    model's actors stay (decision 1a covers a voice note only).
+
+    id: ADR-0007
+    """
     root, unit = imported(tmp_path, settings_for, telegram_voice_notes())
     assert "aufnahme.ogg" in [e["file"] for e in metadata_of(unit)["media_lines"]]
     quote = "Die Sitzung ist eröffnet"
-    save(unit, event(quote, transcript(unit, "aufnahme.ogg", quote), actors=("Dr. Weber",)))
+    save(
+        unit,
+        event(quote, transcript(unit, "aufnahme.ogg", quote), actors=("Dr. Weber",)),
+    )
 
     conn = indexed(root)
     row = statement(conn, quote)
@@ -291,13 +339,22 @@ def test_a_recording_sent_as_a_file_is_passed_on_not_said(tmp_path, settings_for
         ("<audio file>", "audio_1@12-03-2024_14-41-00.ogg", False),
         ("<audio file>", "aufnahme.ogg", False),
         ("Hier, hör mal", "aufnahme.ogg", False),
-        ("<angehängt: 00000012-AUDIO-2024-03-12-14-41-00.opus>", "00000012-AUDIO-2024-03-12-14-41-00.opus", True),
-        ("PTT-20240312-WA0001.opus (Datei angehängt)", "PTT-20240312-WA0001.OPUS", True),
+        (
+            "<angehängt: 00000012-AUDIO-2024-03-12-14-41-00.opus>",
+            "00000012-AUDIO-2024-03-12-14-41-00.opus",
+            True,
+        ),
+        (
+            "PTT-20240312-WA0001.opus (Datei angehängt)",
+            "PTT-20240312-WA0001.OPUS",
+            True,
+        ),
         ("AUD-20240312-WA0001.mp3 (Datei angehängt)", "AUD-20240312-WA0001.mp3", False),
         ("lied.m4a (file attached)", "lied.m4a", False),
     ],
 )
 def test_a_voice_note_is_told_from_a_recording_sent_as_a_file(text, file, expected):
+    """id: ADR-0007"""
     assert is_voice_note(f"[2024-03-12 14:41] Anna: {text}\n", file) is expected
 
 
@@ -307,6 +364,7 @@ def test_a_voice_note_is_told_from_a_recording_sent_as_a_file(text, file, expect
 
 
 def test_a_mail_s_m4a_keeps_the_model_s_actors(tmp_path):
+    """id: ADR-0007"""
     unit = tmp_path / "2024-03-12_0900_voicemail_0001"
     unit.mkdir()
     (unit / BODY).write_text("Anbei die Sprachnachricht.\n", encoding="utf-8")
@@ -323,7 +381,11 @@ def test_a_mail_s_m4a_keeps_the_model_s_actors(tmp_path):
     )
     (unit / UNIT_METADATA_FILENAME).write_text(
         json.dumps(
-            {"kind": "mail", "subject": "Sprachnachricht", "date": sent.isoformat(timespec="seconds")}
+            {
+                "kind": "mail",
+                "subject": "Sprachnachricht",
+                "date": sent.isoformat(timespec="seconds"),
+            }
         ),
         encoding="utf-8",
     )
@@ -331,17 +393,24 @@ def test_a_mail_s_m4a_keeps_the_model_s_actors(tmp_path):
     spoken = "Hallo Anna, hier ist Bernd Krause, ich komme um drei"
     name = transcript(unit, "memo.m4a", spoken)
     named = Participant(
-        "Bernd Krause", "", "sender", provenance="document",
+        "Bernd Krause",
+        "",
+        "sender",
+        provenance="document",
         source=SourceRef(name, "hier ist Bernd Krause"),
     )
-    save(unit, event("ich komme um drei", name, actors=("Bernd",)), participants=(named,))
+    save(
+        unit, event("ich komme um drei", name, actors=("Bernd",)), participants=(named,)
+    )
 
     conn = indexed(tmp_path)
     row = statement(conn, "ich komme um drei")
 
     assert row["span_kind"] == "voice"
     # Only whom the model named in the recording; "Hallo Anna" is speech.
-    assert roles(conn, "ich komme um drei", "speaker") == [("Bernd Krause", "named-in-text")]
+    assert roles(conn, "ich komme um drei", "speaker") == [
+        ("Bernd Krause", "named-in-text")
+    ]
     assert roles(conn, "ich komme um drei", "addressee") == []
     # The mail's sender passed it on; a voicemail's speaker is not whoever forwarded it.
     assert roles(conn, "ich komme um drei", "passed_on_by") == [(RALF, "headers")]
@@ -364,9 +433,17 @@ def test_a_mail_s_m4a_keeps_the_model_s_actors(tmp_path):
         {"ordinal": "2"},
         {"how": "guessed"},
     ],
-    ids=["minute", "speaker", "another line", "no such line", "not a number", "unknown how"],
+    ids=[
+        "minute",
+        "speaker",
+        "another line",
+        "no such line",
+        "not a number",
+        "unknown how",
+    ],
 )
 def test_a_link_whose_line_disagrees_is_refused(tmp_path, settings_for, changes):
+    """id: ADR-0007"""
     root, unit = imported(tmp_path, settings_for, whatsapp_voice_note())
     edit_link(unit, WHATSAPP_VOICE_FILE, **changes)
     save(unit, event(SAID, transcript(unit, WHATSAPP_VOICE_FILE)))
@@ -386,6 +463,7 @@ def test_a_link_whose_line_disagrees_is_refused(tmp_path, settings_for, changes)
 
 
 def test_a_voice_note_no_map_names_is_unattributed(tmp_path, settings_for):
+    """id: ADR-0007"""
     root, unit = imported(tmp_path, settings_for, whatsapp_voice_note())
     metadata = metadata_of(unit)
     metadata["media_lines"] = "not a list"
@@ -414,7 +492,10 @@ def engine(tmp_path, monkeypatch):
 def test_a_failed_force_then_index_leaves_the_voice_span_linked(
     tmp_path, settings_for, engine
 ):
-    root, unit = imported(tmp_path, settings_for, telegram_forward_voice_and_line_break())
+    """id: ADR-0007"""
+    root, unit = imported(
+        tmp_path, settings_for, telegram_forward_voice_and_line_break()
+    )
     run_extraction(settings_for(root, **engine.settings()))
     name = f"{TELEGRAM_FILE}.md"
     assert (unit / name).read_text(encoding="utf-8") == f"{SAID}.\n"
@@ -434,12 +515,19 @@ def test_a_failed_force_then_index_leaves_the_voice_span_linked(
 def test_a_failed_row_over_a_transcript_on_disk_falls_back_to_its_sibling(
     tmp_path, settings_for
 ):
-    """A manifest written before the failed-branch rule: the row says failed, the words are there."""
+    """A manifest written before the failed-branch rule: the row says failed, the words are there.
+
+    id: ADR-0007
+    """
     root, unit = imported(tmp_path, settings_for, whatsapp_voice_note())
     name = transcript(unit, WHATSAPP_VOICE_FILE)
     (unit / SIDECAR_MANIFEST_NAME).write_text(
         render_manifest(
-            {name: SidecarRecord(source_file=WHATSAPP_VOICE_FILE, extractor="audio", status="failed")}
+            {
+                name: SidecarRecord(
+                    source_file=WHATSAPP_VOICE_FILE, extractor="audio", status="failed"
+                )
+            }
         ),
         encoding="utf-8",
     )
@@ -454,6 +542,7 @@ def test_a_failed_row_over_a_transcript_on_disk_falls_back_to_its_sibling(
 def test_a_source_lookup_that_breaks_never_unattributes_the_unit(
     tmp_path, settings_for, monkeypatch
 ):
+    """id: ADR-0007"""
     root, unit = imported(tmp_path, settings_for, whatsapp_voice_note())
     save(
         unit,
@@ -481,20 +570,34 @@ def test_a_source_lookup_that_breaks_never_unattributes_the_unit(
 
 
 def test_index_counts_voice_notes_by_where_their_link_came_from(tmp_path, settings_for):
+    """id: ADR-0007"""
     root = tmp_path / "box"
     for spec in (whatsapp_voice_note(), telegram_voice_notes()):
-        run_chat_import(settings_for(root), write_chat_export(tmp_path / "export" / spec.name, spec))
-    units = {metadata_of(u)["conversation"]: u for u in ArchiveStorage(root).list_unit_dirs()}
-    whatsapp, telegram = units["WhatsApp Sprachnachricht"], units["Telegram Sprachnachrichten"]
+        run_chat_import(
+            settings_for(root), write_chat_export(tmp_path / "export" / spec.name, spec)
+        )
+    units = {
+        metadata_of(u)["conversation"]: u for u in ArchiveStorage(root).list_unit_dirs()
+    }
+    whatsapp, telegram = (
+        units["WhatsApp Sprachnachricht"],
+        units["Telegram Sprachnachrichten"],
+    )
     edit_link(telegram, "audio_3@12-03-2024_15-04-00.ogg", how="reconstructed")
     edit_link(telegram, FORWARDED_FILE, minute="2024-03-12 15:03")
     save(whatsapp, event(SAID, transcript(whatsapp, WHATSAPP_VOICE_FILE)))
     save(
         telegram,
         event("Erste Aufnahme", transcript(telegram, FORWARDED_FILE, "Erste Aufnahme")),
-        event("Zweite Aufnahme", transcript(telegram, "audio_3@12-03-2024_15-04-00.ogg", "Zweite Aufnahme")),
+        event(
+            "Zweite Aufnahme",
+            transcript(telegram, "audio_3@12-03-2024_15-04-00.ogg", "Zweite Aufnahme"),
+        ),
         # Two records citing one voice note count it once.
-        event("Aufnahme", transcript(telegram, "audio_3@12-03-2024_15-04-00.ogg", "Zweite Aufnahme")),
+        event(
+            "Aufnahme",
+            transcript(telegram, "audio_3@12-03-2024_15-04-00.ogg", "Zweite Aufnahme"),
+        ),
     )
 
     stats = build_index(ArchiveStorage(root))
@@ -502,7 +605,11 @@ def test_index_counts_voice_notes_by_where_their_link_came_from(tmp_path, settin
 
     assert stats.attribution.speakers[("voice", "headers")] == 3
     assert stats.attribution.speakers[("voice", "unknown")] == 1
-    assert stats.attribution.voice_notes == {"export": 1, "reconstructed": 1, "unlinked": 1}
+    assert stats.attribution.voice_notes == {
+        "export": 1,
+        "reconstructed": 1,
+        "unlinked": 1,
+    }
     assert "speaker      voice: headers 3, unknown 1" in printed
     assert (
         "voice notes  linked to their line 2 (export 1, body 0, reconstructed 1), unlinked 1"

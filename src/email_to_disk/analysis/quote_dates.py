@@ -46,33 +46,62 @@ from email_to_disk.analysis.schema import (
 )
 
 GERMAN_MONTHS: Mapping[str, int] = {
-    "januar": 1, "jänner": 1, "jaenner": 1, "jan": 1,
-    "februar": 2, "feber": 2, "feb": 2,
-    "märz": 3, "maerz": 3, "mär": 3, "mrz": 3,
-    "april": 4, "apr": 4,
+    "januar": 1,
+    "jänner": 1,
+    "jaenner": 1,
+    "jan": 1,
+    "februar": 2,
+    "feber": 2,
+    "feb": 2,
+    "märz": 3,
+    "maerz": 3,
+    "mär": 3,
+    "mrz": 3,
+    "april": 4,
+    "apr": 4,
     "mai": 5,
-    "juni": 6, "jun": 6,
-    "juli": 7, "jul": 7,
-    "august": 8, "aug": 8,
-    "september": 9, "sept": 9, "sep": 9,
-    "oktober": 10, "okt": 10,
-    "november": 11, "nov": 11,
-    "dezember": 12, "dez": 12,
+    "juni": 6,
+    "jun": 6,
+    "juli": 7,
+    "jul": 7,
+    "august": 8,
+    "aug": 8,
+    "september": 9,
+    "sept": 9,
+    "sep": 9,
+    "oktober": 10,
+    "okt": 10,
+    "november": 11,
+    "nov": 11,
+    "dezember": 12,
+    "dez": 12,
 }
 
 ENGLISH_MONTHS: Mapping[str, int] = {
-    "january": 1, "jan": 1,
-    "february": 2, "feb": 2,
-    "march": 3, "mar": 3,
-    "april": 4, "apr": 4,
+    "january": 1,
+    "jan": 1,
+    "february": 2,
+    "feb": 2,
+    "march": 3,
+    "mar": 3,
+    "april": 4,
+    "apr": 4,
     "may": 5,
-    "june": 6, "jun": 6,
-    "july": 7, "jul": 7,
-    "august": 8, "aug": 8,
-    "september": 9, "sept": 9, "sep": 9,
-    "october": 10, "oct": 10,
-    "november": 11, "nov": 11,
-    "december": 12, "dec": 12,
+    "june": 6,
+    "jun": 6,
+    "july": 7,
+    "jul": 7,
+    "august": 8,
+    "aug": 8,
+    "september": 9,
+    "sept": 9,
+    "sep": 9,
+    "october": 10,
+    "oct": 10,
+    "november": 11,
+    "nov": 11,
+    "december": 12,
+    "dec": 12,
 }
 
 #: Every month name read, casefolded. Add a language by adding its dict here.
@@ -80,7 +109,16 @@ MONTH_NAMES: Mapping[str, int] = {**GERMAN_MONTHS, **ENGLISH_MONTHS}
 
 #: Words that join two days into a range or a list. Add a language's here.
 RANGE_WORDS: tuple[str, ...] = (
-    "bis zum", "bis", "und", "oder", "through", "until", "till", "and", "to", "or",
+    "bis zum",
+    "bis",
+    "und",
+    "oder",
+    "through",
+    "until",
+    "till",
+    "and",
+    "to",
+    "or",
 )
 #: Marks that do the same: dashes of every width, a slash, an ampersand.
 RANGE_MARKS = "-‐‑‒–—―/&"
@@ -137,7 +175,8 @@ def _build_reader(names: Mapping[str, int]) -> re.Pattern[str]:
 _READER = _build_reader(MONTH_NAMES)
 
 _WORDS = "|".join(
-    re.escape(word).replace(r"\ ", r"\s+") for word in sorted(RANGE_WORDS, key=len, reverse=True)
+    re.escape(word).replace(r"\ ", r"\s+")
+    for word in sorted(RANGE_WORDS, key=len, reverse=True)
 )
 _MARKS = "[" + re.escape(RANGE_MARKS) + "]"
 # A number and a joining word or mark directly before the date. A comma counts
@@ -236,7 +275,9 @@ def date_check(date: str | None, quote: str) -> str:
         return DATE_CHECK_ABSENT
     event = parsed[:3]
     compared = [(quoted, _agrees(quoted, event)) for quoted in dates_in(quote)]
-    compared = [(quoted, verdict) for quoted, verdict in compared if verdict is not None]
+    compared = [
+        (quoted, verdict) for quoted, verdict in compared if verdict is not None
+    ]
     if any(verdict for _quoted, verdict in compared):
         return DATE_CHECK_CONFIRMED
     if compared and not any(quoted.joined for quoted, _verdict in compared):

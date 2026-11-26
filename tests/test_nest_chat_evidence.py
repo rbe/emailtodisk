@@ -47,7 +47,13 @@ def write_chat_unit(archive: Path, relative: str, body: str = "", **recorded) ->
 def rendered(*lines: str) -> str:
     """A body as ``import-chat`` writes it: two header lines, then the messages."""
     return "\n".join(
-        ["# Anna", "# Segment 1: 2024-03-01 14:00 to 2024-03-01 14:05", "", *[line for line in lines if line], ""]
+        [
+            "# Anna",
+            "# Segment 1: 2024-03-01 14:00 to 2024-03-01 14:05",
+            "",
+            *[line for line in lines if line],
+            "",
+        ]
     )
 
 
@@ -70,6 +76,7 @@ def decided(archive: Path) -> tuple[set[str], str]:
     ids=["reply_edges", "in_reply_to"],
 )
 def test_a_stated_reply_in_the_metadata_is_telegram(tmp_path, recorded):
+    """id: ADR-0012"""
     write_chat_unit(tmp_path, UNIT, "[2024-03-01 14:00] Anna: hallo", **recorded)
 
     trees, why = decided(tmp_path)
@@ -88,7 +95,10 @@ def test_a_stated_reply_in_the_metadata_is_telegram(tmp_path, recorded):
     ids=["named-target", "missing-target", "after-a-forward"],
 )
 def test_the_reply_marker_import_chat_writes_is_telegram(tmp_path, line):
-    write_chat_unit(tmp_path, UNIT, "\n".join(["[2024-03-01 14:00] Anna: Passt dir Freitag?", line]))
+    """id: ADR-0012"""
+    write_chat_unit(
+        tmp_path, UNIT, "\n".join(["[2024-03-01 14:00] Anna: Passt dir Freitag?", line])
+    )
 
     trees, why = decided(tmp_path)
 
@@ -98,8 +108,15 @@ def test_the_reply_marker_import_chat_writes_is_telegram(tmp_path, line):
 
 def test_a_reply_marker_typed_inside_a_message_is_text(tmp_path):
     """The speaker is matched shortest-first, so the marker must sit before the
-    first colon; words a person typed after it are not a stated reply."""
-    write_chat_unit(tmp_path, UNIT, "[2024-03-01 14:03] Ralf: wie (reply to 2024-03-01 14:00 Anna): ok")
+    first colon; words a person typed after it are not a stated reply.
+
+    id: ADR-0012
+    """
+    write_chat_unit(
+        tmp_path,
+        UNIT,
+        "[2024-03-01 14:03] Ralf: wie (reply to 2024-03-01 14:00 Anna): ok",
+    )
 
     trees, why = decided(tmp_path)
 
@@ -116,18 +133,29 @@ def test_a_reply_marker_typed_inside_a_message_is_text(tmp_path):
         ("photo_1@12-03-2024_14-39-00.jpg", "telegram"),
     ],
 )
-def test_a_media_name_only_one_app_writes_corroborates_but_never_settles_alone(tmp_path, name, platform):
+def test_a_media_name_only_one_app_writes_corroborates_but_never_settles_alone(
+    tmp_path, name, platform
+):
     """The name says which app made the file, not which chat carried it: a file
-    keeps its name when sent through the other messenger."""
+    keeps its name when sent through the other messenger.
+
+    id: ADR-0012
+    """
     write_chat_unit(
-        tmp_path, UNIT, "[2024-03-01 14:00] Anna: schau", documents=[BODY_FILENAME, name]
+        tmp_path,
+        UNIT,
+        "[2024-03-01 14:00] Anna: schau",
+        documents=[BODY_FILENAME, name],
     )
 
     alone = plan_sources(tmp_path)
 
     assert {item.tree for item in alone.moves} == {"chat/Anna"}
     assert all(item.record == "" for item in alone.moves)
-    assert "a file keeps its name when it is sent through the other messenger" in alone.unsettled[0].why
+    assert (
+        "a file keeps its name when it is sent through the other messenger"
+        in alone.unsettled[0].why
+    )
 
     marker = "<Medien ausgeschlossen>" if platform == "whatsapp" else "<photo>"
     write_chat_unit(tmp_path, OTHER, f"[2024-03-02 09:00] Ralf: {marker}")
@@ -140,9 +168,16 @@ def test_a_media_name_only_one_app_writes_corroborates_but_never_settles_alone(t
 
 @pytest.mark.parametrize(
     "name",
-    ["IMG-0001.jpg", "photo_1.jpg", "photo_1@12-03-2024.jpg", "scan.pdf", "IMG-20240312-WA01.jpg"],
+    [
+        "IMG-0001.jpg",
+        "photo_1.jpg",
+        "photo_1@12-03-2024.jpg",
+        "scan.pdf",
+        "IMG-20240312-WA01.jpg",
+    ],
 )
 def test_a_media_name_either_app_or_neither_could_write_says_nothing(name):
+    """id: ADR-0012"""
     assert media_platforms([BODY_FILENAME, name]) == set()
 
 
@@ -161,6 +196,7 @@ def test_a_media_name_either_app_or_neither_could_write_says_nothing(name):
     ],
 )
 def test_a_marker_only_one_parser_writes_settles_it(tmp_path, text, platform):
+    """id: ADR-0012"""
     write_chat_unit(tmp_path, UNIT, f"[2024-03-01 14:00] Anna: {text}")
 
     trees, why = decided(tmp_path)
@@ -179,10 +215,12 @@ def test_a_marker_only_one_parser_writes_settles_it(tmp_path, text, platform):
     ],
 )
 def test_text_that_merely_resembles_a_marker_says_nothing(text):
+    """id: ADR-0012"""
     assert body_evidence(rendered(f"[2024-03-01 14:00] Anna: {text}")) == set()
 
 
 def test_a_marker_in_the_carried_context_counts_for_the_same_conversation():
+    """id: ADR-0012"""
     body = "\n".join(
         [
             "# Anna",
@@ -200,6 +238,7 @@ def test_a_marker_in_the_carried_context_counts_for_the_same_conversation():
 
 
 def test_the_reason_names_every_kind_that_agreed(tmp_path):
+    """id: ADR-0012"""
     write_chat_unit(
         tmp_path,
         UNIT,
@@ -215,12 +254,20 @@ def test_the_reason_names_every_kind_that_agreed(tmp_path):
 
 def test_two_kinds_that_disagree_send_the_conversation_to_chat(tmp_path):
     """A WhatsApp file name in one burst, a stated reply in the other: the
-    conversation claims neither, and neither burst goes to a platform."""
+    conversation claims neither, and neither burst goes to a platform.
+
+    id: ADR-0012
+    """
     write_chat_unit(
-        tmp_path, UNIT, "[2024-03-01 14:00] Anna: schau", documents=[BODY_FILENAME, "IMG-20240301-WA0001.jpg"]
+        tmp_path,
+        UNIT,
+        "[2024-03-01 14:00] Anna: schau",
+        documents=[BODY_FILENAME, "IMG-20240301-WA0001.jpg"],
     )
     write_chat_unit(
-        tmp_path, OTHER, "[2024-03-02 09:00] Ralf (reply to 2024-03-01 14:00 Anna): schön"
+        tmp_path,
+        OTHER,
+        "[2024-03-02 09:00] Ralf (reply to 2024-03-01 14:00 Anna): schön",
     )
 
     plan = plan_sources(tmp_path)
@@ -243,7 +290,12 @@ WHATSAPP_MEDIA = ChatExportSpec(
     clock="android",
     lines=(
         ChatLine(START, "Anna", "schau"),
-        ChatLine(START.replace(minute=1), "Anna", "", attachments=("IMG-20240312-WA0001.jpg",)),
+        ChatLine(
+            START.replace(minute=1),
+            "Anna",
+            "",
+            attachments=("IMG-20240312-WA0001.jpg",),
+        ),
         ChatLine(START.replace(minute=2), "Ralf", "gesehen"),
     ),
 )
@@ -259,8 +311,20 @@ TELEGRAM_MEDIA = ChatExportSpec(
             message_id="message2",
             attachments=("photos/photo_1@12-03-2024_09-01-00.jpg",),
         ),
-        ChatLine(START.replace(minute=2), "Ralf", "", message_id="message3", missing_media="voice_message"),
-        ChatLine(START.replace(minute=3), "Ralf", "schön", message_id="message4", reply_to="message2"),
+        ChatLine(
+            START.replace(minute=2),
+            "Ralf",
+            "",
+            message_id="message3",
+            missing_media="voice_message",
+        ),
+        ChatLine(
+            START.replace(minute=3),
+            "Ralf",
+            "schön",
+            message_id="message4",
+            reply_to="message2",
+        ),
     ),
 )
 
@@ -268,7 +332,11 @@ TELEGRAM_MEDIA = ChatExportSpec(
 @pytest.mark.parametrize(
     ("spec", "platform", "why"),
     [
-        (WHATSAPP_MEDIA, "whatsapp", "WhatsApp, by its media names and its media markers"),
+        (
+            WHATSAPP_MEDIA,
+            "whatsapp",
+            "WhatsApp, by its media names and its media markers",
+        ),
         (
             TELEGRAM_MEDIA,
             "telegram",
@@ -277,25 +345,34 @@ TELEGRAM_MEDIA = ChatExportSpec(
     ],
     ids=["whatsapp", "telegram"],
 )
-def test_what_import_chat_writes_is_read_back_as_its_platform(tmp_path, settings_for, spec, platform, why):
+def test_what_import_chat_writes_is_read_back_as_its_platform(
+    tmp_path, settings_for, spec, platform, why
+):
     """Import a real export, then make its units look like the owner's old ones:
     at the root, no platform, no message_id, no reply fields, export gone. The
     body and the media names alone still settle it - which pins every pattern
-    above to what the parsers and ``import-chat`` actually write."""
+    above to what the parsers and ``import-chat`` actually write.
+
+    id: ADR-0012
+    """
     export = write_chat_export(tmp_path / "export" / "Anna", spec)
     archive = tmp_path / "archive"
     report = run_chat_import(settings_for(archive), export)
     assert report.created
     for relative in report.created:
         unit = archive / relative
-        metadata = json.loads((unit / UNIT_METADATA_FILENAME).read_text(encoding="utf-8"))
+        metadata = json.loads(
+            (unit / UNIT_METADATA_FILENAME).read_text(encoding="utf-8")
+        )
         for key in ("platform", "message_id", "reply_edges", "in_reply_to"):
             metadata.pop(key, None)
         metadata["source_path"] = "/gone/Anna"
         old = archive / unit.parent.name / unit.name
         old.parent.mkdir(parents=True, exist_ok=True)
         unit.rename(old)
-        (old / UNIT_METADATA_FILENAME).write_text(json.dumps(metadata), encoding="utf-8")
+        (old / UNIT_METADATA_FILENAME).write_text(
+            json.dumps(metadata), encoding="utf-8"
+        )
     shutil.rmtree(archive / platform)
 
     plan = plan_sources(archive)

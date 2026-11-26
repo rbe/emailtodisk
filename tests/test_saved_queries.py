@@ -53,12 +53,14 @@ def args(**kwargs):
 
 
 def test_a_handle_is_lowercase_letters_digits_hyphens():
+    """id: ADR-0008"""
     assert canonical_name("Payments-2024") == "payments-2024"
     assert canonical_name("menu 1") is None
     assert canonical_name("") is None
 
 
 def test_empty_filters_are_omitted_from_the_payload():
+    """id: ADR-0008"""
     spec = QuerySpec(kinds=("payment",), since="2024-01", limit=10)
     payload = spec_to_payload(spec)
     assert payload == {"kinds": ["payment"], "since": "2024-01"}
@@ -76,6 +78,7 @@ def test_empty_filters_are_omitted_from_the_payload():
 
 
 def test_save_then_load_asks_the_same_question(tmp_path, settings_for, capsys):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -104,6 +107,7 @@ def test_save_then_load_asks_the_same_question(tmp_path, settings_for, capsys):
 
 
 def test_save_refuses_an_empty_question(tmp_path, settings_for, capsys):
+    """id: ADR-0008"""
     settings = settings_for(tmp_path)
     run_query(settings, args(save_as="empty"))
     assert "Nothing to save" in capsys.readouterr().out
@@ -111,6 +115,7 @@ def test_save_refuses_an_empty_question(tmp_path, settings_for, capsys):
 
 
 def test_save_refuses_two_absence_questions(tmp_path, settings_for, capsys):
+    """id: ADR-0008"""
     settings = settings_for(tmp_path)
     run_query(
         settings,
@@ -121,6 +126,7 @@ def test_save_refuses_two_absence_questions(tmp_path, settings_for, capsys):
 
 
 def test_load_refuses_extra_filters(tmp_path, settings_for, capsys):
+    """id: ADR-0008"""
     (tmp_path / SAVED_QUERIES_FILENAME).write_text(
         json.dumps({"queries": {"payments": {"kinds": ["payment"]}}}),
         encoding="utf-8",
@@ -130,8 +136,16 @@ def test_load_refuses_extra_filters(tmp_path, settings_for, capsys):
 
 
 def test_list_prints_names_without_the_index(tmp_path, settings_for, capsys):
+    """id: ADR-0008"""
     (tmp_path / SAVED_QUERIES_FILENAME).write_text(
-        json.dumps({"queries": {"payments": {"kinds": ["payment"]}, "anna": {"person": ["Anna"]}}}),
+        json.dumps(
+            {
+                "queries": {
+                    "payments": {"kinds": ["payment"]},
+                    "anna": {"person": ["Anna"]},
+                }
+            }
+        ),
         encoding="utf-8",
     )
     run_query(settings_for(tmp_path), args(list_saved=True))
@@ -139,6 +153,7 @@ def test_list_prints_names_without_the_index(tmp_path, settings_for, capsys):
 
 
 def test_the_flags_are_wired_to_query():
+    """id: ADR-0008"""
     from email_to_disk.cli import build_parser
 
     parsed = build_parser().parse_args(

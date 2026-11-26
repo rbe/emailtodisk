@@ -33,7 +33,11 @@ from tests.test_verify_strict import INLINE_BODY, WRAPPED_BODY, WRAPPED_QUOTE
 BODY = "message_body.txt"
 UNIT = "2018-06-07_1000_Miete_1001"
 JOINED_QUOTE = "das passt so. ich habe die Miete fuer Juni"
-VALUES = {"kind": "payment", "description": "Miete Juni ueberwiesen", "date": "2018-06-05"}
+VALUES = {
+    "kind": "payment",
+    "description": "Miete Juni ueberwiesen",
+    "date": "2018-06-05",
+}
 
 
 def _unit(root: Path, body: str, *, kind: str = "mail") -> Path:
@@ -68,15 +72,26 @@ def _add(settings_for, root: Path, capsys, quote: str) -> str:
     run_correct(
         settings_for(root),
         argparse.Namespace(
-            unit=UNIT, record="event", source_file=BODY, quote=quote,
+            unit=UNIT,
+            record="event",
+            source_file=BODY,
+            quote=quote,
             assignments=[f"{name}={value}" for name, value in VALUES.items()],
-            hide=False, add=True, pick=None, reason="", list=False, withdraw=None,
+            hide=False,
+            add=True,
+            pick=None,
+            reason="",
+            list=False,
+            withdraw=None,
         ),
     )
     return capsys.readouterr().out
 
 
-def test_correct_add_accepts_a_quote_wrapping_across_two_quoted_lines(tmp_path, settings_for, capsys):
+def test_correct_add_accepts_a_quote_wrapping_across_two_quoted_lines(
+    tmp_path, settings_for, capsys
+):
+    """id: ADR-0007"""
     unit_dir = _unit(tmp_path, WRAPPED_BODY)
 
     out = _add(settings_for, tmp_path, capsys, WRAPPED_QUOTE)
@@ -89,13 +104,16 @@ def test_correct_add_accepts_a_quote_wrapping_across_two_quoted_lines(tmp_path, 
     ("body", "quote", "kind"),
     [
         pytest.param(INLINE_BODY, JOINED_QUOTE, "mail", id="replier-joined-to-quote"),
-        pytest.param(WRAPPED_BODY, WRAPPED_QUOTE.replace("Juni", "Juli"), "mail", id="one-letter"),
+        pytest.param(
+            WRAPPED_BODY, WRAPPED_QUOTE.replace("Juni", "Juli"), "mail", id="one-letter"
+        ),
         pytest.param(WRAPPED_BODY, WRAPPED_QUOTE, "chat", id="chat-body"),
     ],
 )
 def test_correct_add_still_refuses_what_the_verifier_refuses(
     tmp_path, settings_for, capsys, body: str, quote: str, kind: str
 ):
+    """id: ADR-0007"""
     unit_dir = _unit(tmp_path, body, kind=kind)
 
     out = _add(settings_for, tmp_path, capsys, quote)
@@ -105,14 +123,21 @@ def test_correct_add_still_refuses_what_the_verifier_refuses(
 
 
 def test_build_correction_reads_the_quoted_blocks_only_when_given_them(tmp_path):
+    """id: ADR-0007"""
     unit_dir = _unit(tmp_path, WRAPPED_BODY)
     unit = ArchiveStorage(tmp_path, zone="Europe/Berlin").load_unit(unit_dir)
     analysis = store.load(unit_dir)
 
     def build(**kwargs):
         return build_correction(
-            analysis, record="event", action="add", source_file=BODY, quote=WRAPPED_QUOTE,
-            values=VALUES, sources=unit.source_documents(), **kwargs,
+            analysis,
+            record="event",
+            action="add",
+            source_file=BODY,
+            quote=WRAPPED_QUOTE,
+            values=VALUES,
+            sources=unit.source_documents(),
+            **kwargs,
         )
 
     with pytest.raises(CorrectionError, match="word for word"):
@@ -123,7 +148,9 @@ def test_build_correction_reads_the_quoted_blocks_only_when_given_them(tmp_path)
 def _added_wrapped(root: Path) -> Path:
     """A unit with an add citing the wrapped quote, written past the check."""
     unit_dir = _unit(root, WRAPPED_BODY)
-    corrections.add(unit_dir, Correction("event", BODY, WRAPPED_QUOTE, "add", dict(VALUES)))
+    corrections.add(
+        unit_dir, Correction("event", BODY, WRAPPED_QUOTE, "add", dict(VALUES))
+    )
     return unit_dir
 
 
@@ -131,40 +158,52 @@ def _added_wrapped(root: Path) -> Path:
 
 
 def test_render_applies_an_added_wrapped_quote(tmp_path, settings_for):
+    """id: ADR-0007"""
     unit_dir = _added_wrapped(tmp_path)
 
     render_mailbox(settings_for(tmp_path))
 
-    assert "*added by review*" in (unit_dir / "unit_summary.md").read_text(encoding="utf-8")
+    assert "*added by review*" in (unit_dir / "unit_summary.md").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_index_applies_an_added_wrapped_quote(tmp_path):
+    """id: ADR-0007"""
     _added_wrapped(tmp_path)
 
     build_index(ArchiveStorage(tmp_path, zone="Europe/Berlin"))
 
     conn = sqlite3.connect(index_path(tmp_path))
     try:
-        assert conn.execute("SELECT state FROM corrections").fetchall() == [("applied",)]
+        assert conn.execute("SELECT state FROM corrections").fetchall() == [
+            ("applied",)
+        ]
     finally:
         conn.close()
 
 
 def test_report_applies_an_added_wrapped_quote(tmp_path):
+    """id: ADR-0007"""
     unit_dir = _added_wrapped(tmp_path)
 
     assert report.build_report([unit_dir]).review_records == {"added": 1}
 
 
 def test_an_added_joined_quote_dangles_wherever_it_is_rechecked(tmp_path):
-    """Written by hand past the check, it is still not verbatim anywhere."""
+    """Written by hand past the check, it is still not verbatim anywhere.
+
+    id: ADR-0007
+    """
     unit_dir = _unit(tmp_path, INLINE_BODY)
     added = Correction("event", BODY, JOINED_QUOTE, "add", dict(VALUES))
     unit = ArchiveStorage(tmp_path, zone="Europe/Berlin").load_unit(unit_dir)
 
     result = review.apply(
-        store.load(unit_dir), [added],
-        sources=unit.source_documents(), readings=marker_free_readings(unit),
+        store.load(unit_dir),
+        [added],
+        sources=unit.source_documents(),
+        readings=marker_free_readings(unit),
     )
 
     assert result.analysis.events == ()

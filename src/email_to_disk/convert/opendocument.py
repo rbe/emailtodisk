@@ -78,7 +78,9 @@ class _Notes:
     """
 
     def __init__(self) -> None:
-        self._entries: dict[str, list[tuple[str, str]]] = {p: [] for p, _ in _NOTE_HEADINGS}
+        self._entries: dict[str, list[tuple[str, str]]] = {
+            p: [] for p, _ in _NOTE_HEADINGS
+        }
 
     def mark(self, prefix: str, text: str) -> str:
         """The mark to put in the body for a note with this text; "" for an empty one."""
@@ -92,7 +94,8 @@ class _Notes:
 
     def blocks(self) -> list[str]:
         return [
-            f"## {heading}\n\n" + "\n".join(f"[^{label}]: {text}" for label, text in entries)
+            f"## {heading}\n\n"
+            + "\n".join(f"[^{label}]: {text}" for label, text in entries)
             for prefix, heading in _NOTE_HEADINGS
             if (entries := self._entries[prefix])
         ]
@@ -224,7 +227,12 @@ def _render(body) -> str:
         # Anything inside a note or a comment is that note's text, rendered
         # once after the body; rendering it here would print it twice. Text
         # in the change log is text the document no longer contains.
-        if (namespace, local) in {(_TEXT, "h"), (_TEXT, "p"), (_TEXT, "list"), (_TABLE, "table")}:
+        if (namespace, local) in {
+            (_TEXT, "h"),
+            (_TEXT, "p"),
+            (_TEXT, "list"),
+            (_TABLE, "table"),
+        }:
             if _inside(parents, element, _NOT_BODY):
                 continue
         if namespace == _TEXT and local == "h":
@@ -316,16 +324,22 @@ class OpenDocumentConverter(Converter):
                     root = ElementTree.fromstring(archive.read("content.xml"))
                     pages = _page_count(archive)
         except ElementTree.ParseError as e:
-            return ConversionResult.failure(self.name, f"OpenDocument XML is malformed: {e}")
+            return ConversionResult.failure(
+                self.name, f"OpenDocument XML is malformed: {e}"
+            )
         except (KeyError, zipfile.BadZipFile) as e:
-            return ConversionResult.failure(self.name, f"OpenDocument container unreadable: {e}")
+            return ConversionResult.failure(
+                self.name, f"OpenDocument container unreadable: {e}"
+            )
         except OSError as e:
             return ConversionResult.failure(self.name, f"Could not read the file: {e}")
 
         body = root.find(f"{{{_OFFICE}}}body")
         text = _render(body) if body is not None else ""
         if not text.strip():
-            return ConversionResult.failure(self.name, "Document contained no extractable text")
+            return ConversionResult.failure(
+                self.name, "Document contained no extractable text"
+            )
         return ConversionResult.success(text, self.name, page_count=pages)
 
 

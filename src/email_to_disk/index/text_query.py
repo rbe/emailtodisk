@@ -102,7 +102,9 @@ def _bare(token: str) -> Term | None:
     while start < end and not token[start].isalnum():
         start += 1
     # A mark NFC could not compose ('x' + U+0308) stays with the letter before it.
-    while end > start and not (token[end - 1].isalnum() or unicodedata.combining(token[end - 1])):
+    while end > start and not (
+        token[end - 1].isalnum() or unicodedata.combining(token[end - 1])
+    ):
         end -= 1
     word = token[start:end]
     if not word:
@@ -128,7 +130,9 @@ def _cleaned(text: str) -> str:
     """
     composed = unicodedata.normalize("NFC", text or "")
     return "".join(
-        c for c in composed if c.isspace() or unicodedata.category(c) not in ("Cc", "Cf", "Cs")
+        c
+        for c in composed
+        if c.isspace() or unicodedata.category(c) not in ("Cc", "Cf", "Cs")
     )
 
 

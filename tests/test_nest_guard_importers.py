@@ -32,7 +32,13 @@ def waiting_archive(root: Path) -> Path:
     unit = root / LETTER
     unit.mkdir(parents=True)
     (unit / UNIT_METADATA_FILENAME).write_text(
-        json.dumps({"kind": "document", "title": "Letter", "source_path": "/home/someone/Scans/Letter"}),
+        json.dumps(
+            {
+                "kind": "document",
+                "title": "Letter",
+                "source_path": "/home/someone/Scans/Letter",
+            }
+        ),
         encoding="utf-8",
     )
     return root
@@ -57,6 +63,7 @@ def nest(settings) -> None:
 
 @pytest.mark.parametrize("dry_run", [False, True], ids=["import", "dry-run"])
 def test_import_files_refuses_until_nested(tmp_path, settings_for, capsys, dry_run):
+    """id: ADR-0005"""
     settings = settings_for(waiting_archive(tmp_path / "archive"))
     source = a_source_folder(tmp_path)
     before = listing(tmp_path)
@@ -80,7 +87,10 @@ def test_import_files_refuses_until_nested(tmp_path, settings_for, capsys, dry_r
     [{}, {"dry_run": True}, {"refresh": True}],
     ids=["import", "dry-run", "refresh"],
 )
-def test_import_chat_refuses_before_reading_the_export(tmp_path, settings_for, monkeypatch, flags):
+def test_import_chat_refuses_before_reading_the_export(
+    tmp_path, settings_for, monkeypatch, flags
+):
+    """id: ADR-0005"""
     settings = settings_for(waiting_archive(tmp_path / "archive"))
     export = write_chat_export(tmp_path / "export", ios_one_to_one())
     before = listing(tmp_path)
@@ -105,6 +115,7 @@ def test_import_chat_refuses_before_reading_the_export(tmp_path, settings_for, m
 
 @pytest.mark.parametrize("dry_run", [False, True], ids=["import", "dry-run"])
 def test_import_url_refuses_before_fetching(tmp_path, settings_for, dry_run):
+    """id: ADR-0005"""
     settings = settings_for(waiting_archive(tmp_path / "archive"))
     fetched: list[str] = []
 
@@ -125,16 +136,24 @@ def test_import_url_refuses_before_fetching(tmp_path, settings_for, dry_run):
     unit_dir = run_url_import(settings, PAGE_URL, fetcher=fetcher)
 
     assert unit_dir is not None
-    assert unit_dir.relative_to(settings.output_dir.resolve()).parts[:2] == ("web", "www.example.org")
+    assert unit_dir.relative_to(settings.output_dir.resolve()).parts[:2] == (
+        "web",
+        "www.example.org",
+    )
 
 
 def test_a_unit_nest_only_names_does_not_block_an_import(tmp_path, settings_for):
     """A chat that records no conversation has no tree; nest names it and the
-    import goes ahead, or it would refuse forever."""
+    import goes ahead, or it would refuse forever.
+
+    id: ADR-0005
+    """
     archive = tmp_path / "archive"
     unnamed = archive / "2024-03-01" / "2024-03-01_1400_Chat_1"
     unnamed.mkdir(parents=True)
-    (unnamed / UNIT_METADATA_FILENAME).write_text(json.dumps({"kind": "chat"}), encoding="utf-8")
+    (unnamed / UNIT_METADATA_FILENAME).write_text(
+        json.dumps({"kind": "chat"}), encoding="utf-8"
+    )
     settings = settings_for(archive)
 
     plan = run_import(settings, a_source_folder(tmp_path))
@@ -144,7 +163,10 @@ def test_a_unit_nest_only_names_does_not_block_an_import(tmp_path, settings_for)
 
 
 def test_a_missing_source_is_still_reported_as_one(tmp_path, settings_for, capsys):
-    """Argument checks come first: the refusal is for an import that could run."""
+    """Argument checks come first: the refusal is for an import that could run.
+
+    id: ADR-0005
+    """
     settings = settings_for(waiting_archive(tmp_path / "archive"))
 
     run_import(settings, tmp_path / "no-such-folder")

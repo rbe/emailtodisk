@@ -27,7 +27,9 @@ C1_CONTROLS = {chr(c) for c in range(0x80, 0xA0)}
 
 
 def make_settings(tmp_path: Path) -> PipelineSettings:
-    return PipelineSettings.resolve(config_file=None, env={}, overrides={"output_dir": tmp_path})
+    return PipelineSettings.resolve(
+        config_file=None, env={}, overrides={"output_dir": tmp_path}
+    )
 
 
 @pytest.mark.parametrize(
@@ -43,10 +45,20 @@ def make_settings(tmp_path: Path) -> PipelineSettings:
         (LETTER.encode("utf-16-be"), "utf-16-be (NUL pattern)"),
         (LETTER.encode("cp1252"), "cp1252 (fallback)"),
     ],
-    ids=["utf-8", "utf-8-bom", "utf-16-le-bom", "utf-16-be-bom", "utf-32-le-bom",
-         "utf-32-be-bom", "utf-16-le-bare", "utf-16-be-bare", "cp1252"],
+    ids=[
+        "utf-8",
+        "utf-8-bom",
+        "utf-16-le-bom",
+        "utf-16-be-bom",
+        "utf-32-le-bom",
+        "utf-32-be-bom",
+        "utf-16-le-bare",
+        "utf-16-be-bare",
+        "cp1252",
+    ],
 )
 def test_every_encoding_reads_the_same_letter_and_says_how(data, note):
+    """id: ADR-0006"""
     decoded = decode_text(data)
 
     assert decoded.text == LETTER
@@ -54,6 +66,7 @@ def test_every_encoding_reads_the_same_letter_and_says_how(data, note):
 
 
 def test_cp1252_quotes_and_the_euro_sign_are_not_control_characters():
+    """id: ADR-0006"""
     text = decode_text("„Kaution“ 1.500 € – ‚ok‘ … ™".encode("cp1252")).text
 
     assert text == "„Kaution“ 1.500 € – ‚ok‘ … ™"
@@ -64,6 +77,7 @@ def test_a_byte_cp1252_leaves_undefined_costs_only_itself():
     # 0x81 is undefined in Windows-1252. Every other high byte is still read
     # as cp1252, and 0x81 is written visibly: latin-1 would make it the C1
     # control U+0081, which no viewer shows.
+    """id: ADR-0006"""
     decoded = decode_text("„Kaution“ 1.500 €".encode("cp1252") + b" \x81")
 
     assert decoded.text == "„Kaution“ 1.500 € \\x81"
@@ -74,6 +88,7 @@ def test_a_byte_cp1252_leaves_undefined_costs_only_itself():
 def test_one_stray_byte_costs_only_itself_and_the_utf8_around_it_stays():
     # The whole-file cp1252 reading this replaced made every umlaut of a
     # UTF-8 file mojibake ("GrÃ¼ÃŸe") because of one byte that was not UTF-8.
+    """id: ADR-0006"""
     data = LETTER.encode("utf-8") * 3 + b"kostet 5 \x80\n"
 
     decoded = decode_text(data)
@@ -84,20 +99,26 @@ def test_one_stray_byte_costs_only_itself_and_the_utf8_around_it_stays():
 
 
 def test_a_cp1252_file_counts_every_byte_it_read_as_cp1252():
+    """id: ADR-0006"""
     decoded = decode_text(LETTER.encode("cp1252"))
 
     assert decoded.encoding == "cp1252"
-    assert (decoded.replaced, decoded.first_line) == (sum(ord(ch) > 0x7F for ch in LETTER), 1)
+    assert (decoded.replaced, decoded.first_line) == (
+        sum(ord(ch) > 0x7F for ch in LETTER),
+        1,
+    )
 
 
 def test_latin1_text_reads_unchanged_through_the_cp1252_fallback():
     # Every printable latin-1 character is the same byte in Windows-1252.
+    """id: ADR-0006"""
     decoded = decode_text("Beschlüsse, Prüfung, Maßnahme, ½ ©".encode("latin-1"))
 
     assert decoded.text == "Beschlüsse, Prüfung, Maßnahme, ½ ©"
 
 
 def test_a_damaged_file_that_declares_its_encoding_keeps_it_and_says_so():
+    """id: ADR-0006"""
     decoded = decode_text(b"\xef\xbb\xbfGr\xc3\xbc\xc3e")
 
     assert decoded.text == "Grü�e"
@@ -106,6 +127,7 @@ def test_a_damaged_file_that_declares_its_encoding_keeps_it_and_says_so():
 
 def test_nul_bytes_that_do_not_read_as_text_are_not_taken_for_utf16():
     # The NUL pattern matches, but the result would be control characters.
+    """id: ADR-0006"""
     data = b"\x01\x00\x02\x00\x03\x00\x04\x00" * 8
 
     decoded = decode_text(data)
@@ -115,6 +137,7 @@ def test_nul_bytes_that_do_not_read_as_text_are_not_taken_for_utf16():
 
 @pytest.mark.parametrize("seed", range(20))
 def test_random_bytes_never_raise(seed):
+    """id: ADR-0006"""
     rng = random.Random(seed)
     data = bytes(rng.randrange(256) for _ in range(rng.randrange(1, 600)))
 
@@ -122,10 +145,12 @@ def test_random_bytes_never_raise(seed):
 
 
 def test_empty_bytes_are_empty_text():
+    """id: ADR-0006"""
     assert decode_text(b"").text == ""
 
 
 def test_a_cp1252_text_file_converts_faithfully_and_names_its_encoding(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "Brief.txt"
     path.write_bytes(LETTER.encode("cp1252"))
 
@@ -137,6 +162,7 @@ def test_a_cp1252_text_file_converts_faithfully_and_names_its_encoding(tmp_path)
 
 
 def test_a_utf16_text_file_is_not_read_as_nul_interleaved_text(tmp_path):
+    """id: ADR-0006"""
     bare = tmp_path / "ohne.txt"
     bare.write_bytes(LETTER.encode("utf-16-le"))
     marked = tmp_path / "mit.txt"
@@ -149,6 +175,7 @@ def test_a_utf16_text_file_is_not_read_as_nul_interleaved_text(tmp_path):
 
 
 def test_a_utf8_text_file_says_nothing_extra(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "notes.txt"
     path.write_bytes(LETTER.encode("utf-8"))
 
@@ -159,8 +186,11 @@ def test_a_utf8_text_file_says_nothing_extra(tmp_path):
 
 
 def test_an_html_attachment_in_utf16_is_decoded_before_it_is_parsed(tmp_path):
+    """id: ADR-0006"""
     path = tmp_path / "Seite.html"
-    path.write_bytes("<html><body><p>Kaution: 1.500 €</p></body></html>".encode("utf-16"))
+    path.write_bytes(
+        "<html><body><p>Kaution: 1.500 €</p></body></html>".encode("utf-16")
+    )
 
     result = PlainTextConverter().to_markdown(path, make_settings(tmp_path))
 
@@ -169,6 +199,7 @@ def test_an_html_attachment_in_utf16_is_decoded_before_it_is_parsed(tmp_path):
 
 
 def test_the_progress_line_shows_a_fallback(tmp_path, capsys):
+    """id: ADR-0006"""
     path = tmp_path / "Brief.txt"
     path.write_bytes(LETTER.encode("cp1252"))
 
@@ -191,6 +222,7 @@ CP1252_CALENDAR = (
 
 
 def test_a_calendar_line_in_cp1252_keeps_its_quotes_and_euro_sign(tmp_path):
+    """id: ADR-0006"""
     from email_to_disk.convert.ics import CalendarConverter
 
     path = tmp_path / "Termin.ics"
@@ -203,6 +235,7 @@ def test_a_calendar_line_in_cp1252_keeps_its_quotes_and_euro_sign(tmp_path):
 
 
 def test_pdf_doc_encoding_reads_its_typographic_block_not_control_characters():
+    """id: ADR-0006"""
     from email_to_disk.convert.pdf import _decode_pdf_text
 
     # „ “ ” – — € • ™ Š œ in PDFDocEncoding (ISO 32000-1, table D.2).
@@ -215,6 +248,7 @@ def test_pdf_doc_encoding_matches_pdfminers_table_wherever_the_spec_defines_a_by
     # An independent copy of table D.2. They differ only where the spec
     # defines nothing (0x7F, 0x9F, 0xAD: pdfminer gives U+0000, this keeps the
     # byte as latin-1 reads it) and at the control code 0x16.
+    """id: ADR-0006"""
     from pdfminer.utils import PDFDocEncoding
 
     from email_to_disk.convert.pdf import _decode_pdf_text
@@ -229,6 +263,7 @@ def test_pdf_doc_encoding_matches_pdfminers_table_wherever_the_spec_defines_a_by
 
 
 def test_a_pdf_2_text_string_in_utf8_drops_its_byte_order_mark():
+    """id: ADR-0006"""
     from email_to_disk.convert.pdf import _decode_pdf_text
 
     assert _decode_pdf_text(b"\xef\xbb\xbf" + "Grüße €".encode("utf-8")) == "Grüße €"

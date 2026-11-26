@@ -70,6 +70,7 @@ def mailbox(tmp_path: Path, settings_for):
 
 
 def test_a_dry_run_writes_nothing(mailbox):
+    """id: ADR-0007"""
     root, settings, old = mailbox
     before = {p: p.read_bytes() for p in root.rglob("analysis.json")}
 
@@ -80,6 +81,7 @@ def test_a_dry_run_writes_nothing(mailbox):
 
 
 def test_apply_translates_only_the_prose_only_hash(mailbox):
+    """id: ADR-0007"""
     root, settings, old = mailbox
     new = prompt_id(system_prompt_for(settings))
 
@@ -91,35 +93,50 @@ def test_apply_translates_only_the_prose_only_hash(mailbox):
     }
     assert stored["old_style"] == new, "the one file it exists for"
     assert stored["current"] == new
-    assert stored["other_prompt"] == "0000deadbeef", "a different prompt is genuinely stale"
+    assert stored["other_prompt"] == "0000deadbeef", (
+        "a different prompt is genuinely stale"
+    )
     assert stored["no_hash"] == "", "unknown must not become a guess"
 
 
 def test_a_hash_from_another_prompt_is_never_translated(tmp_path: Path, settings_for):
     """The whole safety property. A prose-only hash of *some other* prompt looks
-    exactly like the one we translate, minus the equality check."""
+    exactly like the one we translate, minus the equality check.
+
+    id: ADR-0007
+    """
     root = tmp_path / "mailbox"
     root.mkdir()
     settings = settings_for(root)
-    foreign = hashlib.sha256(b"a prompt this mailbox was never analysed under").hexdigest()[:12]
+    foreign = hashlib.sha256(
+        b"a prompt this mailbox was never analysed under"
+    ).hexdigest()[:12]
     _analysis_file(root, "foreign", foreign)
 
     report = restamp_script.restamp(settings, apply=True)
 
     assert report.restamped == []
-    assert json.loads((root / "2026-01-01_foreign" / "analysis.json").read_text())[
-        "prompt_hash"
-    ] == foreign
+    assert (
+        json.loads((root / "2026-01-01_foreign" / "analysis.json").read_text())[
+            "prompt_hash"
+        ]
+        == foreign
+    )
 
 
 def test_nothing_but_prompt_hash_is_touched(tmp_path: Path, settings_for):
     """No migration runs and no field is added: schema_version in particular
-    must survive, or a restamp would quietly upgrade files as a side effect."""
+    must survive, or a restamp would quietly upgrade files as a side effect.
+
+    id: ADR-0007
+    """
     root = tmp_path / "mailbox"
     root.mkdir()
     settings = settings_for(root)
     old = restamp_script.legacy_prompt_id(system_prompt_for(settings))
-    path = _analysis_file(root, "rich", old, schema_version=5, gist="unchanged", language="de")
+    path = _analysis_file(
+        root, "rich", old, schema_version=5, gist="unchanged", language="de"
+    )
     before = json.loads(path.read_text())
 
     restamp_script.restamp(settings, apply=True)
@@ -130,6 +147,7 @@ def test_nothing_but_prompt_hash_is_touched(tmp_path: Path, settings_for):
 
 
 def test_a_corrupt_record_is_reported_and_left_alone(tmp_path: Path, settings_for):
+    """id: ADR-0007"""
     root = tmp_path / "mailbox"
     root.mkdir()
     settings = settings_for(root)
@@ -144,7 +162,10 @@ def test_a_corrupt_record_is_reported_and_left_alone(tmp_path: Path, settings_fo
 
 
 def test_a_json_array_is_not_a_record(tmp_path: Path, settings_for):
-    """json.loads succeeds on a list; .get would then raise mid-walk."""
+    """json.loads succeeds on a list; .get would then raise mid-walk.
+
+    id: ADR-0007
+    """
     root = tmp_path / "mailbox"
     root.mkdir()
     settings = settings_for(root)
@@ -158,7 +179,10 @@ def test_a_json_array_is_not_a_record(tmp_path: Path, settings_for):
 
 
 def test_a_restamped_analysis_is_no_longer_stale(mailbox):
-    """The end of the chain: the point of the script is this predicate flipping."""
+    """The end of the chain: the point of the script is this predicate flipping.
+
+    id: ADR-0007
+    """
     from email_to_disk.analysis.pipeline import _prompt_changed_since_analysis
     from email_to_disk.analysis.store import load
 
@@ -166,7 +190,9 @@ def test_a_restamped_analysis_is_no_longer_stale(mailbox):
     unit_dir = root / "2026-01-01_old_style"
 
     before = load(unit_dir, upgrade_in_place=False)
-    assert _prompt_changed_since_analysis(settings, before), "precondition: it was stale"
+    assert _prompt_changed_since_analysis(settings, before), (
+        "precondition: it was stale"
+    )
 
     restamp_script.restamp(settings, apply=True)
 
@@ -176,7 +202,10 @@ def test_a_restamped_analysis_is_no_longer_stale(mailbox):
 
 def test_hidden_superseded_folders_are_skipped(mailbox):
     """dedupe moves duplicates into a hidden area. Restamping them would make a
-    superseded copy look current if it were ever moved back."""
+    superseded copy look current if it were ever moved back.
+
+    id: ADR-0007
+    """
     root, settings, old = mailbox
     hidden = root / ".superseded-x" / "2026-01-01_dupe"
     hidden.mkdir(parents=True)

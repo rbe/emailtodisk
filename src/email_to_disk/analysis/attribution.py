@@ -213,7 +213,9 @@ def same_statement(a: str, b: str) -> bool:
     quotes the same sentence a little longer or shorter in each, never
     reworded. An empty quote is no statement and is the same as nothing.
     """
-    return same_normalised_statement(normalise_for_matching(a or ""), normalise_for_matching(b or ""))
+    return same_normalised_statement(
+        normalise_for_matching(a or ""), normalise_for_matching(b or "")
+    )
 
 
 def same_normalised_statement(first: str, second: str) -> bool:
@@ -224,7 +226,11 @@ def same_normalised_statement(first: str, second: str) -> bool:
     """
     if not first or not second:
         return False
-    return first == second or occurs_normalised(first, second) or occurs_normalised(second, first)
+    return (
+        first == second
+        or occurs_normalised(first, second)
+        or occurs_normalised(second, first)
+    )
 
 
 def _is_statement(span: Span) -> bool:
@@ -249,7 +255,9 @@ def _folded(text: str) -> str:
 
 def _stated(parties: Iterable[Party | None]) -> list[Party]:
     """The parties that name someone: a name or an address. An empty party names nobody."""
-    return [p for p in parties if p is not None and (_folded(p.name) or _folded(p.address))]
+    return [
+        p for p in parties if p is not None and (_folded(p.name) or _folded(p.address))
+    ]
 
 
 def same_party(first: Party, second: Party) -> bool:
@@ -308,7 +316,9 @@ def _moment_key(moment: Moment | None) -> tuple[str, ...] | None:
     return ("text", text) if text else None
 
 
-def _agreed_moment(own: Moment | None, moments: Sequence[Moment | None]) -> Moment | None:
+def _agreed_moment(
+    own: Moment | None, moments: Sequence[Moment | None]
+) -> Moment | None:
     """``own`` when every span states that moment; else the minute they all share, else None.
 
     Lines of one minute carry different seconds (wave 136), so lines that said
@@ -321,10 +331,15 @@ def _agreed_moment(own: Moment | None, moments: Sequence[Moment | None]) -> Mome
     if len({_moment_key(m) for m in moments}) == 1:
         return own
     stamps = [m.stamp.strip() if m is not None else "" for m in moments]
-    shared_minute = all(
-        m is not None and m.precision in ("second", "minute") and len(stamp) in (16, 19)
-        for m, stamp in zip(moments, stamps)
-    ) and len({stamp[:16] for stamp in stamps}) == 1
+    shared_minute = (
+        all(
+            m is not None
+            and m.precision in ("second", "minute")
+            and len(stamp) in (16, 19)
+            for m, stamp in zip(moments, stamps)
+        )
+        and len({stamp[:16] for stamp in stamps}) == 1
+    )
     if shared_minute:
         return replace(own, stamp=stamps[0][:16], precision="minute")
     return None
@@ -346,12 +361,18 @@ def _merged(chosen: Span, spans: Sequence[Span]) -> Envelope:
     return Envelope(
         authors=own.authors,
         addressees=own.addressees if same(lambda e: e.addressees) else (),
-        passed_on_by=own.passed_on_by if same(lambda e: _alone(e.passed_on_by)) else None,
-        passed_on_at=_agreed_moment(own.passed_on_at, [e.passed_on_at for e in envelopes]),
+        passed_on_by=own.passed_on_by
+        if same(lambda e: _alone(e.passed_on_by))
+        else None,
+        passed_on_at=_agreed_moment(
+            own.passed_on_at, [e.passed_on_at for e in envelopes]
+        ),
         signed_by=own.signed_by if same(lambda e: _alone(e.signed_by)) else None,
         said_at=_agreed_moment(own.said_at, [e.said_at for e in envelopes]),
         public=own.public if agreed(lambda e: bool(e.public)) else False,
-        disputed=own.disputed if agreed(lambda e: frozenset(e.disputed)) else frozenset(),
+        disputed=own.disputed
+        if agreed(lambda e: frozenset(e.disputed))
+        else frozenset(),
     )
 
 
@@ -398,7 +419,9 @@ def unit_spans(
       with carried it. Anywhere else, only whom the model named in it
       (`letter_cues.named_envelope`), passed on as a document is.
     """
-    cited = {record.source.file for record in (*analysis.events, *analysis.action_items)}
+    cited = {
+        record.source.file for record in (*analysis.events, *analysis.action_items)
+    }
     failed: list[str] = []
     found = _cut_files(
         sorted(name for name in cited if name in sources),
@@ -490,7 +513,10 @@ def _cut_files(
         nonlocal body
         if body is None:
             body = with_seconds(
-                chat_spans(sources.get(BODY_FILENAME) or "", members=members_for(members, metadata)),
+                chat_spans(
+                    sources.get(BODY_FILENAME) or "",
+                    members=members_for(members, metadata),
+                ),
                 metadata,
             )
         return body
@@ -552,7 +578,9 @@ def source_of(unit_dir: Path, name: str) -> tuple[str, bool]:
         source = record.source_file if record is not None else ""
         if not source and name.endswith(".md") and (unit_dir / name[:-3]).is_file():
             source = name[:-3]
-        transcribed = bool(record is not None and record.transcribed) or is_audio_name(source)
+        transcribed = bool(record is not None and record.transcribed) or is_audio_name(
+            source
+        )
         return source, transcribed
     except Exception:  # an odd name or folder: no source, and nothing to link
         return "", False
@@ -568,7 +596,9 @@ def heard_inside(unit_dir: Path, name: str) -> bool:
     """
     try:
         record = written_sidecars(unit_dir).get(name)
-        return bool(record is not None and record.transcribed_members and not record.transcribed)
+        return bool(
+            record is not None and record.transcribed_members and not record.transcribed
+        )
     except Exception:
         return False
 
@@ -598,9 +628,13 @@ def _voice(
         envelope = line[0].envelope if line is not None else UNKNOWN_ENVELOPE
         link = line[1] if line is not None else ""
     else:
-        passed_by, passed_at = _sent_by(mail_own()) if mail_own is not None else (None, None)
+        passed_by, passed_at = (
+            _sent_by(mail_own()) if mail_own is not None else (None, None)
+        )
         envelope = named_envelope(
-            named=named_in(analysis, name), passed_on_by=passed_by, passed_on_at=passed_at
+            named=named_in(analysis, name),
+            passed_on_by=passed_by,
+            passed_on_at=passed_at,
         )
         link = ""
     return (
@@ -642,7 +676,14 @@ def _whole_file(
         )
         span_kind = SpanKind.DOCUMENT.value
     return (
-        Span(file=name, start=0, end=len(text), kind=span_kind, envelope=envelope, text=text),
+        Span(
+            file=name,
+            start=0,
+            end=len(text),
+            kind=span_kind,
+            envelope=envelope,
+            text=text,
+        ),
     )
 
 
@@ -665,7 +706,11 @@ def _page_html(unit_dir: Path, name: str, text: str) -> str | None:
     if name.lower().endswith(_HTML_SUFFIXES):
         path = unit_dir / name
         try:
-            return path.read_text(encoding="utf-8", errors="ignore") if path.is_file() else text
+            return (
+                path.read_text(encoding="utf-8", errors="ignore")
+                if path.is_file()
+                else text
+            )
         except OSError:
             return text
     record = written_sidecars(unit_dir).get(name)
@@ -728,7 +773,9 @@ def mail_envelope(
     headers = _read_headers(unit_dir / "email.eml")
     if headers is not None:
         authors = _header_parties(headers, "From")[:1]
-        addressees = _distinct([*_header_parties(headers, "To"), *_header_parties(headers, "Cc")])
+        addressees = _distinct(
+            [*_header_parties(headers, "To"), *_header_parties(headers, "Cc")]
+        )
     else:
         authors, addressees = _participant_parties(analysis)
     return Envelope(
@@ -743,7 +790,9 @@ def _read_headers(path: Path) -> Message | None:
         return None
     try:
         with path.open("rb") as handle:
-            return BytesParser(policy=email.policy.default).parse(handle, headersonly=True)
+            return BytesParser(policy=email.policy.default).parse(
+                handle, headersonly=True
+            )
     except (OSError, ValueError):
         return None
 
@@ -776,10 +825,16 @@ def _party(name: str, address: str, cue: str = "") -> Party | None:
     return Party(name=name, address=address, evidence=_HEADERS, cue=cue)
 
 
-def _participant_parties(analysis: EmailAnalysis | None) -> tuple[list[Party], list[Party]]:
+def _participant_parties(
+    analysis: EmailAnalysis | None,
+) -> tuple[list[Party], list[Party]]:
     """Sender and recipients from the analysis's header participants, for a mail with no ``email.eml``."""
     headers = ParticipantSource.HEADERS.value
-    stated = [p for p in (analysis.participants if analysis else ()) if p.provenance == headers]
+    stated = [
+        p
+        for p in (analysis.participants if analysis else ())
+        if p.provenance == headers
+    ]
     senders = [_party(p.name, p.address) for p in stated if p.role == "sender"]
     recipients = [_party(p.name, p.address) for p in stated if p.role == "recipient"]
     return (
@@ -805,7 +860,9 @@ def _sent_at(metadata: Mapping | None, analysis: EmailAnalysis | None) -> Moment
     data = metadata or {}
     if data.get("date_synthesised"):
         return None
-    stamp = str(data.get("date") or "").strip() or (analysis.sent_at.strip() if analysis else "")
+    stamp = str(data.get("date") or "").strip() or (
+        analysis.sent_at.strip() if analysis else ""
+    )
     if not stamp:
         return None
     return Moment(stamp=stamp, precision="second", evidence=_HEADERS)
@@ -862,7 +919,9 @@ def conversation_members(storage: ArchiveStorage) -> dict[str, tuple[str, ...]]:
     return {key: tuple(names) for key, names in members.items()}
 
 
-def members_for(members: Mapping[str, Sequence[str]] | None, metadata: Mapping | None) -> tuple[str, ...]:
+def members_for(
+    members: Mapping[str, Sequence[str]] | None, metadata: Mapping | None
+) -> tuple[str, ...]:
     """One chat unit's conversation members: the archive's, and the speakers it records itself."""
     data = dict(metadata) if metadata else None
     key = _scope_key(str((data or {}).get("conversation") or ""))
@@ -943,7 +1002,9 @@ class AliasMatcher:
     aliases that start with one of its own words, not against every alias.
     """
 
-    def __init__(self, entries: Iterable[AliasEntry], *, shared: Iterable[str] = ()) -> None:
+    def __init__(
+        self, entries: Iterable[AliasEntry], *, shared: Iterable[str] = ()
+    ) -> None:
         """``entries`` are ``(alias, person id, kind, scope, manual)``.
 
         ``kind`` is ``address`` or ``name``; any other entry is ignored.
@@ -973,7 +1034,9 @@ class AliasMatcher:
             if kind == ALIAS_NAME:
                 first = _WORD.search(text)
                 if first is not None:
-                    self._by_first_word.setdefault(first.group(0), {})[text] = first.start()
+                    self._by_first_word.setdefault(first.group(0), {})[text] = (
+                        first.start()
+                    )
 
     def people_in(self, quote: str, *, conversation: str = "") -> list[tuple[int, str]]:
         """``(person id, alias as the entry gave it)`` for each person ``quote`` names, in text order.
@@ -1010,14 +1073,18 @@ class AliasMatcher:
 
         people: list[tuple[int, str]] = []
         seen: set[int] = set()
-        for _start, _end, winner in sorted(_outermost(found), key=lambda hit: (hit[0], hit[1])):
+        for _start, _end, winner in sorted(
+            _outermost(found), key=lambda hit: (hit[0], hit[1])
+        ):
             if winner is None or winner[0] in seen:
                 continue
             seen.add(winner[0])
             people.append(winner)
         return people
 
-    def _lookup(self, kind: str, text: str, scope: str) -> tuple[bool, tuple[int, str] | None]:
+    def _lookup(
+        self, kind: str, text: str, scope: str
+    ) -> tuple[bool, tuple[int, str] | None]:
         """Whether ``text`` is an alias here, and whom it names. This conversation's names first."""
         if scope and (kind, scope, text) in self._known:
             return True, self._known[(kind, scope, text)]
@@ -1068,9 +1135,17 @@ def _address_tokens(text: str) -> list[tuple[int, int]]:
 
 def _on_word_boundaries(text: str, start: int, end: int) -> bool:
     """The verifier's boundary rule at one position: a word is not continued on either side."""
-    if _WORD_CHAR.match(text[start]) and start > 0 and _WORD_CHAR.match(text[start - 1]):
+    if (
+        _WORD_CHAR.match(text[start])
+        and start > 0
+        and _WORD_CHAR.match(text[start - 1])
+    ):
         return False
-    if _WORD_CHAR.match(text[end - 1]) and end < len(text) and _WORD_CHAR.match(text[end]):
+    if (
+        _WORD_CHAR.match(text[end - 1])
+        and end < len(text)
+        and _WORD_CHAR.match(text[end])
+    ):
         return False
     return True
 
@@ -1083,7 +1158,9 @@ def _outermost(
         hit
         for hit in found
         if not any(
-            other[0] <= hit[0] and hit[1] <= other[1] and other[1] - other[0] > hit[1] - hit[0]
+            other[0] <= hit[0]
+            and hit[1] <= other[1]
+            and other[1] - other[0] > hit[1] - hit[0]
             for other in found
         )
     ]

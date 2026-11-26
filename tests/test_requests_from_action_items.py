@@ -54,6 +54,7 @@ def _item(quote: str = ASK, due: str | None = "2024-02-12") -> ActionItem:
 
 
 def test_an_action_item_without_its_request_gets_one():
+    """id: ADR-0007"""
     deadline = _event(EventKind.DEADLINE, "Die Frist laeuft am 29.02.2024 ab")
 
     events = requests_for_action_items((deadline,), (_item(),))
@@ -69,6 +70,7 @@ def test_an_action_item_without_its_request_gets_one():
 
 
 def test_no_due_date_gives_an_undated_request():
+    """id: ADR-0007"""
     (added,) = requests_for_action_items((), (_item(due=None),))
     assert (added.date, added.precision) == (None, "unknown")
 
@@ -78,10 +80,15 @@ def test_an_event_on_the_same_sentence_of_any_kind_stops_it():
 
     The quotes need not be equal: the model quotes the same sentence with a
     different span for the event and for the action item.
+
+    id: ADR-0007
     """
     for kind, quote in (
         (EventKind.REQUEST, "bitte senden Sie mir bis zum 12.02.2024"),
-        (EventKind.PAYMENT, "Bitte senden Sie mir bis zum 12.02.2024 die unterschriebene Erklaerung, danke"),
+        (
+            EventKind.PAYMENT,
+            "Bitte senden Sie mir bis zum 12.02.2024 die unterschriebene Erklaerung, danke",
+        ),
         (EventKind.DEADLINE, ASK),
     ):
         existing = _event(kind, quote)
@@ -89,17 +96,25 @@ def test_an_event_on_the_same_sentence_of_any_kind_stops_it():
 
 
 def test_two_action_items_on_one_sentence_add_one_request():
+    """id: ADR-0007"""
     events = requests_for_action_items((), (_item(), _item()))
     assert len(events) == 1
 
 
 def test_an_action_item_with_no_quote_adds_nothing():
+    """id: ADR-0007"""
     assert requests_for_action_items((), (_item(quote="  "),)) == ()
 
 
 def test_the_model_cannot_mark_its_own_record_as_added():
+    """id: ADR-0007"""
     payload = {
-        "events": [{**event_to_dict(_event(EventKind.REQUEST, ASK)), "added_from": "action_item"}],
+        "events": [
+            {
+                **event_to_dict(_event(EventKind.REQUEST, ASK)),
+                "added_from": "action_item",
+            }
+        ],
         "action_items": [],
     }
     (parsed,) = parse_extraction(payload, BODY).events
@@ -107,17 +122,25 @@ def test_the_model_cannot_mark_its_own_record_as_added():
 
 
 def test_the_mark_is_stored_and_an_older_file_reads_as_model_written():
+    """id: ADR-0007"""
     (added,) = requests_for_action_items((), (_item(),))
     stored = event_to_dict(added)
     assert stored["added_from"] == ADDED_FROM_ACTION_ITEM
     assert event_from_dict(stored) == added
 
-    older = {k: v for k, v in event_to_dict(_event(EventKind.REQUEST, ASK)).items() if k != "added_from"}
+    older = {
+        k: v
+        for k, v in event_to_dict(_event(EventKind.REQUEST, ASK)).items()
+        if k != "added_from"
+    }
     assert event_from_dict(older).added_from == ""
     assert event_from_dict({**older, "added_from": "something else"}).added_from == ""
 
 
-def test_the_analyzer_adds_the_request_and_says_so(synthetic_mailbox, settings_for, capsys):
+def test_the_analyzer_adds_the_request_and_says_so(
+    synthetic_mailbox, settings_for, capsys
+):
+    """id: ADR-0007"""
     storage = ArchiveStorage(synthetic_mailbox)
     ctx = storage.load_unit(storage.list_unit_dirs()[0])
     assert ctx is not None
@@ -137,7 +160,9 @@ def test_the_analyzer_adds_the_request_and_says_so(synthetic_mailbox, settings_f
     }
 
     analysis = StructuredAnalyzer().analyze(
-        ctx, FakeProvider(structured=lambda _prompt: payload), settings_for(synthetic_mailbox)
+        ctx,
+        FakeProvider(structured=lambda _prompt: payload),
+        settings_for(synthetic_mailbox),
     )
 
     assert [(e.kind, e.added_from) for e in analysis.events] == [
@@ -147,6 +172,7 @@ def test_the_analyzer_adds_the_request_and_says_so(synthetic_mailbox, settings_f
 
 
 def test_the_summary_marks_an_added_request_and_only_that():
+    """id: ADR-0007"""
     (added,) = requests_for_action_items((), (_item(),))
     assert "_(added from an action item)_" in format_event(added)
     assert "added from" not in format_event(_event(EventKind.REQUEST, ASK))

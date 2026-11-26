@@ -108,7 +108,9 @@ def save(unit_dir: Path, corrections: Sequence[Correction]) -> Path:
         "schema_version": SCHEMA_VERSION,
         "corrections": [_to_dict(item) for item in corrections],
     }
-    return atomic_write_text(path, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+    return atomic_write_text(
+        path, json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    )
 
 
 def add(unit_dir: Path, correction: Correction) -> tuple[Correction, int]:
@@ -173,7 +175,11 @@ def _read_strict(path: Path) -> list[Correction]:
     if not isinstance(data, dict):
         raise CorrectionError("expected a JSON object")
     version = data.get("schema_version", SCHEMA_VERSION)
-    if not isinstance(version, int) or isinstance(version, bool) or version > SCHEMA_VERSION:
+    if (
+        not isinstance(version, int)
+        or isinstance(version, bool)
+        or version > SCHEMA_VERSION
+    ):
         raise CorrectionError(
             f"schema_version {version!r} is not one this build reads (up to {SCHEMA_VERSION})"
         )
@@ -187,7 +193,9 @@ def _read_strict(path: Path) -> list[Correction]:
     for position, entry in enumerate(rows, start=1):
         parsed = _from_dict(entry)
         if parsed is None:
-            raise CorrectionError(f"entry {position} is not a correction this build reads")
+            raise CorrectionError(
+                f"entry {position} is not a correction this build reads"
+            )
         corrections.append(parsed)
     return corrections
 

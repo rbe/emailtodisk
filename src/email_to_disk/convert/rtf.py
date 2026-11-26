@@ -32,35 +32,95 @@ from email_to_disk.convert.textflow import TextFlow
 
 #: Windows font charsets whose text is not in the document's ANSI code page.
 _CHARSET_CODEPAGES = {
-    77: "mac_roman", 128: "cp932", 129: "cp949", 134: "cp936", 136: "cp950",
-    161: "cp1253", 162: "cp1254", 163: "cp1258", 177: "cp1255", 178: "cp1256",
-    186: "cp1257", 204: "cp1251", 222: "cp874", 238: "cp1250", 255: "cp437",
+    77: "mac_roman",
+    128: "cp932",
+    129: "cp949",
+    134: "cp936",
+    136: "cp950",
+    161: "cp1253",
+    162: "cp1254",
+    163: "cp1258",
+    177: "cp1255",
+    178: "cp1256",
+    186: "cp1257",
+    204: "cp1251",
+    222: "cp874",
+    238: "cp1250",
+    255: "cp437",
 }
 
 #: Destinations whose text is never part of the document.
-_SKIPPED = frozenset({
-    "fonttbl", "colortbl", "stylesheet", "info", "pict", "listtable",
-    "listoverridetable", "revtbl", "rsidtbl", "generator", "xmlnstbl", "themedata",
-    "colorschememapping", "datastore", "latentstyles", "filetbl", "pgdsctbl",
-    "objdata", "objclass", "datafield", "bkmkstart", "bkmkend", "ftnsep",
-    "ftnsepc", "aftnsep", "aftnsepc", "atnid", "atndate", "atnref", "shppict",
-    "nonshppict", "fldtype", "pn",
-})
-_HEADERS = frozenset({"header", "headerl", "headerr", "headerf",
-                      "footer", "footerl", "footerr", "footerf"})
+_SKIPPED = frozenset(
+    {
+        "fonttbl",
+        "colortbl",
+        "stylesheet",
+        "info",
+        "pict",
+        "listtable",
+        "listoverridetable",
+        "revtbl",
+        "rsidtbl",
+        "generator",
+        "xmlnstbl",
+        "themedata",
+        "colorschememapping",
+        "datastore",
+        "latentstyles",
+        "filetbl",
+        "pgdsctbl",
+        "objdata",
+        "objclass",
+        "datafield",
+        "bkmkstart",
+        "bkmkend",
+        "ftnsep",
+        "ftnsepc",
+        "aftnsep",
+        "aftnsepc",
+        "atnid",
+        "atndate",
+        "atnref",
+        "shppict",
+        "nonshppict",
+        "fldtype",
+        "pn",
+    }
+)
+_HEADERS = frozenset(
+    {
+        "header",
+        "headerl",
+        "headerr",
+        "headerf",
+        "footer",
+        "footerl",
+        "footerr",
+        "footerf",
+    }
+)
 _CHARACTERS = {
-    "emdash": "\u2014", "endash": "\u2013", "lquote": "\u2018", "rquote": "\u2019",
-    "ldblquote": "\u201c", "rdblquote": "\u201d", "bullet": "\u2022",
-    "emspace": " ", "enspace": " ", "qmspace": " ", "line": "\n", "tab": "\t",
+    "emdash": "\u2014",
+    "endash": "\u2013",
+    "lquote": "\u2018",
+    "rquote": "\u2019",
+    "ldblquote": "\u201c",
+    "rdblquote": "\u201d",
+    "bullet": "\u2022",
+    "emspace": " ",
+    "enspace": " ",
+    "qmspace": " ",
+    "line": "\n",
+    "tab": "\t",
 }
 _SYMBOLS = {"~": " ", "-": "", "_": "-", "{": "{", "}": "}", "\\": "\\"}
 _TOKEN = re.compile(
     r"\\([a-zA-Z]{1,32})(-?\d{1,10})? ?"  # control word, its parameter, its delimiter
-    r"|\\'([0-9a-fA-F]{2})"                # a byte in the current code page
-    r"|\\([^a-zA-Z'])"                     # control symbol
+    r"|\\'([0-9a-fA-F]{2})"  # a byte in the current code page
+    r"|\\([^a-zA-Z'])"  # control symbol
     r"|([{}])"
-    r"|([^\\{}\r\n]+)"                     # text
-    r"|[\r\n]+",                           # line breaks in the file are not text
+    r"|([^\\{}\r\n]+)"  # text
+    r"|[\r\n]+",  # line breaks in the file are not text
 )
 _LINK = re.compile(r'^\s*HYPERLINK\s+"([^"]+)"', re.IGNORECASE)
 _NOTE_HEADINGS = (("", "Footnotes"), ("e", "Endnotes"), ("c", "Comments"))
@@ -154,7 +214,11 @@ class _Reader:
         if state.fonts:
             if word == "f" and param is not None:
                 self._defining_font = param
-            elif word == "fcharset" and param in _CHARSET_CODEPAGES and self._defining_font is not None:
+            elif (
+                word == "fcharset"
+                and param in _CHARSET_CODEPAGES
+                and self._defining_font is not None
+            ):
                 self._font_codepages[self._defining_font] = _CHARSET_CODEPAGES[param]
             return
         if word == "u" and param is not None:
@@ -206,7 +270,9 @@ class _Reader:
         elif word in _CHARACTERS:
             self._write(_CHARACTERS[word])
         elif opens_group and ignorable:
-            state.skip = True  # a destination this reader does not know, marked skippable
+            state.skip = (
+                True  # a destination this reader does not know, marked skippable
+            )
 
     def _symbol(self, symbol: str) -> None:
         self._fallback = 0
@@ -260,7 +326,9 @@ class _Reader:
         self._write(f"[^{label}]")  # into the text the note hangs off
         sink = f"note:{label}"
         self._notes.append((label, sink))
-        self._lines[sink] = [f"{self._author}: "] if prefix == "c" and self._author else []
+        self._lines[sink] = (
+            [f"{self._author}: "] if prefix == "c" and self._author else []
+        )
         self._author = ""
         self._state.sink, self._state.skip, self._state.in_table = sink, False, False
 
@@ -343,7 +411,9 @@ class _Reader:
             blocks.append("## Headers and footers\n\n" + "\n\n".join(headers))
         text = "\n\n".join(b for b in blocks if b.strip()).strip()
         # \u gives surrogate halves for characters beyond the BMP; join them.
-        return text.encode("utf-16-le", errors="surrogatepass").decode("utf-16-le", errors="replace")
+        return text.encode("utf-16-le", errors="surrogatepass").decode(
+            "utf-16-le", errors="replace"
+        )
 
 
 def _clean(text: str) -> str:

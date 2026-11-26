@@ -100,7 +100,7 @@ def _parse(value: str) -> tuple[str, str, str] | None:
     text = value.strip()
     if not text.startswith(PREFIX):
         return None
-    parts = text[len(PREFIX):].split("/")
+    parts = text[len(PREFIX) :].split("/")
     if len(parts) < 3 or not all(_part_ok(part) for part in parts):
         return None
     # "--" separates ORG from NAME in the folder name, and the hub forbids it in a repo id.

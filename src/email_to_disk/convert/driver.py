@@ -50,8 +50,12 @@ from email_to_disk.archive.storage import (
     atomic_write_text,
     is_pipeline_output,
 )
+
+# Explicit alias: other modules import this name from here.
 from email_to_disk.convert.sidecar import (
-    LARGE_DOCUMENT_NOTICE_CHARS,
+    LARGE_DOCUMENT_NOTICE_CHARS as LARGE_DOCUMENT_NOTICE_CHARS,
+)
+from email_to_disk.convert.sidecar import (
     STATUS_KEPT_EDITED,
     convert_file,
     edited_by_hand,
@@ -77,12 +81,12 @@ def _normalise_only(only: tuple[str, ...] | list[str] | None) -> set[str] | None
 
 
 def run_extraction(
-        settings: PipelineSettings,
-        registry: ConverterRegistry | None = None,
-        only: tuple[str, ...] | list[str] | None = None,
-        only_units: tuple[str, ...] = (),
-        discard_edits: bool = False,
-        keep_transcripts: bool = False,
+    settings: PipelineSettings,
+    registry: ConverterRegistry | None = None,
+    only: tuple[str, ...] | list[str] | None = None,
+    only_units: tuple[str, ...] = (),
+    discard_edits: bool = False,
+    keep_transcripts: bool = False,
 ) -> ConversionHistory:
     """Convert every convertible attachment under ``settings.output_dir``.
 
@@ -121,7 +125,9 @@ def run_extraction(
     if only_suffixes is not None:
         unknown = only_suffixes - known_suffixes
         if unknown:
-            print(f"Warning: no extractor is registered for {', '.join(sorted(unknown))}")
+            print(
+                f"Warning: no extractor is registered for {', '.join(sorted(unknown))}"
+            )
         known_suffixes = known_suffixes & only_suffixes
         print(
             f"Only processing {', '.join(sorted(known_suffixes))} - the summary below "
@@ -168,7 +174,9 @@ def run_extraction(
         ],
         not_documents=[
             storage.relative_to_root(p)
-            for p in storage.find_non_documents(registry.suffixes(), unit_dirs=selected_dirs)
+            for p in storage.find_non_documents(
+                registry.suffixes(), unit_dirs=selected_dirs
+            )
         ],
     )
 
@@ -215,7 +223,8 @@ def run_extraction(
                 "skipped",
                 existing,
                 ConversionResult.skipped(
-                    name, TRANSCRIPT_KEPT if kept_transcript else "Sidecar already exists"
+                    name,
+                    TRANSCRIPT_KEPT if kept_transcript else "Sidecar already exists",
                 ),
                 "",
             )
@@ -294,7 +303,11 @@ def run_extraction(
         heard = result.transcript is not None or bool(result.transcribed_members)
         if status == "skipped":
             old = previous_row(sidecar)
-            if old is not None and old.status != STATUS_FAILED and _made_otherwise(old, settings):
+            if (
+                old is not None
+                and old.status != STATUS_FAILED
+                and _made_otherwise(old, settings)
+            ):
                 other_engine.append(path.suffix.lower().lstrip("."))
         history.records.append(
             ConversionRecord(
@@ -319,7 +332,8 @@ def run_extraction(
                 heard_files=(
                     0
                     if status != "converted"
-                    else (result.transcript is not None) + len(result.transcribed_members)
+                    else (result.transcript is not None)
+                    + len(result.transcribed_members)
                 ),
             )
         )
@@ -354,13 +368,19 @@ def run_extraction(
                 # since, and erase its protection. Only a row with no digest
                 # gets one: the legacy baseline (feature 41, decision 6).
                 old = previous_row(sidecar)
-                sha256 = old.sha256 if old is not None and old.sha256 else sidecar_digest(sidecar)
+                sha256 = (
+                    old.sha256
+                    if old is not None and old.sha256
+                    else sidecar_digest(sidecar)
+                )
                 hand_edited = old.hand_edited if old is not None else False
                 # A skip heard nothing either, so what an earlier run recorded
                 # about the transcript is carried as it is. A failed row
                 # describes no file, so nothing is taken from one. An audio
                 # file's sidecar is a transcript whoever wrote its row.
-                carried = old if old is not None and old.status != STATUS_FAILED else None
+                carried = (
+                    old if old is not None and old.status != STATUS_FAILED else None
+                )
                 provenance = {
                     "transcribed": (carried is not None and carried.transcribed)
                     or is_audio_name(path.name),
@@ -371,16 +391,18 @@ def run_extraction(
                         transcribed_members=carried.transcribed_members,
                         last_error=carried.last_error,
                     )
-            manifest_records.setdefault(sidecar.parent, {})[sidecar.name] = SidecarRecord(
-                source_file=path.name,
-                extractor=result.extractor or "",
-                used_ocr=used_ocr,
-                generated_at=timestamps.now(),
-                status=status,
-                page_count=result.page_count,
-                sha256=sha256,
-                hand_edited=hand_edited,
-                **provenance,
+            manifest_records.setdefault(sidecar.parent, {})[sidecar.name] = (
+                SidecarRecord(
+                    source_file=path.name,
+                    extractor=result.extractor or "",
+                    used_ocr=used_ocr,
+                    generated_at=timestamps.now(),
+                    status=status,
+                    page_count=result.page_count,
+                    sha256=sha256,
+                    hand_edited=hand_edited,
+                    **provenance,
+                )
             )
         elif status == STATUS_KEPT_EDITED:
             # Nothing recorded: the folder's row stays exactly as it was, and
@@ -398,7 +420,9 @@ def run_extraction(
             # user's file, and a row naming it is the false claim that once let
             # `--force` drop their document as a superseded sidecar.
             intended = ArchiveStorage.sidecar_path_for(path)
-            if intended.name not in ArchiveStorage.recorded_input_names(intended.parent):
+            if intended.name not in ArchiveStorage.recorded_input_names(
+                intended.parent
+            ):
                 # A failed re-extraction leaves the old sidecar on disk, so its
                 # digest still describes that file. Dropping it would let the
                 # next plain run baseline whatever the file holds by then.
@@ -471,11 +495,15 @@ def _holds_transcript(path: Path, storage: ArchiveStorage) -> bool:
     if is_audio_name(path.name):
         return True
     row = read_manifest(existing.parent).get(normalise_filename(existing.name))
-    return row is not None and row.status != STATUS_FAILED and bool(row.transcribed_members)
+    return (
+        row is not None
+        and row.status != STATUS_FAILED
+        and bool(row.transcribed_members)
+    )
 
 
 def _heard_members_guard(
-        path: Path, storage: ArchiveStorage
+    path: Path, storage: ArchiveStorage
 ) -> Callable[[ConversionResult], str | None] | None:
     """What refuses a re-read of a ZIP that would lose a transcript it holds.
 
@@ -544,7 +572,7 @@ def _made_otherwise(row: SidecarRecord, settings: PipelineSettings) -> bool:
 
 
 def _write_manifests(
-        by_directory: dict[Path, dict[str, SidecarRecord]], archive_root: Path
+    by_directory: dict[Path, dict[str, SidecarRecord]], archive_root: Path
 ) -> None:
     """Merge this run's records into each directory's manifest, one write each.
 
@@ -556,7 +584,9 @@ def _write_manifests(
     for directory, records in by_directory.items():
         merged = merged_manifest(directory, records)
         try:
-            atomic_write_text(directory / SIDECAR_MANIFEST_NAME, render_manifest(merged))
+            atomic_write_text(
+                directory / SIDECAR_MANIFEST_NAME, render_manifest(merged)
+            )
         except OSError as e:
             emit(
                 f"⚠️  Could not record sidecar provenance in"
@@ -609,7 +639,9 @@ def mark_hand_edited(settings: PipelineSettings, paths: Iterable[str]) -> list[P
                 render_manifest(merged_manifest(directory, records)),
             )
         except OSError as e:
-            print(f"Could not record the mark in {storage.relative_to_root(directory)}: {e}")
+            print(
+                f"Could not record the mark in {storage.relative_to_root(directory)}: {e}"
+            )
             continue
         done.extend(directory / name for name in records)
     for sidecar in done:
@@ -625,7 +657,11 @@ def mark_hand_edited(settings: PipelineSettings, paths: Iterable[str]) -> list[P
 def _markable_sidecar(storage: ArchiveStorage, token: str) -> tuple[Path | None, str]:
     """The sidecar ``token`` names, or why it cannot be marked."""
     given = Path(token).expanduser()
-    candidates = [given] if given.is_absolute() else [storage.base_path / given, Path.cwd() / given]
+    candidates = (
+        [given]
+        if given.is_absolute()
+        else [storage.base_path / given, Path.cwd() / given]
+    )
     found = next((p for p in candidates if p.is_file()), None)
     if found is None:
         return None, "no such file, inside the archive or relative to here"
@@ -645,7 +681,10 @@ def _markable_sidecar(storage: ArchiveStorage, token: str) -> tuple[Path | None,
         )
     row = read_manifest(sidecar.parent).get(normalise_filename(sidecar.name))
     if (row is None or row.status == STATUS_FAILED) and _attachment_of(sidecar) is None:
-        return None, "no attachment in its folder converts to it, so convert never writes it"
+        return (
+            None,
+            "no attachment in its folder converts to it, so convert never writes it",
+        )
     return sidecar, ""
 
 
@@ -684,9 +723,9 @@ def _marked_record(sidecar: Path) -> SidecarRecord:
 
 
 def print_stats_summary(
-        history: ConversionHistory,
-        storage: ArchiveStorage | None = None,
-        verbose: bool = False,
+    history: ConversionHistory,
+    storage: ArchiveStorage | None = None,
+    verbose: bool = False,
 ):
     """Print one ``ConversionHistory``, whichever produced it.
 
@@ -729,7 +768,9 @@ def print_stats_summary(
             counts = by_extractor[name]
             ocr = f", {counts['ocr']} via OCR" if counts["ocr"] else ""
             heard = (
-                f", {counts['transcribed']} via transcription" if counts["transcribed"] else ""
+                f", {counts['transcribed']} via transcription"
+                if counts["transcribed"]
+                else ""
             )
             print(
                 f"   {name:<10} {counts['converted']} converted,"
@@ -747,7 +788,9 @@ def print_stats_summary(
         else:
             print("\n No failed or empty conversions recorded.")
         if kept:
-            print("\nHAND-EDITED SIDECARS KEPT (convert --discard-edits replaces them):")
+            print(
+                "\nHAND-EDITED SIDECARS KEPT (convert --discard-edits replaces them):"
+            )
             for name in kept:
                 print(f"  ✎ {_shown_record(name, storage)}")
         if history.unreadable:
@@ -805,12 +848,12 @@ def add_edit_options(parser: argparse.ArgumentParser) -> None:
 
 
 def edit_option_refusal(
-        settings: PipelineSettings,
-        *,
-        only: Iterable[str] | None = None,
-        only_units: tuple[str, ...] = (),
-        discard_edits: bool = False,
-        mark_edited: tuple[str, ...] = (),
+    settings: PipelineSettings,
+    *,
+    only: Iterable[str] | None = None,
+    only_units: tuple[str, ...] = (),
+    discard_edits: bool = False,
+    mark_edited: tuple[str, ...] = (),
 ) -> str:
     """Why this combination of the two edit options must not run, or "".
 

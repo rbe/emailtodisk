@@ -52,9 +52,12 @@ def said_at(html: str) -> Moment | None:
 
 
 def test_a_page_is_addressed_to_the_public_and_names_its_author():
+    """id: ADR-0012"""
     envelope = page_envelope(page(meta("author", "Anna Schmidt")), url=URL)
 
-    assert envelope == Envelope(authors=(stated("Anna Schmidt"),), addressees=(), public=True)
+    assert envelope == Envelope(
+        authors=(stated("Anna Schmidt"),), addressees=(), public=True
+    )
 
 
 @pytest.mark.parametrize(
@@ -69,7 +72,10 @@ def test_a_page_is_addressed_to_the_public_and_names_its_author():
             "@context": "https://schema.org",
             "@graph": [
                 {"@type": "WebPage", "name": "Stellplatz"},
-                {"@type": "Article", "author": {"@id": "https://news.example.test/#anna"}},
+                {
+                    "@type": "Article",
+                    "author": {"@id": "https://news.example.test/#anna"},
+                },
                 {
                     "@type": "Person",
                     "@id": "https://news.example.test/#anna",
@@ -84,16 +90,25 @@ def test_a_page_is_addressed_to_the_public_and_names_its_author():
     ids=["object", "array", "graph-with-reference", "string", "list", "value-object"],
 )
 def test_json_ld_states_the_author_in_each_of_its_shapes(data):
+    """id: ADR-0012"""
     assert authors(page(json_ld(data))) == (stated("Anna Schmidt"),)
 
 
 def test_several_authors_are_all_kept():
-    data = {"@type": "Article", "author": [{"name": "Anna Schmidt"}, {"name": "Bob Beispiel"}]}
+    """id: ADR-0012"""
+    data = {
+        "@type": "Article",
+        "author": [{"name": "Anna Schmidt"}, {"name": "Bob Beispiel"}],
+    }
 
-    assert authors(page(json_ld(data))) == (stated("Anna Schmidt"), stated("Bob Beispiel"))
+    assert authors(page(json_ld(data))) == (
+        stated("Anna Schmidt"),
+        stated("Bob Beispiel"),
+    )
 
 
 def test_the_author_of_a_nested_node_did_not_write_the_page():
+    """id: ADR-0012"""
     review = {"@type": "Review", "author": {"name": "Carla Muster"}}
     data = {"@type": "Product", "name": "Stellplatz", "review": [review]}
 
@@ -101,6 +116,7 @@ def test_the_author_of_a_nested_node_did_not_write_the_page():
 
 
 def test_meta_author_comes_before_json_ld_and_article_author():
+    """id: ADR-0012"""
     head = (
         json_ld({"@type": "Article", "author": {"name": "Bob Beispiel"}})
         + meta("article:author", "Carla Muster", "property")
@@ -111,21 +127,26 @@ def test_meta_author_comes_before_json_ld_and_article_author():
 
 
 def test_json_ld_comes_before_article_author():
-    head = meta("article:author", "Carla Muster", "property") + json_ld({"author": "Bob Beispiel"})
+    """id: ADR-0012"""
+    head = meta("article:author", "Carla Muster", "property") + json_ld(
+        {"author": "Bob Beispiel"}
+    )
 
     assert authors(page(head)) == (stated("Bob Beispiel"),)
 
 
 def test_article_author_counts_when_it_is_a_name():
+    """id: ADR-0012"""
     head = meta("article:author", "Carla Muster", "property")
 
     assert authors(page(head)) == (stated("Carla Muster"),)
 
 
 def test_article_author_that_is_a_profile_url_is_not_a_name():
-    head = meta("article:author", "https://social.example.test/carla", "property") + meta(
-        "og:site_name", "Beispiel News", "property"
-    )
+    """id: ADR-0012"""
+    head = meta(
+        "article:author", "https://social.example.test/carla", "property"
+    ) + meta("og:site_name", "Beispiel News", "property")
 
     assert authors(page(head)) == (stated("Beispiel News"),)
 
@@ -154,10 +175,12 @@ PUBLISHER = {"@type": "Organization", "name": "Beispiel News"}
     ids=["meta", "json-ld", "og-site-name", "json-ld-reference"],
 )
 def test_without_an_author_the_publisher_stands(head, publisher):
+    """id: ADR-0012"""
     assert authors(page(head)) == (stated(publisher),)
 
 
 def test_the_publisher_order_is_meta_then_json_ld_then_site_name():
+    """id: ADR-0012"""
     head = (
         meta("og:site_name", "Seitenname", "property")
         + json_ld({"publisher": {"name": "Beispiel News"}})
@@ -169,6 +192,7 @@ def test_the_publisher_order_is_meta_then_json_ld_then_site_name():
 
 
 def test_without_author_or_publisher_the_site_stands():
+    """id: ADR-0012"""
     assert authors(page()) == (SITE,)
 
 
@@ -180,18 +204,21 @@ def test_without_author_or_publisher_the_site_stands():
     ],
 )
 def test_the_site_is_the_host_alone(url, host):
+    """id: ADR-0012"""
     assert authors(page(), url=url) == (Party(name=host, evidence="page", cue=url),)
 
 
 @pytest.mark.parametrize("url", ["", "keine Adresse", "https://[::1/kaputt"])
 def test_without_a_host_there_is_no_author(url):
+    """id: ADR-0012"""
     assert authors(page(), url=url) == ()
 
 
 def test_entities_and_whitespace_in_a_value_are_read_as_text():
-    assert authors(page('<meta name="author" content="  Anna\n  M&uuml;ller &amp; Bob ">')) == (
-        stated("Anna Müller & Bob"),
-    )
+    """id: ADR-0012"""
+    assert authors(
+        page('<meta name="author" content="  Anna\n  M&uuml;ller &amp; Bob ">')
+    ) == (stated("Anna Müller & Bob"),)
 
 
 # ---------------------------------------------------------------------------
@@ -216,6 +243,7 @@ def test_entities_and_whitespace_in_a_value_are_read_as_text():
     ],
 )
 def test_the_published_time_keeps_its_offset_and_its_precision(value, stamp, precision):
+    """id: ADR-0012"""
     head = meta("article:published_time", value, "property")
 
     expected = Moment(stamp=stamp, precision=precision, evidence="page", text=value)
@@ -235,12 +263,14 @@ def test_the_published_time_keeps_its_offset_and_its_precision(value, stamp, pre
     ids=["json-ld", "meta-date", "dcterms", "dc", "time"],
 )
 def test_each_place_a_page_states_its_date(head_or_body):
+    """id: ADR-0012"""
     assert said_at(page(head_or_body)) == Moment(
         stamp="2018-06-07", precision="day", evidence="page", text="2018-06-07"
     )
 
 
 def test_the_date_order_is_published_time_json_ld_meta_dublin_core_time():
+    """id: ADR-0012"""
     sources = [
         meta("article:published_time", "2018-06-01", "property"),
         json_ld({"datePublished": "2018-06-02"}),
@@ -249,10 +279,14 @@ def test_the_date_order_is_published_time_json_ld_meta_dublin_core_time():
         '<time datetime="2018-06-05">x</time>',
     ]
     for index in range(len(sources)):
-        assert said_at(page("".join(reversed(sources[index:])))).stamp == f"2018-06-0{index + 1}"
+        assert (
+            said_at(page("".join(reversed(sources[index:])))).stamp
+            == f"2018-06-0{index + 1}"
+        )
 
 
 def test_the_first_time_element_is_the_one_read():
+    """id: ADR-0012"""
     body = (
         '<time datetime="2018-06-07T10:00Z">7. Juni</time><p>Kommentar</p>'
         '<time datetime="2019-01-01">1. Januar</time>'
@@ -262,6 +296,7 @@ def test_the_first_time_element_is_the_one_read():
 
 
 def test_a_stated_date_that_does_not_read_gives_way_to_one_that_does():
+    """id: ADR-0012"""
     unreadable = meta("article:published_time", "gestern", "property")
     head = unreadable + json_ld({"datePublished": "2018-06-07T08:00:00Z"})
 
@@ -270,15 +305,24 @@ def test_a_stated_date_that_does_not_read_gives_way_to_one_that_does():
 
 @pytest.mark.parametrize(
     "value",
-    ["gestern", "2018", "2018-06", "2018-13-40", "2018-06-07T25:00", "2018-06-07T10:00+99:00"],
+    [
+        "gestern",
+        "2018",
+        "2018-06",
+        "2018-13-40",
+        "2018-06-07T25:00",
+        "2018-06-07T10:00+99:00",
+    ],
 )
 def test_a_date_that_does_not_read_keeps_its_text_with_no_stamp(value):
+    """id: ADR-0012"""
     unread = Moment(stamp="", precision="", evidence="page", text=value)
 
     assert said_at(page(meta("date", value))) == unread
 
 
 def test_a_page_that_states_no_date_has_none():
+    """id: ADR-0012"""
     assert said_at(page()) is None
 
 
@@ -288,6 +332,7 @@ def test_a_page_that_states_no_date_has_none():
 
 
 def test_broken_json_ld_is_passed_over():
+    """id: ADR-0012"""
     broken = '<script type="application/ld+json">{"author": {"name": "Anna"</script>'
     head = broken + meta("publisher", "Beispiel News")
 
@@ -295,6 +340,7 @@ def test_broken_json_ld_is_passed_over():
 
 
 def test_json_ld_wrapped_in_a_comment_or_cdata_is_read():
+    """id: ADR-0012"""
     for wrapped in ("<!-- {} -->", "//<![CDATA[ {} //]]>"):
         script = wrapped.format(json.dumps({"author": "Anna Schmidt"}))
         html = page(f'<script type="application/ld+json">{script}</script>')
@@ -302,6 +348,7 @@ def test_json_ld_wrapped_in_a_comment_or_cdata_is_read():
 
 
 def test_an_unclosed_document_is_read_as_far_as_it_goes():
+    """id: ADR-0012"""
     html = (
         '<html><head><meta name="author" content="Anna Schmidt">'
         '<script type="application/ld+json">{"datePublished": "2018-06-07"}'
@@ -314,12 +361,19 @@ def test_an_unclosed_document_is_read_as_far_as_it_goes():
 
 
 def test_json_ld_nested_past_any_sensible_depth_does_not_raise():
-    deep = '<script type="application/ld+json">' + "[" * 50_000 + "]" * 50_000 + "</script>"
+    """id: ADR-0012"""
+    deep = (
+        '<script type="application/ld+json">'
+        + "[" * 50_000
+        + "]" * 50_000
+        + "</script>"
+    )
 
     assert authors(page(deep)) == (SITE,)
 
 
 def test_a_huge_page_is_read_only_as_far_as_the_cap():
+    """id: ADR-0012"""
     late = meta("author", "Anna Schmidt")
     html = page(body="<p>" + "x" * MAX_HTML_CHARS + "</p>" + late)
 
@@ -335,13 +389,20 @@ _PAGES = (
         json_ld(
             {
                 "@graph": [
-                    {"@type": "Article", "author": {"@id": "#a"}, "datePublished": "2018-06-07"},
+                    {
+                        "@type": "Article",
+                        "author": {"@id": "#a"},
+                        "datePublished": "2018-06-07",
+                    },
                     {"@id": "#a", "name": "A"},
                 ]
             }
         )
     ),
-    page(meta("og:site_name", "Beispiel News", "property"), '<time datetime="2018-06-07">x</time>'),
+    page(
+        meta("og:site_name", "Beispiel News", "property"),
+        '<time datetime="2018-06-07">x</time>',
+    ),
 )
 _DEBRIS = "<>/=\"' !-[]{}:,;&#xa0123456789abcdefABCDEF\n\t\x00€ü@\\"
 
@@ -374,6 +435,7 @@ DAMAGED = _damaged_pages()
 
 
 def test_damaged_pages_never_raise_and_always_name_someone():
+    """id: ADR-0012"""
     for html in DAMAGED:
         envelope = page_envelope(html, url=URL)
         assert envelope.public is True
@@ -382,5 +444,6 @@ def test_damaged_pages_never_raise_and_always_name_someone():
 
 
 def test_what_is_not_html_reads_as_the_site():
+    """id: ADR-0012"""
     for value in (None, b"<meta name='author' content='A'>", 42):
         assert page_envelope(value, url=URL).authors == (SITE,)  # type: ignore[arg-type]

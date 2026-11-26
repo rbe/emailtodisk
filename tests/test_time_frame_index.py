@@ -15,7 +15,13 @@ from pathlib import Path
 
 from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 from email_to_disk.index.build import build_index
-from email_to_disk.index.query import QuerySpec, open_index, render_json, render_text, search
+from email_to_disk.index.query import (
+    QuerySpec,
+    open_index,
+    render_json,
+    render_text,
+    search,
+)
 from email_to_disk.index.schema import index_path, index_zone
 from email_to_disk.index.unit_view import unit_detail
 
@@ -69,21 +75,35 @@ def listing(root: Path):
 
 
 def test_the_index_files_by_the_declared_zone_and_keeps_the_recorded_stamp(tmp_path):
+    """id: ADR-0008"""
     build_index(ArchiveStorage(archive(tmp_path)))
 
     assert rows(tmp_path) == {
-        folder("legacy"): ("2024-03-13T23:40:00", STAMPS["legacy"], "2024-03-13T22:40:00+00:00"),
-        folder("chat"): ("2024-03-14T00:10:00", STAMPS["chat"], "2024-03-13T23:10:00+00:00"),
+        folder("legacy"): (
+            "2024-03-13T23:40:00",
+            STAMPS["legacy"],
+            "2024-03-13T22:40:00+00:00",
+        ),
+        folder("chat"): (
+            "2024-03-14T00:10:00",
+            STAMPS["chat"],
+            "2024-03-13T23:10:00+00:00",
+        ),
         folder("kathmandu"): (
             "2024-03-14T00:15:00",
             STAMPS["kathmandu"],
             "2024-03-13T23:15:00+00:00",
         ),
-        folder("utc"): ("2024-03-14T00:30:00", STAMPS["utc"], "2024-03-13T23:30:00+00:00"),
+        folder("utc"): (
+            "2024-03-14T00:30:00",
+            STAMPS["utc"],
+            "2024-03-13T23:30:00+00:00",
+        ),
     }
 
 
 def test_query_lists_newest_first_by_the_instant_and_names_the_senders_clock(tmp_path):
+    """id: ADR-0008"""
     build_index(ArchiveStorage(archive(tmp_path)))
 
     result, text, payload = listing(tmp_path)
@@ -98,13 +118,16 @@ def test_query_lists_newest_first_by_the_instant_and_names_the_senders_clock(tmp
     assert "sent 2024-03-13 23:30 +00:00 by the sender's clock" in text
     assert "sent 2024-03-14 05:00 +05:45 by the sender's clock" in text
     shown = {unit["path"]: unit["date_shown"] for unit in payload["units"]}
-    assert shown[folder("utc")] == "2024-03-14 00:30:00 (sent 2024-03-13 23:30:00 +00:00)"
+    assert (
+        shown[folder("utc")] == "2024-03-14 00:30:00 (sent 2024-03-13 23:30:00 +00:00)"
+    )
     assert shown[folder("legacy")] == "2024-03-13 23:40:00"
     originals = {unit["path"]: unit["date_original"] for unit in payload["units"]}
     assert originals == {folder(name): stamp for name, stamp in STAMPS.items()}
 
 
 def test_another_declared_zone_files_the_same_mail_on_another_day(tmp_path):
+    """id: ADR-0008"""
     build_index(ArchiveStorage(archive(tmp_path), zone="America/New_York"))
 
     assert rows(tmp_path)[folder("utc")][0] == "2024-03-13T19:30:00"
@@ -118,18 +141,25 @@ def test_another_declared_zone_files_the_same_mail_on_another_day(tmp_path):
 
 
 def test_the_workshop_unit_view_says_when_in_the_declared_zone(tmp_path):
+    """id: ADR-0008"""
     storage = ArchiveStorage(archive(tmp_path))
     before_index = unit_detail(storage, folder("utc"))
-    assert before_index["date_shown"] == "2024-03-14 00:30:00 (sent 2024-03-13 23:30:00 +00:00)"
+    assert (
+        before_index["date_shown"]
+        == "2024-03-14 00:30:00 (sent 2024-03-13 23:30:00 +00:00)"
+    )
 
     build_index(storage)
     detail = unit_detail(storage, folder("utc"))
     assert detail["date"] == "2024-03-14T00:30:00"
-    assert detail["date_shown"] == "2024-03-14 00:30:00 (sent 2024-03-13 23:30:00 +00:00)"
+    assert (
+        detail["date_shown"] == "2024-03-14 00:30:00 (sent 2024-03-13 23:30:00 +00:00)"
+    )
     assert unit_detail(storage, folder("chat"))["date_shown"] == "2024-03-14 00:10:00"
 
 
 def test_the_machines_own_zone_changes_nothing(tmp_path, monkeypatch):
+    """id: ADR-0008"""
     build_index(ArchiveStorage(archive(tmp_path)))
     berlin_machine = rows(tmp_path)
 

@@ -53,5 +53,7 @@ def read_export_text(path: Path) -> str:
     """The text of one export file; prints a warning naming it when it did not read cleanly."""
     text, problem = decode_export(Path(path).read_bytes())
     if problem:
-        print(f"Warning: {path}: {problem}. Every byte is kept; check those characters.")
+        print(
+            f"Warning: {path}: {problem}. Every byte is kept; check those characters."
+        )
     return text

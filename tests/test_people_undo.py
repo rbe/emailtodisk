@@ -46,12 +46,19 @@ def _document() -> dict:
                 "colour": "teal",
             },
             {"name": "Menu 1", "aliases": ["Menu 1"]},
-            {"name": "Bernd Kahl", "kept": True, "aliases": ["Bernd Kahl"], "notes": ""},
+            {
+                "name": "Bernd Kahl",
+                "kept": True,
+                "aliases": ["Bernd Kahl"],
+                "notes": "",
+            },
         ],
         "review": [{"value": "Chris", "mentions": 4}, {"value": "Kim", "mentions": 2}],
         "ignore": ["Spam Sender"],
         "distinct": ["Alex"],
-        "topics": [{"name": "Rathaus", "aliases": ["Rathaus"], "kind": "building", "notes": ""}],
+        "topics": [
+            {"name": "Rathaus", "aliases": ["Rathaus"], "kind": "building", "notes": ""}
+        ],
     }
 
 
@@ -62,7 +69,9 @@ def _bytes(document: dict) -> str:
 ACTIONS = {
     "ignore a stub": lambda d: ignore_name(d, "Menu 1"),
     "ignore a review row": lambda d: ignore_name(d, "Chris"),
-    "keep with addresses": lambda d: keep_name(d, "Zora Stub", address="z@example.test"),
+    "keep with addresses": lambda d: keep_name(
+        d, "Zora Stub", address="z@example.test"
+    ),
     "merge a stub into a person": lambda d: merge_names(d, "Menu 1", "Anna Berg"),
     "merge a review row into a person": lambda d: merge_names(d, "Kim", "Bernd Kahl"),
     "attach a review row": lambda d: attach_to_address(d, "Chris", "anna@example.test"),
@@ -81,17 +90,23 @@ ACTIONS = {
     "status topic on a kept person": lambda d: set_status(d, "Anna Berg", "org"),
     "topic back to a stub": lambda d: set_status(d, "Rathaus", "stub"),
     "mark topic": lambda d: mark_topic(d, "Zora Stub", "place"),
-    "ignore below": lambda d: (ignore_below(d, {"zora stub": 1, "menu 1": 1, "kim": 1}, threshold=3)[0], ""),
+    "ignore below": lambda d: (
+        ignore_below(d, {"zora stub": 1, "menu 1": 1, "kim": 1}, threshold=3)[0],
+        "",
+    ),
 }
 
 
 @pytest.mark.parametrize("label", sorted(ACTIONS))
 def test_every_people_action_is_undone_exactly(label):
+    """id: ADR-0008"""
     before = _document()
     pristine = copy.deepcopy(before)
     after, err = ACTIONS[label](copy.deepcopy(before))
     assert err == "", err
-    assert after != before, "the action must change something for this test to mean anything"
+    assert after != before, (
+        "the action must change something for this test to mean anything"
+    )
 
     snapshot = json.loads(json.dumps(undo_snapshot(before, after)))
     restored, err = apply_undo(after, snapshot)
@@ -101,7 +116,10 @@ def test_every_people_action_is_undone_exactly(label):
 
 
 def test_ignore_then_keep_again_brings_back_the_record_not_a_bare_stub():
-    """The sequence the review named: a kept person set to ignore, then back."""
+    """The sequence the review named: a kept person set to ignore, then back.
+
+    id: ADR-0008
+    """
     before = _document()
     anna = copy.deepcopy(before["people"][1])
     ignored, err = set_status(copy.deepcopy(before), "Anna Berg", "ignore")
@@ -120,6 +138,7 @@ def test_ignore_then_keep_again_brings_back_the_record_not_a_bare_stub():
 
 
 def test_an_unrelated_edit_made_since_survives_the_undo():
+    """id: ADR-0008"""
     before = _document()
     ignored, _ = ignore_name(copy.deepcopy(before), "Menu 1")
     snapshot = undo_snapshot(before, ignored)
@@ -137,6 +156,7 @@ def test_an_unrelated_edit_made_since_survives_the_undo():
 
 
 def test_an_undo_whose_entries_changed_since_is_refused_and_changes_nothing():
+    """id: ADR-0008"""
     before = _document()
     merged, _ = merge_names(copy.deepcopy(before), "Menu 1", "Anna Berg")
     snapshot = undo_snapshot(before, merged)
@@ -153,9 +173,17 @@ def test_an_undo_whose_entries_changed_since_is_refused_and_changes_nothing():
 
 @pytest.mark.parametrize(
     "snapshot",
-    [None, [], "x", {}, {"keys": []}, {"keys": {"people": {"kind": "list", "removed": "x"}}}],
+    [
+        None,
+        [],
+        "x",
+        {},
+        {"keys": []},
+        {"keys": {"people": {"kind": "list", "removed": "x"}}},
+    ],
 )
 def test_a_malformed_undo_is_refused(snapshot):
+    """id: ADR-0008"""
     document = _document()
     result, err = apply_undo(document, snapshot)
     assert err
@@ -163,6 +191,7 @@ def test_a_malformed_undo_is_refused(snapshot):
 
 
 def test_a_key_the_action_created_is_gone_again_after_the_undo():
+    """id: ADR-0008"""
     before = {"people": [{"name": "Kim", "aliases": ["Kim"]}]}
     ignored, _ = ignore_name(copy.deepcopy(before), "Kim")
     assert "ignore" in ignored and "review" in ignored
@@ -179,7 +208,9 @@ def test_a_key_the_action_created_is_gone_again_after_the_undo():
 
 def _req(method: str, path: str, body: dict | None = None) -> ServeRequest:
     raw = b"" if body is None else json.dumps(body).encode("utf-8")
-    return ServeRequest(method, path, raw, {"Host": "127.0.0.1:8765"}, "127.0.0.1", 8765)
+    return ServeRequest(
+        method, path, raw, {"Host": "127.0.0.1:8765"}, "127.0.0.1", 8765
+    )
 
 
 def _write(root, document: dict) -> str:
@@ -197,10 +228,16 @@ def _write(root, document: dict) -> str:
         ("/api/people/status", {"name": "Anna Berg", "status": "ignore"}),
         ("/api/people/status", {"name": "Zora Stub", "status": "role"}),
         ("/api/people/distinct", {"name": "Chris"}),
-        ("/api/people/save", {"name": "Anna Berg", "aliases": ["Anna Berg"], "display": "Anna B."}),
+        (
+            "/api/people/save",
+            {"name": "Anna Berg", "aliases": ["Anna Berg"], "display": "Anna B."},
+        ),
     ],
 )
-def test_the_server_answers_each_write_with_its_undo_and_takes_it_back(tmp_path, path, payload):
+def test_the_server_answers_each_write_with_its_undo_and_takes_it_back(
+    tmp_path, path, payload
+):
+    """id: ADR-0008"""
     original = _write(tmp_path, _document())
 
     done = dispatch(tmp_path, _req("POST", path, payload))
@@ -209,7 +246,9 @@ def test_the_server_answers_each_write_with_its_undo_and_takes_it_back(tmp_path,
     assert "undo" in body
     assert (tmp_path / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8") != original
 
-    undone = dispatch(tmp_path, _req("POST", "/api/people/restore", {"undo": body["undo"]}))
+    undone = dispatch(
+        tmp_path, _req("POST", "/api/people/restore", {"undo": body["undo"]})
+    )
 
     assert undone.status == 200, undone.body
     assert (tmp_path / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8") == original
@@ -217,13 +256,18 @@ def test_the_server_answers_each_write_with_its_undo_and_takes_it_back(tmp_path,
 
 
 def test_the_server_refuses_a_stale_undo_and_leaves_the_file(tmp_path):
+    """id: ADR-0008"""
     _write(tmp_path, _document())
-    done = json.loads(dispatch(tmp_path, _req("POST", "/api/people/ignore", {"name": "Menu 1"})).body)
+    done = json.loads(
+        dispatch(tmp_path, _req("POST", "/api/people/ignore", {"name": "Menu 1"})).body
+    )
     dispatch(tmp_path, _req("POST", "/api/people/restore", {"name": "Menu 1"}))
     dispatch(tmp_path, _req("POST", "/api/people/keep", {"name": "Menu 1"}))
     current = (tmp_path / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8")
 
-    stale = dispatch(tmp_path, _req("POST", "/api/people/restore", {"undo": done["undo"]}))
+    stale = dispatch(
+        tmp_path, _req("POST", "/api/people/restore", {"undo": done["undo"]})
+    )
 
     assert stale.status == 409
     assert "nothing" in json.loads(stale.body)["error"].lower()
@@ -231,14 +275,18 @@ def test_the_server_refuses_a_stale_undo_and_leaves_the_file(tmp_path):
 
 
 def test_restore_by_name_still_works(tmp_path):
+    """id: ADR-0008"""
     _write(tmp_path, _document())
-    done = dispatch(tmp_path, _req("POST", "/api/people/restore", {"name": "Spam Sender"}))
+    done = dispatch(
+        tmp_path, _req("POST", "/api/people/restore", {"name": "Spam Sender"})
+    )
     assert done.status == 200, done.body
     saved = json.loads((tmp_path / MANUAL_PEOPLE_FILENAME).read_text(encoding="utf-8"))
     assert "Spam Sender" not in saved["ignore"]
 
 
 def test_a_refused_write_carries_no_undo(tmp_path):
+    """id: ADR-0008"""
     _write(tmp_path, _document())
     refused = dispatch(tmp_path, _req("POST", "/api/people/ignore", {"name": "Nobody"}))
     assert refused.status == 400

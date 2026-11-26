@@ -45,7 +45,11 @@ from email_to_disk.index.build import build_index, format_stats
 from email_to_disk.index.query import QuerySpec, index_unavailable, open_index, search
 from email_to_disk.index.schema import INDEX_VERSION, index_path
 from email_to_disk.index.search_fold import search_fold
-from tests.fixtures.chat import WHATSAPP_VOICE_FILE, whatsapp_voice_note, write_chat_export
+from tests.fixtures.chat import (
+    WHATSAPP_VOICE_FILE,
+    whatsapp_voice_note,
+    write_chat_export,
+)
 from tests.fixtures.mailbox import build_eml
 
 BODY = "message_body.txt"
@@ -135,7 +139,9 @@ def sidecar(unit: Path, source: str, text: str, **record) -> str:
     (unit / name).write_text(text, encoding="utf-8")
     path = unit / SIDECAR_MANIFEST_NAME
     rows = dict(read_manifest(unit)) if path.exists() else {}
-    rows[name] = SidecarRecord(source_file=source, extractor="x", status="converted", **record)
+    rows[name] = SidecarRecord(
+        source_file=source, extractor="x", status="converted", **record
+    )
     path.write_text(render_manifest(rows), encoding="utf-8")
     return name
 
@@ -169,12 +175,16 @@ def needs_fts(conn: sqlite3.Connection) -> None:
 
 
 def passage(conn: sqlite3.Connection, words: str) -> sqlite3.Row:
-    rows = conn.execute("SELECT * FROM passages WHERE text LIKE ?", (f"%{words}%",)).fetchall()
+    rows = conn.execute(
+        "SELECT * FROM passages WHERE text LIKE ?", (f"%{words}%",)
+    ).fetchall()
     assert len(rows) == 1, (words, [dict(r) for r in rows])
     return rows[0]
 
 
-def passage_roles(conn: sqlite3.Connection, row: sqlite3.Row, role: str) -> list[tuple[str, str]]:
+def passage_roles(
+    conn: sqlite3.Connection, row: sqlite3.Row, role: str
+) -> list[tuple[str, str]]:
     return [
         (r["value"], r["evidence"])
         for r in conn.execute(
@@ -187,7 +197,9 @@ def passage_roles(conn: sqlite3.Connection, row: sqlite3.Row, role: str) -> list
 def found(root: Path, text: str, **spec) -> list[str]:
     conn = open_index(root)
     try:
-        return sorted(hit.path for hit in search(conn, QuerySpec(text=text, **spec)).units)
+        return sorted(
+            hit.path for hit in search(conn, QuerySpec(text=text, **spec)).units
+        )
     finally:
         conn.close()
 
@@ -236,7 +248,9 @@ def original_and_reply(root: Path, reply_body: str) -> tuple[Path, Path]:
         sent=datetime(2018, 6, 7, 10, 0, tzinfo=SUMMER),
         message_id="original",
     )
-    reply = mail(root, "2018-06-08_0900_reply_0002", body=reply_body, replies_to="original")
+    reply = mail(
+        root, "2018-06-08_0900_reply_0002", body=reply_body, replies_to="original"
+    )
     return original, reply
 
 
@@ -247,11 +261,16 @@ def original_and_reply(root: Path, reply_body: str) -> tuple[Path, Path]:
 
 def _quoted(text: str) -> list:
     own = Envelope(authors=(Party("Ralf", "ralf@example.test"),))
-    return [s for s in mail_spans(text, own, zone="Europe/Berlin") if s.kind == SpanKind.QUOTED.value]
+    return [
+        s
+        for s in mail_spans(text, own, zone="Europe/Berlin")
+        if s.kind == SpanKind.QUOTED.value
+    ]
 
 
 @pytest.mark.parametrize("body", [REPLY_TIGHT, REPLY_OUTLOOK, REPLY_WRAPPED])
 def test_a_quoted_block_records_where_its_header_ends(body):
+    """id: ADR-0008"""
     [span] = _quoted(body)
 
     header = span.text[: span.header_end]
@@ -264,6 +283,7 @@ def test_a_quoted_block_records_where_its_header_ends(body):
 
 
 def test_the_sender_s_own_text_has_no_header():
+    """id: ADR-0008"""
     own = Envelope(authors=(Party("Ralf", "ralf@example.test"),))
     spans = mail_spans(REPLY_TIGHT, own, zone="Europe/Berlin")
     assert [s.header_end for s in spans if s.kind == SpanKind.OWN.value] == [0]
@@ -275,6 +295,7 @@ def test_the_sender_s_own_text_has_no_header():
 
 
 def test_paragraphs_are_grouped_to_about_twelve_hundred_characters_and_keep_their_offsets():
+    """id: ADR-0008"""
     paragraphs = [f"Absatz {n}. " + "wort " * 60 for n in range(12)]
     text = "\n\n".join(paragraphs) + "\n"
     own = Envelope(authors=(Party("Ralf", "ralf@example.test"),))
@@ -291,11 +312,14 @@ def test_paragraphs_are_grouped_to_about_twelve_hundred_characters_and_keep_thei
 
 
 def test_a_paragraph_over_four_thousand_characters_is_split_at_a_sentence_end():
+    """id: ADR-0008"""
     sentence = "Das ist ein Satz mit einigen Worten darin. "
     text = sentence * 200
     own = Envelope(authors=(Party("Ralf", "ralf@example.test"),))
 
-    cut = passage_cut.passages_of(BODY, text, mail_spans(text, own, zone="Europe/Berlin"))
+    cut = passage_cut.passages_of(
+        BODY, text, mail_spans(text, own, zone="Europe/Berlin")
+    )
 
     assert len(cut.passages) > 1
     assert all(p.text.rstrip().endswith(".") for p in cut.passages[:-1])
@@ -303,10 +327,13 @@ def test_a_paragraph_over_four_thousand_characters_is_split_at_a_sentence_end():
 
 
 def test_a_quoted_passage_is_its_plain_lines_without_the_header():
+    """id: ADR-0008"""
     cut = passage_cut.passages_of(BODY, REPLY_TIGHT, _all_spans(REPLY_TIGHT))
     [quoted] = [p for p in cut.passages if p.span.kind == SpanKind.QUOTED.value]
 
-    assert quoted.text == "Die Miete ist seit März offen.\nBitte zahlen Sie bis Freitag."
+    assert (
+        quoted.text == "Die Miete ist seit März offen.\nBitte zahlen Sie bis Freitag."
+    )
     assert "schrieb" not in quoted.indexed
     # The offsets are into the file: from its first word to its last, markers between.
     assert REPLY_TIGHT[quoted.start : quoted.end] == (
@@ -320,8 +347,16 @@ def _all_spans(text: str):
 
 
 def test_structure_starts_a_new_passage_in_a_document():
+    """id: ADR-0008"""
     text = "<!-- Page 1 (OCR) -->\nErste Seite.\n<!-- Page 2 (OCR) -->\nZweite Seite.\n"
-    span = attribution.Span(file="a.pdf.md", start=0, end=len(text), kind="document", envelope=Envelope(), text=text)
+    span = attribution.Span(
+        file="a.pdf.md",
+        start=0,
+        end=len(text),
+        kind="document",
+        envelope=Envelope(),
+        text=text,
+    )
 
     cut = passage_cut.passages_of("a.pdf.md", text, [span])
 
@@ -329,9 +364,17 @@ def test_structure_starts_a_new_passage_in_a_document():
 
 
 def test_a_file_over_the_limit_is_cut_short_and_says_so(monkeypatch):
+    """id: ADR-0008"""
     monkeypatch.setattr(passage_cut, "FILE_LIMIT", 40)
     text = "Erster Absatz bleibt.\n\nZweiter Absatz ist schon weit hinten im Text.\n"
-    span = attribution.Span(file="a.md", start=0, end=len(text), kind="document", envelope=Envelope(), text=text)
+    span = attribution.Span(
+        file="a.md",
+        start=0,
+        end=len(text),
+        kind="document",
+        envelope=Envelope(),
+        text=text,
+    )
 
     cut = passage_cut.passages_of("a.md", text, [span])
 
@@ -347,7 +390,12 @@ def test_a_file_over_the_limit_is_cut_short_and_says_so(monkeypatch):
 
 
 def test_a_phrase_in_an_unanalysed_mail_s_body_is_found_with_its_sender(tmp_path):
-    mail(tmp_path, "2018-06-08_0900_plain_0001", body="Der Wasserschaden im Keller ist gemeldet.\n")
+    """id: ADR-0008"""
+    mail(
+        tmp_path,
+        "2018-06-08_0900_plain_0001",
+        body="Der Wasserschaden im Keller ist gemeldet.\n",
+    )
 
     conn = indexed(tmp_path)
     needs_fts(conn)
@@ -361,7 +409,12 @@ def test_a_phrase_in_an_unanalysed_mail_s_body_is_found_with_its_sender(tmp_path
 
 
 def test_a_passage_s_speaker_is_resolved_to_a_person(tmp_path):
-    unit = mail(tmp_path, "2018-06-08_0900_plain_0001", body="Der Wasserschaden im Keller ist gemeldet.\n")
+    """id: ADR-0008"""
+    unit = mail(
+        tmp_path,
+        "2018-06-08_0900_plain_0001",
+        body="Der Wasserschaden im Keller ist gemeldet.\n",
+    )
     # The person model is built from the archive's participants; the passage resolves by its rule.
     store.save(
         unit,
@@ -371,7 +424,11 @@ def test_a_passage_s_speaker_is_resolved_to_a_person(tmp_path):
             sent_at="",
             subject="a subject",
             language="German",
-            participants=(Participant("Ralf Bensmann", "ralf@example.test", "sender", provenance="headers"),),
+            participants=(
+                Participant(
+                    "Ralf Bensmann", "ralf@example.test", "sender", provenance="headers"
+                ),
+            ),
             gist="a gist",
             events=(),
             action_items=(),
@@ -391,32 +448,57 @@ def test_a_passage_s_speaker_is_resolved_to_a_person(tmp_path):
 
 
 def test_a_sentence_of_a_pdf_attachment_is_found_with_its_passer(tmp_path):
-    unit = mail(tmp_path, "2018-06-08_0900_pdf_0001", body="Anbei.\n", attachments=("brief.pdf",))
+    """id: ADR-0008"""
+    unit = mail(
+        tmp_path,
+        "2018-06-08_0900_pdf_0001",
+        body="Anbei.\n",
+        attachments=("brief.pdf",),
+    )
     (unit / "brief.pdf").write_bytes(b"%PDF")
     sidecar(unit, "brief.pdf", "Die Nebenkostenabrechnung liegt bei.\n")
 
     conn = indexed(tmp_path)
     row = passage(conn, "Nebenkostenabrechnung")
 
-    assert (row["file"], row["source"], row["span_kind"]) == ("brief.pdf.md", "attachment", "document")
+    assert (row["file"], row["source"], row["span_kind"]) == (
+        "brief.pdf.md",
+        "attachment",
+        "document",
+    )
     assert passage_roles(conn, row, "passed_on_by") == [(RALF, "headers")]
     assert row["passed_on_at"] == "2018-06-08T09:00:00"
 
 
 def test_an_ocr_d_attachment_s_passage_is_marked(tmp_path):
-    unit = mail(tmp_path, "2018-06-08_0900_scan_0001", body="Anbei.\n", attachments=("scan.jpg",))
+    """id: ADR-0008"""
+    unit = mail(
+        tmp_path,
+        "2018-06-08_0900_scan_0001",
+        body="Anbei.\n",
+        attachments=("scan.jpg",),
+    )
     (unit / "scan.jpg").write_bytes(b"jpg")
-    sidecar(unit, "scan.jpg", "<!-- Page 1 (OCR) -->\nRechnung Nummer vier.\n", used_ocr=True)
+    sidecar(
+        unit,
+        "scan.jpg",
+        "<!-- Page 1 (OCR) -->\nRechnung Nummer vier.\n",
+        used_ocr=True,
+    )
 
     conn = indexed(tmp_path)
 
     assert passage(conn, "Rechnung Nummer")["from_ocr"] == 1
 
 
-def test_a_transcript_s_sentence_is_found_with_the_voice_note_s_speaker_and_minute(tmp_path, settings_for):
+def test_a_transcript_s_sentence_is_found_with_the_voice_note_s_speaker_and_minute(
+    tmp_path, settings_for
+):
+    """id: ADR-0008"""
     root = tmp_path / "box"
     run_chat_import(
-        settings_for(root), write_chat_export(tmp_path / "export" / "wa", whatsapp_voice_note())
+        settings_for(root),
+        write_chat_export(tmp_path / "export" / "wa", whatsapp_voice_note()),
     )
     [unit] = ArchiveStorage(root).list_unit_dirs()
     sidecar(
@@ -430,21 +512,35 @@ def test_a_transcript_s_sentence_is_found_with_the_voice_note_s_speaker_and_minu
     conn = indexed(root)
     row = passage(conn, SAID)
 
-    assert (row["source"], row["span_kind"], row["voice_link"]) == ("transcript", "voice", "export")
+    assert (row["source"], row["span_kind"], row["voice_link"]) == (
+        "transcript",
+        "voice",
+        "export",
+    )
     assert row["from_transcript"] == 1 and row["suspect"] == 0
     assert passage_roles(conn, row, "speaker") == [("Anna", "headers")]
     assert row["said_at"] == "2024-03-12T14:41:00"
     [(transcribed,)] = conn.execute(
-        "SELECT transcribed FROM documents WHERE filename = ?", (f"{WHATSAPP_VOICE_FILE}.md",)
+        "SELECT transcribed FROM documents WHERE filename = ?",
+        (f"{WHATSAPP_VOICE_FILE}.md",),
     ).fetchall()
     assert transcribed == 1
-    assert conn.execute("SELECT transcribed FROM documents WHERE filename = ?", (BODY,)).fetchone()[0] is None
+    assert (
+        conn.execute(
+            "SELECT transcribed FROM documents WHERE filename = ?", (BODY,)
+        ).fetchone()[0]
+        is None
+    )
 
 
-def test_a_chat_message_is_one_passage_without_its_cue_and_a_placeholder_is_none(tmp_path, settings_for):
+def test_a_chat_message_is_one_passage_without_its_cue_and_a_placeholder_is_none(
+    tmp_path, settings_for
+):
+    """id: ADR-0008"""
     root = tmp_path / "box"
     run_chat_import(
-        settings_for(root), write_chat_export(tmp_path / "export" / "wa", whatsapp_voice_note())
+        settings_for(root),
+        write_chat_export(tmp_path / "export" / "wa", whatsapp_voice_note()),
     )
     [unit] = ArchiveStorage(root).list_unit_dirs()
     body = (unit / BODY).read_text(encoding="utf-8")
@@ -455,21 +551,37 @@ def test_a_chat_message_is_one_passage_without_its_cue_and_a_placeholder_is_none
     ).fetchall()
 
     # The voice note's own line holds only its marker: no passage.
-    assert [r["text"] for r in chat] == ["Ich sprech dir das kurz drauf", "Hör ich mir an"]
+    assert [r["text"] for r in chat] == [
+        "Ich sprech dir das kurz drauf",
+        "Hör ich mir an",
+    ]
     # The offsets cover the whole line, its cue included.
-    assert body[chat[0]["start_offset"] : chat[0]["end_offset"]].startswith("[2024-03-12 14:40] Anna: ")
+    assert body[chat[0]["start_offset"] : chat[0]["end_offset"]].startswith(
+        "[2024-03-12 14:40] Anna: "
+    )
     assert passage_roles(conn, chat[1], "speaker") == [("Ralf", "headers")]
     needs_fts(conn)
     # A speaker's name is not the text of every line they wrote.
-    ids = {r[0] for r in conn.execute("SELECT rowid FROM passages_fts WHERE passages_fts MATCH 'Anna'")}
+    ids = {
+        r[0]
+        for r in conn.execute(
+            "SELECT rowid FROM passages_fts WHERE passages_fts MATCH 'Anna'"
+        )
+    }
     assert not ids & {r["id"] for r in chat}
 
 
-def test_knowledge_raw_inputs_are_found_and_raw_html_beside_its_sidecar_is_not(tmp_path):
+def test_knowledge_raw_inputs_are_found_and_raw_html_beside_its_sidecar_is_not(
+    tmp_path,
+):
+    """id: ADR-0008"""
     unit = document_unit(
         tmp_path,
         "2024-05-01_1200_notes_0001",
-        {"notes.txt": "Die Heizung wird im Oktober gewartet.\n", "page.html": "<p>Seitentext hier</p>"},
+        {
+            "notes.txt": "Die Heizung wird im Oktober gewartet.\n",
+            "page.html": "<p>Seitentext hier</p>",
+        },
         register="knowledge",
     )
     sidecar(unit, "page.html", "Seitentext hier\n")
@@ -484,7 +596,12 @@ def test_knowledge_raw_inputs_are_found_and_raw_html_beside_its_sidecar_is_not(t
 
 
 def test_a_raw_html_input_with_no_sidecar_is_read_as_text(tmp_path):
-    document_unit(tmp_path, "2024-05-01_1200_web_0001", {"seite.html": "<html><body><p>Öffnungszeiten am Montag</p></body></html>"})
+    """id: ADR-0008"""
+    document_unit(
+        tmp_path,
+        "2024-05-01_1200_web_0001",
+        {"seite.html": "<html><body><p>Öffnungszeiten am Montag</p></body></html>"},
+    )
 
     row = passage(indexed(tmp_path), "Öffnungszeiten")
 
@@ -498,6 +615,7 @@ def test_a_raw_html_input_with_no_sidecar_is_read_as_text(tmp_path):
 
 @pytest.mark.parametrize("reply_body", [REPLY_TIGHT, REPLY_OUTLOOK, REPLY_WRAPPED])
 def test_a_reply_s_quoted_copy_is_hidden_and_shown_on_request(tmp_path, reply_body):
+    """id: ADR-0008"""
     original, reply = original_and_reply(tmp_path, reply_body)
 
     conn = indexed(tmp_path)
@@ -507,18 +625,23 @@ def test_a_reply_s_quoted_copy_is_hidden_and_shown_on_request(tmp_path, reply_bo
         "WHERE u.path = ? AND p.span_kind = 'quoted'",
         (reply.name,),
     ).fetchall()
-    original_id = conn.execute("SELECT id FROM units WHERE path = ?", (original.name,)).fetchone()[0]
+    original_id = conn.execute(
+        "SELECT id FROM units WHERE path = ?", (original.name,)
+    ).fetchone()[0]
 
     assert [row["copy_of_unit"] for row in quoted] == [original_id]
     assert passage_roles(conn, quoted[0], "speaker")[0][0].startswith("Anna Schmidt")
     assert found(tmp_path, "Bitte zahlen Sie bis Freitag") == [original.name]
-    assert found(tmp_path, "Bitte zahlen Sie bis Freitag", with_quoted_copies=True) == sorted(
-        [original.name, reply.name]
-    )
+    assert found(
+        tmp_path, "Bitte zahlen Sie bis Freitag", with_quoted_copies=True
+    ) == sorted([original.name, reply.name])
 
 
 def test_a_quote_whose_original_is_not_here_stays_visible(tmp_path):
-    reply = mail(tmp_path, "2018-06-08_0900_reply_0002", body=REPLY_TIGHT, replies_to="missing")
+    """id: ADR-0008"""
+    reply = mail(
+        tmp_path, "2018-06-08_0900_reply_0002", body=REPLY_TIGHT, replies_to="missing"
+    )
 
     conn = indexed(tmp_path)
     row = passage(conn, "Bitte zahlen")
@@ -535,12 +658,18 @@ def test_a_quote_whose_original_is_not_here_stays_visible(tmp_path):
 
 
 def test_search_fold_maps_sharp_s_and_nothing_else():
+    """id: ADR-0008"""
     assert search_fold("Straße ẞ Müller neue") == "Strasse SS Müller neue"
 
 
 def test_strasse_finds_strasse_in_a_passage_and_in_a_record(tmp_path):
-    body_unit = mail(tmp_path, "2018-06-08_0900_body_0001", body="Wir wohnen in der Gartenstraße.\n")
-    record_unit = mail(tmp_path, "2018-06-09_0900_rec_0002", body="Neue Anschrift: Hauptstraße 4.\n")
+    """id: ADR-0008"""
+    body_unit = mail(
+        tmp_path, "2018-06-08_0900_body_0001", body="Wir wohnen in der Gartenstraße.\n"
+    )
+    record_unit = mail(
+        tmp_path, "2018-06-09_0900_rec_0002", body="Neue Anschrift: Hauptstraße 4.\n"
+    )
     save(record_unit, event("Hauptstraße 4"))
 
     conn = indexed(tmp_path)
@@ -552,7 +681,10 @@ def test_strasse_finds_strasse_in_a_passage_and_in_a_record(tmp_path):
 
 
 def test_muller_still_finds_muller_in_a_body_passage(tmp_path):
-    unit = mail(tmp_path, "2018-06-08_0900_body_0001", body="Herr Müller kommt am Dienstag.\n")
+    """id: ADR-0008"""
+    unit = mail(
+        tmp_path, "2018-06-08_0900_body_0001", body="Herr Müller kommt am Dienstag.\n"
+    )
 
     conn = indexed(tmp_path)
     needs_fts(conn)
@@ -566,10 +698,12 @@ def test_muller_still_finds_muller_in_a_body_passage(tmp_path):
 
 
 def test_named_in_without_an_analysis_names_nobody():
+    """id: ADR-0008"""
     assert attribution.named_in(None, "brief.pdf.md") == ()
 
 
 def test_a_file_that_fails_to_cut_costs_only_its_own_records(tmp_path, monkeypatch):
+    """id: ADR-0008"""
     real = attribution.document_envelope
 
     def breaks_on(text, **kwargs):
@@ -578,7 +712,12 @@ def test_a_file_that_fails_to_cut_costs_only_its_own_records(tmp_path, monkeypat
         return real(text, **kwargs)
 
     monkeypatch.setattr(attribution, "document_envelope", breaks_on)
-    unit = mail(tmp_path, "2018-06-08_0900_two_0001", body="Alles bezahlt.\n", attachments=("a.pdf",))
+    unit = mail(
+        tmp_path,
+        "2018-06-08_0900_two_0001",
+        body="Alles bezahlt.\n",
+        attachments=("a.pdf",),
+    )
     (unit / "a.pdf").write_bytes(b"%PDF")
     sidecar(unit, "a.pdf", "KAPUTT\n")
     save(unit, event("Alles bezahlt"))
@@ -601,6 +740,7 @@ def test_a_file_that_fails_to_cut_costs_only_its_own_records(tmp_path, monkeypat
 
 
 def test_the_index_is_version_nineteen_and_records_its_folding_and_rules(tmp_path):
+    """id: ADR-0008"""
     mail(tmp_path, "2018-06-08_0900_plain_0001", body="Ein Satz.\n")
 
     conn = indexed(tmp_path)
@@ -613,6 +753,7 @@ def test_the_index_is_version_nineteen_and_records_its_folding_and_rules(tmp_pat
 
 
 def test_index_prints_the_passages_it_holds(tmp_path):
+    """id: ADR-0008"""
     original_and_reply(tmp_path, REPLY_TIGHT)
 
     stats = build_index(ArchiveStorage(tmp_path))
@@ -625,6 +766,7 @@ def test_index_prints_the_passages_it_holds(tmp_path):
 
 
 def test_an_outdated_index_is_named_as_one_to_rebuild(tmp_path):
+    """id: ADR-0008"""
     assert "Build one first" in index_unavailable(tmp_path)
     mail(tmp_path, "2018-06-08_0900_plain_0001", body="Ein Satz.\n")
     build_index(ArchiveStorage(tmp_path))
@@ -650,7 +792,10 @@ EXPORTER_FORWARD = (
 
 
 def test_the_line_that_closes_a_forward_is_nobody_s_words():
-    """The exporter writes the closing line; it is not part of what was forwarded."""
+    """The exporter writes the closing line; it is not part of what was forwarded.
+
+    id: ADR-0008
+    """
     cut = passage_cut.passages_of(BODY, EXPORTER_FORWARD, _all_spans(EXPORTER_FORWARD))
     [forwarded] = [p for p in cut.passages if p.span.kind == SpanKind.FORWARDED.value]
 
@@ -665,6 +810,8 @@ def test_one_long_paragraph_of_short_lines_is_cut_in_linear_time():
 
     Four times the lines may cost about four times the time; the scan cost sixteen.
     The best of three runs each, so a busy machine does not decide it.
+
+    id: ADR-0008
     """
     import time
 
@@ -686,17 +833,27 @@ def test_one_long_paragraph_of_short_lines_is_cut_in_linear_time():
 
 def test_a_chat_passage_writes_no_row_per_conversation_member(tmp_path, settings_for):
     """Build time is a gate (feature 42 §4): the conversation's members are the
-    unit's, not one row on every line. A stated addressee is still written."""
+    unit's, not one row on every line. A stated addressee is still written.
+
+    id: ADR-0008
+    """
     root = tmp_path / "box"
     run_chat_import(
-        settings_for(root), write_chat_export(tmp_path / "export" / "wa", whatsapp_voice_note())
+        settings_for(root),
+        write_chat_export(tmp_path / "export" / "wa", whatsapp_voice_note()),
     )
 
     conn = indexed(root)
 
-    assert conn.execute(
-        "SELECT count(*) FROM passage_roles WHERE evidence = 'conversation'"
-    ).fetchone()[0] == 0
-    assert conn.execute(
-        "SELECT count(*) FROM passage_roles WHERE role = 'speaker'"
-    ).fetchone()[0] > 0
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM passage_roles WHERE evidence = 'conversation'"
+        ).fetchone()[0]
+        == 0
+    )
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM passage_roles WHERE role = 'speaker'"
+        ).fetchone()[0]
+        > 0
+    )

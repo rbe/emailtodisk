@@ -53,7 +53,17 @@ def event(kind, date="2024-01-15", description="a record") -> Event:
     )
 
 
-def unit(base: Path, name: str, events, *, participants=(ANNA, BOB), message_id="", in_reply_to=(), date="2024-01-15T09:30:00", action_items=()) -> Path:
+def unit(
+    base: Path,
+    name: str,
+    events,
+    *,
+    participants=(ANNA, BOB),
+    message_id="",
+    in_reply_to=(),
+    date="2024-01-15T09:30:00",
+    action_items=(),
+) -> Path:
     d = base / name
     d.mkdir(parents=True, exist_ok=True)
     (d / BODY).write_text("the quoted span", encoding="utf-8")
@@ -115,7 +125,13 @@ def relations(conn) -> list[tuple[str, str, str]]:
 
 
 def test_a_request_answered_in_a_reply_is_a_deterministic_edge(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST)], message_id="<one@x>")
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.REQUEST)],
+        message_id="<one@x>",
+    )
     unit(
         tmp_path,
         "2024-01-16_0930_b_1002",
@@ -129,7 +145,13 @@ def test_a_request_answered_in_a_reply_is_a_deterministic_edge(tmp_path):
 
 
 def test_a_statement_answers_nothing(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST)], message_id="<one@x>")
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.REQUEST)],
+        message_id="<one@x>",
+    )
     unit(
         tmp_path,
         "2024-01-16_0930_b_1002",
@@ -143,7 +165,9 @@ def test_a_statement_answers_nothing(tmp_path):
     # as an answer would let noise close obligations. Since wave 123 it is put
     # to `relate` as a candidate along a reply edge (decided 21 November) -
     # still closing nothing until `relate` confirms it.
-    assert relations(indexed(tmp_path)) == [("request", "response", DERIVATION_HEURISTIC)]
+    assert relations(indexed(tmp_path)) == [
+        ("request", "response", DERIVATION_HEURISTIC)
+    ]
     conn = sqlite3.connect(index_path(tmp_path))
     try:
         assert count_open(conn).unanswered == 1
@@ -152,11 +176,20 @@ def test_a_statement_answers_nothing(tmp_path):
 
 
 def test_one_obligation_gets_one_edge_not_a_thread_full(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST)], message_id="<one@x>")
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.REQUEST)],
+        message_id="<one@x>",
+    )
     unit(
         tmp_path,
         "2024-01-16_0930_b_1002",
-        [event(EventKind.DECISION, date="2024-01-16"), event(EventKind.PAYMENT, date="2024-01-17")],
+        [
+            event(EventKind.DECISION, date="2024-01-16"),
+            event(EventKind.PAYMENT, date="2024-01-17"),
+        ],
         message_id="<two@x>",
         in_reply_to=["<one@x>"],
         date="2024-01-16T09:30:00",
@@ -182,7 +215,10 @@ def _task(description="send the papers") -> ActionItem:
 
 
 def test_a_dual_written_request_is_one_obligation(tmp_path):
-    """The prompt writes an explicit command as both a request and a task."""
+    """The prompt writes an explicit command as both a request and a task.
+
+    id: ADR-0008
+    """
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -192,7 +228,10 @@ def test_a_dual_written_request_is_one_obligation(tmp_path):
 
     conn = indexed(tmp_path)
     assert conn.execute("SELECT count(*) FROM action_items").fetchone()[0] == 1
-    assert conn.execute("SELECT count(*) FROM events WHERE kind = 'request'").fetchone()[0] == 1
+    assert (
+        conn.execute("SELECT count(*) FROM events WHERE kind = 'request'").fetchone()[0]
+        == 1
+    )
 
     qconn = open_index(tmp_path)
     try:
@@ -203,7 +242,10 @@ def test_a_dual_written_request_is_one_obligation(tmp_path):
 
 
 def test_an_action_item_alone_is_not_an_obligation(tmp_path):
-    """The graph stays Event-only. A task without a request event is not unanswered."""
+    """The graph stays Event-only. A task without a request event is not unanswered.
+
+    id: ADR-0008
+    """
     unit(tmp_path, "2024-01-15_0930_a_1001", [], action_items=[_task()])
 
     conn = indexed(tmp_path)
@@ -224,7 +266,12 @@ def test_an_action_item_alone_is_not_an_obligation(tmp_path):
 
 
 def test_a_shared_person_and_a_close_date_make_a_candidate_not_a_fact(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")])
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.COMMITMENT, date="2024-01-15")],
+    )
     unit(
         tmp_path,
         "2024-02-01_0930_b_1002",
@@ -238,7 +285,12 @@ def test_a_shared_person_and_a_close_date_make_a_candidate_not_a_fact(tmp_path):
 
 
 def test_a_candidate_outside_the_window_is_not_made(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")])
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.COMMITMENT, date="2024-01-15")],
+    )
     unit(
         tmp_path,
         "2025-01-15_0930_b_1002",
@@ -253,8 +305,16 @@ def test_a_candidate_outside_the_window_is_not_made(tmp_path):
 def test_an_obligation_whose_unit_has_no_date_gets_no_window_invented(tmp_path):
     """Review RQ4: the window opens when the obligation was stated - its unit's
     date. A unit with no date states no moment, and the event date is no
-    substitute: for a deadline it is the due date, the confusion RQ4 removed."""
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")], date="")
+    substitute: for a deadline it is the due date, the confusion RQ4 removed.
+
+    id: ADR-0008
+    """
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.COMMITMENT, date="2024-01-15")],
+        date="",
+    )
     unit(
         tmp_path,
         "2024-02-01_0930_b_1002",
@@ -266,7 +326,10 @@ def test_an_obligation_whose_unit_has_no_date_gets_no_window_invented(tmp_path):
 
 
 def test_an_undated_obligation_in_a_dated_unit_still_gets_its_window(tmp_path):
-    """The model not dating the record does not move when it was said."""
+    """The model not dating the record does not move when it was said.
+
+    id: ADR-0008
+    """
     unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date=None)])
     unit(
         tmp_path,
@@ -275,10 +338,13 @@ def test_an_undated_obligation_in_a_dated_unit_still_gets_its_window(tmp_path):
         date="2024-02-01T09:30:00",
     )
 
-    assert relations(indexed(tmp_path)) == [("commitment", "fulfilment", DERIVATION_HEURISTIC)]
+    assert relations(indexed(tmp_path)) == [
+        ("commitment", "fulfilment", DERIVATION_HEURISTIC)
+    ]
 
 
 def test_no_shared_person_means_no_candidate(tmp_path):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",
@@ -297,7 +363,13 @@ def test_no_shared_person_means_no_candidate(tmp_path):
 
 
 def test_the_cheap_tier_wins_and_the_expensive_one_only_sees_the_rest(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST)], message_id="<one@x>")
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.REQUEST)],
+        message_id="<one@x>",
+    )
     unit(
         tmp_path,
         "2024-01-16_0930_b_1002",
@@ -326,7 +398,12 @@ def test_the_cheap_tier_wins_and_the_expensive_one_only_sees_the_rest(tmp_path):
 
 
 def test_unanswered_lists_the_obligation_and_states_its_denominator(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST, description="bitte um Frist")])
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.REQUEST, description="bitte um Frist")],
+    )
     no_analysis = tmp_path / "2024-01-16_0930_b_1002"
     no_analysis.mkdir()
     (no_analysis / BODY).write_text("nothing analysed here", encoding="utf-8")
@@ -346,7 +423,13 @@ def test_unanswered_lists_the_obligation_and_states_its_denominator(tmp_path):
 
 
 def test_an_answered_obligation_drops_out_of_unanswered(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST)], message_id="<one@x>")
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.REQUEST)],
+        message_id="<one@x>",
+    )
     unit(
         tmp_path,
         "2024-01-16_0930_b_1002",
@@ -367,7 +450,12 @@ def test_an_answered_obligation_drops_out_of_unanswered(tmp_path):
 
 
 def test_a_candidate_closing_an_obligation_is_declared_as_a_guess(tmp_path):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")])
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.COMMITMENT, date="2024-01-15")],
+    )
     unit(
         tmp_path,
         "2024-02-01_0930_b_1002",
@@ -400,8 +488,15 @@ def test_a_reply_may_still_answer_with_an_appointment(tmp_path):
     `appointment` was taken entirely on tier-2 candidates, and applying it to
     tier 1 as well threw away 33 deterministic edges on evidence that never
     looked at them.
+
+    id: ADR-0008
     """
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST)], message_id="<one@x>")
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.REQUEST)],
+        message_id="<one@x>",
+    )
     unit(
         tmp_path,
         "2024-01-16_0930_b_1002",
@@ -423,8 +518,14 @@ def test_an_appointment_answers_nothing_on_a_guess(tmp_path):
     deterministic tier and rejected 20 of 20 pairs backed by a header fact. The
     evidence was withdrawn; the argument stands on its own and is cheap to
     reverse.
+
+    id: ADR-0008
     """
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")])
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.COMMITMENT, date="2024-01-15")],
+    )
     unit(
         tmp_path,
         "2024-02-01_0930_b_1002",
@@ -436,8 +537,11 @@ def test_an_appointment_answers_nothing_on_a_guess(tmp_path):
 
 
 def test_tier_two_does_not_guess_inside_a_chat(tmp_path):
-    """"A shared person" is true of every pair in a conversation, so the
-    predicate carries no information and this tier has nothing to go on."""
+    """ "A shared person" is true of every pair in a conversation, so the
+    predicate carries no information and this tier has nothing to go on.
+
+    id: ADR-0008
+    """
     for name, kind, date in (
         ("2018-11-21_1614_chat_c111", EventKind.COMMITMENT, "2018-11-21"),
         ("2018-11-28_1614_chat_c222", EventKind.PAYMENT, "2018-11-28"),
@@ -446,7 +550,14 @@ def test_tier_two_does_not_guess_inside_a_chat(tmp_path):
         d.mkdir(parents=True, exist_ok=True)
         (d / BODY).write_text("the quoted span", encoding="utf-8")
         (d / "unit_metadata.json").write_text(
-            json.dumps({"kind": "chat", "conversation": "N", "subject": "N", "date": f"{date}T16:14:00"}),
+            json.dumps(
+                {
+                    "kind": "chat",
+                    "conversation": "N",
+                    "subject": "N",
+                    "date": f"{date}T16:14:00",
+                }
+            ),
             encoding="utf-8",
         )
         store.save(
@@ -471,8 +582,15 @@ def test_tier_two_does_not_guess_inside_a_chat(tmp_path):
 
 
 def test_mail_still_gets_its_candidates(tmp_path):
-    """The chat rule must not switch the tier off everywhere."""
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")])
+    """The chat rule must not switch the tier off everywhere.
+
+    id: ADR-0008
+    """
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.COMMITMENT, date="2024-01-15")],
+    )
     unit(
         tmp_path,
         "2024-02-01_0930_b_1002",
@@ -480,11 +598,13 @@ def test_mail_still_gets_its_candidates(tmp_path):
         date="2024-02-01T09:30:00",
     )
 
-    assert relations(indexed(tmp_path)) == [("commitment", "fulfilment", DERIVATION_HEURISTIC)]
+    assert relations(indexed(tmp_path)) == [
+        ("commitment", "fulfilment", DERIVATION_HEURISTIC)
+    ]
 
 
 def test_an_answer_may_not_predate_the_obligation(tmp_path):
-    """"A reply-descendant unit is genuinely later" is true of the *message* and
+    """ "A reply-descendant unit is genuinely later" is true of the *message* and
     says nothing about the *events* inside it.
 
     A reply that mentions a meeting from 2020 was being paired as the answer to
@@ -492,6 +612,8 @@ def test_an_answer_may_not_predate_the_obligation(tmp_path):
     pointed backwards, one by 1,336 days - and each was then handed to the
     adjudicator as though it were ground truth, which is how a working
     adjudicator came to look broken.
+
+    id: ADR-0008
     """
     unit(
         tmp_path,
@@ -502,7 +624,10 @@ def test_an_answer_may_not_predate_the_obligation(tmp_path):
     unit(
         tmp_path,
         "2024-01-16_0930_b_1002",
-        [event(EventKind.DECISION, date="2020-03-02"), event(EventKind.DECISION, date="2024-01-20")],
+        [
+            event(EventKind.DECISION, date="2020-03-02"),
+            event(EventKind.DECISION, date="2024-01-20"),
+        ],
         message_id="<two@x>",
         in_reply_to=["<one@x>"],
         date="2024-01-16T09:30:00",
@@ -523,8 +648,16 @@ def test_an_answer_may_not_predate_the_obligation(tmp_path):
 
 def test_an_undated_event_falls_back_to_the_graph(tmp_path):
     """Refusing the pair because the model could not date one of its events
-    would discard a real edge over a missing field."""
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST, date=None)], message_id="<one@x>")
+    would discard a real edge over a missing field.
+
+    id: ADR-0008
+    """
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.REQUEST, date=None)],
+        message_id="<one@x>",
+    )
     unit(
         tmp_path,
         "2024-01-16_0930_b_1002",
@@ -547,6 +680,8 @@ def test_a_deadline_is_answered_by_something_that_happens_before_it(tmp_path):
     fixture built to have a known correct verdict; nothing on the real archive
     could have shown it, because there a rejection is indistinguishable from a
     pair that genuinely is not an answer.
+
+    id: ADR-0008
     """
     unit(
         tmp_path,
@@ -564,7 +699,9 @@ def test_a_deadline_is_answered_by_something_that_happens_before_it(tmp_path):
         date="2024-03-14T11:30:00",
     )
 
-    assert relations(indexed(tmp_path)) == [("deadline", "action-after", DERIVATION_REPLY)]
+    assert relations(indexed(tmp_path)) == [
+        ("deadline", "action-after", DERIVATION_REPLY)
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -583,11 +720,20 @@ def _checked(kind, date, check):
         ("confirmed", [("commitment", "fulfilment", DERIVATION_HEURISTIC)]),
     ],
 )
-def test_the_obligation_date_does_not_open_the_tier_two_window(tmp_path, check, expected):
+def test_the_obligation_date_does_not_open_the_tier_two_window(
+    tmp_path, check, expected
+):
     """Review RQ4: the window opens at the unit date, so the obligation's own
     date - contradicted or not - no longer decides it (wave 113 read the filed
-    event date here; the unit date replaced it)."""
-    unit(tmp_path, "2024-01-15_0930_a_1001", [_checked(EventKind.COMMITMENT, "2024-01-15", check)])
+    event date here; the unit date replaced it).
+
+    id: ADR-0008
+    """
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [_checked(EventKind.COMMITMENT, "2024-01-15", check)],
+    )
     unit(
         tmp_path,
         "2024-02-01_0930_b_1002",
@@ -605,8 +751,15 @@ def test_the_obligation_date_does_not_open_the_tier_two_window(tmp_path, check, 
         ("", [("commitment", "fulfilment", DERIVATION_HEURISTIC)]),
     ],
 )
-def test_a_contradicted_answer_date_is_not_inside_a_tier_two_window(tmp_path, check, expected):
-    unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.COMMITMENT, date="2024-01-15")])
+def test_a_contradicted_answer_date_is_not_inside_a_tier_two_window(
+    tmp_path, check, expected
+):
+    """id: ADR-0008"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [event(EventKind.COMMITMENT, date="2024-01-15")],
+    )
     unit(
         tmp_path,
         "2024-02-01_0930_b_1002",
@@ -626,7 +779,10 @@ def test_a_contradicted_answer_date_is_not_inside_a_tier_two_window(tmp_path, ch
         ("confirmed", []),
     ],
 )
-def test_tier_one_checks_only_a_date_its_quote_does_not_contradict(tmp_path, check, expected):
+def test_tier_one_checks_only_a_date_its_quote_does_not_contradict(
+    tmp_path, check, expected
+):
+    """id: ADR-0008"""
     unit(
         tmp_path,
         "2024-01-15_0930_a_1001",

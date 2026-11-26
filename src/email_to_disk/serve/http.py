@@ -139,7 +139,10 @@ PAGE_FRAME_HEADERS = {
 def response_headers(response: ServeResponse) -> list[tuple[str, str]]:
     """Every header ``corpus serve`` sends with a response, in the order sent."""
     extra = dict(response.extra_headers)
-    if response.content_type.startswith("text/html") and "Content-Security-Policy" not in extra:
+    if (
+        response.content_type.startswith("text/html")
+        and "Content-Security-Policy" not in extra
+    ):
         extra = {**PAGE_FRAME_HEADERS, **extra}
     return [
         ("Content-Type", response.content_type),
@@ -214,7 +217,9 @@ def preflight(request: ServeRequest) -> ServeResponse | None:
     if blocked is not None:
         return blocked
     if _header(request, "Transfer-Encoding"):
-        return _json_error(411, "Send the body with a Content-Length; a chunked body is not read.")
+        return _json_error(
+            411, "Send the body with a Content-Length; a chunked body is not read."
+        )
     raw = _header(request, "Content-Length").strip()
     if not raw:
         return None
@@ -228,8 +233,19 @@ def preflight(request: ServeRequest) -> ServeResponse | None:
 #: Payload keys read as a list of text; a single string is one item.
 _LIST_KEYS = frozenset(
     {
-        "person", "sender", "recipient", "said_by", "said_to", "about", "kinds",
-        "source_kinds", "registers", "date_checks", "addresses", "aliases", "with",
+        "person",
+        "sender",
+        "recipient",
+        "said_by",
+        "said_to",
+        "about",
+        "kinds",
+        "source_kinds",
+        "registers",
+        "date_checks",
+        "addresses",
+        "aliases",
+        "with",
         "paths",
     }
 )
@@ -370,7 +386,9 @@ def _archive(root: Path, settings) -> ArchiveStorage:
     Without settings (a test calling ``dispatch`` directly) that is the
     settings' own default, ``DEFAULT_TIME_ZONE``.
     """
-    return ArchiveStorage(root, zone=settings.time_zone if settings is not None else None)
+    return ArchiveStorage(
+        root, zone=settings.time_zone if settings is not None else None
+    )
 
 
 def _rebuild_index(root: Path, settings):
@@ -408,12 +426,22 @@ def _handle_people_get(root: Path, parsed) -> ServeResponse:
         match = next((item for item in items if item["name"] == wanted), None)
         if match is None:
             match = next(
-                (item for item in list_entries(document, counts) if item["name"] == wanted),
+                (
+                    item
+                    for item in list_entries(document, counts)
+                    if item["name"] == wanted
+                ),
                 None,
             )
         if match is None:
             return _json_error(404, "That name is not in people.json.")
-        evidence = {"quotes": [], "units": 0, "addresses": [], "identities": [], "clusters": []}
+        evidence = {
+            "quotes": [],
+            "units": 0,
+            "addresses": [],
+            "identities": [],
+            "clusters": [],
+        }
         conn = open_index(root, quiet=True)
         if conn is not None:
             try:
@@ -424,7 +452,9 @@ def _handle_people_get(root: Path, parsed) -> ServeResponse:
     return _json_ok(_state_payload(root, document))
 
 
-def _handle_people_post(root: Path, parsed, payload: dict, settings=None) -> ServeResponse:
+def _handle_people_post(
+    root: Path, parsed, payload: dict, settings=None
+) -> ServeResponse:
     document, error = _load_people(root)
     if error is not None:
         return error
@@ -563,15 +593,17 @@ def _handle_query_get(root: Path) -> ServeResponse:
             "queries.json exists but is not readable JSON. Fix it by hand.",
         )
     names = sorted(str(name) for name in (document.get("queries") or {}))
-    queries = {
-        name: (document.get("queries") or {}).get(name)
-        for name in names
-    }
+    queries = {name: (document.get("queries") or {}).get(name) for name in names}
     return _json_ok({"names": names, "queries": queries})
 
 
 def _handle_query_post(
-    root: Path, parsed, payload: dict, *, near_miss_threshold: float, word_list: str = ""
+    root: Path,
+    parsed,
+    payload: dict,
+    *,
+    near_miss_threshold: float,
+    word_list: str = "",
 ) -> ServeResponse:
     """``word_list`` is the operator's setting (a local file); a request or a saved question never names one."""
     path = parsed.path.rstrip("/") or "/"
@@ -778,7 +810,7 @@ def _handle_reanalyze_job(
         if kept_transcripts:
             transcripts = "transcript" if kept_transcripts == 1 else "transcripts"
             notes.append(
-                f"Kept {kept_transcripts} {transcripts}; tick \"Re-transcribe audio\""
+                f'Kept {kept_transcripts} {transcripts}; tick "Re-transcribe audio"'
                 f" to have {'it' if kept_transcripts == 1 else 'them'} made again."
             )
         return _json_ok(
@@ -947,7 +979,9 @@ def _handle_correct_post(root: Path, payload: dict, settings=None) -> ServeRespo
     """Correct, Hide, Restore or Undo one record (feature 41); rebuilds the index, as annotate does."""
     status, body = correct_record(_archive(root, settings), payload)
     if status != 200:
-        return _json_error(status, str(body.get("error") or "Could not correct the record."))
+        return _json_error(
+            status, str(body.get("error") or "Could not correct the record.")
+        )
     _rebuild_index(root, settings)
     return _json_ok(body)
 
@@ -1015,7 +1049,9 @@ def dispatch(
 
         where = traceback.extract_tb(exc.__traceback__)[-1]
         name = type(exc).__name__
-        print(f"corpus serve: {method} failed with {name} at {Path(where.filename).name}:{where.lineno}")
+        print(
+            f"corpus serve: {method} failed with {name} at {Path(where.filename).name}:{where.lineno}"
+        )
         return _json_error(
             500,
             f"The workshop failed on this request ({name}); the terminal running "
@@ -1033,7 +1069,15 @@ def _route(
     near_miss_threshold: float,
     settings,
 ) -> ServeResponse:
-    if method == "GET" and path in {"/", "/people", "/query", "/list", "/import", "/redo", "/timeline"}:
+    if method == "GET" and path in {
+        "/",
+        "/people",
+        "/query",
+        "/list",
+        "/import",
+        "/redo",
+        "/timeline",
+    }:
         return _static("index.html")
     if method == "GET" and path.startswith("/static/"):
         return _static(path.rsplit("/", 1)[-1])
@@ -1078,7 +1122,9 @@ def _route(
             return ServeResponse(
                 416,
                 b"",
-                content_type=str(payload.get("content_type") or "application/octet-stream"),
+                content_type=str(
+                    payload.get("content_type") or "application/octet-stream"
+                ),
                 extra_headers=headers,
             )
         status = 200
@@ -1231,7 +1277,11 @@ def run_serve(settings, args=None) -> None:
         listen_address,
     )
 
-    raw_host = str(getattr(args, "bind_host", None) or DEFAULT_HOST) if args is not None else DEFAULT_HOST
+    raw_host = (
+        str(getattr(args, "bind_host", None) or DEFAULT_HOST)
+        if args is not None
+        else DEFAULT_HOST
+    )
     raw_port = getattr(args, "bind_port", None) if args is not None else None
     port = DEFAULT_PORT if raw_port is None else int(raw_port)
     # A server that did not start is a failed command (bug 135): exit 1, so a

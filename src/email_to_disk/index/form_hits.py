@@ -52,7 +52,9 @@ TWIN_LETTERS = tuple(sorted({match_fold(char) for char in "äöüß"}))
 
 def may_have_twin(folded: str, written: str) -> bool:
     """Whether another spelling could fold onto ``folded``: ``written`` has an accent, or the fold holds a twin letter."""
-    return spelled(written) != folded or any(letter in folded for letter in TWIN_LETTERS)
+    return spelled(written) != folded or any(
+        letter in folded for letter in TWIN_LETTERS
+    )
 
 
 NO_FILE = "--forms: no word forms file is set (search.word_forms), so no other form was added."
@@ -133,26 +135,48 @@ def _eszett(term: Term) -> bool:
 
 
 def _warn_typed(
-    conn: sqlite3.Connection, forms: WordForms, term: Term, folded: str, budget: synonym_hits._Budget
+    conn: sqlite3.Connection,
+    forms: WordForms,
+    term: Term,
+    folded: str,
+    budget: synonym_hits._Budget,
 ) -> dict:
     """What `Word` says of an accented typed word (as wave 140 says it for synonyms), or nothing."""
     mine = spelled(term.text)
     eszett = _eszett(term)
     if term.phrase or (mine == folded and not eszett):
         return {}
-    others = forms.sz_twins(folded, synonym_hits._strict(term.text)) if eszett else forms.same_fold_as(folded, mine)
+    others = (
+        forms.sz_twins(folded, synonym_hits._strict(term.text))
+        if eszett
+        else forms.same_fold_as(folded, mine)
+    )
     if others:
-        return {"searched_as": folded, "same_fold_as": others, "same_fold_where": "list"}
-    other, complete = synonym_hits._archive_other(conn, term.text, budget, keep_eszett=eszett)
+        return {
+            "searched_as": folded,
+            "same_fold_as": others,
+            "same_fold_where": "list",
+        }
+    other, complete = synonym_hits._archive_other(
+        conn, term.text, budget, keep_eszett=eszett
+    )
     if other:
-        return {"searched_as": folded, "same_fold_as": (other,), "same_fold_where": "archive"}
+        return {
+            "searched_as": folded,
+            "same_fold_as": (other,),
+            "same_fold_where": "archive",
+        }
     if not complete:
         return {"searched_as": folded, "same_fold_where": "unchecked"}
     return {}
 
 
 def _typed_warning(word: Word) -> str:
-    folds = "accents, umlauts and ß" if "ß" in synonym_hits._strict(word.word) else "accents and umlauts"
+    folds = (
+        "accents, umlauts and ß"
+        if "ß" in synonym_hits._strict(word.word)
+        else "accents and umlauts"
+    )
     head = f"--forms: {word.word} is searched as {word.searched_as} (the index folds {folds})"
     if word.same_fold_where == "list":
         return f"{head}; the file also spells {', '.join(word.same_fold_as)}, so a hit may be that word."
@@ -202,10 +226,19 @@ def resolve(conn: sqlite3.Connection, query: TextQuery, forms: WordForms) -> Exp
         # index searches it (the file's umlaut twins are then named where they collide).
         exact = spelled(term.text) if spelled(term.text) != folded else None
         look = forms.lookup(
-            folded, exact, synonym_hits._strict(term.text) if exact is None or _eszett(term) else None
+            folded,
+            exact,
+            synonym_hits._strict(term.text) if exact is None or _eszett(term) else None,
         )
         if not look.lemmas:
-            words.append(Word(word=term.text, folded=folded, reason="in no lemma or form of the file", **warned))
+            words.append(
+                Word(
+                    word=term.text,
+                    folded=folded,
+                    reason="in no lemma or form of the file",
+                    **warned,
+                )
+            )
             continue
         lemmas = tuple(written for _, written in look.lemmas)
         function_words = own_forms = 0
@@ -221,8 +254,16 @@ def resolve(conn: sqlite3.Connection, query: TextQuery, forms: WordForms) -> Exp
                 function_words += 1
             else:
                 candidates.append(
-                    (Form(of=term.text, folded=member.folded, written=member.written,
-                          lemmas=member.lemmas, is_lemma=member.is_lemma), member)
+                    (
+                        Form(
+                            of=term.text,
+                            folded=member.folded,
+                            written=member.written,
+                            lemmas=member.lemmas,
+                            is_lemma=member.is_lemma,
+                        ),
+                        member,
+                    )
                 )
         present: list[Form] = []
         ambiguous: list[str] = []
@@ -238,8 +279,12 @@ def resolve(conn: sqlite3.Connection, query: TextQuery, forms: WordForms) -> Exp
             if (accented and others) or twins:
                 # The index folds case: stand the verb form finds Stand the noun.
                 ambiguous.append(form.written)
-                collides_eszett |= any("ß" in synonym_hits._strict(name) for name in (*others, *twins))
-                why.append(f"the file also spells {others[0] if accented and others else twins[0]}")
+                collides_eszett |= any(
+                    "ß" in synonym_hits._strict(name) for name in (*others, *twins)
+                )
+                why.append(
+                    f"the file also spells {others[0] if accented and others else twins[0]}"
+                )
                 held += synonym_hits._present(conn, form)
                 continue
             if not synonym_hits._present(conn, form):
@@ -302,7 +347,11 @@ def _standing(word: Word) -> str:
     if word.as_form:
         return f"a form of {synonym_hits._plural(count, 'lemma')} ({names})"
     if word.as_lemma:
-        return f"the lemma {names}" if count == 1 else f"{count} lemmas ({names}), which the index cannot tell apart"
+        return (
+            f"the lemma {names}"
+            if count == 1
+            else f"{count} lemmas ({names}), which the index cannot tell apart"
+        )
     return "not in the file as spelled"
 
 
@@ -331,7 +380,9 @@ def notes(expansion: Expansion) -> list[str]:
             continue
         text = f"--forms: {word.word} is {_standing(word)}"
         if len([name for name in word.lemmas if name not in word.lemmas_by_fold]) > 1:
-            text += ": the family of each lemma is searched and each form names its lemma"
+            text += (
+                ": the family of each lemma is searched and each form names its lemma"
+            )
         text += "." + _by_fold(word)
         text += f" {plural(word.in_file, 'other form')} in the file, "
         if not word.in_archive:
@@ -346,25 +397,46 @@ def notes(expansion: Expansion) -> list[str]:
         elif word.searched == word.in_archive:
             text += f"{word.in_archive} of them in this archive, all searched: {names([f.label for f in word.used])}."
         else:
-            text += f"{word.in_archive} of them in this archive, {word.searched} searched"
+            text += (
+                f"{word.in_archive} of them in this archive, {word.searched} searched"
+            )
             text += f": {names([f.label for f in word.used])}." if word.used else "."
         extra = [
             f"{count} {what}"
-            for count, what in ((word.function_words, "function word(s)"), (word.own_forms, "form(s) the word itself finds"))
+            for count, what in (
+                (word.function_words, "function word(s)"),
+                (word.own_forms, "form(s) the word itself finds"),
+            )
             if count
         ]
         if extra:
             text += f" Not searched: {', '.join(extra)}."
         if word.ambiguous:
             # The reason names ß when the typed word or any collision left out is spelled with one.
-            spelled = (synonym_hits._strict(word.word), *word.ambiguous, *word.ambiguous_why)
-            folds = "case, accents, umlauts and ß" if word.collides_eszett or any("ß" in synonym_hits._strict(text_) for text_ in spelled) else "case, accents and umlauts"
+            spelled = (
+                synonym_hits._strict(word.word),
+                *word.ambiguous,
+                *word.ambiguous_why,
+            )
+            folds = (
+                "case, accents, umlauts and ß"
+                if word.collides_eszett
+                or any("ß" in synonym_hits._strict(text_) for text_ in spelled)
+                else "case, accents and umlauts"
+            )
             text += " " + synonym_hits._ambiguous(word, "form", folds)
         if word.unchecked:
             shown = ", ".join(
-                f"{form} ({why})" for form, why in zip(word.unchecked[: synonym_hits.NAMED], word.unchecked_why)
+                f"{form} ({why})"
+                for form, why in zip(
+                    word.unchecked[: synonym_hits.NAMED], word.unchecked_why
+                )
             )
-            more = f" and {len(word.unchecked) - synonym_hits.NAMED} more" if len(word.unchecked) > synonym_hits.NAMED else ""
+            more = (
+                f" and {len(word.unchecked) - synonym_hits.NAMED} more"
+                if len(word.unchecked) > synonym_hits.NAMED
+                else ""
+            )
             text += (
                 f" {plural(len(word.unchecked), 'form')} left out, because this archive's spelling of "
                 f"{'it' if len(word.unchecked) == 1 else 'them'} could not be read to the end: {shown}{more}."
@@ -372,7 +444,9 @@ def notes(expansion: Expansion) -> list[str]:
         if word.used:
             text += " A form is found as a whole word, never inside a longer one."
         lines.append(text)
-    lines.extend(_typed_warning(word) for word in expansion.words if word.same_fold_where)
+    lines.extend(
+        _typed_warning(word) for word in expansion.words if word.same_fold_where
+    )
     return lines
 
 
@@ -397,7 +471,12 @@ def search(
         return None
     expansion = resolve(conn, query, loaded)
     out.extend(notes(expansion))
-    identity = {"path": shown, "digest": loaded.digest, "pairs": loaded.pairs, "lemmas": loaded.lemmas}
+    identity = {
+        "path": shown,
+        "digest": loaded.digest,
+        "pairs": loaded.pairs,
+        "lemmas": loaded.lemmas,
+    }
     return synonym_hits.rows_for(conn, expansion, query, identity, scope, second)
 
 
@@ -449,8 +528,12 @@ def report(rows: synonym_hits.Rows | None, counts: synonym_hits.Counts | None) -
             {
                 "of": of,
                 "form": written,
-                "lemmas": list(by_name[(of, written)].lemmas) if (of, written) in by_name else [],
-                "is_lemma": by_name[(of, written)].is_lemma if (of, written) in by_name else False,
+                "lemmas": list(by_name[(of, written)].lemmas)
+                if (of, written) in by_name
+                else [],
+                "is_lemma": by_name[(of, written)].is_lemma
+                if (of, written) in by_name
+                else False,
                 "passages": number,
             }
             for of, written, number in (counts.by_synonym if counts is not None else [])

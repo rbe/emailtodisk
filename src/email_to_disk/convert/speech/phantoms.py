@@ -60,7 +60,7 @@ def _is_one_of(words: tuple[str, ...], entries: tuple[tuple[str, ...], ...]) -> 
     for entry in entries:
         if words[: len(entry)] != entry:
             continue
-        tail = words[len(entry):]
+        tail = words[len(entry) :]
         if all(word.isdigit() or word in _TAIL_WORDS for word in tail):
             return True
     return False

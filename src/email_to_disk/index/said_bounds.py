@@ -59,7 +59,9 @@ def floor(value: str) -> str | None:
     )
 
 
-def said_at_bounds(column: str, precision: str, since: str, until: str) -> tuple[str, list]:
+def said_at_bounds(
+    column: str, precision: str, since: str, until: str
+) -> tuple[str, list]:
     """``(SQL, params)`` keeping the rows whose stated period could lie inside the bounds; ``("", [])`` for none.
 
     ``column`` and ``precision`` are the ``said_at`` and ``said_at_precision``
@@ -89,6 +91,4 @@ def said_at_bounds(column: str, precision: str, since: str, until: str) -> tuple
 
 def _step(precision: str) -> str:
     """The SQLite modifier that moves a time to the end of the period its precision states."""
-    return (
-        f"CASE {precision} WHEN 'day' THEN '+1 day' WHEN 'minute' THEN '+1 minute' ELSE '+1 second' END"
-    )
+    return f"CASE {precision} WHEN 'day' THEN '+1 day' WHEN 'minute' THEN '+1 minute' ELSE '+1 second' END"
