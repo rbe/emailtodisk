@@ -24,3 +24,4 @@ dependencies:
         - r-ux-ui-design
         - r-observability
         - r-performance
+        - r-github-pipeline

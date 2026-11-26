@@ -13,6 +13,29 @@ dependencies:
   - .claude/skills/r-api-design/SKILL.md
   - .claude/skills/r-develop
   - .claude/skills/r-develop/SKILL.md
+  - .claude/skills/r-github-pipeline
+  - .claude/skills/r-github-pipeline/SKILL.md
+  - .claude/skills/r-github-pipeline/container.mk
+  - .claude/skills/r-github-pipeline/references/contract.md
+  - .claude/skills/r-github-pipeline/references/makefile.md
+  - .claude/skills/r-github-pipeline/references/setup-files.md
+  - .claude/skills/r-github-pipeline/references/workflow.md
+  - .claude/skills/r-github-pipeline/sdlc.mk
+  - .claude/skills/r-github-pipeline/templates/Containerfile.golang
+  - .claude/skills/r-github-pipeline/templates/Containerfile.gradle
+  - .claude/skills/r-github-pipeline/templates/Containerfile.node
+  - .claude/skills/r-github-pipeline/templates/Containerfile.python
+  - .claude/skills/r-github-pipeline/templates/Makefile.gradle
+  - .claude/skills/r-github-pipeline/templates/Makefile.image
+  - .claude/skills/r-github-pipeline/templates/Makefile.node
+  - .claude/skills/r-github-pipeline/templates/ci.gradle.yml
+  - .claude/skills/r-github-pipeline/templates/ci.make.yml
+  - .claude/skills/r-github-pipeline/templates/ci.node.yml
+  - .claude/skills/r-github-pipeline/templates/containerignore
+  - .claude/skills/r-github-pipeline/templates/contract-report.md
+  - .claude/skills/r-github-pipeline/templates/gitignore
+  - .claude/skills/r-github-pipeline/templates/pipeline-rules.md
+  - .claude/skills/r-github-pipeline/templates/publish-client.yml
   - .claude/skills/r-migrate-docs
   - .claude/skills/r-migrate-docs/SKILL.md
   - .claude/skills/r-migrate-docs/migrate.mk
@@ -106,6 +129,28 @@ dependencies:
   deployed_file_hashes:
     .claude/skills/r-api-design/SKILL.md: sha256:e1a307b6873750f529c636d8f372b31a09b58c36f5cb6695453a842ac446c41f
     .claude/skills/r-develop/SKILL.md: sha256:90dacab4f2f31674f255996485e9984dc067765e5a2452291044df32280dd942
+    .claude/skills/r-github-pipeline/SKILL.md: sha256:809f3b0081c3162e2493685e32ca59b5c1a07ed1556ddf484162cf985e2d0d44
+    .claude/skills/r-github-pipeline/container.mk: sha256:105ca86f631ea719945307a4a406bbb9638eee21f6ae31221bd74a57ea5534a6
+    .claude/skills/r-github-pipeline/references/contract.md: sha256:398c8fab51301a04ef946c1be5e525897dce9cc4fbf84656d90ba9291f25dbb2
+    .claude/skills/r-github-pipeline/references/makefile.md: sha256:6b67221867dd5bdbcf0177c18ab54bbcffea554ce518268331dba5d7a2c89a79
+    .claude/skills/r-github-pipeline/references/setup-files.md: sha256:3f41aaaa74f5972f3105823eac64338eb9d2fae381d292ba3009c050b4f39713
+    .claude/skills/r-github-pipeline/references/workflow.md: sha256:e307e0eea76cdd33fe2b1982a78829b52a4cd85cd0636cbcc18cafeab011b5a5
+    .claude/skills/r-github-pipeline/sdlc.mk: sha256:1efb28fbe859d5cc8c2611397991272c0c689235ff646cea6c4ae85ede4c2340
+    .claude/skills/r-github-pipeline/templates/Containerfile.golang: sha256:5fc4a4dff9d283092c9c4537372b5b97261adaf8ba91a0dd9488d337940277a6
+    .claude/skills/r-github-pipeline/templates/Containerfile.gradle: sha256:124128b9c3d49c18236f3e654bffbb243e4f15a30795222f2efd61891008e709
+    .claude/skills/r-github-pipeline/templates/Containerfile.node: sha256:b32321c56716da764d3fc5ca0091e0af4fc251316b1dafde2e404c851ed651e8
+    .claude/skills/r-github-pipeline/templates/Containerfile.python: sha256:b757a04c8f8c97533cd3d2ea99039b25dc1dd1eb33ad5fd5f2b59da4bdcc1505
+    .claude/skills/r-github-pipeline/templates/Makefile.gradle: sha256:399fb9053f5fd744cef86a4afb4a87eae6774173c3f4313a4ae01efd892f11a1
+    .claude/skills/r-github-pipeline/templates/Makefile.image: sha256:cbbea688ec64b36f38b9398802a43f0a9f15d432151518389d0098b63c539727
+    .claude/skills/r-github-pipeline/templates/Makefile.node: sha256:2ca518cd8fbeb27cf8acb92fdadae6ddbbfe2c0d0ddfb05847dd01d6820e8a8a
+    .claude/skills/r-github-pipeline/templates/ci.gradle.yml: sha256:153fb2921d55ad2b9eada07d9911b82cb1320407772f21ce3ddcc30ffc059d99
+    .claude/skills/r-github-pipeline/templates/ci.make.yml: sha256:398287ea805bccae842c7df07306da9eaf6ed769f16e061f7311a9c0e35249cb
+    .claude/skills/r-github-pipeline/templates/ci.node.yml: sha256:27506f3754fe0d5665740f1c47599fa031d1ab52ab264feee5195ee934901dd6
+    .claude/skills/r-github-pipeline/templates/containerignore: sha256:f87cefc60e7a29b31fdac84ee03b5b3d5b005189dbe7b8e26878e1270b363dd3
+    .claude/skills/r-github-pipeline/templates/contract-report.md: sha256:a766f2751c0d301ab42b80755509f7838c6b7404d4fb25c886b629c07801592b
+    .claude/skills/r-github-pipeline/templates/gitignore: sha256:6b9bb2afbdfa16be168f53c2aed3480019ed3154f6f2b462572143e474c9fbec
+    .claude/skills/r-github-pipeline/templates/pipeline-rules.md: sha256:3a47e5e2b1cbbd87d56ecc569bb78f8b96aad83a592e984a914a9f7cc9623c10
+    .claude/skills/r-github-pipeline/templates/publish-client.yml: sha256:ed9fc6888956d0f75b01c1a6d2aa1830c109d5852f9150f0718c041845e69e0a
     .claude/skills/r-migrate-docs/SKILL.md: sha256:042143739cf42ec078dc77e2b9b2cc128f51b97a74efebd537086324d1264fc0
     .claude/skills/r-migrate-docs/migrate.mk: sha256:c22bcc5eb34d82ae825f54329fae10c96047bf89511131db6a341e48e4fef78a
     .claude/skills/r-observability/SKILL.md: sha256:28991e4588203af9d41eadd4e42c142ab36343ce444b155c552b3eb1b632ff65
@@ -185,6 +230,7 @@ dependencies:
   skill_subset:
   - r-api-design
   - r-develop
+  - r-github-pipeline
   - r-migrate-docs
   - r-observability
   - r-onboard
@@ -237,6 +283,213 @@ deployments:
   - rbe/ralfskills
   active_owner: rbe/ralfskills
   content_hash: sha256:90dacab4f2f31674f255996485e9984dc067765e5a2452291044df32280dd942
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:809f3b0081c3162e2493685e32ca59b5c1a07ed1556ddf484162cf985e2d0d44
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/container.mk
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:105ca86f631ea719945307a4a406bbb9638eee21f6ae31221bd74a57ea5534a6
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/references/contract.md
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:398c8fab51301a04ef946c1be5e525897dce9cc4fbf84656d90ba9291f25dbb2
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/references/makefile.md
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:6b67221867dd5bdbcf0177c18ab54bbcffea554ce518268331dba5d7a2c89a79
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/references/setup-files.md
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:3f41aaaa74f5972f3105823eac64338eb9d2fae381d292ba3009c050b4f39713
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/references/workflow.md
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:e307e0eea76cdd33fe2b1982a78829b52a4cd85cd0636cbcc18cafeab011b5a5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/sdlc.mk
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:1efb28fbe859d5cc8c2611397991272c0c689235ff646cea6c4ae85ede4c2340
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/templates/Containerfile.golang
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:5fc4a4dff9d283092c9c4537372b5b97261adaf8ba91a0dd9488d337940277a6
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/templates/Containerfile.gradle
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:124128b9c3d49c18236f3e654bffbb243e4f15a30795222f2efd61891008e709
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/templates/Containerfile.node
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:b32321c56716da764d3fc5ca0091e0af4fc251316b1dafde2e404c851ed651e8
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/templates/Containerfile.python
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:b757a04c8f8c97533cd3d2ea99039b25dc1dd1eb33ad5fd5f2b59da4bdcc1505
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/templates/Makefile.gradle
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:399fb9053f5fd744cef86a4afb4a87eae6774173c3f4313a4ae01efd892f11a1
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/templates/Makefile.image
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:cbbea688ec64b36f38b9398802a43f0a9f15d432151518389d0098b63c539727
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/templates/Makefile.node
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:2ca518cd8fbeb27cf8acb92fdadae6ddbbfe2c0d0ddfb05847dd01d6820e8a8a
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/templates/ci.gradle.yml
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:153fb2921d55ad2b9eada07d9911b82cb1320407772f21ce3ddcc30ffc059d99
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/templates/ci.make.yml
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:398287ea805bccae842c7df07306da9eaf6ed769f16e061f7311a9c0e35249cb
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/templates/ci.node.yml
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:27506f3754fe0d5665740f1c47599fa031d1ab52ab264feee5195ee934901dd6
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/templates/containerignore
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:f87cefc60e7a29b31fdac84ee03b5b3d5b005189dbe7b8e26878e1270b363dd3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/templates/contract-report.md
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:a766f2751c0d301ab42b80755509f7838c6b7404d4fb25c886b629c07801592b
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/templates/gitignore
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:6b9bb2afbdfa16be168f53c2aed3480019ed3154f6f2b462572143e474c9fbec
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/templates/pipeline-rules.md
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:3a47e5e2b1cbbd87d56ecc569bb78f8b96aad83a592e984a914a9f7cc9623c10
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-github-pipeline/templates/publish-client.yml
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:ed9fc6888956d0f75b01c1a6d2aa1830c109d5852f9150f0718c041845e69e0a
 - kind: project-relative
   target: claude
   value: .claude/skills/r-migrate-docs
