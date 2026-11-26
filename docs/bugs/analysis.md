@@ -6,7 +6,7 @@ across all areas and for the cross-area "Recurring patterns", "Suspected but unp
 and "Cleared" sections. Bug numbers are preserved from the original audits and are not
 renumbered here; within a status/severity group they appear in numeric order.
 
-**In this file:** Partially fixed: 1 · Fixed: 29 · Closed: 2 · **Total: 32**
+**In this file:** Partially fixed: 1 · Fixed: 30 · Closed: 2 · **Total: 33**
 
 ---
 
@@ -95,6 +95,31 @@ fixture corpus, and [feature 30](../features/30-time-of-day-on-records.md)'s pro
 ## Fixed
 
 ### High
+
+#### 144. `corpus report` ran out of memory on a file whose name ends in a date
+
+**Severity:** High · **Status:** Fixed ([wave 145](../waves/145-a-date-in-a-file-name-was-counted-as-copies.md)) · **Location:** `src/email_to_disk/archive/leftovers.py` — `_reexport_copies`, found 26 November 2026 on the owner's archive
+
+`corpus report` grew past 25 GB and never finished; the owner's Ctrl-C traceback ended in
+`_reexport_copies`, line 121. A free, read-only command was unusable on a real archive.
+
+`_COPY_NAME` matches any attachment whose name ends in `_<digits>`, and for each such file the scan
+built the list of every name `stem_2 … stem_<number-1>` to look for an earlier copy. A name carrying
+a date or a long number (`Rechnung_20240115.pdf`, `IMG_20231231_235959.jpg`) made that list about
+20 million strings, for each such file. Memory and time followed the number in the name, not the
+size of the folder. Introduced in [wave 116](../waves/116-what-each-module-left-was-still-on-the-list.md)
+(commit f40ddd0, module 7, the leftovers scan); it never showed on the synthetic mailbox, whose
+copies are `_2`.
+
+The only caller of `scan_unit` is `build_report` (`analysis/report.py`), reached from `run_report`,
+so `corpus report` and `report --json` were the commands affected; no other command scans.
+
+**Fix.** `_earlier_names` looks only at the folder's own files: the unnumbered name first, then
+`stem_K` ascending for 2 <= K < number, in the writer's spelling (no leading zeros). The result is
+identical for every case the old code could finish. Pinned by
+`tests/test_m7d_leftovers.py::test_a_number_in_a_file_name_is_not_a_copy_count` (5-second budget;
+under the old code it raised `MemoryError` with a 4 GB limit) and
+`test_a_numbered_copy_is_compared_against_the_earlier_numbered_files_only`.
 
 #### 105. The prompt's output example contradicts the schema
 

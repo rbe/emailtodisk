@@ -25,7 +25,7 @@ severity govern order, not the number.
 |---|---|---|---|---|---|---|
 | Export (IMAP fetch, message parsing, attachment writing, `dedupe`; `import-files`, `import-url`) | [`export.md`](export.md) | 0 | 0 | 25 | 1 | **26** |
 | Extraction (attachment → Markdown conversion) | [`extraction.md`](extraction.md) | 0 | 0 | 14 | 0 | **14** |
-| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 1 | 29 | 2 | **32** |
+| Analysis (typed fact extraction, verification, rendering) | [`analysis.md`](analysis.md) | 0 | 1 | 30 | 2 | **33** |
 | LLM provider layer (Ollama, chunking, local-only gate) | [`llm.md`](llm.md) | 0 | 0 | 13 | 1 | **14** |
 | Config & CLI (settings, secrets, command surface) | [`config-cli.md`](config-cli.md) | 0 | 1 | 19 | 0 | **20** |
 | Translator | [`translator.md`](translator.md) | 0 | 0 | 5 | 0 | **5** |
@@ -37,10 +37,10 @@ severity govern order, not the number.
 |---|---|---|---|---|---|
 | **Open** | 0 | 0 | 0 | 0 | **0** |
 | **Partially fixed** | 0 | 0 | 4 | 0 | **4** |
-| **Fixed** | 10 | 39 | 68 | 18 | **135** |
+| **Fixed** | 10 | 40 | 68 | 18 | **136** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 2 | 1 | **3** |
-| **Total** | 10 | 39 | 75 | 19 | **143** |
+| **Total** | 10 | 40 | 75 | 19 | **144** |
 
 **The dated registers are folded in.** Since
 [wave 110](../waves/110-the-tracker-said-open-and-meant-filed-here.md), every finding the three
@@ -79,14 +79,14 @@ two-hour stall.
 
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
-against a table showing 39, which is what hand-counting buys. Current tally: **143** entries,
+against a table showing 39, which is what hand-counting buys. Current tally: **144** entries,
 **0** Open,
 **4** Partially fixed ([39](analysis.md) and 3 of bugs 99–135: [119](index-and-chat.md), whose
 four fixtures pass since wave 123 and whose archive check waits on the archive run,
 [122](index-and-chat.md) with prefixes and message bodies built and stemming not
 ([wave 131](../waves/131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)),
 and one in [`config-cli.md`](config-cli.md)),
-**135** Fixed, **4** Closed, severity totals 10 Critical / 39 High / 75 Medium / 19 Low.
+**136** Fixed, **4** Closed, severity totals 10 Critical / 40 High / 75 Medium / 19 Low.
 
 ```bash
 grep -h '^\*\*Severity:\*\*' docs/bugs/*.md | sed 's/.*Severity:\*\* \([A-Za-z]*\).*/\1/' | sort | uniq -c

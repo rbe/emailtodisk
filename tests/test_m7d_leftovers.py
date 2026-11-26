@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import time
 
 from email_to_disk.analysis.report import build_report, render_json, render_text
+from email_to_disk.archive.leftovers import Leftovers, scan_unit
 from email_to_disk.archive.identity import identity_for_documents
 from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 
@@ -42,6 +44,38 @@ def test_reexport_copies_are_named_by_content_and_a_different_file_is_not(tmp_pa
         ("2024-01/m_one/scan_3.pdf", "2024-01/m_one/scan.pdf"),
     ]
     assert not (found.chat_outside or found.would_fork or found.fork_cannot_tell)
+
+
+def test_a_number_in_a_file_name_is_not_a_copy_count(tmp_path):
+    # A date or timestamp ending a name once made the scan build a list as long as
+    # the number (tens of GB for ``x_999999999999``): cost follows the folder, not the name.
+    folder = unit(tmp_path, "m_dates", {"kind": "mail"}, {
+        "Rechnung_20240115.pdf": PDF_A, "Rechnung.pdf": PDF_A,
+        "x_999999999999.pdf": PDF_A, "IMG_20231231_235959.jpg": PDF_A,
+        "x.pdf": PDF_B, "x_2.pdf": PDF_A,
+    })
+    started = time.monotonic()
+    found = Leftovers()
+    scan_unit(folder, {"kind": "mail"}, tmp_path, found)
+    assert time.monotonic() - started < 5
+    # Those whose earlier file really has the same bytes are still named.
+    assert sorted(found.reexport_copies) == [
+        ("2024-01/m_dates/Rechnung_20240115.pdf", "2024-01/m_dates/Rechnung.pdf"),
+        ("2024-01/m_dates/x_999999999999.pdf", "2024-01/m_dates/x_2.pdf"),
+    ]
+
+
+def test_a_numbered_copy_is_compared_against_the_earlier_numbered_files_only(tmp_path):
+    unit(tmp_path, "m_chain", {"kind": "mail"}, {
+        "a_2.pdf": PDF_A, "a_3.pdf": PDF_A, "a_02.pdf": PDF_B, "a_10.pdf": PDF_B,
+        "b.pdf": PDF_A, "b_2.pdf": PDF_A, "b_3.pdf": PDF_B, "b_4.pdf": PDF_B,
+        "c_2.pdf": PDF_A, "c_1.pdf": PDF_A,
+    })
+    assert sorted(report(tmp_path).reexport_copies) == [
+        ("2024-01/m_chain/a_3.pdf", "2024-01/m_chain/a_2.pdf"),
+        ("2024-01/m_chain/b_2.pdf", "2024-01/m_chain/b.pdf"),
+        ("2024-01/m_chain/b_4.pdf", "2024-01/m_chain/b_3.pdf"),
+    ]
 
 
 def test_a_clean_mail_unit_reports_nothing(tmp_path):

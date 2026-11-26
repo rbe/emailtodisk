@@ -116,10 +116,7 @@ def _reexport_copies(unit_dir: Path, archive_root: str | Path, found: Leftovers)
             continue
         stem, extension, number = match["stem"], match["extension"] or "", int(match["number"])
         path, size = files[name]
-        # What an earlier export could have written before it: ``name``, then
-        # ``stem_2`` ... up to this one's number.
-        earlier = [f"{stem}{extension}", *(f"{stem}_{n}{extension}" for n in range(2, number))]
-        for candidate in earlier:
+        for candidate in _earlier_names(files, stem, extension, number):
             other = files.get(candidate)
             if other is None or other[1] != size:
                 continue
@@ -129,6 +126,29 @@ def _reexport_copies(unit_dir: Path, archive_root: str | Path, found: Leftovers)
                     (shown_path(path, archive_root), shown_path(other[0], archive_root))
                 )
                 break
+
+
+def _earlier_names(files: dict[str, Any], stem: str, extension: str, number: int) -> list[str]:
+    """What an earlier export could have written before ``stem_<number>``.
+
+    ``stem`` + ``extension`` first, then ``stem_K`` + ``extension`` for 2 <= K < number,
+    ascending, in the spelling the writer uses (no leading zeros). Found by looking at
+    the folder, never by counting up to ``number``: a name such as
+    ``Rechnung_20240115.pdf`` carries a date, not a copy count.
+    """
+    found: list[tuple[int, str]] = []
+    if f"{stem}{extension}" in files:
+        found.append((1, f"{stem}{extension}"))
+    prefix = f"{stem}_"
+    for name in files:
+        if not (name.startswith(prefix) and name.endswith(extension)):
+            continue
+        digits = name[len(prefix) : len(name) - len(extension)]
+        if not digits.isascii() or not digits.isdigit() or digits[0] == "0":
+            continue
+        if 2 <= int(digits) < number:
+            found.append((int(digits), name))
+    return [name for _, name in sorted(found)]
 
 
 def _outside(export_dir: Path, name: str) -> bool:

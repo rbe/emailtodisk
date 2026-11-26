@@ -1119,6 +1119,13 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
      `snapshots/` and the cache's shared `blobs/`, and nothing else. The opt-in speech check names
      the failing step of the lookup in its skip line, which is what found this. Not yet seen: the
      check passing with an `hf:` model.
+146. [`145-a-date-in-a-file-name-was-counted-as-copies.md`](145-a-date-in-a-file-name-was-counted-as-copies.md) — Wave 145,
+     [bug 144](../bugs/analysis.md), found by the owner's first `corpus report` on a real archive
+     (26 November 2026): the leftovers scan of wave 116 built every name `stem_2 … stem_<N-1>` for a
+     file ending in `_<N>`, so `Rechnung_20240115.pdf` made a list of about 20 million strings and
+     the command grew past 25 GB. `_earlier_names` looks only at the folder's own files; results are
+     the same for every case the old code could finish. The pattern for a numbered name is
+     unchanged.
 
 ## See also
 
