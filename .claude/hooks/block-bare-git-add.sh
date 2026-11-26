@@ -17,7 +17,7 @@ if printf '%s' "$command" | grep -Eq "$bare"; then
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
-      permissionDecisionReason: "Bare `git add -A` / `git add .` stages the whole working copy, which in this repo can hold real mail folders. Stage explicit paths instead — e.g. `git add src/ tests/` or `git add -A src/ tests/` (a pathspec bounds it). See .claude/memory/never-stage-the-whole-working-copy.md"
+      permissionDecisionReason: "Bare `git add -A` / `git add .` stages the whole working copy, which in this repo can hold real mail folders. Stage explicit paths instead — e.g. `git add src/ tests/` or `git add -A src/ tests/` (a pathspec bounds it)."
     }
   }'
 fi

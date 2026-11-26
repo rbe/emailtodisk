@@ -16,9 +16,7 @@ This project ships with the merge only. It has no GitHub workflow. The skill `r-
 
 - The board is under `docs/`: start at [docs/README.md](docs/README.md). The work is [docs/ROADMAP.md](docs/ROADMAP.md), the rules are the ADRs in `docs/adr/`, and the plans are in `docs/proposals/`.
 - Pipeline: `acquire → convert → summarize → render` (translate opt-in). Usage is [README.md](README.md). What an agent needs beyond it is the [pipeline reference](.claude/skills/emailtodisk-develop/reference.md).
-- Two agents in `.claude/agents/`: [pipeline-agent](.claude/agents/pipeline-agent.md) owns `src/` and the tests and tooling around it, and [verify-agent](.claude/agents/verify-agent.md) owns measurement. Dispatch them with disjoint file ownership and check each report by hand.
 - `.claude/hooks/` and `.claude/settings.json` stay with the main session. The hooks refuse `git add` without a path and a Python heredoc that rewrites a file under `src/` or `docs/`.
-- The history of three rules is in `.claude/memory/`: [local-only processing](.claude/memory/local-only-processing-constraint.md), [staging discipline](.claude/memory/never-stage-the-whole-working-copy.md), and [check agent reports](.claude/memory/verify-agent-claims-independently.md).
 - The browser page of `corpus serve` is a React page in `ui/`. `make build` builds it, and Git does not hold the build. The UI without a build step is at `/classic`. [ADR-0014](docs/adr/ADR-0014.md) has the rules.
 - Eight Make targets run on the host and not in Podman, because they need the Keychain, the local model, or whisper.cpp. [ADR-0013](docs/adr/ADR-0013.md) names them and replaces four rules of the installed skills for this repository.
 
@@ -33,7 +31,7 @@ This project ships with the merge only. It has no GitHub workflow. The skill `r-
 - **Do not run these unless asked:** `all`, `import-imap` (alias `export`), `import-files` (alias `import`),
   `import-chat`, `import-url`, `convert`, `summarize`, `translate`, `relate`, and any import with `--process`.
   They reach IMAP or the network, copy real data into an archive, or spend inference on it.
-  [ADR-0002](docs/adr/ADR-0002.md) holds the same list; agent definitions, memory and skills point there rather than restating it.
+  [ADR-0002](docs/adr/ADR-0002.md) holds the same list; skills point there rather than restating it.
 - **Free is not read-only.** No model call and no network: `render`, `report`, `reverify`, `threads`,
   `index`, `query`, `people`, `annotate`, `correct`, `refile`, `diag`, `stats`, and the dry runs of
   `dedupe`, `reorganize` and `nest`. Of those, only `report`, `threads` and `query` without `--save`

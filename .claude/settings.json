@@ -19,19 +19,6 @@
           }
         ]
       }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Read|Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/suggest-dir-on-missing-path.sh\"",
-            "timeout": 10,
-            "statusMessage": "Listing the directory that was missed"
-          }
-        ]
-      }
     ]
   }
 }
