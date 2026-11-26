@@ -1,32 +1,37 @@
 # docs
 
-Three directories of focused files, each with its own index, plus a handful of single-purpose
-files that answer one question and need no index:
+The board of the project, and the documents that answer one question each. `r-record` writes each id and each board document.
 
-| directory | what it is | when to read it |
+## Where to write
+
+| path | what it holds |
+|---|---|
+| [`ROADMAP.md`](ROADMAP.md) | The things to do: one table row for each feature, defect, and open question. A row is deleted when its slice closes. |
+| [`adr/`](adr/) | The architecture and development rules. An ADR with the status `Accepted` is a rule for each change. |
+| [`proposals/`](proposals/) | The plan of one roadmap row. The file is deleted when its slice closes. |
+| `history/` | One file for each started slice. The folder does not exist until the first slice starts. |
+| `ids.yaml` | One counter for each kind of id. `make id` writes it. |
+
+History stays in Git.
+
+## Single documents
+
+| file | what it is | when to read it |
 |---|---|---|
-| [`waves/`](waves/README.md) | The chronological development log — what each refactor wave changed, why, and what it deliberately left alone. | Before proposing structural work: it answers "why is it built this way" for almost everything in `src/`. |
-| [`bugs/`](bugs/README.md) | Audit findings, one file per pipeline area (export, extraction, analysis, LLM provider layer, config/CLI, translator, index & chat), grouped by status then severity. | Before touching a given area, to check its known-broken and known-fixed state. Bug numbers are stable identifiers — referenced from commit messages, from `features/`, and from each other. |
-| [`features/`](features/README.md) | Design ideas, one file per idea — from the audits and from the project owner. Built ideas keep their file and number and gain a *What shipped* section. | When deciding what to work on next, or when a bug's "Fix" note points here for the larger design it belongs to. |
-| [`DECISIONS.md`](DECISIONS.md) | The open decisions register: what is *not* settled, with options and a recommendation for each. Settled decisions stay in the page that made them, so nothing is duplicated here. Its **Next** section is the ordered work queue. Closures live on the wave and feature pages; [waves/README.md](waves/README.md) is the index. | When picking up the project, or when a change wants a decision nobody has made yet. |
-| [`UPDATING_ARCHIVE.md`](../UPDATING_ARCHIVE.md) | At the repository root, beside the README: the steps an archive made by older code needs, each with its command, in order. Each module that changes what an existing archive needs adds its step there. | Before running new code on an existing archive. |
-| [`artifacts.md`](artifacts.md) | Every file the pipeline reads or writes, what stage owns it, and what losing it costs. | When a filename in an archive is unfamiliar, or before adding a new one. |
-| [`backends.md`](backends.md) | A single document, and the only one written for someone *running* the pipeline rather than changing it: what constrained decoding is, why `enable_thinking` silently cancels it on one backend, and how to check what you are actually getting. | Before a long run, and any time output comes back malformed or a run is much slower than expected. |
-| [`REFACTORING.md`](REFACTORING.md) | Steering document for the package-layout pass ([wave 22](waves/22-packages-at-the-top.md)): packages at the top of `email_to_disk/`, `convert/` not `extractors/`, and the split of the gravity wells. The pass has landed; this page remains the map of what moved. | Before reading a pre-pass tree, or before adding a module at the package root. Not a substitute for `waves/` (history); the CLI and archive name sister pass is [feature 29](features/29-naming-what-this-became.md) / [wave 49](waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md). |
-| [`AUDIT-2026-08-22.md`](AUDIT-2026-08-22.md) | A dated outside audit of the code *and* of the claims the documents above make about it, with a diagnosis and a sequencing. | When picking up the project: read its status banner, then the waves, before treating a Critical as still open. |
-| [`AUDIT-2026-09-28.md`](AUDIT-2026-09-28.md) | A dated review of requirements, architecture, code and tests against the question the archive exists to answer — who said what, when, whether it happened, and where accounts diverge — with a requirements-fit table and a sequencing. | Before choosing the next product work, and before touching verification, chat parsing, relations or the workshop. |
-| [`AUDIT-2026-11-02.md`](AUDIT-2026-11-02.md) | A dated review of the agent instructions (`CLAUDE.md`, `.claude/`) against each other and the code, and of the documentation against the code. | Before changing an agent definition, a skill or a hook; before trusting `artifacts.md`, `backends.md` or a status banner older than its last wave. |
+| [`UPDATING_ARCHIVE.md`](../UPDATING_ARCHIVE.md) | In the repository root: the steps that an archive made by older code needs, each with its command, in order. | Before new code runs on an existing archive. |
+| [`artifacts.md`](artifacts.md) | Each file that the pipeline reads or writes, the stage that owns it, and the cost of its loss. | When a file name in an archive is not known, and before a new file is added. |
+| [`backends.md`](backends.md) | For a person who runs the pipeline: what constrained decoding is, and how to check it for each backend. | Before a long run, and when output is malformed or a run is slow. |
+| [`REFACTORING.md`](REFACTORING.md) | The map of the package layout pass of 22 August 2026: what moved and which names to use. [ADR-0003](adr/ADR-0003.md) holds its rules. | Before a tree from before that pass is read. |
+| [`AUDIT-2026-08-22.md`](AUDIT-2026-08-22.md) | A dated audit of the code and of the claims of the documents. | For the reasons of an older decision. |
+| [`AUDIT-2026-09-28.md`](AUDIT-2026-09-28.md) | A dated review against the question that the archive answers: who said what, when, whether it happened, and where accounts differ. | Before the next product work is chosen. |
+| [`AUDIT-2026-11-02.md`](AUDIT-2026-11-02.md) | A dated review of the agent instructions and of the documents against the code. | For the reasons of an older decision. |
 
-Each dated audit is a snapshot: its findings and their present tense are audit-day state. Its
-**status banner** is the one part kept current — which findings are closed, by which wave, and
-which are open — so this map does not repeat it. Every finding still open or partly closed is
-also a numbered entry in `bugs/` since
-[wave 110](waves/110-the-tracker-said-open-and-meant-filed-here.md), and the banner names its bug;
-the tracker carries its state from there.
+Each dated audit is a snapshot. Its findings stay as they were written on that day.
 
-`backends.md` and `REFACTORING.md` are single files rather than directories: each answers one
-question and needs no index. The first is for running the pipeline; the second is for moving
-its Python. `AUDIT-2026-08-22.md` is dated rather than named for its subject because it is a snapshot:
-a later audit gets its own file rather than overwriting this one. Each of the three directory indexes (`README.md` in each) has the full summary — a status/severity table for
-bugs, a chronological list for waves, a ranked list for features — and links into the individual
-files.
+## The old board
+
+Until 26 November 2026 the board was `docs/waves/` (150 files), `docs/features/` (44 files), `docs/bugs/` (8 files), and `docs/DECISIONS.md`. The onboarding to RalfSkills v0.5.0 moved each fact that is still true to the roadmap, the ADRs, and the proposals, and then deleted these paths.
+
+- The commit `b114953` is the last commit on `main` that holds the old board. `git show b114953:docs/waves/README.md` prints a file of it.
+- Code comments, tests, the single documents above, and the dated audits still name old labels, such as "bug 42", "wave 110", "feature 38", and "DECISIONS #32". A link to one of the deleted paths has no target. The label names a file of the old board in that commit.
+- A new roadmap row, ADR, or proposal names the old label of the fact that it holds.
