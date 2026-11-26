@@ -1,0 +1,6 @@
+# Prettier formats the source of the React page. It does not format the
+# installed packages, the coverage report, or the lock file.
+coverage/
+dist/
+node_modules/
+package-lock.json

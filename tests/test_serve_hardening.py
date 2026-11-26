@@ -34,7 +34,16 @@ from tests.test_index_query import event, unit
 from tests.test_serve import _archive, _req
 
 UNIT = "2024-01-15_0930_a_1001"
-PAGES = ("/", "/people", "/query", "/list", "/import", "/redo", "/timeline")
+PAGES = (
+    "/",
+    "/classic",
+    "/classic/people",
+    "/classic/query",
+    "/classic/list",
+    "/classic/import",
+    "/classic/redo",
+    "/classic/timeline",
+)
 
 
 @contextmanager
@@ -289,7 +298,7 @@ def test_an_unforeseen_failure_answers_instead_of_dropping_the_connection(
 
 def test_head_answers_like_get(tmp_path):
     """id: ADR-0009"""
-    for page in ("/", "/query", "/static/app.js", "/api/lookups"):
+    for page in ("/", "/classic/query", "/static/app.js", "/api/lookups"):
         got = dispatch(tmp_path, _req("GET", page))
         head = dispatch(tmp_path, _req("HEAD", page))
         assert head.status == got.status == 200, page

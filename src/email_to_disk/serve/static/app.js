@@ -77,6 +77,12 @@ async function boot() {
       const people = await getJson("/api/people").catch(() => ({ directory: [] }));
       state.list = people.directory || [];
       $("q-person-chosen").textContent = "No person selected.";
+      // The page Overview links here with the person whose records it counted.
+      const asked = new URLSearchParams(location.search).get("person") || "";
+      if (asked) {
+        $("q-person").value = asked;
+        $("q-role-mentioned").checked = true;
+      }
       renderPersonPicker();
       await runQuery();
     } else if (state.view === "list") {

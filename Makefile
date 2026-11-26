@@ -7,6 +7,12 @@
 # so scripts/pytest_contract.py runs them for coverage and test-changed
 # in place of the unittest scripts of the r-project-report skill.
 #
+# The React page of `corpus serve` is in ui/. Node and npm run through
+# $(NODE), which is Podman with ui/ as the working directory. Prettier,
+# ESLint, the TypeScript compiler, and Vitest come from ui/package.json.
+# make build writes the page to src/email_to_disk/serve/static/app/,
+# which Git ignores. docs/adr/ADR-0014.md has the rules.
+#
 # COVERAGE_CMD does not run `git add -N .` as the template does: the
 # working copy of this project can hold real mail, and no recipe stages
 # a path that nobody named. A new file counts in the diff after
@@ -21,23 +27,47 @@ DEV = podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID) \
 	-v "$(CURDIR)":/work:Z -w /work $(DEV_IMAGE)
 RUFF_EXCLUDES = --exclude .claude --exclude apm_modules --exclude build --exclude docs --exclude .git --exclude .venv
 
-SETUP_CMD = podman build $(PODMAN_BUILD_ARGS) -t $(DEV_IMAGE) -f Containerfile .
-BUILD_CMD = true
-TEST_CMD = $(DEV) python3 -m pytest -q -p no:cacheprovider $(ARGS)
+RUFF = podman run --rm -v "$(CURDIR)":/io:Z -w /io $(RUFF_IMAGE)
+# A fresh checkout has no ui/node_modules. The Node tools run from the
+# locked dev dependencies, so each Node command installs them first.
+NODE_DEPS = if [ ! -d ui/node_modules ]; then $(NODE) npm ci; fi
+
+SETUP_CMD = podman build $(PODMAN_BUILD_ARGS) -t $(DEV_IMAGE) -f Containerfile . && $(NODE) npm ci
+BUILD_CMD = $(NODE_DEPS) && $(NODE) npm run build
+TEST_CMD = $(DEV) python3 -m pytest -q -p no:cacheprovider $(ARGS) && $(NODE_DEPS) && $(NODE) npm exec -- vitest run
 INTEGRATION_CMD = true
-FORMAT_CMD = podman run --rm -v "$(CURDIR)":/io:Z -w /io $(RUFF_IMAGE) format --check $(RUFF_EXCLUDES)
-FORMAT_FIX_CMD = podman run --rm -v "$(CURDIR)":/io:Z -w /io $(RUFF_IMAGE) format $(RUFF_EXCLUDES)
-LINT_CMD = podman run --rm -v "$(CURDIR)":/io:Z -w /io $(RUFF_IMAGE) check $(RUFF_EXCLUDES)
-TEST_CHANGED_CMD = $(DEV) python3 scripts/pytest_contract.py changed
+FORMAT_CMD = $(RUFF) format --check $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- prettier --check .
+FORMAT_FIX_CMD = $(RUFF) format $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- prettier --write .
+LINT_CMD = $(RUFF) check $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- eslint . && $(NODE) npm exec -- tsc --noEmit
+# Vitest selects the tests of the React page from its module graph, so
+# the changed-tests map of the r-project-report skill holds Python only.
+TEST_CHANGED_CMD = $(DEV) python3 scripts/pytest_contract.py changed; \
+	page=$$(sed -n 's|^ui/\(src/.*\)$$|\1|p' build/coverage/changed.txt | tr '\n' ' '); \
+	if [ -z "$$page" ]; then printf '%s\n' "test-changed: no file of the React page changed."; \
+	else $(NODE_DEPS); $(NODE) npm exec -- vitest related --run $$page; fi
 COVERAGE_CMD = set -eu; \
 	base=$$(git merge-base HEAD origin/$(DEFAULT_BRANCH) 2>/dev/null || git merge-base HEAD $(DEFAULT_BRANCH) 2>/dev/null || git rev-parse -q --verify HEAD 2>/dev/null || git hash-object -t tree /dev/null); \
 	git diff "$$base" > build/coverage/change.diff; \
 	$(DEV) python3 scripts/pytest_contract.py cover; \
-	REPORT=build/coverage/coverage.xml $(DIFF_COVER)
+	REPORT=build/coverage/coverage.xml $(DIFF_COVER); \
+	mv build/coverage/diff.md build/coverage/diff-python.md; \
+	$(NODE_DEPS); \
+	$(NODE) npm exec -- vitest run --coverage; \
+	sed 's|^SF:|SF:ui/|' ui/coverage/lcov.info > build/coverage/lcov.info; \
+	REPORT=build/coverage/lcov.info $(DIFF_COVER); \
+	mv build/coverage/diff.md build/coverage/diff-ui.md; \
+	cat build/coverage/diff-python.md build/coverage/diff-ui.md > build/coverage/diff.md
 
 include .claude/skills/r-project-setup/project.mk
 # The target python-tooling comes from python.mk of the r-python skill.
 include .claude/skills/r-python/python.mk
+# The target npm comes from node.mk of the r-node skill. $(NODE) here
+# differs from node.mk in two points: the working directory is ui/, and
+# PODMAN_NET_ARGS reaches the container.
+NODE = podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID) -e HOME=/tmp -e CI \
+	-e npm_config_cache=/tmp/npm-cache -e npm_config_update_notifier=false \
+	$(PODMAN_NET_ARGS) -v "$(CURDIR)":/work:Z -w /work/ui $(NODE_IMAGE)
+include .claude/skills/r-node/node.mk
 
 # Project targets in Podman.
 

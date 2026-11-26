@@ -8,7 +8,7 @@ Discuss options with me, then implement in small modules.
 
 `CLAUDE.md` is the only entry file. The skills are under `.claude/skills/`. APM installs the `r-` skills from `rbe/ralfskills` (see `apm.yml`; do not edit them).
 
-Stages, in order: `r-plan`, `r-develop`, `r-review`, `r-release`. A new or vague request starts at `r-plan`. A request that names a source file, a failing test, or a roadmap defect starts at `r-develop`. Other skills: `r-record`, `r-project-report`, `r-project-setup`, `r-onboard`, `r-migrate-docs`, `r-github-pipeline`. Language skills: `r-python`, `r-shell`. Subskills `r-plan` asks and `r-review` checks: `r-security`, `r-privacy`, `r-ux-ui-design`, `r-api-design`, `r-observability`, `r-performance`. A project skill is an extra name listed here. The project skills are [`emailtodisk-develop`](.claude/skills/emailtodisk-develop/SKILL.md), which `r-develop` and `r-review` load for each change, and [`bench-a-change`](.claude/skills/bench-a-change/SKILL.md) for a change to what the model extracts.
+Stages, in order: `r-plan`, `r-develop`, `r-review`, `r-release`. A new or vague request starts at `r-plan`. A request that names a source file, a failing test, or a roadmap defect starts at `r-develop`. Other skills: `r-record`, `r-project-report`, `r-project-setup`, `r-onboard`, `r-migrate-docs`, `r-github-pipeline`. Language skills: `r-python`, `r-shell`, `r-node`. Subskills `r-plan` asks and `r-review` checks: `r-security`, `r-privacy`, `r-ux-ui-design`, `r-api-design`, `r-observability`, `r-performance`. A project skill is an extra name listed here. The project skills are [`emailtodisk-develop`](.claude/skills/emailtodisk-develop/SKILL.md), which `r-develop` and `r-review` load for each change, and [`bench-a-change`](.claude/skills/bench-a-change/SKILL.md) for a change to what the model extracts.
 
 This project ships with the merge only. It has no GitHub workflow. The skill `r-github-pipeline` is installed only because its makefile defines the targets that `make check-docs` looks for.
 
@@ -19,6 +19,7 @@ This project ships with the merge only. It has no GitHub workflow. The skill `r-
 - Two agents in `.claude/agents/`: [pipeline-agent](.claude/agents/pipeline-agent.md) owns `src/` and the tests and tooling around it, and [verify-agent](.claude/agents/verify-agent.md) owns measurement. Dispatch them with disjoint file ownership and check each report by hand.
 - `.claude/hooks/` and `.claude/settings.json` stay with the main session. The hooks refuse `git add` without a path and a Python heredoc that rewrites a file under `src/` or `docs/`.
 - The history of three rules is in `.claude/memory/`: [local-only processing](.claude/memory/local-only-processing-constraint.md), [staging discipline](.claude/memory/never-stage-the-whole-working-copy.md), and [check agent reports](.claude/memory/verify-agent-claims-independently.md).
+- The browser page of `corpus serve` is a React page in `ui/`. `make build` builds it, and Git does not hold the build. The UI without a build step is at `/classic`. [ADR-0014](docs/adr/ADR-0014.md) has the rules.
 - Eight Make targets run on the host and not in Podman, because they need the Keychain, the local model, or whisper.cpp. [ADR-0013](docs/adr/ADR-0013.md) names them and replaces four rules of the installed skills for this repository.
 
 ## Hard rules

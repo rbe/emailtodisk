@@ -144,7 +144,7 @@ def test_the_rebuild_holds_the_write_lock(tmp_path, monkeypatch):
 
 def test_the_shell_shows_the_banner_on_every_page(tmp_path):
     """id: ADR-0009"""
-    page = dispatch(tmp_path, _req("GET", "/")).body.decode("utf-8")
+    page = dispatch(tmp_path, _req("GET", "/classic")).body.decode("utf-8")
     assert 'id="index-stale"' in page
     assert "people.json changed after this index was built" in page
     assert "answers may name people as they were" in page

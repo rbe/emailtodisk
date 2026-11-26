@@ -1,0 +1,46 @@
+// id: ADR-0014
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { RequestFailed, classicPersonQuery, fetchOverview } from "./api";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("the request for the overview", () => {
+  it("gives the status when the error body is not JSON", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () => new Response("<html>", { status: 502 })),
+    );
+
+    const failed = await fetchOverview().catch((cause: unknown) => cause);
+
+    expect(failed).toBeInstanceOf(RequestFailed);
+    expect((failed as RequestFailed).status).toBe(502);
+    expect((failed as RequestFailed).message).toBe("");
+  });
+
+  it("does not report a request that the page cancelled as a failure of the server", async () => {
+    const cancelled = new DOMException("cancelled", "AbortError");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () => {
+        throw cancelled;
+      }),
+    );
+
+    await expect(fetchOverview()).rejects.toBe(cancelled);
+  });
+
+  it("names a person by the name when the index has no address", () => {
+    expect(
+      classicPersonQuery({
+        key: "manual:die-sachbearbeiterin",
+        conversation: "",
+        name: "die Sachbearbeiterin",
+        address: "",
+        records: 2,
+      }),
+    ).toBe("/classic/query?person=die%20Sachbearbeiterin");
+  });
+});

@@ -25,3 +25,4 @@ dependencies:
         - r-observability
         - r-performance
         - r-github-pipeline
+        - r-node

@@ -268,7 +268,7 @@ def _workshop_js(root):
 
 def test_workshop_page_is_packaged(tmp_path):
     """id: ADR-0009"""
-    response = dispatch(tmp_path, _req("GET", "/"))
+    response = dispatch(tmp_path, _req("GET", "/classic"))
     assert response.status == 200
     assert b"People" in response.body
     assert b"Previous" in response.body
@@ -278,7 +278,7 @@ def test_workshop_page_is_packaged(tmp_path):
     css = dispatch(tmp_path, _req("GET", "/static/app.css"))
     assert css.status == 200
     assert css.content_type.startswith("text/css")
-    listed = dispatch(tmp_path, _req("GET", "/list"))
+    listed = dispatch(tmp_path, _req("GET", "/classic/list"))
     assert listed.status == 200
     text = _workshop_js(tmp_path)
     assert "ArrowLeft" in text
@@ -387,14 +387,14 @@ def test_workshop_page_is_packaged(tmp_path):
     assert "90vw" in dispatch(tmp_path, _req("GET", "/static/app.css")).body.decode(
         "utf-8"
     )
-    redo = dispatch(tmp_path, _req("GET", "/redo"))
+    redo = dispatch(tmp_path, _req("GET", "/classic/redo"))
     assert redo.status == 200
     assert b"Convert" in redo.body
     assert b"Summarize" in redo.body
-    timeline = dispatch(tmp_path, _req("GET", "/timeline"))
+    timeline = dispatch(tmp_path, _req("GET", "/classic/timeline"))
     assert timeline.status == 200
     assert b"timeline-spine" in timeline.body
-    imported = dispatch(tmp_path, _req("GET", "/import"))
+    imported = dispatch(tmp_path, _req("GET", "/classic/import"))
     assert imported.status == 200
     assert b"Import mail" in imported.body
     assert b"imp-files-path" in imported.body
