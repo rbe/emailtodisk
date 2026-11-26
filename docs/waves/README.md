@@ -1143,6 +1143,13 @@ labels appear in the titles instead, so `grep -rl "Wave 2c"` still finds the rig
      replies may be listed once per message; the index already marks a quoted copy of a record
      (`duplicate_of`), so bug 145 is about what that rule misses, and it is not yet measured. No code
      changed.
+149. [`148-the-repeat-was-an-attachment-not-a-reply.md`](148-the-repeat-was-an-attachment-not-a-reply.md)
+     — Wave 148, [bug 145](../bugs/index-and-chat.md), measured and decided by the owner on 26
+     November 2026: of 81 repeated payment records, 57 come from an attachment present in several
+     messages, 16 from the same own text, 6 from forwards and 1 from a quoted reply; 27 of the 33
+     repeated quotes are different payments sharing a wording. The bug is retitled for the real
+     mechanism, kept open and lowered to Low; the fix queued is a digest of an attachment's bytes in
+     the index, and merging by quote text is rejected. No code changed.
 
 ## See also
 

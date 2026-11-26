@@ -35,12 +35,12 @@ severity govern order, not the number.
 
 | | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
-| **Open** | 0 | 0 | 1 | 0 | **1** |
+| **Open** | 0 | 0 | 0 | 1 | **1** |
 | **Partially fixed** | 0 | 0 | 2 | 0 | **2** |
 | **Fixed** | 10 | 40 | 69 | 18 | **137** |
 | **Closed, not observed** | 0 | 0 | 1 | 0 | **1** |
 | **Closed by decision** | 0 | 0 | 3 | 1 | **4** |
-| **Total** | 10 | 40 | 76 | 19 | **145** |
+| **Total** | 10 | 40 | 75 | 20 | **145** |
 
 **The dated registers are folded in.** Since
 [wave 110](../waves/110-the-tracker-said-open-and-meant-filed-here.md), every finding the three
@@ -83,14 +83,15 @@ two-hour stall.
 The tables above are recounted mechanically from the `**Severity:**` / `**Status:**` lines in the
 seven area files rather than by hand — the previous version of this paragraph claimed 38 entries
 against a table showing 39, which is what hand-counting buys. Current tally: **145** entries,
-**1** Open ([145](index-and-chat.md): a payment quoted in a reply may be listed once per message,
-found on 26 November while checking bug 119 and not yet measured),
+**1** Open, Low ([145](index-and-chat.md): a payment read from the same attachment in several
+messages is listed once per message; found on 26 November while checking bug 119, measured the same
+day and kept open by the owner's decision, [wave 148](../waves/148-the-repeat-was-an-attachment-not-a-reply.md)),
 **2** Partially fixed (both of bugs 99–135:
 [122](index-and-chat.md) with prefixes and message bodies built and stemming not
 ([wave 131](../waves/131-a-search-for-what-anna-said-no-longer-finds-what-was-said-near-her.md)),
 and one in [`config-cli.md`](config-cli.md)),
 **137** Fixed ([119](index-and-chat.md) on 26 November, [wave 147](../waves/147-the-payment-check-passed-and-found-a-second-question.md)),
-**5** Closed, severity totals 10 Critical / 40 High / 76 Medium / 19 Low.
+**5** Closed, severity totals 10 Critical / 40 High / 75 Medium / 20 Low.
 
 ```bash
 grep -h '^\*\*Severity:\*\*' docs/bugs/*.md | sed 's/.*Severity:\*\* \([A-Za-z]*\).*/\1/' | sort | uniq -c

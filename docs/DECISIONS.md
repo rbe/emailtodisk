@@ -129,12 +129,14 @@ is recorded on [wave 100](waves/100-two-chats-called-anna-were-one-conversation-
    - [bug 119](bugs/index-and-chat.md): done, by the owner's check of 26 November: 132 of 545
      payments are `paid` and never listed, and 13 candidate "received" quotes among the rest are all
      rightly `due`, [wave 147](waves/147-the-payment-check-passed-and-found-a-second-question.md);
-   - [bug 145](bugs/index-and-chat.md), found by that check and **open**: a payment quoted in a
-     reply may be listed once per message that quotes it. The owner's goal is one obligation, listed
-     once. First step: measure it with the counts-only SQL on the bug's page (not yet run on the
-     archive); the fix is likely an index change (`INDEX_VERSION`, then `index`), not a prompt
-     change, so it is not a row in the batch table below. It becomes one only if the measurement
-     shows the repeats are records the model made from lifted quoted context;
+   - [bug 145](bugs/index-and-chat.md), found by that check, measured and decided on 26 November
+     ([wave 148](waves/148-the-repeat-was-an-attachment-not-a-reply.md)), **open, Low**: 57 of 81
+     repeated payment records come from one attachment present in several messages, 1 from a quoted
+     reply, and the owner judged 27 of the 33 repeated quotes to be different payments sharing a
+     wording. The queued fix is an index change: a digest of an attachment's bytes, so a payment read
+     from an identical attachment is listed once (about 3 to 6 cases; `INDEX_VERSION` bump, then
+     `index`). Not a prompt change, so not a row in the batch table below; merging by identical
+     quote text is rejected;
    - [bug 99](bugs/config-cli.md) is done, by the owner's decision of 23 November:
      the built-in `num_predict` and `response_reserve_tokens` are both 8192,
      [wave 143](waves/143-the-default-answer-was-smaller-than-the-longest-real-one.md);

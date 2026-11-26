@@ -15,25 +15,59 @@ here, beside the index it reads. Bugs 113–135 were folded in from the dated re
 
 ## Open
 
-### Medium
+### Low
 
-#### 145. A payment quoted in a reply is a separate obligation in every message that quotes it
+#### 145. A payment read from the same attachment in several messages is listed once per message
 
-**Severity:** Medium · **Status:** Open — found 26 November 2026 on the owner's archive; how often it happens is not measured · **Location:** `src/email_to_disk/index/record_roles.py` (`link_quoted_copies`, `_QUOTED_COPIES`, `_OWN_RECORDS`); `src/email_to_disk/index/query.py` (`_IS_A_COPY`, `_event_clauses`, `_obligations_in_scope`); `src/email_to_disk/analysis/quoted_readings.py` (`QuotedOriginals.holds`, `archived_quotes_as_context`) — found while checking [bug 119](#119-a-payment-received-is-listed-as-unanswered) on the owner's re-run
+**Severity:** Low · **Status:** Open — found 26 November 2026 on the owner's archive; measured the same day, kept open by the owner's decision (option B below) · **Location:** `src/email_to_disk/index/record_roles.py` (`link_quoted_copies`, `_QUOTED_COPIES`, `_OWN_RECORDS`); `src/email_to_disk/index/query.py` (`_IS_A_COPY`, `_event_clauses`, `_obligations_in_scope`); `src/email_to_disk/analysis/quoted_readings.py` (`QuotedOriginals.holds`, `archived_quotes_as_context`) — found while checking [bug 119](#119-a-payment-received-is-listed-as-unanswered) on the owner's re-run
 
 **What was seen.** In the owner's check of bug 119 (counts only, no text) the same payment quote
 appeared in more than one unit: one invoice's quote in 2 units, one sentence in 3 units, another
-sentence in 2. Replies quote the mail they answer, so a payment the first mail stated is stated
-again, as the same words, in each reply. `query --unanswered` lists an obligation per record. The
-owner's goal: a payment or obligation quoted in several messages is listed **once**, as one
-obligation, not once per message.
+sentence in 2. The entry first read this as replies quoting the mail they answer. The measurement of
+26 November (read-only SQL on the owner's archive, counts only; the queries are under *Acceptance*)
+says that is the smallest part of it.
 
-**What is not known.** Whether `--unanswered` lists such a payment more than once. The check that
-saw the repeats grouped every payment record by its quote. It did not separate the copies the index
-already hides (below), and it did not run `--unanswered`. The repeats may all be hidden already, or
-none of them, or some. The first step is the measurement under *Acceptance*, not a fix.
+- Query B (what `--unanswered` can list, not already marked a copy): **33** repeated quotes in
+  **72** records, so **39** surplus listings. This is an upper bound: B does not subtract a closing
+  relation or the owner's note.
+- Query C (every record whose payment quote repeats and is not marked a copy; its inner subquery
+  does not filter `paid` or `verified`, so it counts more than B), by `span_kind` / `location` /
+  `original_here`:
 
-**What the code does, read and not run.**
+  | where the quote was read | original in the archive | records |
+  |---|---|---|
+  | `document` / `quote` | 0 | 57 |
+  | `own` / `quote` | 0 | 16 |
+  | `forwarded` / `quote` | 0 | 6 |
+  | `quoted` / `quote` | 1 | 1 |
+  | `chat` / `quote` | 0 | 1 |
+
+  81 records. So **57 of 81** come from an attachment (span `document`) present in several messages,
+  **16** from the same text written again as a message's own text, **6** from forwards (never
+  deduplicated by design, `record_roles.py:343`), and **1** from a quoted reply, the one case the
+  title used to name.
+- The owner read the 33 repeated quotes on his machine and judged them: **3** are the same payment
+  repeated, **27** are different payments that share a wording (a standard sentence used in different
+  invoices), **3** he could not tell. Listing those 27 separately is correct. A fix that merges
+  records by identical quote text would wrongly merge separate obligations, and is rejected below.
+
+**What is not known.** How many of the 39 surplus listings `--unanswered` actually prints once
+closing relations and notes are applied (`corpus query --unanswered --kind payment` is the
+authority). And which of the 57 attachment records are one invoice sent twice and which are different
+invoices from the same sender sharing a template line: the owner's judgement covers the 33 repeated
+quotes, not the attachment grouping directly. The decision below estimates the affected cases at
+about 3 to 6 in the owner's archive.
+
+**Why the index cannot see it today.** The index stores no content fingerprint of a document: the
+`documents` table (`src/email_to_disk/index/schema.py:126-143`) holds `unit_id`, `filename`, `role`,
+`extractor`, `source_file`, `used_ocr`, `edited` and `transcribed`, and is unique on
+`(unit_id, filename)`. There is no digest of the file's bytes anywhere in the schema, so the same PDF
+attached to two mails is two unrelated rows that share only a file name, and the file name is a weak
+key (two different invoices are both called `Rechnung.pdf`).
+
+**What the code does, read and not run.** This reading is still correct. It describes the quoted-reply
+path, which the measurement puts at 1 of 81 records; the attachment case, which is most of it, is
+only touched by the closing sentence of item 3.
 
 1. *The model is told not to extract quoted history it already holds*
    ([bug 106](analysis.md), [wave 122](../waves/122-the-model-read-the-direction-backwards.md)).
@@ -97,38 +131,47 @@ otherwise be counted once per reply". The decision is kept; this entry is about 
 not reach. [Decision of 9 November](#119-a-payment-received-is-listed-as-unanswered) (every payment stays an
 obligation) is not touched: one obligation is still one.
 
-**Fix, as options, after the measurement.**
+**Decision of the owner, 26 November 2026: option B. The bug stays open, Severity Low (it was
+Medium).** The measurement above is the reason: the main source is an attachment present in several
+messages, not a quoted reply, and most repeated quotes are different payments that happen to share a
+sentence. Two options were put to the owner:
 
-- (a) *Widen the match, no model.* In `link_quoted_copies`, when the original has no same-kind
-  own record, accept a record of another obligation kind with the same statement; or compare
-  against the original's own records of any source file, not only the body. Smallest change, an
-  index change only (`INDEX_VERSION`, then `index`). Risk: two different things said in one
-  sentence read as one.
-- (b) *A group, not a hide.* List one obligation per statement across units (the earliest unit),
-  with the later ones counted under it, also for sentences that are not copies by the ancestor
-  rule (the two-replies and resend cases). Larger: it needs a definition of "the same obligation"
-  that does not rest on the reply graph, and it touches `count_open` and `--unanswered`'s
-  printing.
-- (c) *Stop the model recording it* (`archived_quotes_as_context` leaving a block extractable only
-  when it must). A prompt or input change, so it changes `prompt_id` and rides the batch in
-  [`DECISIONS.md`](../DECISIONS.md#batched-a-prompt-change-next); likely **not** the fix, because
-  the index already holds the copy and is the cheaper place. It becomes the fix only if the
-  measurement shows the repeats are records the model made from lifted context.
+- *A. Close by decision* and rely on the owner's note (`annotate`) to close a duplicate. **Not
+  chosen.**
+- *B. Keep it open and fix the attachment case later.* **Chosen.** The index learns to recognise an
+  identical attachment by its content, a digest of the file's bytes, and lists a payment read from
+  the same attachment **once**, whichever message carries it. That adds a column to `documents` and
+  changes what the build stores, so it needs an `INDEX_VERSION` bump and an `index` rebuild (a step
+  for [`UPDATING_ARCHIVE.md`](../../UPDATING_ARCHIVE.md) when it is built). It affects about 3 to 6
+  cases in the owner's archive, which is why the severity is Low and why the work is queued rather
+  than urgent. It is an index change, not a prompt change: it does not touch `prompt_id` and is not a
+  row in the batch table of [`DECISIONS.md`](../DECISIONS.md#batched-a-prompt-change-next).
 
-Likely (a) first, then (b) only for what (a) leaves. Neither changes a prompt. Do not delete a
-record: copies are kept and marked so a wrong match can be found again (`schema.py:413-416`).
+**Explicitly rejected as a fix: merging records by identical quote text.** The owner's reading
+found 27 of the 33 repeated quotes to be different payments sharing one wording. A merge on the text
+would list one obligation where there are several and hide real ones, which is worse than the
+duplicates it removes. The same follows for widening `link_quoted_copies` to accept another kind
+with the same statement: it matches on text and meets the same objection, and for the quoted-reply
+case it is one record in 81. Not chosen, either: stopping the model recording it
+(`archived_quotes_as_context`), because the measurement shows the repeats are not records made from
+lifted quoted context.
+
+Do not delete a record: copies are kept and marked so a wrong match can be found again
+(`schema.py:413-416`); the fix marks a later reading of an identical attachment as a copy of the
+first, as `duplicate_of` does for a quoted one.
 
 **Acceptance.**
 
-1. *Fixture, named:* `test_a_payment_quoted_in_a_reply_is_listed_once` (in
-   `tests/test_query_roles.py`, beside the `request` case). An invoice mail whose own text states
-   a payment (`payment_state` `due`), and a reply that quotes that sentence, each analysed with a
-   payment record. `query --unanswered` lists **one** obligation, `quoted_copies_hidden == 1`,
-   and `--with-quoted-copies` lists both. Then the same with the original's record in another
-   kind, and with the original's record quoting an attachment line, each a case the fixture states.
-   It must fail without the fix for the cases (a) or (b) are meant to reach.
+1. *Fixture, named:* `test_a_payment_in_the_same_attachment_is_listed_once` (in
+   `tests/test_query_roles.py`, beside the `request` case). The same invoice PDF, **identical
+   bytes**, attached to two mails, each analysed with a payment record quoting the attachment:
+   `query --unanswered` lists **one** obligation. A second case in the same test: two **different**
+   invoices (different bytes) that share one sentence give **two** obligations. The second case is
+   the guard against the rejected text merge and must keep passing. It must fail without the fix for
+   the first case. Files with the same name and different bytes are not merged.
 2. *On the archive, counts only, read-only* (`index` first, if the index is older than the
-   record): three queries against `.index.sqlite3`. Column names are from
+   record): three queries against `.index.sqlite3`, run once on 26 November (results above) and to
+   be run again after the fix. Column names are from
    `src/email_to_disk/index/schema.py` (`all_events`/`events`, `statements`); the quote is
    compared as `lower(trim(quote))`, which is ASCII-only in SQLite and misses a capital umlaut,
    so it undercounts rather than overcounts.
@@ -162,9 +205,10 @@ record: copies are kept and marked so a wrong match can be found again (`schema.
 
    B counts records a closing relation or the owner's note may still have closed, so it is an upper
    bound on what `--unanswered` prints; `corpus query --unanswered --kind payment` is the
-   authority. The three queries ran against an empty index of the current schema, where they are
-   valid and return nothing; they were not run on the owner's archive. After the fix, B's `extra`
-   falls, and C shows only the cases the owner chooses to leave.
+   authority. The owner ran B and C on 26 November (B: 33 quotes, 72 records, 39 extra; C as in the
+   table above). After the fix, B's `extra` falls by the attachment cases, and C's
+   `document` / `quote` row shrinks; what remains there are different invoices, which are meant to
+   stay. B's `extra` will not reach 0, because 27 of the 33 repeated quotes are separate payments.
 
 **Guardrails.** Do not run `all`, `import-imap` (`export`), `import-files` (`import`),
 `import-chat`, `import-url`, `convert`, `summarize`, `translate` or `relate`, nor any import with
@@ -173,8 +217,8 @@ real mailbox. The queries above are free and read-only.
 
 **Pages to update when it closes.** This entry and the counts in [`README.md`](README.md); a wave;
 [`DECISIONS.md`](../DECISIONS.md) item 9's bullet for this bug; feature 40's page only if the
-decision-2 rule itself changes (option b would); `UPDATING_ARCHIVE.md` step 8 only if the fix needs
-`index` re-run (an index change does).
+decision-2 rule itself changes (it does not, for the digest fix); `UPDATING_ARCHIVE.md`, a step to
+re-run `index` after the `INDEX_VERSION` bump.
 
 ---
 
@@ -256,8 +300,9 @@ message saying they were paid: they were paid by bank transfer, outside the arch
 the decision of 9 November (every payment stays an obligation). The owner's note (`annotate`) closes
 such an obligation when it says how it ended.
 
-The check also found a second question, not part of this bug: the same payment quoted in a reply may
-be listed once per message. It is [bug 145](#145-a-payment-quoted-in-a-reply-is-a-separate-obligation-in-every-message-that-quotes-it).
+The check also found a second question, not part of this bug: the same payment may be listed once per
+message. It is [bug 145](#145-a-payment-read-from-the-same-attachment-in-several-messages-is-listed-once-per-message),
+measured on 26 November: mostly one attachment in several messages.
 
 #### 140. The index declared only `documents` as a unit's inputs, so a mail attachment named like the pipeline's output was left out of search
 
