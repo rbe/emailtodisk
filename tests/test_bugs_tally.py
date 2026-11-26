@@ -108,27 +108,40 @@ def test_summary_table_matches_the_files():
         matrix.setdefault(status, Counter())[severity] += 1
     matrix["Total"] = Counter(severity for severity, _ in all_rows)
 
-    expected_labels = {
+    expected_labels = (
         "Open",
         "Partially fixed",
         "Fixed",
         "Closed, not observed",
         "Closed by decision",
         "Total",
-    }
-    found = {match.group("label") for match in SUMMARY_ROW.finditer(readme)}
-    assert expected_labels <= found
-
+    )
+    table: dict[str, re.Match[str]] = {}
     for match in SUMMARY_ROW.finditer(readme):
         label = match.group("label")
-        if label not in matrix and label != "Total":
-            continue
-        counts = matrix[label]
-        assert int(match.group("critical")) == counts["Critical"], label
-        assert int(match.group("high")) == counts["High"], label
-        assert int(match.group("medium")) == counts["Medium"], label
-        assert int(match.group("low")) == counts["Low"], label
-        assert int(match.group("total")) == sum(counts.values()), label
+        assert label not in table, f"Summary row {label!r} appears twice"
+        table[label] = match
+    missing = [label for label in expected_labels if label not in table]
+    assert not missing, f"Summary table has no row for {missing}"
+
+    # Every expected row is checked, including one whose status has no entries
+    # (the recount is then all zeros, not "skip the row").
+    for label in expected_labels:
+        match = table[label]
+        counts = matrix.get(label, Counter())
+        cells = (
+            ("Critical", "critical", counts["Critical"]),
+            ("High", "high", counts["High"]),
+            ("Medium", "medium", counts["Medium"]),
+            ("Low", "low", counts["Low"]),
+            ("total", "total", sum(counts.values())),
+        )
+        for column, group, expected in cells:
+            shown = int(match.group(group))
+            assert shown == expected, (
+                f"Summary row {label!r}, column {column}: "
+                f"table says {shown}, the area files count {expected}"
+            )
 
 
 def test_the_prose_tally_matches_the_files():
