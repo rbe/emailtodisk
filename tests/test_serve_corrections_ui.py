@@ -117,7 +117,7 @@ def test_the_workshop_serves_the_module_and_both_views_use_it(tmp_path):
         text = _static(view)
         assert 'from "./corrections.js"' in text, view
         assert "reviewClick(event" in text and "reviewSubmit(event" in text, view
-    page = dispatch(tmp_path, _req("GET", "/")).body.decode("utf-8")
+    page = dispatch(tmp_path, _req("GET", "/classic")).body.decode("utf-8")
     assert 'id="unit-status"' in page
     # No inline handlers: every listener is added from a module.
     module = _static("corrections.js")

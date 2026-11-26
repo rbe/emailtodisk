@@ -454,7 +454,7 @@ def _static(name: str) -> str:
 
 def test_the_page_asks_by_role_and_when_and_shows_the_denominators(tmp_path):
     """id: ADR-0009"""
-    page = dispatch(tmp_path, _req("GET", "/query"))
+    page = dispatch(tmp_path, _req("GET", "/classic/query"))
     script = dispatch(tmp_path, _req("GET", "/static/who.js"))
 
     assert page.status == 200 and script.status == 200

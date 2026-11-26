@@ -42,6 +42,7 @@ from email_to_disk.serve.corrections import correct as correct_record
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index, build_index_for
 from email_to_disk.index.freshness import index_freshness
+from email_to_disk.index.overview import archive_overview
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
 from email_to_disk.index.people_draft import (
     ignore_below,
@@ -100,6 +101,30 @@ from email_to_disk.serve.lookups import workshop_lookups
 
 
 STATIC_DIR = Path(__file__).parent / "static"
+#: The React page that `make build` writes. Git does not hold it (ADR-0014).
+APP_DIR = STATIC_DIR / "app"
+#: The pages of the UI that the React page replaces view by view.
+CLASSIC_PAGES = frozenset(
+    {
+        "/classic",
+        "/classic/people",
+        "/classic/query",
+        "/classic/list",
+        "/classic/import",
+        "/classic/redo",
+        "/classic/timeline",
+    }
+)
+_APP_NOT_BUILT = """<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>corpus serve</title></head>
+<body>
+<h1>The page is not built</h1>
+<p>Run <code>make build</code> in the repository, then reload this page.</p>
+<p><a href="/classic">Open the classic UI</a></p>
+</body>
+</html>
+"""
 _MAX_BODY = 1_000_000
 _STATIC_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -986,13 +1011,13 @@ def _handle_correct_post(root: Path, payload: dict, settings=None) -> ServeRespo
     return _json_ok(body)
 
 
-def _static(name: str) -> ServeResponse:
+def _static(name: str, directory: Path = STATIC_DIR) -> ServeResponse:
     raw = (name or "").strip()
     if not raw or "/" in raw or "\\" in raw or raw in {".", ".."} or ".." in raw:
         return _json_error(404, "Not found.")
-    path = (STATIC_DIR / raw).resolve()
+    path = (directory / raw).resolve()
     try:
-        path.relative_to(STATIC_DIR.resolve())
+        path.relative_to(directory.resolve())
     except ValueError:
         return _json_error(404, "Not found.")
     content_type = _STATIC_TYPES.get(path.suffix.lower())
@@ -1004,6 +1029,31 @@ def _static(name: str) -> ServeResponse:
         content_type=content_type,
         extra_headers={"Cache-Control": "no-store"},
     )
+
+
+def _app_page() -> ServeResponse:
+    """The React page, or one plain page that names `make build` when it is not built."""
+    if (APP_DIR / "index.html").is_file():
+        return _static("index.html", APP_DIR)
+    return ServeResponse(
+        200,
+        _APP_NOT_BUILT.encode("utf-8"),
+        content_type=_STATIC_TYPES[".html"],
+        extra_headers={"Cache-Control": "no-store"},
+    )
+
+
+def _handle_overview_get(root: Path) -> ServeResponse:
+    """What the page Overview shows. An archive with no index is not an error."""
+    state = index_freshness(root)
+    conn = open_index(root, quiet=True)
+    if conn is None:
+        return _json_ok({"has_index": False, "built_at": ""})
+    try:
+        overview = archive_overview(conn)
+    finally:
+        conn.close()
+    return _json_ok({"has_index": True, "built_at": state["built_at"], **overview})
 
 
 #: POSTs that only read: a query and a timeline window. Every other POST writes
@@ -1069,18 +1119,16 @@ def _route(
     near_miss_threshold: float,
     settings,
 ) -> ServeResponse:
-    if method == "GET" and path in {
-        "/",
-        "/people",
-        "/query",
-        "/list",
-        "/import",
-        "/redo",
-        "/timeline",
-    }:
+    if method == "GET" and path == "/":
+        return _app_page()
+    if method == "GET" and path.startswith("/app/assets/"):
+        return _static(path.rsplit("/", 1)[-1], APP_DIR / "assets")
+    if method == "GET" and path in CLASSIC_PAGES:
         return _static("index.html")
     if method == "GET" and path.startswith("/static/"):
         return _static(path.rsplit("/", 1)[-1])
+    if method == "GET" and path == "/api/overview":
+        return _handle_overview_get(root)
 
     if method == "GET" and path == "/api/lookups":
         return _json_ok(workshop_lookups())

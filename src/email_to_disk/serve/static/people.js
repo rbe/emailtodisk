@@ -911,7 +911,7 @@ function actReanalyze() {
     reason: name ? `queue card: ${name}` : "queue card",
   })
     .then(() => {
-      location.href = "/redo";
+      location.href = "/classic/redo";
     })
     .catch((err) => showError(err.message));
 }

@@ -112,7 +112,7 @@ export function fileHref(path) {
 }
 
 export function nav() {
-  const path = location.pathname;
+  const path = location.pathname.replace(/^\/classic/, "");
   if (path === "/query") return "query";
   if (path === "/list") return "list";
   if (path === "/import") return "import";

@@ -1042,7 +1042,7 @@ async function openUnit(path, { tab = "", note = "", scrollTop = null } = {}) {
     redo.addEventListener("click", () => {
       postJson("/api/reanalyze", { path, reason: "open unit" })
         .then(() => {
-          location.href = "/redo";
+          location.href = "/classic/redo";
         })
         .catch((err) => showError(err.message));
     });

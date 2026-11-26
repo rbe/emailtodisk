@@ -216,7 +216,7 @@ const stage = {
 nodes["viewer-stage"] = stage;
 nodes["unit-detail"] = { querySelectorAll: () => [] };
 globalThis.document = { getElementById: (id) => nodes[id] };
-globalThis.location = { pathname: "/query", search: "" };
+globalThis.location = { pathname: "/classic/query", search: "" };
 const q = await import(process.argv[1]);
 q.showFile({ path: "u/broken.mp3", filename: "broken.mp3", kind: "audio" });
 const broken = stage.player;
