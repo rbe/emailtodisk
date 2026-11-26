@@ -39,6 +39,15 @@ dependencies:
   - .claude/skills/r-migrate-docs
   - .claude/skills/r-migrate-docs/SKILL.md
   - .claude/skills/r-migrate-docs/migrate.mk
+  - .claude/skills/r-node
+  - .claude/skills/r-node/SKILL.md
+  - .claude/skills/r-node/node.mk
+  - .claude/skills/r-node/references/coverage.md
+  - .claude/skills/r-node/references/frameworks.md
+  - .claude/skills/r-node/references/tooling.md
+  - .claude/skills/r-node/templates/Makefile.node
+  - .claude/skills/r-node/templates/eslint.config.mjs
+  - .claude/skills/r-node/templates/prettierignore
   - .claude/skills/r-observability
   - .claude/skills/r-observability/SKILL.md
   - .claude/skills/r-onboard
@@ -153,6 +162,14 @@ dependencies:
     .claude/skills/r-github-pipeline/templates/publish-client.yml: sha256:ed9fc6888956d0f75b01c1a6d2aa1830c109d5852f9150f0718c041845e69e0a
     .claude/skills/r-migrate-docs/SKILL.md: sha256:042143739cf42ec078dc77e2b9b2cc128f51b97a74efebd537086324d1264fc0
     .claude/skills/r-migrate-docs/migrate.mk: sha256:c22bcc5eb34d82ae825f54329fae10c96047bf89511131db6a341e48e4fef78a
+    .claude/skills/r-node/SKILL.md: sha256:58787a07627d2890481df93ffd7181519f22eacf076debcf2ccbb65228165764
+    .claude/skills/r-node/node.mk: sha256:a14f020d281d5a1fd33986afdad259159c5dc34df3fa9c2f162891378f25b968
+    .claude/skills/r-node/references/coverage.md: sha256:75fad00971636e8dbb193cf8b74a88f69e026a8a4891d0270d363db7dc0d64f9
+    .claude/skills/r-node/references/frameworks.md: sha256:02a6d24d6d309630023a9adf77680a3ad93846f39264fffc9f55dc5c7ae15b78
+    .claude/skills/r-node/references/tooling.md: sha256:4f67cbe9f9ec31cbdb33d6224bd7a5ea1bb8a07c36463ca353ed45ec29ea8b8a
+    .claude/skills/r-node/templates/Makefile.node: sha256:fb7e195b9ca4c62bfe8741bb9a16048e126563d278c0f22172738a4603d004db
+    .claude/skills/r-node/templates/eslint.config.mjs: sha256:6cbf3cf6792c36613d596ee07d2b8d7513bf49b3a64c8413ef635a3650be4b9a
+    .claude/skills/r-node/templates/prettierignore: sha256:e403a71f4fab92b71e7603dab42f0f033dc8f3ca02998dad237f6bae6b52ad6f
     .claude/skills/r-observability/SKILL.md: sha256:28991e4588203af9d41eadd4e42c142ab36343ce444b155c552b3eb1b632ff65
     .claude/skills/r-onboard/SKILL.md: sha256:8657127b59f293af0f20318652cae1fbdeca204f34681b4ef903f384fdca9c2f
     .claude/skills/r-onboard/references/skill-version.md: sha256:670f17e8444f527735f9dec546d042a9405887ff176fc845256934134ab7ef6c
@@ -232,6 +249,7 @@ dependencies:
   - r-develop
   - r-github-pipeline
   - r-migrate-docs
+  - r-node
   - r-observability
   - r-onboard
   - r-performance
@@ -517,6 +535,87 @@ deployments:
   - rbe/ralfskills
   active_owner: rbe/ralfskills
   content_hash: sha256:c22bcc5eb34d82ae825f54329fae10c96047bf89511131db6a341e48e4fef78a
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-node
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-node/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:58787a07627d2890481df93ffd7181519f22eacf076debcf2ccbb65228165764
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-node/node.mk
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:a14f020d281d5a1fd33986afdad259159c5dc34df3fa9c2f162891378f25b968
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-node/references/coverage.md
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:75fad00971636e8dbb193cf8b74a88f69e026a8a4891d0270d363db7dc0d64f9
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-node/references/frameworks.md
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:02a6d24d6d309630023a9adf77680a3ad93846f39264fffc9f55dc5c7ae15b78
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-node/references/tooling.md
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:4f67cbe9f9ec31cbdb33d6224bd7a5ea1bb8a07c36463ca353ed45ec29ea8b8a
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-node/templates/Makefile.node
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:fb7e195b9ca4c62bfe8741bb9a16048e126563d278c0f22172738a4603d004db
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-node/templates/eslint.config.mjs
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:6cbf3cf6792c36613d596ee07d2b8d7513bf49b3a64c8413ef635a3650be4b9a
+- kind: project-relative
+  target: claude
+  value: .claude/skills/r-node/templates/prettierignore
+  runtime: null
+  scope: project
+  owners:
+  - rbe/ralfskills
+  active_owner: rbe/ralfskills
+  content_hash: sha256:e403a71f4fab92b71e7603dab42f0f033dc8f3ca02998dad237f6bae6b52ad6f
 - kind: project-relative
   target: claude
   value: .claude/skills/r-observability
