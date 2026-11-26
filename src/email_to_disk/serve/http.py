@@ -43,12 +43,22 @@ from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index, build_index_for
 from email_to_disk.index.freshness import index_freshness
 from email_to_disk.index.overview import archive_overview
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
+from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME, normalise
 from email_to_disk.index.people_draft import (
     ignore_below,
     load_people_document,
     mention_counts,
     write_people_document,
+)
+from email_to_disk.index.people_groups import (
+    create_group,
+    delete_group,
+    eligible_people,
+    follow_people,
+    group_entries,
+    person_names,
+    rename_group,
+    set_member,
 )
 from email_to_disk.index.people_queue import (
     FREQUENT_MENTIONS,
@@ -103,6 +113,8 @@ from email_to_disk.serve.lookups import workshop_lookups
 STATIC_DIR = Path(__file__).parent / "static"
 #: The React page that `make build` writes. Git does not hold it (ADR-0014).
 APP_DIR = STATIC_DIR / "app"
+#: The paths at which the server serves the React page.
+APP_PAGES = frozenset({"/", "/groups"})
 #: The pages of the UI that the React page replaces view by view.
 CLASSIC_PAGES = frozenset(
     {
@@ -484,6 +496,7 @@ def _handle_people_post(
     if error is not None:
         return error
     assert document is not None
+    original = document
     path = parsed.path.rstrip("/") or "/"
     message = ""
     if path == "/api/people/ignore":
@@ -547,8 +560,9 @@ def _handle_people_post(
             return _json_error(400, "threshold must be an integer.")
         if threshold < 1:
             return _json_error(400, "threshold must be at least 1.")
+        before = document
         document, moved = ignore_below(document, _counts(root), threshold=threshold)
-        _save(root, document)
+        _save(root, follow_people(before, document))
         rebuilt = _maybe_reindex(root, payload, settings)
         fresh, err = _load_people(root)
         if err is not None:
@@ -565,13 +579,92 @@ def _handle_people_post(
         return _json_error(404, "No such people action.")
     if message:
         return _json_error(400, message)
-    _save(root, document)
+    _save(root, follow_people(original, document))
     rebuilt = _maybe_reindex(root, payload, settings)
     fresh, err = _load_people(root)
     if err is not None:
         return err
     assert fresh is not None
     return _json_ok({"reindexed": rebuilt, "state": _state_payload(root, fresh)})
+
+
+def _groups_payload(root: Path, document: dict) -> dict:
+    """The groups and the people that can be members, as the page Groups shows them."""
+    written = person_names(document)
+    return {
+        "has_people_file": _people_path(root).exists(),
+        "people": sorted(eligible_people(document), key=str.casefold),
+        "groups": [
+            {
+                "name": group["name"],
+                "members": [
+                    {
+                        "name": written.get(normalise(member), member),
+                        "known": normalise(member) in written,
+                    }
+                    for member in group["members"]
+                ],
+            }
+            for group in group_entries(document)
+        ],
+    }
+
+
+def _handle_groups_get(root: Path) -> ServeResponse:
+    """The groups of people.json. An archive with no people.json has no group."""
+    document = load_people_document(_people_path(root))
+    if document is None:
+        return _json_error(
+            409, "people.json exists but is not readable JSON. Fix it by hand."
+        )
+    return _json_ok(_groups_payload(root, document))
+
+
+def _changed_groups(
+    document: dict, path: str, payload: dict
+) -> tuple[dict, str] | None:
+    """The document after one group change, or None when no such change exists."""
+    name = str(payload.get("name") or "")
+    if path == "/api/groups/create":
+        return create_group(document, name)
+    if path == "/api/groups/rename":
+        return rename_group(document, name, str(payload.get("new_name") or ""))
+    if path == "/api/groups/delete":
+        return delete_group(document, name)
+    if path == "/api/groups/member":
+        if not isinstance(payload.get("member"), bool):
+            return document, "member must be true or false."
+        return set_member(
+            document,
+            str(payload.get("group") or ""),
+            str(payload.get("person") or ""),
+            payload["member"],
+        )
+    return None
+
+
+def _handle_groups_post(root: Path, path: str, payload: dict) -> ServeResponse:
+    """One change of the groups. The answer holds the groups and the undo of the change."""
+    before, error = _load_people(root)
+    if error is not None:
+        return error
+    assert before is not None
+    if path == "/api/groups/undo":
+        after, message = apply_undo(before, payload.get("undo"))
+        if message:
+            return _json_error(409, message)
+        _save(root, after)
+        return _json_ok(_groups_payload(root, after))
+    changed = _changed_groups(before, path, payload)
+    if changed is None:
+        return _json_error(404, "No such group action.")
+    after, message = changed
+    if message:
+        return _json_error(400, message)
+    _save(root, after)
+    return _json_ok(
+        {**_groups_payload(root, after), "undo": undo_snapshot(before, after)}
+    )
 
 
 def _handle_people_post_undoable(
@@ -1049,11 +1142,21 @@ def _handle_overview_get(root: Path) -> ServeResponse:
     conn = open_index(root, quiet=True)
     if conn is None:
         return _json_ok({"has_index": False, "built_at": ""})
+    document = load_people_document(_people_path(root))
     try:
-        overview = archive_overview(conn)
+        overview = archive_overview(conn, document)
     finally:
         conn.close()
-    return _json_ok({"has_index": True, "built_at": state["built_at"], **overview})
+    return _json_ok(
+        {
+            "has_index": True,
+            "built_at": state["built_at"],
+            **overview,
+            "groups_problem": ""
+            if document is not None
+            else "people.json exists but is not readable JSON. Fix it by hand.",
+        }
+    )
 
 
 #: POSTs that only read: a query and a timeline window. Every other POST writes
@@ -1119,8 +1222,16 @@ def _route(
     near_miss_threshold: float,
     settings,
 ) -> ServeResponse:
-    if method == "GET" and path == "/":
+    if method == "GET" and path in APP_PAGES:
         return _app_page()
+    if method == "GET" and path == "/api/groups":
+        return _handle_groups_get(root)
+    if method == "POST" and path.startswith("/api/groups/"):
+        payload, err = _read_json(request)
+        if err is not None:
+            return err
+        assert payload is not None
+        return _handle_groups_post(root, path, payload)
     if method == "GET" and path.startswith("/app/assets/"):
         return _static(path.rsplit("/", 1)[-1], APP_DIR / "assets")
     if method == "GET" and path in CLASSIC_PAGES:

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { type Overview, RequestFailed, fetchOverview } from "../api";
+import { type Overview, asRequestFailed, fetchOverview } from "../api";
 
 export type OverviewState =
   | { phase: "loading" }
@@ -17,8 +17,7 @@ export function useOverview(): { state: OverviewState; reload: () => void } {
       (overview) => setState({ phase: "loaded", overview }),
       (cause: unknown) => {
         if (controller.signal.aborted) return;
-        const failed =
-          cause instanceof RequestFailed ? cause : new RequestFailed(0, "");
+        const failed = asRequestFailed(cause);
         setState({
           phase: "failed",
           status: failed.status,

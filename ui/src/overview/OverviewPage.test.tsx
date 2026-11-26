@@ -189,3 +189,131 @@ describe("the page Overview", () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/overview");
   });
 });
+
+// id: ADR-0016
+describe("the groups on the page Overview", () => {
+  const GROUPED: Overview = {
+    ...OVERVIEW,
+    groups: [
+      {
+        name: "Side A",
+        records: 1250,
+        members: [
+          { name: "Anna Beispiel", records: 3, state: "counted" },
+          { name: "Dora Neu", records: 0, state: "not_indexed" },
+          { name: "Emil", records: 0, state: "unknown" },
+        ],
+      },
+      { name: "Family", records: 0, members: [] },
+    ],
+    people_in_no_group: [
+      {
+        key: "manual:bob",
+        name: "Bob Muster",
+        address: "",
+        conversation: "",
+        records: 1,
+      },
+    ],
+    groups_problem: "",
+  };
+
+  it("shows each group with its records and its members", async () => {
+    serverAnswers(answer(200, GROUPED));
+
+    render(<OverviewPage language="en" />);
+
+    const side = await screen.findByRole("region", { name: "Side A" });
+    expect(within(side).getByText("1,250 records")).toBeVisible();
+    expect(
+      within(side).getByRole("row", {
+        name: /Anna Beispiel in the classic UI 3$/,
+      }),
+    ).toBeVisible();
+    expect(
+      within(side).getByRole("link", {
+        name: "Open the query for Anna Beispiel in the classic UI",
+      }),
+    ).toHaveAttribute("href", "/classic/query?person=Anna%20Beispiel");
+    const family = screen.getByRole("region", { name: "Family" });
+    expect(within(family).getByText("The group has no person.")).toBeVisible();
+  });
+
+  it("says in words why a member has no count", async () => {
+    serverAnswers(answer(200, GROUPED));
+
+    render(<OverviewPage language="en" />);
+
+    const side = await screen.findByRole("region", { name: "Side A" });
+    expect(
+      within(side).getByRole("row", {
+        name: "Dora Neu The index does not hold this person yet. Run corpus index. 0",
+      }),
+    ).toBeVisible();
+    expect(
+      within(side).getByRole("row", {
+        name: "Emil people.json does not hold this person. 0",
+      }),
+    ).toBeVisible();
+    expect(
+      within(side).queryByRole("link", { name: /Emil/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("lists the people in no group apart from the groups", async () => {
+    serverAnswers(answer(200, GROUPED));
+
+    render(<OverviewPage language="en" />);
+
+    const others = await screen.findByRole("region", {
+      name: "People in no group, with the most records",
+    });
+    expect(within(others).getAllByRole("row")).toHaveLength(2);
+    expect(
+      within(others).getByRole("link", { name: /Bob Muster/ }),
+    ).toBeVisible();
+  });
+
+  it("says that no group exists and links to the page Groups", async () => {
+    serverAnswers(answer(200, { ...OVERVIEW, groups: [] }));
+
+    render(<OverviewPage language="en" />);
+
+    const groups = await screen.findByRole("region", { name: "Groups" });
+    expect(within(groups).getByText("No group exists.")).toBeVisible();
+    expect(
+      within(groups).getByRole("link", { name: "Create and change groups" }),
+    ).toHaveAttribute("href", "/groups");
+    expect(
+      screen.getByRole("region", { name: "People with the most records" }),
+    ).toBeVisible();
+  });
+
+  it("shows the message of the server when people.json is not readable", async () => {
+    serverAnswers(
+      answer(200, {
+        ...OVERVIEW,
+        groups: [],
+        groups_problem: "people.json exists but is not readable JSON.",
+      }),
+    );
+
+    render(<OverviewPage language="en" />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "people.json exists but is not readable JSON.",
+    );
+  });
+
+  it("shows the groups in German", async () => {
+    serverAnswers(answer(200, GROUPED));
+
+    render(<OverviewPage language="de" />);
+
+    const side = await screen.findByRole("region", { name: "Side A" });
+    expect(within(side).getByText("1.250 Einträge")).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Gruppen anlegen und ändern" }),
+    ).toBeVisible();
+  });
+});
