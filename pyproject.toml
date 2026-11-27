@@ -7,12 +7,12 @@ name = "email-to-disk"
 version = "0.1.0"
 description = "Extract IMAP emails, convert PDFs (with OCR) to Markdown, and build AI timelines"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
     "markitdown[docx,pdf,pptx,xlsx]>=0.1.7",
     "pytesseract>=0.3.13",
     "pdf2image>=1.17.0",
-    "pillow>=12.3.0",
+    "pillow>=13.0.0",
 ]
 
 [project.scripts]
