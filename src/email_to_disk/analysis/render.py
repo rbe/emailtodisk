@@ -20,7 +20,7 @@ assigned a position in the chronology the model never claimed.
 
 *Who said it is worded here, never worked out here.* Under each record a
 ``said:`` line names who said it, to whom and when
-([feature 40](../../../docs/features/40-who-said-it-and-when.md)). The caller
+(feature 40). The caller
 computes it with the functions ``index`` uses (``attribution.unit_spans`` and
 ``attribute``) and hands it in; without it, every renderer produces exactly
 what it did before the line existed.

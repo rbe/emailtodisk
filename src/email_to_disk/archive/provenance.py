@@ -6,12 +6,12 @@ undecidable. `Angebot_final.md` may be a translation of `Angebot.md` or an
 unrelated document; `Rechnung_2.md` is a name the *exporter* produces for a
 second same-named attachment and looks exactly like a derived file. Both
 directions have already cost this project a bug: the name rules dropped genuine
-attachments as false-positive translations ([bug 19](../../../docs/bugs/extraction.md)),
+attachments as false-positive translations (bug 19),
 and the translator's complete absence of such rules made it treat its own output
-as input ([bugs 1 and 2](../../../docs/bugs/translator.md)). Every tightening of a
+as input (bugs 1 and 2). Every tightening of a
 heuristic trades one silent-loss direction for the other; a record removes the
 dilemma instead of rebalancing it. That is
-[feature 2](../../../docs/features/02-sidecar-provenance-tracking.md).
+feature 2.
 
 **The record is beside the sidecars, not inside them.** The translator writes
 its provenance into the file it produces, as front matter, and for translations
@@ -36,7 +36,7 @@ which a mailbox-root file would not, and unlike the retired
 question about a past extraction. It is now the *only* record of one: that file
 named absolute paths and was rewritten wholesale every run, and everything it
 uniquely held (`status`, `error_message`, `page_count`) lives on the record
-below ([bug 52](../../../docs/bugs/extraction.md), DECISIONS #4).
+below (bug 52, old decision 4).
 
 **Only a positive, recognised record counts as proof.** A directory with no
 manifest, a malformed one, or one written by something else are treated
@@ -45,7 +45,7 @@ the same rule the translator's front matter follows. This module can currently
 only *add* certainty that a file is ours. Using a manifest's *absence* of an
 entry to prove a file is **not** ours needs the manifest to be complete for that
 directory, which is a separate argument and belongs to
-[feature 12](../../../docs/features/12-text-and-markdown-as-input.md), the reader
+feature 12, the reader
 that needs it.
 """
 
@@ -91,7 +91,7 @@ def sidecar_shows_ocr(path: Path) -> bool:
     extractor produced no result to read ``used_ocr`` from, and the only honest
     answer is the one the file itself carries. Reading it is what stops a
     backfill recording a negative it never measured; see
-    [bug 53](../../../docs/bugs/extraction.md).
+    bug 53.
     """
     try:
         return bool(
@@ -190,7 +190,7 @@ class SidecarRecord:
 
     ``sha256`` is the digest of the bytes `convert` left in the sidecar, and is
     how a hand-corrected sidecar is told from `convert`'s own output
-    ([feature 41](../../../docs/features/41-a-correction-a-re-run-cannot-erase.md)).
+    (feature 41).
     Empty means no digest was ever taken - a row written before the field
     existed - which is *not* a claim that the file was edited: the first
     `convert` to see it records the bytes it finds as the baseline.
@@ -289,7 +289,7 @@ def render_manifest(records: dict[str, SidecarRecord]) -> str:
     """Serialise a directory's records. Sorted, so a rewrite is a real diff.
 
     ``manifest_version`` is unchanged by the three fields added for
-    [bug 52](../../../docs/bugs/extraction.md), or by ``sha256`` and
+    bug 52, or by ``sha256`` and
     ``hand_edited`` from feature 41: extra keys are what every reader here
     already tolerates, and ``read_manifest`` has never gated on the version -
     bumping it would only invite one to start.

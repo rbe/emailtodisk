@@ -1,6 +1,6 @@
 """Which chat line carried a file, read back from ``media_lines`` and checked before it is believed.
 
-[Feature 42](../../../docs/features/42-voice-messages-and-every-sentence-findable.md) §3,
+Feature 42 §3,
 at index time. ``import-chat`` records each link in ``unit_metadata.json``
 (``acquire/chat/media_lines.py``): the file, the line's ``ordinal`` among the
 burst's own chat spans, and that line's ``minute`` and ``speaker``. A reader

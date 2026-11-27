@@ -52,7 +52,7 @@ from email_to_disk.analysis.schema import (
 # String-length bounds for model-authored fields
 # ---------------------------------------------------------------------------
 #
-# [Bug 54](../../../docs/bugs/analysis.md): the schema bounded how many records
+# Bug 54: the schema bounded how many records
 # could come back and not how long any of them could be, so under constrained
 # decoding a model repeating itself inside a single `quote` stayed grammar-valid
 # for as long as it was allowed to generate. Two units in a 1,384-unit run were

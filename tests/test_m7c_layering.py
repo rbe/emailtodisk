@@ -93,3 +93,38 @@ def test_folder_attachments_digest_reads_the_eml_when_nothing_is_recorded(tmp_pa
         == "recorded"
     )
     assert folder_attachments_digest(tmp_path / "missing", {}) == ""
+
+
+def test_archive_storage_imports_no_package_above_archive():
+    """``archive/storage.py`` names no module of ``analysis``, ``convert`` or another layer above it.
+
+    It used to import ``convert.registry`` inside a function for the default
+    suffix set (audit L9, bug 112). A caller now passes the suffixes.
+
+    id: ADR-0003
+    """
+    import ast
+
+    from email_to_disk.archive import storage
+
+    tree = ast.parse(Path(storage.__file__).read_text(encoding="utf-8"))
+    imported = {
+        node.module
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module
+    } | {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    }
+
+    assert (
+        sorted(
+            name
+            for name in imported
+            if name.startswith("email_to_disk.")
+            and not name.startswith("email_to_disk.archive")
+        )
+        == []
+    )

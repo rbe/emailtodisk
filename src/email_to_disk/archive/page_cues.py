@@ -1,6 +1,6 @@
 """Who a web page says wrote it, and when: its own metadata, else the site it came from.
 
-[Feature 40](../../../docs/features/40-who-said-it-and-when.md), the "web page"
+Feature 40, the "web page"
 row. A page ``import-url`` copied in is addressed to the public, which is not
 the same as unknown, and states its author and date - when it does - in
 metadata written for search engines and link previews rather than in its text:

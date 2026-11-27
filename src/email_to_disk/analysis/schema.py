@@ -417,7 +417,7 @@ def grade_for(
 
 class DatePrecision(str, Enum):
     #: Finest, and added by
-    #: [feature 30](../../../docs/features/30-time-of-day-on-records.md): chat
+    #: feature 30: chat
     #: bursts are minutes long and their segmentation is built entirely on the
     #: gaps between minute-stamped messages, so rounding every extracted fact to
     #: a day made an afternoon's bursts simultaneous. Recorded only when the

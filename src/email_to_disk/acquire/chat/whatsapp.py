@@ -250,7 +250,7 @@ def _parse_stamp(
 
     ``order`` is the file's, decided once by ``decide_date_order``; one line
     never gets to choose its own. See
-    [feature 6](../../../../docs/features/06-disambiguate-german-dates.md) for
+    feature 6 for
     the same question one layer up.
     """
     clock = time_text if ":" in time_text else f"{time_text}:00"
@@ -348,7 +348,7 @@ def parse_chat(
 
     The file states no offset. Its times are the exporting phone's clock at
     export time, so they are read in ``zone`` - the archive's declared zone,
-    or ``import-chat --zone`` for an export made elsewhere (DECISIONS #32) -
+    or ``import-chat --zone`` for an export made elsewhere (ADR-0012) -
     and every ``sent_at`` returned is aware.
 
     Messages are returned in time order, those with the same time in file

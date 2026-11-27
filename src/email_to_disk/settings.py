@@ -604,7 +604,7 @@ def _refuse_reserved_accounts(
 @dataclass(frozen=True)
 class PipelineSettings:
     output_dir: Path = Path("./Organized_Mailbox")
-    #: The one zone the archive files days in (DECISIONS #32): folder names, day
+    #: The one zone the archive files days in (ADR-0012): folder names, day
     #: and month headings, date filters over send times. A source time that
     #: states no offset is read in it. Never the machine's own zone, so the same
     #: archive files the same way whoever runs the import. See ``time_frame``.
@@ -663,7 +663,7 @@ class PipelineSettings:
         nothing else, so adding or removing an account or a folder never moves
         a stream that already exists.
 
-        [Feature 10](../../docs/features/10-multiple-accounts-and-folders.md)
+        Feature 10
         promised the opposite - one account exporting one folder kept the
         layout it already had, straight into ``output_dir`` - and that promise
         is withdrawn on purpose. It made a stream's path depend on how many
@@ -683,7 +683,7 @@ class PipelineSettings:
         `ArchiveStorage.list_unit_dirs` walks the tree, so every later stage
         reads across all of them without being told any of this - which is what
         makes the merged timeline fall out rather than needing a home of its
-        own. That was [feature 10](../../docs/features/10-multiple-accounts-and-folders.md)'s
+        own. That was feature 10's
         open question, and the answer is that ``output_dir`` was always above
         the per-account trees; nothing had to move.
 

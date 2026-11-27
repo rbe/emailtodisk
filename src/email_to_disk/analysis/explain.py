@@ -7,7 +7,7 @@ against numbers like those without learning whether the model read it, weighed
 it and rejected it, or never considered it at all. The model will say, if asked.
 
 What this observes, and what it does not. Two measurements against a live server
-(recorded as bug 40 in ``docs/bugs/llm.md``) decided the design:
+(recorded as old bug 40) decided the design:
 
 - With the schema grammar in force, the model emits **no deliberation at all**:
   the answer is the entire output. A thinking capture on the production path

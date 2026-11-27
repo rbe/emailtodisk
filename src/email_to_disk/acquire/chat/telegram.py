@@ -6,7 +6,7 @@ HTML; the media are ordinary files the extractor registry already knows how to
 read, which is why this parser records their paths and converts nothing.
 
 **Parsed with the standard library's ``HTMLParser``**, not with `lxml` or
-BeautifulSoup. That is the same decision [bug 18](../../../../docs/bugs/export.md)
+BeautifulSoup. That is the same decision bug 18
 records for `html_text.py`: a C-extension dependency is a large thing to take
 into a project whose premise is local, auditable processing, and the structure
 here is shallow and machine-generated.
@@ -25,7 +25,7 @@ would drop the sender from every line of a monologue, so the last sender is
 carried forward.
 
 **Reply structure is stated here, and is read rather than inferred**
-([feature 33](../../../../docs/features/33-chat-replies-and-repeated-messages.md)).
+(feature 33).
 The message div carries its own id, and a reply carries a block naming the
 message it answers:
 

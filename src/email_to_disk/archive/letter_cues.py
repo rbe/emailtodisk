@@ -1,6 +1,6 @@
 """What a document states in fixed places: to whom it is written, by whom, and when.
 
-[Feature 40](../../../docs/features/40-who-said-it-and-when.md), decision 3: a
+Feature 40, decision 3: a
 document's author and addressee come from the document itself, and the sender
 of the mail it was attached to is only who passed it on. A letter states all
 three where convention puts them, and those places are all this module reads:

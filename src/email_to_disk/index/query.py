@@ -1,6 +1,6 @@
 """``query``: the four example queries, answered from the index, with no socket.
 
-[Feature 17](../../../docs/features/17-query-and-navigation-ui.md) is written as
+Feature 17 is written as
 a UI, and its own analysis is the reason this is a command instead: three of the
 four example queries are structured joins and only one clause anywhere needs
 text matching, so "a search box over the corpus" gets the architecture backwards.
@@ -17,10 +17,10 @@ difference is whether the reader knows.
 **Unverified records are shown, marked, not hidden — except on an absence
 query.** A search reports what is present, and silently dropping records the
 model produced would make the corpus look emptier than it is - the exact failure
-[bug 39](../../../docs/bugs/analysis.md) was. `--verified-only` is one flag away.
+bug 39 was. `--verified-only` is one flag away.
 `--unanswered` is the opposite kind of claim: it reports what is *missing*,
 where an unconfirmed quote can invent a silence, so it defaults to verified
-records only ([feature 19](../../../docs/features/19-absence-queries.md)).
+records only (feature 19).
 `--grade` lowers that floor; `--as-of` marks the ones already past their date.
 
 **An obligation is closed by an answer, never by a guess, and a refusal is not
@@ -44,7 +44,7 @@ them together is refused with a sentence saying why.
 select whole units, so `--person Anna --kind commitment` lists the owner's own
 commitment on a message to Anna (review RQ1). `--said-by`, `--said-to` and
 `--about` read each record's own roles instead
-([feature 40](../../../docs/features/40-who-said-it-and-when.md)), and each
+(feature 40), and each
 prints, per role, how many records in scope name nobody it could match. A
 quoted copy of a record whose original is in the archive is hidden unless asked
 for, and counted: the same sentence filed under every reply that quotes it
@@ -1896,7 +1896,7 @@ def _note_absence_denominator(conn: sqlite3.Connection, result: QueryResult) -> 
     only through a person the model could not resolve is invisible to the
     heuristic tier. Both are stated rather than left for the reader to assume
     they do not apply - which is the same refusal
-    [feature 19](../../../docs/features/19-absence-queries.md) is built on.
+    feature 19 is built on.
     """
     missing = conn.execute(
         "SELECT count(*) FROM units WHERE analysis_state <> 'analysed'"
@@ -2724,7 +2724,7 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
         return result
 
     # Newest first by the instant, not by the digits of each sender's clock
-    # (DECISIONS #32); a unit with no readable time still comes last.
+    # (ADR-0012); a unit with no readable time still comes last.
     order = conn.execute(
         """
         SELECT id, path, date, date_original, subject, source_kind, gist, conversation,

@@ -1,6 +1,6 @@
 """Which line of a chat burst carried which file: ``media_lines`` in ``unit_metadata.json``.
 
-[Feature 42](../../../../docs/features/42-voice-messages-and-every-sentence-findable.md) §3.
+Feature 42 §3.
 A voice note's transcript is someone's words only once the archive knows the
 line that carried the file, and the line cannot be found again by its text:
 Telegram writes every voice note as ``[t] Anna: <voice message>``. So import

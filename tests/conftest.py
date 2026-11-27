@@ -11,7 +11,7 @@ from typing import Any, Callable
 
 # No time-zone pin. The suite once set TZ=Europe/Berlin here because the
 # archive filed every timestamp on the importing machine's clock (audit L4,
-# review RP2). It files in the declared `time_zone` now (DECISIONS #32), so the
+# review RP2). It files in the declared `time_zone` now (ADR-0012), so the
 # machine's zone must not matter, and the suite runs on whatever zone the
 # machine has; `test_time_frame` and the RP2 tests pin other zones on purpose.
 

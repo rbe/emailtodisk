@@ -4,8 +4,8 @@
 this pipeline does not control into a tree it does, and after that every
 downstream stage - extraction, analysis, rendering - is identical and needs no
 special case for where a unit came from. That framing is
-[feature 11](../../../docs/features/11-directory-as-input-source.md)'s decision and
-it is what keeps [feature 9](../../../docs/features/09-source-abstraction.md)'s
+feature 11's decision and
+it is what keeps feature 9's
 abstraction thin: a source answers "how do I enumerate", never "where do I
 write".
 
@@ -35,7 +35,7 @@ everything inside a hidden directory (`.git/`, `.venv/`), the rule the archive
 walk (`iter_unit_dirs`) already uses. And a symlink, file or directory, at any
 depth: a link can point anywhere, and copying what it points at would bring a
 file from outside the folder the operator named into the archive under the
-link's name ([bugs 95 and 96](../../../docs/bugs/export.md)). Hidden entries are
+link's name (bugs 95 and 96). Hidden entries are
 passed over silently; a link is counted and the run says how many it left out.
 
 **Where the units land.** ``files/<the import root's name>/<day>/<unit>/``
@@ -106,7 +106,7 @@ class UnitPlan:
         already know not to treat that as evidence.
 
         An instant rather than a wall time: the folder and the recorded stamp
-        are filed in the archive's declared zone (DECISIONS #32), never in the
+        are filed in the archive's declared zone (ADR-0012), never in the
         clock of the machine that ran the import.
         """
         stamps = []
@@ -156,7 +156,7 @@ def _is_importable(path: Path, generated: frozenset[str], ours: bool = False) ->
     extension, on the correct reasoning that inside a *mailbox* every Markdown
     file is something this pipeline wrote. In somebody's own documents folder
     the opposite is true, and applying the mailbox rule here would silently skip
-    exactly the files [feature 12](../../../docs/features/12-text-and-markdown-as-input.md)
+    exactly the files feature 12
     exists to accept.
 
     So the exclusions are narrowed to what is actually decidable:
@@ -363,8 +363,8 @@ def import_unit(
     Status is ``imported`` or ``already_present``. Identity is computed from the
     files' bytes *and* their names before anything is copied, so a re-import
     costs a read rather than a duplicate folder - the answer
-    [feature 11](../../../docs/features/11-directory-as-input-source.md) left open,
-    and the mechanism [feature 5](../../../docs/features/05-content-addressed-message-identity.md)
+    feature 11 left open,
+    and the mechanism feature 5
     already built for the mailbox case rather than a second one invented here.
 
     ``tree`` is ``files/<source>`` (``layout.files_tree``), the same for every
@@ -404,7 +404,7 @@ def write_unit_metadata(
     """Record what this unit is, where it came from, and what we put in it.
 
     ``documents`` is the load-bearing field and the reason
-    [feature 12](../../../docs/features/12-text-and-markdown-as-input.md) becomes
+    feature 12 becomes
     possible here: it names every file this stage copied in, so a `.md` among
     them is provably the user's input rather than something we generated. In a
     mailbox that question can only be guessed at from the filename; at import

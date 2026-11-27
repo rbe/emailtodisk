@@ -3085,7 +3085,7 @@ def test_a_honoured_stop_clears_the_control_file(tmp_path, fake_imap):
 
 
 # --------------------------------------------------------------------------
-# One declared zone (DECISIONS #32 (a))
+# One declared zone (ADR-0012 (a))
 # --------------------------------------------------------------------------
 
 

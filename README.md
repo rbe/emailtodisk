@@ -175,7 +175,7 @@ uv run corpus import-url https://intranet.example/reports/ --cookies ~/Downloads
 ```
 
 `corpus report` also lists what imports before
-[wave 102](docs/waves/102-an-import-took-whatever-its-source-pointed-at.md) left, and changes
+wave 102 left, and changes
 nothing: attachment copies an earlier `--full` re-export added (`scan_2.pdf` with the same bytes
 as `scan.pdf`; `convert` and `summarize` still read them, deleting is your call), chat files
 copied from outside their export, and file units a re-import would add a second time. Where it
@@ -336,9 +336,9 @@ its first move each writes `.move-journal.json` at the archive root, and the nex
 repoints the keys of `relations.json` and `reanalyze.json` to where the folders now are, and says
 so ("Finished the rewrite an interrupted nest left …"). Until then imports and `relate` refuse. Do
 not delete the journal by hand: it is what knows which keys moved
-([wave 116](docs/waves/116-what-each-module-left-was-still-on-the-list.md)).
+(wave 116).
 Two chats of one name on both messengers are two conversations to `import-chat` since
-[wave 100](docs/waves/100-two-chats-called-anna-were-one-conversation-to-the-importer.md).
+wave 100.
 
 `import-imap` fetches in UID order, the order the server stored the mail in
 that folder, because resuming depends on it. Each message is filed under its
@@ -541,7 +541,7 @@ on by the line's speaker, not said by them. The
 stamp in the file name (the local time of sending, read on the declared zone's clock) must have
 the line's own minute, with no tolerance, and no other speaker may have a line in that minute, or
 the file stays unlinked and is counted as awaiting the export
-([wave 135](docs/waves/135-a-voice-file-is-no-longer-linked-to-a-line-from-another-minute.md)).
+(wave 135).
 A `--refresh` drops a stored reconstructed link that now fails either test. Two costs: a reply by
 another speaker in the same minute as a voice note costs that note's link, and an export made on
 another zone's clock than `time_zone` has every reconstructed link refused; the file is found
@@ -549,7 +549,7 @@ again with `import-chat --refresh --from EXPORT`. Whose clock a real export writ
 carried stays unlinked.
 Where the export gives the second (Telegram always, WhatsApp's iOS form), an import stores each
 line's second as `line_seconds` in `unit_metadata.json`, and the reconstruction then decides by the
-second ([wave 136](docs/waves/136-a-line-is-told-from-its-neighbour-by-the-second-where-the-export-gave-one.md)):
+second (wave 136):
 the file name's stamp must equal the line's second, and another line refuses only if its own stored
 second is that very second, so a reply in the same minute no longer costs the link (a line that is
 only a photo, video, animation or sticker placeholder never refuses; a `(system)` line always can). A
@@ -954,7 +954,7 @@ the record under the stretch its quote lies in. No model is called and nothing i
 - `--said-since` and `--said-until` filter on when the record was said, in `time_zone`: by its
   day, or to the second where the source stated one (a chat line whose export gives seconds, after
   `import-chat --refresh --from EXPORT`; `index` version 18,
-  [wave 139](docs/waves/139-a-chat-line-is-said-at-the-second-the-export-stated.md)). A bound may be a
+  wave 139). A bound may be a
   year, a month, a day or a time (`2024-03-12T14:41:30`, `T` or a space, seconds and minutes
   optional). A time that states only its minute or day is kept by any bound that falls in that
   minute or day, so a bound finer than a time's precision never drops it. `query` prints the second
@@ -1110,7 +1110,7 @@ Worth knowing before spending inference on it: on the owner's archive `relate`
 confirmed **none** of 260 candidate pairs, and a fixture with a known correct
 verdict shows the adjudicator *does* say yes when an answer is genuinely there.
 So the candidates, not the judge, are what need work — see
-[feature 17](docs/features/17-query-and-navigation-ui.md). A rejected
+feature 17. A rejected
 candidate is kept as a row rather than deleted, and the obligation it had closed
 goes back on the `--unanswered` list, because "we asked and the answer was no"
 is worth more than the absence of a row. Verdicts live in `relations.json` and
@@ -1146,7 +1146,7 @@ Adding a format is one `register(...)` call. Sidecars *append* `.md`
 and pipeline outputs are excluded from discovery by construction.
 
 Three more are read with the standard library alone, nothing to install
-([wave 93](docs/waves/93-a-doc-is-whatever-the-sender-called-one.md)):
+(wave 93):
 
 - **`.doc`**: Word 97–2003 with its tables, footnotes, comments, headers and link
   addresses, and the body of Word 6.0/95. A `.doc` is read by what it contains, so

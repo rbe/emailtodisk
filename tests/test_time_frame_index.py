@@ -1,4 +1,4 @@
-"""The index and the workshop on one declared zone (DECISIONS #32 (a)).
+"""The index and the workshop on one declared zone (ADR-0012 (a)).
 
 ``units.date`` keeps its shape - a naive ISO wall time whose first ten
 characters are the filing day - but the wall clock is now the declared zone's;

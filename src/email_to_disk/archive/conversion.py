@@ -1,8 +1,8 @@
 """Conversion records, the in-memory history, and symlink helpers for discovery.
 
 Nothing here is serialised. ``conversion_history.json`` was retired in favour of
-the per-folder ``.sidecars.json`` ([bug 52](../../../docs/bugs/extraction.md),
-DECISIONS #4); the two filenames below are kept because an archive converted by
+the per-folder ``.sidecars.json`` (bug 52,
+old decision 4); the two filenames below are kept because an archive converted by
 an older version still has the file sitting in it, and ``PIPELINE_OUTPUT_NAMES``
 is what stops a leftover from being offered to an extractor as an attachment.
 """

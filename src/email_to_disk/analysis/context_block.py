@@ -1,6 +1,6 @@
 """A source document may carry a leading section that is reference only.
 
-[Feature 13](../../../docs/features/13-chat-exports-as-a-source.md) segments a chat
+Feature 13 segments a chat
 into bursts and carries the previous burst's tail into the next one, because the
 reference it exists to rescue - *"wie besprochen"* - is unreadable without it.
 That carried tail was marked in the document and **the marking was advisory**:

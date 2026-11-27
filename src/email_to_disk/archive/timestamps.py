@@ -17,7 +17,7 @@ say a run happened at a moment no clock in this system meaningfully measures.
 **This is for the pipeline's own timestamps, not for extracted dates.** A record
 extracted from a document gets the precision its text supports and no more -
 inventing ``00:00:00`` for a day named without a time is exactly the fabrication
-[feature 30](../../../docs/features/30-time-of-day-on-records.md) is built to
+feature 30 is built to
 refuse. ``DatePrecision`` governs those; this module governs "when did this
 pipeline do this".
 """

@@ -807,7 +807,7 @@ def test_default_config_document_covers_every_configurable_setting():
 
 
 def test_time_zone_defaults_to_the_declared_zone_not_the_machines():
-    """DECISIONS #32 (a): one declared zone, never the clock of whoever ran it.
+    """ADR-0012 (a): one declared zone, never the clock of whoever ran it.
 
     id: ADR-0010
     """

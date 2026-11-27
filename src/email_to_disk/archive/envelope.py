@@ -1,6 +1,6 @@
 """Who wrote a stretch of text, to whom, who passed it on, and when.
 
-[Feature 40](../../../docs/features/40-who-said-it-and-when.md): every source is
+Feature 40: every source is
 cut into **spans**, stretches of one file's text with one **envelope**, and a
 record takes the envelope of the span its quote lies in. A new source only has
 to cut its own text this way; the index and the queries are shared.

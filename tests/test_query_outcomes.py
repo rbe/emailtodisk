@@ -1,6 +1,6 @@
 """``query --unanswered`` closes an obligation only on an answer, and says how it ended.
 
-Module 5 of `DECISIONS.md` → Next (review Phase 2, decided 9 and 16 November):
+Module 5 of the old decision list → Next (review Phase 2, decided 9 and 16 November):
 
 - an unadjudicated candidate closes nothing: the obligation is listed as
   *possibly answered*, with the candidate beside it (bugs 114 and 115);

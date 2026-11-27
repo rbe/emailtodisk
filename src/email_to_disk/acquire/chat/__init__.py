@@ -1,7 +1,7 @@
 """Chat exports as a source of analysis units.
 
 A chat export is one long stream with no document boundary in it, which is the
-whole difficulty: [feature 13](../../../../docs/features/13-chat-exports-as-a-source.md)
+whole difficulty: feature 13
 is a segmentation policy with a parser attached, not the other way round.
 
 - ``messages`` holds the format-neutral record every parser produces.

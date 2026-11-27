@@ -221,7 +221,7 @@ def _gate(request: ServeRequest) -> ServeResponse | None:
         # A write carrying neither Origin nor Referer is accepted, on purpose:
         # the owner calls this API from scripts, and the server listens on
         # loopback only. Decided 16 November and recorded as an accepted gap
-        # (docs/DECISIONS.md -> Next, module 6; review RW11, bug 135). A
+        # (the old decision list -> Next, module 6; review RW11, bug 135). A
         # browser sends Origin on every cross-origin POST, so a foreign page
         # is still refused below.
         origin = _header(request, "Origin")

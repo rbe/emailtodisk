@@ -12,7 +12,7 @@ would be the guess the person model exists to refuse.
 name an organisation or a role. Names you have decided are not people go in
 ``ignore`` and are not offered again.
 
-[Feature 17](../../../docs/features/17-query-and-navigation-ui.md) / DECISIONS #9.
+Feature 17 / old decision 9.
 """
 
 from __future__ import annotations
