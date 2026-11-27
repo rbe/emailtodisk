@@ -4,14 +4,14 @@
 # The project sets
 # IMAGE, PACKAGE, and KEEP_VERSIONS before the include.
 #
-# This file includes the contract targets of r-project-setup (setup, build,
-# test, format, lint, coverage, and the others, from the command
-# variables) and the image targets of container.mk (image, image-ci,
+# This file includes project.mk of r-project-setup once. That file brings
+# the contract targets (setup, build, test, format, lint, coverage, and
+# the others, from the command variables), help, and the optional board
+# fragments. This file then includes the image targets of container.mk (image, image-ci,
 # publish-container). A project on a language makefile of its language
 # skill therefore keeps those targets when it switches from project.mk to
-# this file. A project does not define a contract target again. The Node
-# and Gradle makefiles of this skill set the command variables too. The
-# project owns the targets after the include (publish-*, run, stop).
+# this file. A project does not define a contract target again. The language
+# makefile sets the command variables. The project owns the targets after the include (publish-*, run, stop).
 #
 # GNU Make 3.81, including the macOS system make. Recipes do not use the
 # one-shell option or Make 4 functions. Each recipe is one shell, joined
@@ -67,21 +67,22 @@
 #                    subject and the subjects of the commits on the branch.
 #   CI_WAIT_SECONDS  seconds between two polls of ci-status. Default 15.
 #   CI_WAIT_TRIES    polls before ci-status stops waiting. Default 240.
+#   CI_BEFORE        ci-scope compares HEAD with this commit. The workflow
+#                    sets it to github.event.before. Empty or all zeros:
+#                    the merge base with origin/DEFAULT_BRANCH.
+#   CI_BOARD_FILES   the board files that ci-scope counts. A path that
+#                    ends in / is a directory. The default is the files
+#                    that the close of a task changes.
 
 ifndef SDLC_MK
 SDLC_MK := 1
 
 SDLC_MK_DIR := $(dir $(lastword $(MAKEFILE_LIST)))
-include $(SDLC_MK_DIR)../r-project-setup/help.mk
-include $(SDLC_MK_DIR)../r-project-setup/podman-python.mk
-include $(SDLC_MK_DIR)../r-project-setup/tools.mk
-include $(SDLC_MK_DIR)../r-project-setup/doctor.mk
-include $(SDLC_MK_DIR)../r-project-setup/skills.mk
-include $(SDLC_MK_DIR)../r-project-setup/old-board.mk
-include $(SDLC_MK_DIR)../r-project-setup/test-changed.mk
-include $(SDLC_MK_DIR)../r-project-setup/check-docs.mk
--include .claude/skills/r-project-report/report.mk
-include $(SDLC_MK_DIR)../r-project-setup/contract.mk
+# The help lead and the two note lines are set before project.mk, which
+# owns the help target. HELP_LEAD and HELP_NOTES are read when help runs.
+HELP_LEAD ?= The Makefile is the interface. A laptop and CI run the same targets.
+HELP_NOTES ?= printf '%s\n' "make ci runs $(SDLC_CI). It does not publish." "Podman is the only container engine."
+include $(SDLC_MK_DIR)../r-project-setup/project.mk
 include $(SDLC_MK_DIR)container.mk
 
 # Recipes call ${MAKE} from the shell. Make does not export this variable
@@ -94,7 +95,6 @@ SDLC_JOBS ?= setup build test docs publish-container
 SDLC_CI ?= setup build editorconfig format lint test integration coverage docs report
 SDLC_KEEP_ARTIFACTS ?= report,docs
 SDLC_ARTIFACT_AGE ?= 3600
-HELP_LEAD ?= The Makefile is the interface. A laptop and CI run the same targets.
 
 # The GitHub CLI runs in a local image. `make gh-image` builds it once:
 # the base image plus the release binary of GH_VERSION. A cleanup
@@ -107,6 +107,7 @@ GH_IMAGE ?= localhost/sdlc-gh:$(GH_VERSION)
 GH_REPO ?= $(OWNER)/$(NAME)
 CI_WAIT_SECONDS ?= 15
 CI_WAIT_TRIES ?= 240
+CI_BOARD_FILES ?= docs/history/ docs/ROADMAP.md docs/proposals/
 GH = podman run --rm -e GH_TOKEN -e GITHUB_TOKEN -e GH_HOST -e GITHUB_RUN_ID -e SDLC_ARTIFACT_AGE -e SDLC_KEEP_ARTIFACTS $(PODMAN_NET_ARGS) -v "$(CURDIR)":/work:Z -w /work $(GH_IMAGE)
 
 # Nearest ancestor tag whose name starts with v and a digit. Empty when
@@ -122,7 +123,7 @@ THIS_MAKE := $(MAKE)
 # directory cannot satisfy the build target.
 .PHONY: help version check-tag ci report setup build test docs publish-tags \
 	publish-container publish-github image run stop clean gh-image \
-	ci-status pull-request pull-request-merge \
+	ci-status ci-scope pull-request pull-request-merge \
 	cleanup-container-versions cleanup-github-releases cleanup-actions-artifacts
 
 # $(call SDLC_LOG,job,goal)
@@ -189,12 +190,6 @@ publish-tags: ## Print tags to push. latest only on the default branch
 	if [ "$$on_default" -eq 1 ]; then printf '%s\n' latest; fi
 
 # help-group: Tools
-help: ## Show the targets. A "Match CI" line is a target the workflow runs
-	@printf '%s\n' "$(HELP_LEAD)"
-	@printf '%s\n' "make ci runs $(SDLC_CI). It does not publish."
-	@printf '%s\n' "Podman is the only container engine."
-	@$(HELP_LIST)
-
 gh-image: ## Build the image of the GitHub CLI, once
 	@set -eu; \
 	if podman image exists "$(GH_IMAGE)"; then exit 0; fi; \
@@ -228,6 +223,39 @@ ci-status: ## Print the CI result of HEAD (SHA=<sha>). WAIT=1 waits for the end.
 	if [ "$$state" != completed ]; then echo "ci-status: $$name is $$state for commit $$sha. It is not finished. $$url" >&2; exit 1; fi; \
 	echo "ci-status: $$name $$result for commit $$sha. $$url"; \
 	if [ "$$result" != success ]; then exit 1; fi
+
+ci-scope: ## Match CI: print board-only=true when the push changes only board files and the CI run of its base passed
+	@set -eu; \
+	mkdir -p build/logs build/summaries; \
+	scope=false; base="$${CI_BEFORE:-}"; \
+	case "$$base" in *[!0]*) ;; *) base="" ;; esac; \
+	if [ -z "$$base" ]; then base=$$(git merge-base HEAD "origin/$(DEFAULT_BRANCH)" 2>/dev/null || true); fi; \
+	if [ "$${GITHUB_EVENT_NAME:-push}" != push ]; then \
+	  reason="the event is $${GITHUB_EVENT_NAME}, not push"; \
+	elif [ -z "$$base" ] || ! git cat-file -e "$$base^{commit}" 2>/dev/null; then \
+	  reason="the base commit is not in the clone"; \
+	else \
+	  other=$$(git diff --name-only "$$base" HEAD | while IFS= read -r file; do \
+	    board=0; \
+	    for path in $(CI_BOARD_FILES); do \
+	      case "$$path" in */) case "$$file" in "$$path"*) board=1 ;; esac ;; *) if [ "$$file" = "$$path" ]; then board=1; fi ;; esac; \
+	    done; \
+	    if [ "$$board" = 0 ]; then printf '%s\n' "$$file"; fi; \
+	  done); \
+	  if [ -n "$$other" ]; then \
+	    reason="the push changes $$(printf '%s\n' "$$other" | head -n 1), which is not a board file"; \
+	  elif ! $(THIS_MAKE) --no-print-directory ci-status SHA="$$base"; then \
+	    reason="the CI run of the base commit $$base did not pass"; \
+	  else \
+	    scope=true; reason="the push changes only board files since $$base, and the CI run of that commit passed"; \
+	  fi; \
+	fi; \
+	if [ "$$scope" = true ]; then line="ci-scope: setup, build, and test skip, because $$reason."; \
+	else line="ci-scope: setup, build, and test run, because $$reason."; fi; \
+	echo "$$line" | tee build/logs/ci-scope.log; \
+	printf '# ci-scope\n\n%s\n' "$$line" > build/summaries/ci-scope.md; \
+	echo "board-only=$$scope"; \
+	if [ -n "$${GITHUB_OUTPUT:-}" ]; then echo "board-only=$$scope" >> "$$GITHUB_OUTPUT"; fi
 
 pull-request: ## Open a pull request from this branch to the default branch. TITLE and BODY are optional
 	@set -eu; \
@@ -524,10 +552,8 @@ cleanup-actions-artifacts: ## Match CI: delete artifacts at least one hour old, 
 	printf '# cleanup-actions-artifacts\n\nStatus: %s\nDeleted: %s\n\n%s\n' "$$word" "$$count" "$$reason" > build/summaries/cleanup-actions-artifacts.md; \
 	echo "cleanup-actions-artifacts: $$reason"
 
--include .claude/skills/r-record/index.mk
--include .claude/skills/r-project-report/report.mk
--include .claude/skills/r-migrate-docs/migrate.mk
--include .claude/skills/r-board-merge-report/merge-report.mk
+# The optional fragments (index, report, migrate, merge-report) are
+# included once, by project.mk.
 
 # After the fragments this file includes. A fragment must not replace it.
 .DEFAULT_GOAL := help

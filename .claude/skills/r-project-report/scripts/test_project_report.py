@@ -410,7 +410,7 @@ class ChangedTestsTest(unittest.TestCase):
         sdlc = (ROOT / "skills" / "r-github-pipeline" / "sdlc.mk").read_text(
             encoding="utf-8"
         )
-        self.assertIn("r-project-setup/test-changed.mk", sdlc)
+        self.assertIn("include $(SDLC_MK_DIR)../r-project-setup/project.mk", sdlc)
         ci_targets = [line for line in sdlc.splitlines() if line.startswith("SDLC_CI")]
         self.assertEqual(len(ci_targets), 1)
         self.assertNotIn("test-changed", ci_targets[0])
@@ -418,7 +418,7 @@ class ChangedTestsTest(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn("A green `test-changed` does not replace `make test`.", develop)
-        for name in ("ci.node.yml", "ci.gradle.yml"):
+        for name in ("ci.yml",):
             workflow = (
                 ROOT / "skills" / "r-github-pipeline" / "templates" / name
             ).read_text(encoding="utf-8")
@@ -427,18 +427,25 @@ class ChangedTestsTest(unittest.TestCase):
 
 
 ENTRY_FILES = ("CLAUDE.md", "skills/r-project-setup/templates/CLAUDE.md")
+RULES_FILE = "skills/r-project-setup/rules.md"
+IMPORT_LINES = {
+    "CLAUDE.md": "\n@skills/r-project-setup/rules.md\n",
+    "skills/r-project-setup/templates/CLAUDE.md": "\n@.claude/skills/r-project-setup/rules.md\n",
+}
+
+
+def rules_text():
+    """The rules file that each entry file imports."""
+    return (ROOT / RULES_FILE).read_text(encoding="utf-8")
 
 
 def general_rules():
-    """The general rules of the entry file and of its template.
+    """The general rules, which stand once, in the rules file.
 
     A skill does not repeat a general rule, so a test reads the rule here.
     """
-    found = []
-    for name in ENTRY_FILES:
-        text = (ROOT / name).read_text(encoding="utf-8")
-        found.append(text.split("<general_rules>", 1)[1].split("</general_rules>")[0])
-    return found
+    text = rules_text()
+    return [text.split("<general_rules>", 1)[1].split("</general_rules>")[0]]
 
 
 class RequirementFilesTest(unittest.TestCase):
@@ -568,31 +575,39 @@ class ReviewRulesTest(unittest.TestCase):
 
 
 class GeneralRulesTest(unittest.TestCase):
-    def test_the_entry_file_and_its_template_have_the_same_general_rules(self):
+    def test_the_entry_file_and_its_template_import_the_rules_file(self):
         """id: R-76"""
         for name in ENTRY_FILES:
             text = (ROOT / name).read_text(encoding="utf-8")
-            self.assertEqual(text.count("\n## General rules\n"), 1)
-            self.assertEqual(text.count("<general_rules>"), 1)
-            self.assertEqual(text.count("</general_rules>"), 1)
-            self.assertLess(
-                text.index("</general_rules>"),
-                text.index("\n## Communication contract\n"),
-            )
-        collection, template = general_rules()
-        self.assertEqual(collection, template)
+            self.assertEqual(text.count(IMPORT_LINES[name]), 1, name)
+            self.assertNotIn("<general_rules>", text, name)
+            self.assertNotIn("\n## Communication contract\n", text, name)
+        text = rules_text()
+        self.assertTrue(text.startswith("## General rules\n"))
+        self.assertEqual(text.count("<general_rules>"), 1)
+        self.assertEqual(text.count("</general_rules>"), 1)
+        self.assertLess(
+            text.index("</general_rules>"),
+            text.index("\n## Communication contract\n"),
+        )
 
-    def test_the_entry_file_and_its_template_stay_within_their_word_limits(self):
+    def test_the_entry_file_its_template_and_the_rules_stay_within_their_word_limits(
+        self,
+    ):
         """id: R-76"""
-        limits = {"CLAUDE.md": 966, "skills/r-project-setup/templates/CLAUDE.md": 1036}
+        limits = {
+            "CLAUDE.md": 140,
+            "skills/r-project-setup/templates/CLAUDE.md": 210,
+            RULES_FILE: 870,
+        }
         for name, limit in limits.items():
             text = (ROOT / name).read_text(encoding="utf-8")
             self.assertLessEqual(len(text.split()), limit, name)
 
-    def test_the_entry_file_and_its_template_have_the_agents_section(self):
+    def test_the_rules_file_has_the_agents_section(self):
         """id: R-109"""
-        for name in ENTRY_FILES:
-            text = (ROOT / name).read_text(encoding="utf-8")
+        for name in (RULES_FILE,):
+            text = rules_text()
             self.assertEqual(text.count("\n## Agents\n"), 1, name)
             self.assertLess(text.index("</general_rules>"), text.index("\n## Agents\n"))
             self.assertLess(
@@ -632,10 +647,10 @@ class GeneralRulesTest(unittest.TestCase):
         for path in (ROOT / "skills").glob("r-*/SKILL.md"):
             self.assertNotIn("<stage>", path.read_text(encoding="utf-8"), str(path))
 
-    def test_the_entry_file_and_its_template_hold_the_group_questions(self):
+    def test_the_rules_file_holds_the_group_questions(self):
         """id: R-51"""
-        for name in ENTRY_FILES:
-            text = (ROOT / name).read_text(encoding="utf-8")
+        for name in (RULES_FILE,):
+            text = rules_text()
             contract = text[text.index("\n## Communication contract\n") :]
             self.assertEqual(contract.count("\nQuestions:\n"), 1, name)
             self.assertLess(
@@ -740,7 +755,7 @@ def tag_problems(lines):
 class SkillShapeTest(unittest.TestCase):
     def test_each_skill_refers_to_the_general_rules_in_one_line(self):
         """id: R-76"""
-        self.assertEqual(len(skill_files()), 30)
+        self.assertEqual(len(skill_files()), 26)
         for path in skill_files():
             text = path.read_text(encoding="utf-8")
             self.assertEqual(text.count(ONE_LINE), 1, path)
@@ -1254,12 +1269,11 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
         self.assertIn("\nsetup: doctor\n", doctor_mk)
         index_mk = (ROOT / "skills/r-record/index.mk").read_text(encoding="utf-8")
         self.assertIn("ifdef DOCTOR_MK\ntoon: doctor\nendif", index_mk)
-        for name in ("project.mk", "../r-github-pipeline/sdlc.mk"):
-            text = (self.SETUP / name).read_text(encoding="utf-8")
-            self.assertLess(text.index("doctor.mk"), text.index("contract.mk"), name)
-            self.assertLess(
-                text.index("doctor.mk"), text.index("record/index.mk"), name
-            )
+        text = (self.SETUP / "project.mk").read_text(encoding="utf-8")
+        self.assertLess(text.index("doctor.mk"), text.index("contract.mk"))
+        self.assertLess(text.index("doctor.mk"), text.index("record/index.mk"))
+        sdlc = (self.PIPELINE / "sdlc.mk").read_text(encoding="utf-8")
+        self.assertIn("include $(SDLC_MK_DIR)../r-project-setup/project.mk", sdlc)
 
     def test_the_podman_machine_starts_behind_a_target(self):
         """id: R-75"""
@@ -1288,7 +1302,7 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
         project = (self.SETUP / "project.mk").read_text(encoding="utf-8")
         self.assertIn("include $(PROJECT_MK_DIR)skills.mk", project)
         sdlc = (self.PIPELINE / "sdlc.mk").read_text(encoding="utf-8")
-        self.assertIn("r-project-setup/skills.mk", sdlc)
+        self.assertIn("include $(SDLC_MK_DIR)../r-project-setup/project.mk", sdlc)
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         start = [line for line in readme.splitlines() if "apm install'" in line]
         self.assertEqual(len(start), 1)
@@ -1393,14 +1407,14 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
             "- A pin names an exact version. A pin never names `latest`.",
             "- If the update is a major version step, `r-plan` runs first,"
             " because the step can change a rule.",
-            "`r-upgrade-<language>-components`",
+            "`upgrade.md`",
         ):
             self.assertIn(sentence, text)
-        for language in ("node", "python", "java", "go"):
-            name = f"r-upgrade-{language}-components"
-            text = self.skill_text(name)
-            self.assertIn(f"name: {name}\n", text)
-            self.assertIn("r-component-upgrade", text)
+        for language in ("node", "python", "jvm", "go"):
+            text = self.skill_text(f"r-{language}")
+            self.assertIn("references/upgrade.md", text)
+            reference = ROOT / "skills" / f"r-{language}" / "references" / "upgrade.md"
+            self.assertIn("r-component-upgrade", reference.read_text(encoding="utf-8"))
 
     def test_observability_skill_asks_and_checks(self):
         """id: R-102"""
@@ -1519,8 +1533,7 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
         self.assertIn("include $(PROJECT_MK_DIR)old-board.mk", project)
         self.assertIn("-include .claude/skills/r-migrate-docs/migrate.mk", project)
         sdlc = (self.PIPELINE / "sdlc.mk").read_text(encoding="utf-8")
-        self.assertIn("r-project-setup/old-board.mk", sdlc)
-        self.assertIn("-include .claude/skills/r-migrate-docs/migrate.mk", sdlc)
+        self.assertIn("include $(SDLC_MK_DIR)../r-project-setup/project.mk", sdlc)
         skill = (ROOT / "skills" / "r-migrate-docs" / "SKILL.md").read_text(
             encoding="utf-8"
         )
@@ -1583,12 +1596,12 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
             recipe = sdlc.split("\n" + target + ": ## ")[1].split("\n\n")[0]
             self.assertIn("$(THIS_MAKE) --no-print-directory gh-image", recipe)
             self.assertIn("$(GH) api", recipe)
-        gradle = (self.PIPELINE / "templates" / "Makefile.gradle").read_text(
+        image = (self.PIPELINE / "templates" / "Makefile.image").read_text(
             encoding="utf-8"
         )
-        self.assertEqual(gradle.count("$(GH) release"), 3)
-        self.assertEqual(gradle.count('-R "$(PACKAGE)"'), 3)
-        for name in ("ci.make.yml", "ci.node.yml", "ci.gradle.yml"):
+        self.assertEqual(image.count("$(GH) release"), 3)
+        self.assertEqual(image.count('-R "$(PACKAGE)"'), 3)
+        for name in ("ci.yml",):
             workflow = (self.PIPELINE / "templates" / name).read_text(encoding="utf-8")
             runs = re.findall(r"^\s+(?:- )?run: (.+)$", workflow, re.M)
             self.assertGreater(len(runs), 8)
@@ -1627,18 +1640,28 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
             "TEST_CHANGED_CMD",
             "DOCS_CMD",
         )
-        for name in ("Makefile.node", "Makefile.gradle"):
-            text = (self.PIPELINE / "templates" / name).read_text(encoding="utf-8")
-            include = text.index("include .claude/skills/r-github-pipeline/sdlc.mk")
+        for owner, name in (("r-node", "Makefile.node"), ("r-jvm", "Makefile.gradle")):
+            text = (ROOT / "skills" / owner / "templates" / name).read_text(
+                encoding="utf-8"
+            )
+            include = text.index("include .claude/skills/r-project-setup/project.mk")
             for variable in variables:
+                if variable == "DOCS_CMD":
+                    continue
                 match = re.search(rf"(?m)^{variable} = ", text)
                 self.assertIsNotNone(match, f"{name} {variable}")
                 self.assertLess(match.start(), include, f"{name} {variable}")
-            for variable in ("RENDER_DOCS = 1", "PUBLISH_IMAGE = 1"):
-                self.assertLess(text.index(variable), include, f"{name} {variable}")
-            for target in self.CONTRACT_TARGETS:
-                self.assertNotRegex(text, rf"(?m)^{target}:", f"{name} {target}")
-            self.assertNotIn("r-project-setup/project.mk", text)
+        image = (self.PIPELINE / "templates" / "Makefile.image").read_text(
+            encoding="utf-8"
+        )
+        part_two = image.index("# ---- Part 2")
+        self.assertLess(image.index("PUBLISH_IMAGE = 1"), part_two)
+        self.assertIn("RENDER_DOCS = 1", image)
+        self.assertNotIn("DOCS_CMD", image)
+        self.assertNotIn("render-docs", image)
+        for target in self.CONTRACT_TARGETS:
+            self.assertNotRegex(image, rf"(?m)^{target}:", f"image {target}")
+        self.assertNotIn("r-project-setup/project.mk", image)
 
     def test_no_file_of_a_skill_names_the_own_contract_switch(self):
         """id: R-23"""
@@ -1653,16 +1676,17 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
 
     def test_the_summary_of_a_pipeline_command_writes_a_hash_as_backslash_hash(self):
         """id: R-71"""
-        for name in ("Makefile.node", "Makefile.gradle"):
-            text = (self.PIPELINE / "templates" / name).read_text(encoding="utf-8")
-            lines = [
-                line
-                for line in text.splitlines()
-                if re.search(r"> build/summaries/(setup|build|test|docs)\.md", line)
-            ]
-            self.assertGreaterEqual(len(lines), 3, name)
-            for line in lines:
-                self.assertIn("printf '\\# ", line, f"{name}: {line}")
+        text = (self.PIPELINE / "templates" / "Makefile.image").read_text(
+            encoding="utf-8"
+        )
+        lines = [
+            line
+            for line in text.splitlines()
+            if re.search(r"> build/summaries/(setup|build|test|docs)\.md", line)
+        ]
+        self.assertGreaterEqual(len(lines), 2)
+        for line in lines:
+            self.assertIn("printf '\\# ", line, line)
 
     def test_the_empty_command_check_of_the_contract_is_made_by_make(self):
         """id: R-71"""
@@ -1670,6 +1694,18 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
         for variable in ("SETUP_CMD", "BUILD_CMD", "DOCS_CMD"):
             self.assertIn(f"ifeq ($(strip $({variable})),)", contract)
             self.assertNotIn(f'-z "$({variable})"', contract)
+
+    def test_publish_container_pushes_one_manifest_for_two_platforms(self):
+        """id: R-126"""
+        container = (self.PIPELINE / "container.mk").read_text(encoding="utf-8")
+        self.assertIn("\nPLATFORMS ?= linux/amd64,linux/arm64\n", container)
+        publish = container.split("\n_publish-container:")[1]
+        self.assertIn('--platform "$$platforms" --manifest', publish)
+        self.assertIn("podman manifest push --all", publish)
+        self.assertIn("multiarch-host", publish)
+        self.assertIn('podman push "$(IMAGE):$$tag"', publish)
+        image = container.split("\nimage: ## ")[1].split("\nimage-ci:")[0]
+        self.assertNotIn("--platform", image)
 
     def test_the_image_targets_of_the_pipeline_take_their_context_from_variables(
         self,
@@ -1680,13 +1716,13 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
             self.assertRegex(container, rf"(?m)^{variable} \?= ")
         sdlc = (self.PIPELINE / "sdlc.mk").read_text(encoding="utf-8")
         self.assertIn("\ninclude $(SDLC_MK_DIR)container.mk\n", sdlc)
-        self.assertIn("\ninclude $(SDLC_MK_DIR)../r-project-setup/contract.mk\n", sdlc)
-        gradle = (self.PIPELINE / "templates" / "Makefile.gradle").read_text(
+        self.assertIn("\ninclude $(SDLC_MK_DIR)../r-project-setup/project.mk\n", sdlc)
+        gradle = (self.PIPELINE / "templates" / "Makefile.image").read_text(
             encoding="utf-8"
         )
         for variable in ("IMAGE_CONTEXT", "IMAGE_PREPARE", "PUBLISH_PREPARE"):
             self.assertRegex(gradle, rf"(?m)^{variable} = ")
-        node = (self.PIPELINE / "templates" / "Makefile.node").read_text(
+        node = (self.PIPELINE / "templates" / "Makefile.image").read_text(
             encoding="utf-8"
         )
         self.assertIn("image-ci", node.split("\nBUILD_CMD = ")[1].split("\n\n")[0])
@@ -1708,7 +1744,7 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
                     host = default.group(1)
                 self.assertGreater(int(host), 1024, f"{path.name}: {match.group(0)}")
         self.assertGreaterEqual(found, 1)
-        node = (self.PIPELINE / "templates" / "Makefile.node").read_text(
+        node = (self.PIPELINE / "templates" / "Makefile.image").read_text(
             encoding="utf-8"
         )
         self.assertIn("-p 127.0.0.1:$(HOST_PORT):$(PORT)", node)
@@ -1725,7 +1761,6 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
         """id: R-116"""
         templates = {
             "r-jvm": ROOT / "skills" / "r-jvm" / "templates" / "Makefile.gradle",
-            "r-github-pipeline": self.PIPELINE / "templates" / "Makefile.gradle",
         }
         jvm = (ROOT / "skills" / "r-jvm" / "jvm.mk").read_text(encoding="utf-8")
         self.assertRegex(jvm, r"(?m)^PODMAN_SOCKET \?= ")
@@ -1816,7 +1851,7 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
 
     def test_the_web_smoke_check_looks_for_the_page_root_and_the_api_needle(self):
         """id: R-119"""
-        node = (self.PIPELINE / "templates" / "Makefile.node").read_text(
+        node = (self.PIPELINE / "templates" / "Makefile.image").read_text(
             encoding="utf-8"
         )
         self.assertRegex(node, r'(?m)^SMOKE_PAGE_NEEDLE \?= id="root"$')
@@ -1862,7 +1897,7 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
             " format('refs/heads/{0}', github.event.repository.default_branch)"
             " && vars.AUTO_PUBLISH == 'true') ||"
         )
-        counts = {"ci.node.yml": 1, "ci.make.yml": 1, "ci.gradle.yml": 2}
+        counts = {"ci.yml": 2}
         for name, count in counts.items():
             workflow = (self.PIPELINE / "templates" / name).read_text(encoding="utf-8")
             jobs = re.findall(
@@ -1887,7 +1922,7 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
         self.assertNotIn("AUTO_PUBLISH", sdlc + container)
         ci = re.search(r"(?m)^SDLC_CI \?= (.+)$", sdlc).group(1)
         self.assertNotIn("publish", ci)
-        for name in ("Makefile.node", "Makefile.gradle", "Makefile.image"):
+        for name in ("Makefile.image",):
             text = (self.PIPELINE / "templates" / name).read_text(encoding="utf-8")
             for line in re.findall(r"(?m)^SDLC_CI \??= (.+)$", text):
                 self.assertNotIn("publish", line, name)
@@ -1934,12 +1969,35 @@ class MakeAndPodmanInterfaceTest(unittest.TestCase):
     def test_the_diff_base_falls_back_to_the_local_default_branch(self):
         """id: R-12"""
         base = "git merge-base HEAD $(DEFAULT_BRANCH) 2>/dev/null || git rev-parse"
+        tools = (ROOT / "skills/r-project-setup/tools.mk").read_text(encoding="utf-8")
+        self.assertIn("DIFF_BASE = ", tools)
+        self.assertIn(base, tools)
         paths = list(ROOT.glob("skills/*/templates/Makefile.*"))
         paths.append(ROOT / "skills/r-project-setup/test-changed.mk")
+        paths.append(ROOT / "Makefile")
+        for path in paths:
+            self.assertNotIn(
+                "git merge-base", path.read_text(encoding="utf-8"), str(path)
+            )
+
+    def test_coverage_writes_the_change_diff_and_stages_no_file(self):
+        """id: R-12"""
+        tools = (ROOT / "skills/r-project-setup/tools.mk").read_text(encoding="utf-8")
+        self.assertIn("CHANGE_DIFF = ", tools)
+        self.assertIn("git ls-files --others --exclude-standard", tools)
+        self.assertIn("> build/change.diff", tools)
+        self.assertIn("--diff-file build/change.diff", tools)
+        self.assertNotIn("build/coverage/change.diff", tools)
+        contract = (ROOT / "skills/r-project-setup/contract.mk").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("\t$(CHANGE_DIFF)\n\t$(COVERAGE_CMD)\n", contract)
+        paths = list(ROOT.glob("skills/*/templates/Makefile.*"))
+        paths.append(ROOT / "Makefile")
         for path in paths:
             text = path.read_text(encoding="utf-8")
-            if "git merge-base" in text:
-                self.assertIn(base, text, str(path))
+            self.assertNotIn("git add -N", text, str(path))
+            self.assertNotIn("change.diff", text, str(path))
 
     def test_make_finds_the_default_branch_without_an_override(self):
         """id: R-12"""
@@ -2146,6 +2204,136 @@ class CheckTagRecipeTest(unittest.TestCase):
         self.assertIn(".PHONY: help version check-tag ci", sdlc)
 
 
+FAKE_SCOPE_GIT = """\
+case "$*" in
+    "merge-base HEAD origin/main") cat merge-base.txt 2>/dev/null || exit 1 ;;
+    "cat-file -e "*) grep -qx "${3%%^*}" known.txt ;;
+    "diff --name-only "*" HEAD") cat files.txt ;;
+    *) exit 1 ;;
+esac
+"""
+
+FAKE_CI_STATUS = """\
+printf '%s\\n' "$*" >> status.log
+[ -f passed.txt ]
+"""
+
+
+class CiScopeRecipeTest(unittest.TestCase):
+    """Runs the real ci-scope recipe of sdlc.mk in sh against a fake git."""
+
+    BOARD = "docs/history/ docs/ROADMAP.md docs/proposals/"
+
+    def scope(self, files, before="a1", event="push", passed=True, base=""):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "bin").mkdir()
+            for name, text in (("git", FAKE_SCOPE_GIT), ("status", FAKE_CI_STATUS)):
+                (root / "bin" / name).write_text(text, encoding="utf-8")
+                (root / "bin" / name).chmod(0o755)
+            (root / "files.txt").write_text("".join(f"{f}\n" for f in files))
+            (root / "known.txt").write_text("a1\nm1\n")
+            if base:
+                (root / "merge-base.txt").write_text(base + "\n")
+            if passed:
+                (root / "passed.txt").write_text("")
+            shell = expand_make_recipe(
+                "ci-scope",
+                {
+                    "DEFAULT_BRANCH": "main",
+                    "CI_BOARD_FILES": self.BOARD,
+                    "THIS_MAKE": str(root / "bin" / "status"),
+                },
+            )
+            output = root / "output.txt"
+            environment = {
+                "PATH": f"{root / 'bin'}:{os.environ['PATH']}",
+                "CI_BEFORE": before,
+                "GITHUB_EVENT_NAME": event,
+                "GITHUB_OUTPUT": str(output),
+            }
+            result = subprocess.run(
+                ["sh", "-c", shell],
+                cwd=tmp,
+                env=environment,
+                capture_output=True,
+                text=True,
+            )
+            written = output.read_text() if output.exists() else ""
+            calls = (
+                (root / "status.log").read_text()
+                if (root / "status.log").exists()
+                else ""
+            )
+            summary = (root / "build" / "summaries" / "ci-scope.md").read_text()
+            return result, written, calls, summary
+
+    def test_a_push_of_board_files_after_a_passed_run_skips(self):
+        """id: R-123"""
+        result, written, calls, summary = self.scope(
+            ["docs/history/H-1.md", "docs/ROADMAP.md", "docs/proposals/P-1.md"]
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(written, "board-only=true\n")
+        self.assertEqual(calls, "--no-print-directory ci-status SHA=a1\n")
+        self.assertIn("setup, build, and test skip", summary)
+
+    def test_a_new_branch_compares_with_the_merge_base(self):
+        """id: R-123"""
+        result, written, calls, _summary = self.scope(
+            ["docs/history/H-1.md"], before="0" * 40, base="m1"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(written, "board-only=true\n")
+        self.assertEqual(calls, "--no-print-directory ci-status SHA=m1\n")
+
+    def test_every_other_push_runs_the_jobs_and_names_the_reason(self):
+        """id: R-123"""
+        board = ["docs/history/H-1.md"]
+        cases = (
+            ({"files": ["docs/history/H-1.md", "src/main.go"]}, "src/main.go"),
+            ({"files": ["docs/ROADMAP.md.bak"]}, "docs/ROADMAP.md.bak"),
+            ({"files": ["docs/adr/ADR-1.md"]}, "docs/adr/ADR-1.md"),
+            ({"files": board, "passed": False}, "did not pass"),
+            ({"files": board, "event": "workflow_dispatch"}, "workflow_dispatch"),
+            ({"files": board, "before": "x9"}, "not in the clone"),
+            ({"files": board, "before": ""}, "not in the clone"),
+        )
+        for kwargs, reason in cases:
+            result, written, _calls, summary = self.scope(**kwargs)
+            self.assertEqual(result.returncode, 0, f"{kwargs} {result.stderr}")
+            self.assertEqual(written, "board-only=false\n", str(kwargs))
+            self.assertIn("setup, build, and test run", summary, str(kwargs))
+            self.assertIn(reason, summary, str(kwargs))
+
+    def test_the_workflow_templates_skip_the_jobs_only_on_a_push(self):
+        """id: R-123"""
+        for name in ("ci.yml",):
+            workflow = (ROOT / "skills/r-github-pipeline/templates" / name).read_text(
+                encoding="utf-8"
+            )
+            setup = workflow.split("\n  setup:\n")[1].split("\n  build:\n")[0]
+            self.assertIn("board-only: ${{ steps.scope.outputs.board-only }}", setup)
+            self.assertIn("fetch-depth: 0", setup)
+            self.assertIn("CI_BEFORE: ${{ github.event.before }}", setup)
+            self.assertLess(
+                setup.index("make cleanup-actions-artifacts"),
+                setup.index("make ci-scope"),
+            )
+            self.assertIn(
+                "- if: steps.scope.outputs.board-only != 'true'\n        run: make setup",
+                setup,
+            )
+            for job in ("build", "test"):
+                body = workflow.split(f"\n  {job}:\n")[1].split("\n\n")[0]
+                self.assertIn(
+                    "if: (github.event_name == 'push' &&"
+                    " needs.setup.outputs.board-only != 'true') ||",
+                    body,
+                    f"{name} {job}",
+                )
+
+
 class CleanupRecipeTest(unittest.TestCase):
     """Runs the real recipes of sdlc.mk in sh against a fake GitHub CLI."""
 
@@ -2348,7 +2536,9 @@ HELP_GROUP_OF = {
     "image-ci": "Delivery",
     "publish-container": "Delivery",
     "publish-github": "Delivery",
+    "multiarch-host": "Delivery",
     "ci-status": "Delivery",
+    "ci-scope": "Delivery",
     "pull-request": "Delivery",
     "pull-request-merge": "Delivery",
     "cleanup-container-versions": "Delivery",
@@ -2475,7 +2665,7 @@ class HelpGroupsTest(unittest.TestCase):
             (
                 "Delivery",
                 "version check-tag publish-tags report image image-ci"
-                " publish-container ci-status pull-request pull-request-merge"
+                " publish-container ci-status ci-scope pull-request pull-request-merge"
                 " cleanup-container-versions cleanup-github-releases"
                 " cleanup-actions-artifacts",
             ),
@@ -2574,16 +2764,16 @@ class HelpGroupsTest(unittest.TestCase):
         project = (self.SETUP / "project.mk").read_text(encoding="utf-8")
         sdlc = (self.PIPELINE / "sdlc.mk").read_text(encoding="utf-8")
         self.assertIn("\ninclude $(PROJECT_MK_DIR)help.mk\n", project)
-        self.assertIn("\ninclude $(SDLC_MK_DIR)../r-project-setup/help.mk\n", sdlc)
-        for name, text in (("project.mk", project), ("sdlc.mk", sdlc)):
-            recipe = text.split("\nhelp: ## ")[1].split("\n\n")[0]
-            self.assertIn("\t@$(HELP_LIST)", recipe, name)
-            self.assertNotIn("awk", recipe, name)
-            self.assertIn("@printf '%s\\n' \"$(HELP_LEAD)\"", recipe, name)
-        self.assertIn(
-            "make ci runs $(SDLC_CI). It does not publish.",
-            sdlc.split("\nhelp: ## ")[1].split("\n\n")[0],
-        )
+        self.assertIn("\ninclude $(SDLC_MK_DIR)../r-project-setup/project.mk\n", sdlc)
+        self.assertNotIn("\nhelp: ## ", sdlc)
+        recipe = project.split("\nhelp: ## ")[1].split("\n\n")[0]
+        self.assertIn("\t@$(HELP_LIST)", recipe)
+        self.assertNotIn("awk", recipe)
+        self.assertIn("@printf '%s\\n' \"$(HELP_LEAD)\"", recipe)
+        self.assertIn("\t@$(HELP_NOTES)", recipe)
+        notes = [line for line in sdlc.splitlines() if line.startswith("HELP_NOTES ?=")]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("make ci runs $(SDLC_CI). It does not publish.", notes[0])
         help_mk = HELP_MK.read_text(encoding="utf-8")
         self.assertIn("\nifndef HELP_MK\nHELP_MK := 1\n", help_mk)
         self.assertIn("\nHELP_GROUPS ?= Gates Project Board Delivery Tools\n", help_mk)
@@ -2652,16 +2842,6 @@ LANGUAGE_TEMPLATES = (
     ),
     ("r-go/templates/Makefile.golang", "r-go/go.mk", "r-project-setup/project.mk"),
     ("r-jvm/templates/Makefile.gradle", "r-jvm/jvm.mk", "r-project-setup/project.mk"),
-    (
-        "r-github-pipeline/templates/Makefile.node",
-        "r-node/node.mk",
-        "r-github-pipeline/sdlc.mk",
-    ),
-    (
-        "r-github-pipeline/templates/Makefile.gradle",
-        "r-jvm/jvm.mk",
-        "r-github-pipeline/sdlc.mk",
-    ),
 )
 
 
@@ -2705,14 +2885,13 @@ class LanguageIncludeFileTest(unittest.TestCase):
 
     def test_the_pipeline_node_template_gives_node_mk_the_image_it_needs(self):
         """id: R-122"""
-        template = self.read("r-github-pipeline/templates/Makefile.node")
+        template = self.read("r-github-pipeline/templates/Makefile.image")
         node = self.read("r-node/node.mk")
         self.assertRegex(node, r"(?m)^NODE \?= podman run .*\\$")
         self.assertIn("$(NODE_IMAGE)", node.split("\nNODE ?= ")[1].split("\n\n")[0])
-        self.assertLess(
-            template.index("\nNODE_IMAGE ?= "),
-            template.index("\ninclude .claude/skills/r-node/node.mk\n"),
-        )
+        self.assertRegex(node, r"(?m)^NODE_VERSION \?= ")
+        self.assertIn("$(NODE_VERSION)", template)
+        self.assertNotRegex(template, r"(?m)^NODE_VERSION \??= ")
 
     def test_a_language_file_defines_its_targets_and_its_defaults_with_the_marker(
         self,
