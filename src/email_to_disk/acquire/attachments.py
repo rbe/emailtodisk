@@ -72,10 +72,52 @@ def attachment_parts(msg: Message) -> list[Message]:
     ]
 
 
+#: The extension of a part with no file name, for the types that the standard
+#: library's own table names wrongly or not at all. Each type that `convert`
+#: reads is here, so such a part is converted on every machine. The values are
+#: the ones of the Debian package `media-types`.
+_EXTENSIONS = {
+    "text/calendar": ".ics",
+    "text/vcard": ".vcf",
+    "application/rtf": ".rtf",
+    "application/pkcs7-signature": ".p7s",
+    "application/pkcs7-mime": ".p7m",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
+    "application/vnd.oasis.opendocument.text": ".odt",
+    "application/vnd.oasis.opendocument.spreadsheet": ".ods",
+    "application/vnd.oasis.opendocument.presentation": ".odp",
+    "audio/ogg": ".oga",
+    "audio/opus": ".opus",
+    "audio/flac": ".flac",
+    "audio/amr": ".amr",
+    "audio/mp4": ".m4a",
+    "audio/x-m4a": ".m4a",
+    "audio/wav": ".wav",
+    "audio/x-wav": ".wav",
+    "image/webp": ".webp",
+    "image/bmp": ".bmp",
+}
+
+#: The standard library's own table, without the mime table of the machine:
+#: `mimetypes.guess_extension` reads `/etc/mime.types` where it exists, so the
+#: same message got another file name on a machine without that file.
+_BUILT_IN_TYPES = mimetypes.MimeTypes(filenames=())
+
+
+def extension_for(content_type: str) -> str:
+    """The extension of a part with no file name: the same on every machine, ``.bin`` when unknown."""
+    return (
+        _EXTENSIONS.get(content_type)
+        or _BUILT_IN_TYPES.guess_extension(content_type)
+        or ".bin"
+    )
+
+
 def _generated_attachment_name(part: Message, index: int) -> str:
     """Name a part that declares itself an attachment but carries no filename."""
-    extension = mimetypes.guess_extension(part.get_content_type()) or ".bin"
-    return f"attachment_{index}{extension}"
+    return f"attachment_{index}{extension_for(part.get_content_type())}"
 
 
 @lru_cache(maxsize=1)
