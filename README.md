@@ -947,6 +947,10 @@ the record under the stretch its quote lies in. No model is called and nothing i
 
 - A reply's quoted history is its original author's, never the replier's. When that original
   message is in the archive, the quoted copy is hidden and counted; `--with-quoted-copies` shows it.
+- An attachment that several messages carry with the same bytes, such as one invoice sent twice, is
+  one source. `index` keeps the record of the earliest message and hides the same statement of the
+  same kind in each later message as a copy (`index` version 20). `--with-quoted-copies` shows it.
+  Two different files that share a sentence stay two records.
 - `--said-since` and `--said-until` filter on when the record was said, in `time_zone`: by its
   day, or to the second where the source stated one (a chat line whose export gives seconds, after
   `import-chat --refresh --from EXPORT`; `index` version 18,

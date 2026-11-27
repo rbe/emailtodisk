@@ -124,6 +124,9 @@ class AttributionStats:
     #: many of those repeat a record of the original's own text (hidden copies).
     quoted_from: int = 0
     duplicates: int = 0
+    #: Records hidden because an earlier message's record read the same
+    #: statement from an attachment with the same bytes (`attachment_copies`).
+    attachment_copies: int = 0
     #: Records read from a chat's previous-burst context.
     reference_only: int = 0
     #: Records of HTML-only mail by where their quote lies: the gap decision 6
@@ -489,6 +492,11 @@ def format_attribution(stats: AttributionStats) -> list[str]:
         lines.append(
             f"    quoted       {stats.from_quoted} read from quoted history: "
             f"{stats.quoted_from} with the original here, {stats.duplicates} hidden as copies"
+        )
+    if stats.attachment_copies:
+        lines.append(
+            f"    attachment   {stats.attachment_copies} hidden as copies: an earlier "
+            "message carried the same file with the same statement"
         )
     if stats.reference_only:
         lines.append(

@@ -4,7 +4,6 @@ The things to do. A row is a feature, a defect, or a question, and is not done. 
 
 | Id | Kind | Title | Proposal |
 | --- | --- | --- | --- |
-| <a id="w-1"></a>W-1 | defect | A payment that is read from the same attachment in several messages is listed once for each message. Expected: once. The fix that the owner chose on 26 November 2026 is a digest of the attachment bytes in the index, with a higher `INDEX_VERSION`. The same change adds a step to `UPDATING_ARCHIVE.md` that rebuilds the index with `corpus index`, as [ADR-0002](adr/ADR-0002.md) requires. Old bug 145. | |
 | <a id="w-2"></a>W-2 | defect | `query --text` does not find a word form whose stem changes, as "Häuser" for "Haus". Prefixes, message bodies, and words inside compounds are built. Old bug 122. | |
 | <a id="w-3"></a>W-3 | defect | `archive/storage.py` imports `analysis` and `convert` inside functions, so a lower layer loads two layers above it. No behaviour is wrong. Old bug 112, finding L9 of `docs/AUDIT-2026-08-22.md`. | |
 | <a id="w-4"></a>W-4 | question | Does the record of a transcript keep the commit that `refs/main` named when the speech model was resolved? Choices: (a) no, the record keeps the file name and `model_sha256`, as today; (b) yes, a new field, which is a schema change. Recommended: (a). Old decision 38. | |
