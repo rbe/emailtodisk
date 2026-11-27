@@ -27,10 +27,13 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
+# `packages` already carries every file under serve/static/ that Git holds.
+# The React page that `make build` writes to serve/static/app/ is ignored by
+# Git, so `artifacts` adds it when it is built. A `force-include` of the
+# static folder added each file a second time, and hatchling refused the
+# wheel (docs/adr/ADR-0014.md).
 packages = ["src/email_to_disk"]
-
-[tool.hatch.build.targets.wheel.force-include]
-"src/email_to_disk/serve/static" = "email_to_disk/serve/static"
+artifacts = ["src/email_to_disk/serve/static/app/"]
 
 [tool.pytest.ini_options]
 markers = [
