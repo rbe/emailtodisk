@@ -383,7 +383,11 @@ def run_people(settings, args=None) -> None:
         if ignore_threshold < 1:
             print("--ignore-below must be at least 1.")
             return
+        # people_groups imports this module, so a top-level import is a cycle.
+        from email_to_disk.index.people_groups import follow_people
+
         document, moved = ignore_below(existing, counts, threshold=ignore_threshold)
+        document = follow_people(existing, document)
         atomic_write_text(
             path, json.dumps(document, indent=2, ensure_ascii=False) + "\n"
         )
