@@ -8,7 +8,7 @@ report all sat below ``analysis/`` and recognised a translation by its name
 and the configured languages alone. A translation into a language no longer
 configured then read as an input, the model extracted from its own
 translation, and those quotes "verified" against it (review
-[RV3](../../../docs/AUDIT-2026-09-28.md#rv3)).
+RV3).
 
 So the record is defined here, in ``archive/``, where every reader can reach
 it, and the translator imports it. Only a positive, recognised record counts:

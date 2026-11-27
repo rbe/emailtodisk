@@ -1,9 +1,9 @@
 """Mail attachment names: clear of the pipeline's own files, and stable across re-exports.
 
-Audit [RC13](../docs/AUDIT-2026-09-28.md#rc13): an attachment called
+Audit RC13: an attachment called
 ``analysis.json`` or ``unit_metadata.json`` was written under that name, so the
 pipeline then wrote over it, or it took the place of the pipeline's file.
-Audit [RC15](../docs/AUDIT-2026-09-28.md#rc15): a re-export into the same
+Audit RC15: a re-export into the same
 folder (``--full``) gave the second of two same-named attachments another
 ``_N`` copy on every run.
 

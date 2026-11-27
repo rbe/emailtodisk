@@ -49,7 +49,7 @@ def is_attachment_part(part: Message) -> bool:
     and ``text/html``. Only an *inline* non-text part used to count, so a
     scanner's PDF sent with neither header, an image in ``multipart/related``
     or a ``text/calendar`` invite was neither body nor attachment and vanished
-    at export (review [RC8](../../../docs/AUDIT-2026-09-28.md#rc8)). A
+    at export (review RC8). A
     forwarded message is read into the body (``mime.collect_body``) and is a
     file only when inline or named, as before.
     """
@@ -148,7 +148,7 @@ def clear_of_pipeline_names(name: str) -> str:
     installed. A collision suffix is no defence there: it resolves a clash with
     a file already on disk, and ``unit_metadata.json`` and ``analysis.json``
     are written *after* the attachments, over them (review
-    [RC13](../../../docs/AUDIT-2026-09-28.md#rc13)). And a name ``convert``
+    RC13). And a name ``convert``
     writes beside a file (``is_sidecar_shaped``): recorded as a document, it
     stopped that file being converted at all, so its text never reached the
     model; unrecorded, it was taken for that text.
@@ -221,7 +221,7 @@ def _destination(target_dir: Path, name: str, payload: bytes) -> tuple[Path, boo
     again into its own folder), and is reused. Comparing with ``name`` alone
     was not enough. The second of two different ``scan.pdf`` parts lives at
     ``scan_2.pdf``, so every re-export gave it another ``scan_N.pdf`` (review
-    [RC15](../../../docs/AUDIT-2026-09-28.md#rc15)).
+    RC15).
 
     ``EmailTools.unique_path`` appends ``_2`` to the whole name, which is enough
     to push one that sits at the limit over it. The suffix has to be paid for

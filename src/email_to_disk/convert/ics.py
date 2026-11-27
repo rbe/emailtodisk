@@ -2,7 +2,7 @@
 
 A meeting invitation is correspondence - who asked whom to be where, and when.
 Outlook and Google send it as a `text/calendar` part, which the exporter keeps
-as `invite.ics` or `attachment_1.ics` ([RC8](../../../docs/AUDIT-2026-09-28.md#rc8)).
+as `invite.ics` or `attachment_1.ics` (RC8).
 With no extractor registered, `convert` counted those files and analysis never
 read one.
 

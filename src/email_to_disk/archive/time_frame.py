@@ -1,7 +1,7 @@
 """The archive's one frame of time: moments are instants, days belong to one declared zone.
 
 Decided by the owner as ADR-0012 (a) and
-closing [audit L4](../../../docs/AUDIT-2026-08-22.md#l4). Before it, every source
+closing audit L4. Before it, every source
 time was converted to the importing machine's local clock and stored without an
 offset, so the same archive filed and ordered differently depending on whose
 laptop ran the import, and a mail from a UTC server at 23:30 landed on a

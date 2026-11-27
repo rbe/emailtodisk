@@ -704,7 +704,7 @@ def _read_addresses(
     message rather than left to the model to guess at.
 
     Each header is split into addresses *before* a name is decoded (review
-    [RC9](../../../docs/AUDIT-2026-09-28.md#rc9)). Decoding first turned
+    RC9). Decoding first turned
     ``=?utf-8?q?Schmidt=2C_Anna?= <anna@x>`` into ``Schmidt, Anna <anna@x>``,
     whose comma the address parser then read as a list separator: the sender
     kept a name and lost the address, and a recipient became two people.

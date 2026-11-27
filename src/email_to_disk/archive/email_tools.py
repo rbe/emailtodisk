@@ -149,7 +149,7 @@ class EmailTools:
         ``decode_header_str`` already broken: the parser turns each byte it
         cannot read into U+FFFD (``policy.default``) or drops it (``compat32``),
         and ``Kündigung`` became ``K�ndigung`` (review
-        [RC24](../../../docs/AUDIT-2026-09-28.md#rc24)). This reads the arriving
+        RC24). This reads the arriving
         bytes instead. It is for the folder name and the stored subject only:
         ``decode_header_str`` also decodes the Message-ID behind the ``mid:``
         identity and the forwarded headers inside the content digest, so

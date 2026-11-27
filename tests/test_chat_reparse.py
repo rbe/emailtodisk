@@ -10,10 +10,10 @@ does to the first:
   intent: (a) a refresh alone still refuses, and says why; (b) the re-parse
   rewrites, moves the misdated bursts aside and records the new digest; (c) a
   plain refresh afterwards has nothing to change.
-- review [RC6](../docs/AUDIT-2026-09-28.md#rc6): "Segment i of N" was part of
+- review RC6: "Segment i of N" was part of
   every body, so a grown conversation re-imported added a second copy of its
   history.
-- review [RC21](../docs/AUDIT-2026-09-28.md#rc21): Telegram's offsets were
+- review RC21: Telegram's offsets were
   dropped, so the autumn's repeated hour came out in the wrong order.
 - ADR-0012 for chat: a line is read in the zone the phone showed
   (``--zone`` for an export made abroad) and written in the archive's.

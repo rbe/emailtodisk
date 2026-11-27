@@ -1,6 +1,6 @@
 """A translation is recognised by its own record, not by the languages configured today.
 
-Review [RV3](../docs/AUDIT-2026-09-28.md#rv3). The translator marks every file
+Review RV3. The translator marks every file
 it writes with front matter naming itself, but the loader that decides what the
 model reads, the index and the report recognised a translation by its name and
 the *currently configured* languages only. Translate a unit's summary into

@@ -1,6 +1,6 @@
 """A Subject sent as raw latin-1 is exported as the sender wrote it.
 
-Audit [RC24](../docs/AUDIT-2026-09-28.md#rc24): ``Kündigung`` became
+Audit RC24: ``Kündigung`` became
 ``K�ndigung`` in the folder name and the stored subject. The identity is
 deliberately left alone: it reads the header through the email package, and a
 changed identity would export every such message a second time.
