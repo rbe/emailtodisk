@@ -20,7 +20,7 @@ proposals: []
 
 The owner also asked whether `docs/AUDIT-*.md`, `docs/artifacts.md`, `docs/backends.md`, and `docs/REFACTORING.md` are still needed. On 27 November 2026 the owner chose: delete the three audits and `REFACTORING.md`, keep `artifacts.md` and `backends.md`. [ADR-0004](../adr/ADR-0004.md) and [ADR-0011](../adr/ADR-0011.md) require those two, and the roadmap holds only open work.
 
-The three open items of phase 3 of `REFACTORING.md` are now [W-29](../ROADMAP.md#w-29), [W-30](../ROADMAP.md#w-30), and [W-31](../ROADMAP.md#w-31). 19 comment lines in `src/` and `tests/`, 2 lines of `reference.md`, W-16, W-17, ADR-0009, P-7, P-8, and P-10 keep the label of a finding and lose the link to the deleted file. A script wrote the patch under `build/`; `git apply` applied it. `docs/README.md` names the commit `ea125e7` that still holds the four files. `CLAUDE.md` no longer has the rule about dated audits. Comments and docstrings only.
+The three open items of phase 3 of `REFACTORING.md` are now [W-29](../ROADMAP.md#w-29), [W-30](../ROADMAP.md#w-30), and [W-31](../ROADMAP.md#w-31). 19 comment lines in `src/` and `tests/`, 2 lines of `reference.md`, [W-16](../ROADMAP.md#w-16), [W-17](../ROADMAP.md#w-17), [ADR-0009](../adr/ADR-0009.md), [P-7](../proposals/P-7.md), [P-8](../proposals/P-8.md), and [P-10](../proposals/P-10.md) keep the label of a finding and lose the link to the deleted file. A script wrote the patch under `build/`; `git apply` applied it. `docs/README.md` names the commit `ea125e7` that still holds the four files. `CLAUDE.md` no longer has the rule about dated audits. Comments and docstrings only.
 
 ## Review
 
