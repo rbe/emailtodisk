@@ -4,7 +4,7 @@ What an agent needs to know about the pipeline's behaviour that the code does
 not say at a glance. **Usage** — every command, flag and example — is
 [`README.md`](../../../README.md#commands), the operator's copy; this page does
 not repeat it. Read the section for the area you are changing, from
-[`develop`](SKILL.md).
+[`corpus-pipeline`](SKILL.md).
 
 Pipeline: `acquire → convert → summarize → render` (translate is opt-in).
 
@@ -291,7 +291,7 @@ overrides them without touching the repo.
 A prompt or schema edit changes `prompt_id` and marks **every** stored analysis
 stale. Batch those edits; measure, don't eyeball
 (the old `docs/DECISIONS.md`, "Batched: a prompt change").
-Bench first, with [`bench-a-change`](../bench-a-change/SKILL.md).
+Bench first, with [`corpus-measure`](../corpus-measure/SKILL.md).
 
 `prompt_id` covers five ingredients: the extraction JSON schema, the extraction
 template before substitution, the context instruction over a sentinel body
@@ -306,4 +306,4 @@ name.
 
 The bench reports the *distribution* of `kind`, and stamps prompt id, schema id,
 and the settings that move a result; its commands and how to read a diff are in
-[`bench-a-change`](../bench-a-change/SKILL.md).
+[`corpus-measure`](../corpus-measure/SKILL.md).

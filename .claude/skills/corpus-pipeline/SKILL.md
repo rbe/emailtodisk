@@ -1,18 +1,18 @@
 ---
-name: emailtodisk-develop
-description: States the rules of emailtodisk that a change breaks without a failing gate. Use with r-develop for each change under src/email_to_disk/, tests/, scripts/, or the Makefile, and with r-review when an agent reports its work.
+name: corpus-pipeline
+description: States how corpus, its pipeline (acquire, convert, summarize, render) and its tools behave, and the rules a change breaks without a failing gate. Use with r-develop for each change under src/email_to_disk/, tests/, scripts/, or the Makefile, and with r-review when an agent reports its work.
 ---
 
 The general rules in `CLAUDE.md` apply. `r-develop` gives the steps. This skill adds the rules of this project.
 
 <purpose>
-`emailtodisk-develop` names what a change must keep, and where the long reference is.
+`corpus-pipeline` describes how `corpus`, its pipeline, and its tools behave. It names what a change must keep, and where the long reference is.
 </purpose>
 
 <steps>
 1. Read the section of [reference.md](reference.md) for the area of the change: acquisition, diagnostics, a long run, index and query, or prompts.
 2. Before a change under `src/email_to_disk/llm/`, read [ADR-0001](../../../docs/adr/ADR-0001.md).
-3. Before a change to a prompt, the extraction schema, the model, or a decoding setting, stop and invoke `bench-a-change`. The baseline is measured before the edit.
+3. Before a change to a prompt, the extraction schema, the model, or a decoding setting, stop and invoke `corpus-measure`. The baseline is measured before the edit.
 4. Before you add, rename, or remove a file that the pipeline reads or writes, read [docs/artifacts.md](../../../docs/artifacts.md).
 </steps>
 
