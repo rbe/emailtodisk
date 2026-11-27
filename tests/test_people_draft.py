@@ -315,6 +315,45 @@ def test_counts_and_ignore_below_run_against_the_file(tmp_path, settings_for, ca
     assert "Menu 1" in payload["ignore"]
 
 
+def test_ignore_below_removes_the_moved_person_from_each_group(
+    tmp_path, settings_for, capsys
+):
+    """id: ADR-0016"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [Participant("Anna Beispiel", "anna@example.test", "sender")],
+        [
+            event(actors=("Menu 1",)),
+            event(actors=("Menu 1",)),
+            event(actors=("die Sachbearbeiterin",)),
+            event(actors=("die Sachbearbeiterin",)),
+            event(actors=("die Sachbearbeiterin",)),
+        ],
+    )
+    build_index(ArchiveStorage(tmp_path))
+    settings = settings_for(tmp_path)
+    run_people(settings, args(draft=True, min_mentions=2))
+    path = tmp_path / MANUAL_PEOPLE_FILENAME
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["groups"] = [
+        {"name": "Side A", "members": ["Menu 1", "die Sachbearbeiterin"]},
+        {"name": "Side B", "members": ["Menu 1"]},
+    ]
+    path.write_text(json.dumps(document), encoding="utf-8")
+    capsys.readouterr()
+
+    run_people(settings, args(ignore_below=3))
+
+    assert "Moved 1 name(s) to ignore" in capsys.readouterr().out
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert "Menu 1" in payload["ignore"]
+    assert payload["groups"] == [
+        {"name": "Side A", "members": ["die Sachbearbeiterin"]},
+        {"name": "Side B", "members": []},
+    ]
+
+
 def test_ignore_below_still_moves_stubs_after_they_were_indexed(
     tmp_path, settings_for, capsys
 ):
