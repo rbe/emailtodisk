@@ -54,7 +54,9 @@ from email_to_disk.index import trigram
 #: before it took in main's waves 122 and 123 (which changed what `index` writes
 #: without a version of their own) from one built after, so `query` asks for the rebuild
 #: itself. The forms of feature 43 (module 5) are read at query time and add nothing.
-INDEX_VERSION = 19
+#: 20: `documents.content_digest`, and a record read from an attachment that an
+#: earlier message carried with the same bytes is marked a copy (ADR-0008).
+INDEX_VERSION = 20
 
 #: ``documents.transcribed`` for a ZIP's sidecar that mixes machine-heard
 #: members with written text (1 = a transcript, 0 = not, NULL = no source). A
@@ -139,6 +141,10 @@ CREATE TABLE documents (
     -- or the file it was made from has an audio suffix. NULL = nothing
     -- recorded (not a sidecar, or a sidecar whose source is unknown).
     transcribed INTEGER,
+    -- SHA-256 of the bytes of the attachment this file is or was converted
+    -- from (`index/attachment_copies.py`). '' when no record cites the file,
+    -- when it is the message body, or when the attachment is not on disk.
+    content_digest TEXT NOT NULL DEFAULT '',
     UNIQUE (unit_id, filename)
 );
 CREATE INDEX documents_role ON documents (role);
@@ -412,7 +418,9 @@ CREATE TABLE statements (
     quoted_from_unit  INTEGER REFERENCES units (id),
     -- The record of the same kind this one repeats (decision 2): set on a copy
     -- read from quoted history whose original's own text holds the same
-    -- statement. Hidden by default rather than deleted, so a copy the rule
+    -- statement, and on a record read from an attachment whose bytes an
+    -- earlier message carried with the same statement (then `quoted_from_unit`
+    -- is NULL). Hidden by default rather than deleted, so a copy the rule
     -- marked wrongly can still be found.
     duplicate_of      INTEGER,
     PRIMARY KEY (record_kind, record_id)
