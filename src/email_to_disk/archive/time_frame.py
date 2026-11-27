@@ -1,6 +1,6 @@
 """The archive's one frame of time: moments are instants, days belong to one declared zone.
 
-Decided by the owner as [DECISIONS #32 (a)](../../../docs/DECISIONS.md) and
+Decided by the owner as ADR-0012 (a) and
 closing [audit L4](../../../docs/AUDIT-2026-08-22.md#l4). Before it, every source
 time was converted to the importing machine's local clock and stored without an
 offset, so the same archive filed and ordered differently depending on whose
@@ -24,7 +24,7 @@ Three rules, and this module is the only place they are spelled out:
 
 **Not for extracted dates.** An ``Event.date`` is what the text says, in its
 writer's frame, which the archive cannot know; it is kept and compared exactly
-as written ([feature 30](../../../docs/features/30-time-of-day-on-records.md)).
+as written (feature 30).
 **Not for the pipeline's own clock** either: ``timestamps.now()`` records when
 this machine did something, which is a fact about the machine.
 

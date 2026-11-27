@@ -1,6 +1,6 @@
 """A rendered chat body, cut into one span per message.
 
-[Feature 40](../../../docs/features/40-who-said-it-and-when.md)'s chat row.
+Feature 40's chat row.
 ``import-chat`` writes each burst as ``message_body.txt`` (``render_segment``):
 two ``#`` header lines and a blank line, then the previous burst's tail between
 the two context markers when there is one, then one line per message::

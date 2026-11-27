@@ -442,7 +442,7 @@ def write_export_metadata(
         "folder": folder,
         "subject": subject,
         # With the sender's own offset (`+00:00` for a `+0000` header), never
-        # converted to this machine's clock: DECISIONS #32. The folder name is
+        # converted to this machine's clock: ADR-0012. The folder name is
         # the declared zone's day; this is what the message itself said.
         "date": timestamps.stamp(msg_date),
         "date_synthesised": date_synthesised,
@@ -557,7 +557,7 @@ def recorded_synthesised_date(
 ) -> datetime | None:
     """The invented timestamp a previous export of this message settled on, aware.
 
-    A stamp written before DECISIONS #32 is naive, and is read in ``zone``.
+    A stamp written before ADR-0012 is naive, and is read in ``zone``.
     """
     if unit_dir is None:
         return None

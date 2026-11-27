@@ -48,7 +48,7 @@ class Provenance:
     generated_by: str = GENERATOR
     #: Where the model that translated it ran, stamped by ``create_provider`` as
     #: on every ``analysis.json``: ``translate --remote`` sends the whole
-    #: document to a hosted model ([bug 94](../../../docs/bugs/llm.md)).
+    #: document to a hosted model (bug 94).
     #: ``None`` is unrecorded (a translation written before these lines), never
     #: local. Written only when known, so an older reader sees no new line.
     inference_provider: str = ""

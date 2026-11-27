@@ -1,6 +1,6 @@
 """Review Phase 2 for relations: who answered, which window, how it closed.
 
-Module 5 of `docs/DECISIONS.md` → Next: bugs 114 (a speaker answers their own
+Module 5 of the old decision list → Next: bugs 114 (a speaker answers their own
 obligation), 115 (the owner is the shared person of every mail), 118 (tier 2's
 window opened at a due date) and 132 (`index` and `query --unanswered` counted
 obligations differently), and the outcome of an answer (`responded | fulfilled
@@ -503,7 +503,7 @@ def test_the_prompt_says_a_refusal_answers():
 
 
 # ---------------------------------------------------------------------------
-# `relate` is shown the filed date (DECISIONS module 5, recommended)
+# `relate` is shown the filed date (module 5 of the old decision list)
 # ---------------------------------------------------------------------------
 
 

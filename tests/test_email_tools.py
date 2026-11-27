@@ -174,7 +174,7 @@ BERLIN = ZoneInfo("Europe/Berlin")
 
 
 def test_parse_email_date_keeps_the_senders_own_offset():
-    """DECISIONS #32: the offset is part of what the message says, and is kept.
+    """ADR-0012: the offset is part of what the message says, and is kept.
 
     id: ADR-0005
     """
@@ -205,7 +205,7 @@ def test_minus_zero_is_universal_time_not_the_archive_zone():
 
 
 def test_a_header_without_a_zone_is_read_in_the_archive_zone():
-    """DECISIONS #32 (a): a time that states no offset is read in the declared
+    """ADR-0012 (a): a time that states no offset is read in the declared
     zone. Asked of the arriving text, because the email package re-renders a
     zone-less Date as -0000 the moment it is read.
 

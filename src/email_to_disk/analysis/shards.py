@@ -1,6 +1,6 @@
 """The timeline as per-month files plus an index, rather than one growing file.
 
-[Feature 14](../../../docs/features/14-scale-sqlite-state-and-sharding.md)
+Feature 14
 predicted `MASTER_TIMELINE.md` would stop being openable, and on the owner's
 archive it did. The shape it decided - per-period files plus an index, not one
 file with a size ceiling - is what this module writes.

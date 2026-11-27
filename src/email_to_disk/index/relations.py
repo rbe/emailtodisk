@@ -3,7 +3,7 @@
 The page's argument, restated because it governs every choice here: *no amount
 of search produces a relation*. "Which requests were never answered" is a left
 join with a null on the right, and it is not expressible at all until the edges
-exist. [Feature 19](../../../docs/features/19-absence-queries.md) built the one
+exist. Feature 19 built the one
 edge that needs no inference - *this message replied to that one* - and joined
 it to the facts. This module builds the layer above: **which record answered
 which record**.
@@ -55,7 +55,7 @@ from datetime import date, timedelta
 from email_to_disk.index import stated
 
 #: Kinds that create an expectation - the same four
-#: [feature 19](../../../docs/features/19-absence-queries.md) restricts itself
+#: feature 19 restricts itself
 #: to, and for its reason: nobody owes a reply to a `statement`.
 OBLIGATION_KINDS: dict[str, str] = {
     "request": "response",
@@ -80,7 +80,7 @@ OBLIGATION_KINDS: dict[str, str] = {
 #: the kinds are complementary - it rejected **20 of 20**. An adjudicator that
 #: says no to the strongest evidence in the corpus was not measuring these
 #: candidates; it was saying no. See feature 17's calibration
-#: (docs/features/17-query-and-navigation-ui.md, "The adjudicator does not work
+#: (old feature 17, "The adjudicator does not work
 #: on this corpus"); `scripts/bench_prompt.py --dump-reply-edges` / `--relate`
 #: repeat it as an instrument since wave 117.
 #:
@@ -932,7 +932,7 @@ def derive_relations(
         # predicate is vacuous by construction, whatever any adjudicator
         # says about the 2,516 candidates it produced. Chat's real answer is
         # a reply edge from the export itself, which Telegram records and
-        # [feature 33](../../../docs/features/33-chat-replies-and-repeated-messages.md)
+        # feature 33
         # now captures - so tier 1 above applies to conversations, and this
         # tier is the guess it was always a substitute for.
         from_chat = own_unit in chat_units

@@ -1,6 +1,6 @@
 """Resolving the strings that name someone into people - and refusing to guess.
 
-[Feature 17](../../../docs/features/17-query-and-navigation-ui.md) calls this the
+Feature 17 calls this the
 hard part, and it is: three of the owner's four example queries are
 person-centric, and a person query that returns 6 of 11 documents *without
 saying so* is worse than no person query, because it will be believed. So this
@@ -54,7 +54,7 @@ not reach" is a query rather than a guess.
 and shared names `resolve_people` writes; which person one string names is
 then decided by `PersonResolver`, built from those tables and nothing else.
 Mentions are resolved by it, and so is who said each record, to whom and about
-whom ([feature 40](../../../docs/features/40-who-said-it-and-when.md),
+whom (feature 40,
 `resolve_record_roles`) - in their own table, never as mentions, so the mention
 counts `index` and `query` print keep their meaning.
 """

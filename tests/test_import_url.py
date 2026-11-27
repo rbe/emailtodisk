@@ -192,7 +192,7 @@ def test_last_modified_is_an_instant_filed_in_the_declared_zone(
     tmp_path, settings_for, monkeypatch
 ):
     """HTTP dates are GMT; the unit is filed in the archive's zone, not the
-    clock of the machine that fetched it (DECISIONS #32).
+    clock of the machine that fetched it (ADR-0012).
 
     id: ADR-0005
     """

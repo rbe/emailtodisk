@@ -4,7 +4,7 @@ Nothing here is authoritative. Every row is reconstructed from the archive on
 disk - `unit_metadata.json`, `.sidecars.json`, `analysis.json`,
 `annotations.json` and the stored `email.eml` - so the database can be deleted
 at any time and rebuilt by `corpus index`. That is the property
-[feature 14](../../../docs/features/14-scale-sqlite-state-and-sharding.md)
+feature 14
 makes a hard requirement, and building the read index *before* the state store
 is what keeps it true: a schema mistake here costs a rebuild in seconds, not a
 re-run of local inference over the corpus.
@@ -92,7 +92,7 @@ CREATE TABLE units (
     subject          TEXT NOT NULL DEFAULT '',
     -- When the unit was sent, on the archive's declared zone's wall clock, to
     -- the second and without an offset: `[:10]` is the day it is filed under
-    -- (DECISIONS #32). NULL when the unit records no readable time.
+    -- (ADR-0012). NULL when the unit records no readable time.
     date             TEXT,
     -- The stamp exactly as `unit_metadata.json` records it: a mail keeps its
     -- sender's offset there, and a unit written before #32 is naive.

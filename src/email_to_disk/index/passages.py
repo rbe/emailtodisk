@@ -1,6 +1,6 @@
 """One file's spans, cut into passages: what a text search finds and shows.
 
-[Feature 42](../../../docs/features/42-voice-messages-and-every-sentence-findable.md) §4.
+Feature 42 §4.
 A passage is small enough to show and to rank, and keeps the envelope of the
 span it lies in, so a sentence found by text says who said it as a record
 quoted from it does. Pure: nothing here reads a file or writes a row.

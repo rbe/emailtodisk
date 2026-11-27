@@ -1,4 +1,4 @@
-"""The analysis side of one declared zone (DECISIONS #32 (a)).
+"""The analysis side of one declared zone (ADR-0012 (a)).
 
 A stored send time now comes in three shapes: a mail's, with the sender's own
 offset; a chat burst's or an imported file's, in the declared zone; and a

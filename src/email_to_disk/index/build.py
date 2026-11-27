@@ -137,7 +137,7 @@ class IndexStats:
     annotations: int = 0
     #: One `threads` row per unit - every unit gets one, parent or not. Counted
     #: separately from the edges because printing this as "reply edges" is what
-    #: [bug 56](../../../docs/bugs/index-and-chat.md) was: the number equalled the unit
+    #: bug 56 was: the number equalled the unit
     #: count exactly, in every run, and so could never move.
     thread_rows: int = 0
     reply_edges: int = 0
@@ -241,7 +241,7 @@ def _document_role(
     claims is a sidecar even if its attachment has since been deleted, and a
     name acquisition recorded as a document it brought in is an input however
     much it looks like something we wrote - which is
-    [feature 12](../../../docs/features/12-text-and-markdown-as-input.md)'s
+    feature 12's
     whole argument, applied to the index.
     """
     if name in recorded_sidecars:
@@ -311,7 +311,7 @@ def _date_columns(recorded: str, zone) -> tuple[str | None, str, str | None]:
     ``date`` keeps the shape it always had - a naive ISO wall time - so every
     reader that compares its first ten characters as a day keeps working; the
     wall clock is now the archive's declared zone rather than whatever the
-    stamp was written in (DECISIONS #32). A value that is not a readable stamp
+    stamp was written in (ADR-0012). A value that is not a readable stamp
     is kept as written, as before, and orders as unknown.
     """
     filed = time_frame.filed(recorded, zone)

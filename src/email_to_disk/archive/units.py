@@ -32,7 +32,7 @@ from email_to_disk.archive.translation_record import parse_front_matter, read_pr
 BODY_FILENAME = "message_body.txt"
 
 #: What acquisition recorded about one unit. `export` is to IMAP what `import`
-#: is to a directory ([feature 11](../../../docs/features/11-directory-as-input-source.md)),
+#: is to a directory (feature 11),
 #: so the file that records what either of them did is named after neither.
 UNIT_METADATA_FILENAME = "unit_metadata.json"
 #: The name every mail export wrote before there was anything but mail. Never
@@ -53,7 +53,7 @@ CORRECTIONS_FILENAME = "corrections.json"
 #: The per-unit summary a human reads. Named for the unit, to pair with
 #: ``unit_metadata.json``: a WhatsApp burst and a folder of scanned invoices
 #: are both summarised here, and neither is mail
-#: ([feature 29](../../../docs/features/29-naming-what-this-became.md)).
+#: (feature 29).
 EMAIL_SUMMARY_FILENAME = "unit_summary.md"
 #: What render wrote before the pipeline grew past mail. Read, never written -
 #: the same read-old/write-new migration ``export_metadata.json`` got, so an
@@ -107,7 +107,7 @@ PIPELINE_OUTPUT_NAMES = frozenset(
         UNIT_METADATA_FILENAME,
         LEGACY_UNIT_METADATA_FILENAME,
         "export_state.json",
-        # Retired ([bug 52](../../../docs/bugs/extraction.md)) and kept here on
+        # Retired (bug 52) and kept here on
         # purpose: nothing writes either name any more, but an archive
         # converted by an older version still has the file in it, and dropping
         # the name would offer that leftover to an extractor as an attachment.
@@ -190,7 +190,7 @@ class AnalysisUnit:
     an exported message and its attachments, or an imported folder of files. The
     analysis stage never asks which - it reads ``source_documents()`` and the
     fields below, and both are populated the same way whatever acquired them.
-    This is the type [feature 9](../../../docs/features/09-source-abstraction.md)
+    This is the type feature 9
     calls an analysis unit; it was already one, under a name that said mail.
 
     ``uid``/``subject``/``sent_at`` come from the recorded unit metadata when it
@@ -359,7 +359,7 @@ def is_generated_markdown(
 
     1c. A name acquisition recorded as a document it *brought in* is an input,
        whatever it is named. This is what unblocks
-       [feature 12](../../../docs/features/12-text-and-markdown-as-input.md): in a
+       feature 12: in a
        mailbox, whether a `.md` is ours can only be guessed from its name; at
        import time it is simply known. It is checked before the reserved names
        below because import copies a user's file in under whatever name it had -

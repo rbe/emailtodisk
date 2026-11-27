@@ -69,7 +69,7 @@ def substitutions(prompt_dir: str | None = None) -> dict[str, str]:
     therefore add placeholders but never has to repeat these.
 
     ``language_rule`` is a *file*, not a constant here, for the reason
-    [feature 8](../../../docs/features/08-output-language-evidence-vs-presentation.md)
+    feature 8
     exists: the two analyzers each stated the source-language rule in their own
     words, and one of them then lost it entirely in a prompt rewrite while the
     other kept it. Sharing the wording is what that page asked for; sharing the
@@ -183,8 +183,8 @@ def template_id(prompt_dir: str | None = None) -> str:
 
     Feature 7 specified a fingerprint over "the template *before* substitution,
     the variable names, and the JSON schema". The schema half was missed and
-    became [bug 46](../../../docs/bugs/analysis.md); the template half was
-    missed too and became [bug 55](../../../docs/bugs/analysis.md), found when
+    became bug 46; the template half was
+    missed too and became bug 55, found when
     moving a chat's carried context outside the extraction markers changed what
     the model is asked and the benchmark reported "nothing in the stamp
     differs".

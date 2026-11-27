@@ -7,7 +7,7 @@ reads: knowledge re-summarises without a model so invented events go
 away; correspondence is queued on Redo so a later ``summarize --unit
 --force`` can extract obligations. The index is rebuilt either way.
 
-[Feature 37](../../../docs/features/37-a-page-is-not-a-conversation.md).
+Feature 37.
 """
 
 from __future__ import annotations

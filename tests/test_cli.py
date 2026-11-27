@@ -183,7 +183,7 @@ def test_all_forwards_only_to_convert(monkeypatch, tmp_path, settings_for):
 
 
 def test_absence_flags_live_on_query_not_threads():
-    """DECISIONS #8: one absence surface. A dest on threads would be a second
+    """old decision 8: one absence surface. A dest on threads would be a second
     command answering the same question at the weaker message-level join.
 
     id: ADR-0010

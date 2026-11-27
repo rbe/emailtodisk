@@ -15,7 +15,7 @@ prefixes, ANDed; with ``said_by``, ``said_to``, ``said_since`` or
 stored is migrated, so an old question can find more, or fewer, units. Filters intersect at run time the same way they do on the
 CLI; loading a spec does not combine with a second set of filters.
 
-[Feature 17](../../../docs/features/17-query-and-navigation-ui.md).
+Feature 17.
 """
 
 from __future__ import annotations

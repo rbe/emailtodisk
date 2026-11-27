@@ -90,7 +90,7 @@ def normalise_filename(name: str) -> str:
     the *writes* here were never at risk. What breaks is *lookup*: a manifest
     keyed one way is checked against a ``path.name`` from ``iterdir`` spelled
     the other, the strings differ, and the record silently does not apply
-    ([bug 64](../../../docs/bugs/extraction.md)). Normalising at the filename
+    (bug 64). Normalising at the filename
     boundary makes the two comparable.
 
     Deliberately not a casefold. ``Rechnung`` and ``rechnung`` stay distinct
@@ -217,7 +217,7 @@ class EmailTools:
 
         ``+0100`` stays ``+01:00``: which clock the sender stamped the message
         with is part of what it says, and the owner settled that it is kept
-        (DECISIONS #32). It used to be converted to the exporting machine's
+        (ADR-0012). It used to be converted to the exporting machine's
         local time and stripped, so one archive filed differently on two
         machines. ``-0000`` is Universal Time (RFC 5322 §3.3). A header with no
         zone, or a zone name the parser does not know, is read in ``zone``, the

@@ -1,6 +1,6 @@
 """Which stretch of a file a record's quote lies in, and so who said it, to whom and when.
 
-[Feature 40](../../../docs/features/40-who-said-it-and-when.md): each cited file
+Feature 40: each cited file
 is cut into spans, each with one envelope (``archive/envelope.py``), and a
 record takes the envelope of the span its quote lies in. This module is that
 step, for the index and for any reader that shows a record (decision 1: derived

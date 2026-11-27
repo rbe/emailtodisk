@@ -32,7 +32,7 @@ rule, the one mail and ``import-files`` follow. It is identified by the name
 identity always used for it (``_identity_name``); ``document_digests`` is keyed
 by that name, as ``import-files`` keys its own.
 
-[Feature 37](../../../docs/features/37-a-page-is-not-a-conversation.md).
+Feature 37.
 """
 
 from __future__ import annotations

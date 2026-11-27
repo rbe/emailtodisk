@@ -4,8 +4,8 @@ Why this exists. A folder is named `(timestamp, subject, uid)`, and none of the
 three is stable: the UID belongs to the server's namespace and is reissued when
 UIDVALIDITY changes, and a message with no `Date` header gets a timestamp
 invented from the clock. Both have forked this mailbox into two copies of one
-message that every later stage then read as two ([bug 7](../../../docs/bugs/export.md)
-and [bug 26](../../../docs/bugs/export.md) are the same bug from two angles).
+message that every later stage then read as two (bug 7
+and bug 26 are the same bug from two angles).
 
 Feature 5's answer: keep the readable folder name, and key *identity* on
 something belonging to the message. Two signals, in the order they are trusted:

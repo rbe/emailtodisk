@@ -3,7 +3,7 @@
 Deliberately small. A parser's job is to say who said what and when; deciding
 what a *unit* is belongs to ``segmentation``, and turning bytes into text for
 an attachment belongs to the extractor registry exactly as it does for mail
-(see [feature 9](../../../../docs/features/09-source-abstraction.md) - a Source
+(see feature 9 - a Source
 enumerates, segments, identifies and materialises, and owns no extraction).
 """
 
@@ -38,7 +38,7 @@ class ChatMessage:
     message_id: str = ""
     #: The `message_id` this message was a reply to, when the export says so.
     #: A *stated* fact, never inferred: see
-    #: [feature 33](../../../../docs/features/33-chat-replies-and-repeated-messages.md)
+    #: feature 33
     #: for why the identical-looking WhatsApp case is deliberately left empty.
     reply_to: str = ""
     #: Who wrote a forwarded message originally, as the export names them.

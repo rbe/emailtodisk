@@ -62,7 +62,7 @@ class ThreadMessage:
     sender: str = ""
     sent_at: str = ""  # ISO 8601 as recorded, or "" when unknown/unparseable
     #: The archive's declared zone: what an offset-less ``sent_at`` (a stamp
-    #: written before DECISIONS #32) is read in.
+    #: written before ADR-0012) is read in.
     zone: str = time_frame.DEFAULT_TIME_ZONE
 
     def timestamp(self) -> datetime | None:

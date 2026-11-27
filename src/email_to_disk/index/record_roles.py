@@ -1,6 +1,6 @@
 """Who said each record, to whom, about whom and when: the rows feature 40 adds to the index.
 
-[Feature 40](../../../docs/features/40-who-said-it-and-when.md), decision 1:
+Feature 40, decision 1:
 derived at ``index`` time from the files on disk, never stored in
 ``analysis.json``. ``build`` cuts each unit's cited files into spans and locates
 every record's quote in them (``analysis/attribution.py``); this module writes

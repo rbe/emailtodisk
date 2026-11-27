@@ -5,7 +5,7 @@ so later stages have a record, but it does not call the model and it does not
 invent action items or events. Convert still runs; the gist is a bounded copy
 of the converted text, which is what ``index`` already puts in FTS.
 
-[Feature 37](../../../docs/features/37-a-page-is-not-a-conversation.md).
+Feature 37.
 """
 
 from __future__ import annotations

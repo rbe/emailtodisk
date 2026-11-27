@@ -15,7 +15,7 @@ it. A date that is not ISO, or that its quote contradicts, is in the undated
 block with its text shown. A group over `MONTH_CAP` says how many it left out.
 
 Every record also says who said it, to whom, about whom and when
-([feature 40](../../../docs/features/40-who-said-it-and-when.md)), read from
+(feature 40), read from
 ``statements`` and ``record_roles`` by event id. `record_statements` is that
 reader, and the unit view uses it too, so a record reads the same in a query
 hit, on the timeline and in its unit. An index whose tables hold nothing for a

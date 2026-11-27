@@ -395,7 +395,7 @@ def test_a_previewed_mail_keeps_its_own_policy(tmp_path):
 
 
 def test_a_write_with_neither_origin_nor_referer_is_accepted(tmp_path):
-    """DECISIONS -> Next, module 6: the owner calls the API from scripts.
+    """Module 6 of the old decision list: the owner calls the API from scripts.
 
     id: ADR-0009
     """

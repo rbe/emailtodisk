@@ -5,7 +5,7 @@ corpus never leaves the machine, so the listen address is the same class of
 gate as the LLM provider check: loopback, or a refusal that names what was
 asked and why, never a warning above a server that started anyway.
 
-[Feature 17](../../../docs/features/17-query-and-navigation-ui.md).
+Feature 17.
 """
 
 from __future__ import annotations

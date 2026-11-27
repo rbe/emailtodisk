@@ -3,7 +3,7 @@
 Four findings meet here, all about what a second import of one conversation
 does to the first:
 
-- [bug 86](../docs/bugs/index-and-chat.md): a parser correction changes the
+- bug 86: a parser correction changes the
   opening messages, so ``--refresh`` called the same export "a different
   conversation" and no fix could reach an archive already imported. The
   acceptance check written on the bug is ``TestBug86`` below, verbatim in
@@ -15,7 +15,7 @@ does to the first:
   history.
 - review [RC21](../docs/AUDIT-2026-09-28.md#rc21): Telegram's offsets were
   dropped, so the autumn's repeated hour came out in the wrong order.
-- DECISIONS #32 for chat: a line is read in the zone the phone showed
+- ADR-0012 for chat: a line is read in the zone the phone showed
   (``--zone`` for an export made abroad) and written in the archive's.
 
 Every export is built here, in a temporary directory. Nothing reads a real one.
@@ -554,7 +554,7 @@ def test_the_repeated_autumn_hour_keeps_its_order(tmp_path, settings):
 
 
 # ---------------------------------------------------------------------------
-# DECISIONS #32: read on the phone's clock, written on the archive's
+# ADR-0012: read on the phone's clock, written on the archive's
 # ---------------------------------------------------------------------------
 
 #: One conversation, as a phone in Berlin and a phone in New York exported it.
