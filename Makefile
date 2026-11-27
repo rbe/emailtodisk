@@ -25,9 +25,14 @@ DEV_IMAGE ?= localhost/emailtodisk-dev:latest
 DEV = podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID) \
 	-e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/work/src \
 	-v "$(CURDIR)":/work:Z -w /work $(DEV_IMAGE)
+# Host mode (TOOLS=host of r-project-setup): the tests run in the .venv
+# of `make host-setup` through uv, for a machine without Podman, such as
+# a cloud session. RUFF comes from tools.mk of r-project-setup.
+ifeq ($(TOOLS),host)
+DEV = env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(CURDIR)/src" uv run --frozen --with "coverage==$(COVERAGE_VERSION)" --
+endif
 RUFF_EXCLUDES = --exclude .claude --exclude apm_modules --exclude build --exclude docs --exclude .git --exclude .venv
 
-RUFF = podman run --rm -v "$(CURDIR)":/io:Z -w /io $(RUFF_IMAGE)
 # A fresh checkout has no ui/node_modules. The Node tools run from the
 # locked dev dependencies, so each Node command installs them first.
 NODE_DEPS = if [ ! -d ui/node_modules ]; then $(NODE) npm ci; fi
@@ -66,6 +71,11 @@ NODE = podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID) -e HO
 	-e npm_config_cache=/tmp/npm-cache -e npm_config_update_notifier=false \
 	$(PODMAN_NET_ARGS) -v "$(CURDIR)":/work:Z -w /work/ui $(NODE_IMAGE)
 include .claude/skills/r-node/node.mk
+# Host mode: node.mk sets NODE to node and npm from PATH. This project
+# runs them in ui/, so it replaces that NODE after the include.
+ifeq ($(TOOLS),host)
+NODE = sh -c 'cd ui && exec env npm_config_update_notifier=false "$$0" "$$@"'
+endif
 
 # Project targets in Podman.
 

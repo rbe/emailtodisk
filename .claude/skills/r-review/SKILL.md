@@ -12,7 +12,7 @@ The general rules in `CLAUDE.md` apply.
 <steps>
 1. Read `docs/skill-index.toon`. For each row whose `stages` names `r-review`, in file order, read that skill and run its checks. Write the line with the result, as `security: no secret in the diff, input checked.` If a check does not apply to this change, the line says why.
 2. Read `docs/adr/index.toon`. Open the ADRs that step 3 of `r-develop` selects. A change that breaks one of them is a finding.
-3. Run `make lint` and `make test`.
+3. Run `make gates` once. It runs `make editorconfig`, `make format`, `make lint`, `make test`, `make integration`, and `make coverage`, and writes the stamp `build/gates.ok` only when all six pass. Write the result of each gate into the Review section.
 4. Check each test of the change against the test-id rule in `r-record`. If a test has an id in a path, stop.
 5. Check the change against each rule under "Gates" in the general rules, and compare the code with the pattern that `r-plan` named. A break of a rule is a finding. Code that ignores the pattern is a finding. Write the method rule, the name rule, and the pattern as one check.
 6. Run `make project-report` as steps 1 and 2 of `r-project-report` say. Stop also if a person edited `build/project-report.md`.
@@ -23,6 +23,19 @@ The general rules in `CLAUDE.md` apply.
 11. A finding that is fixed stays in this change. Ask `r-record` for a roadmap row of the kind `defect` for each finding that waits.
 12. Ask `r-record` to write the Review section. The section holds the line for each check row, each finding, each gate that did not run, and what this change deliberately left alone.
 </steps>
+
+<mode name="incident">
+<steps>
+Run these steps only after a suspected loss of data, or after a wrong number that users saw. They add to the steps above.
+
+1. Stop every write. Find out whether the fault is a wrong display or a destructive write.
+2. Copy the data folder before anything else touches it.
+3. Reproduce the fault on the copy, never on the original.
+4. After the fix, record the impact, the root cause, the fix, and the prevention. The prevention is a test, or a rule that `r-record` writes.
+5. Tell the owner whether a re-import or a restore from backup is needed.
+6. Claim no legal or accounting compliance. State what the software does.
+</steps>
+</mode>
 
 <rules>
 - A finding follows the defect report form of `r-record`.
