@@ -8,7 +8,7 @@ Discuss options with me, then implement in small modules.
 
 `CLAUDE.md` is the only entry file. The skills are under `.claude/skills/`. APM installs the `r-` skills from `rbe/ralfskills` (see `apm.yml`; do not edit them).
 
-Stages, in order: `r-plan`, `r-develop`, `r-review`, `r-release`. A new or vague request starts at `r-plan`. A request that names a source file, a failing test, or a roadmap defect starts at `r-develop`. Other skills: `r-record`, `r-project-report`, `r-project-setup`, `r-onboard`, `r-migrate-docs`, `r-github-pipeline`. Language skills: `r-python`, `r-shell`, `r-node`. Subskills `r-plan` asks and `r-review` checks: `r-security`, `r-privacy`, `r-ux-ui-design`, `r-api-design`, `r-observability`, `r-performance`. A project skill is an extra name listed here. The project skills are [`emailtodisk-develop`](.claude/skills/emailtodisk-develop/SKILL.md), which `r-develop` and `r-review` load for each change, and [`bench-a-change`](.claude/skills/bench-a-change/SKILL.md) for a change to what the model extracts.
+Stages, in order: `r-plan`, `r-develop`, `r-review`, `r-release`. A new or vague request starts at `r-plan`. A request that names a source file, a failing test, or a roadmap defect starts at `r-develop`. Other skills: `r-record`, `r-project-report`, `r-project-setup`, `r-onboard`, `r-migrate-docs`, `r-github-pipeline`. Language skills: `r-python`, `r-shell`, `r-node`. Subskills `r-plan` asks and `r-review` checks: `r-security`, `r-privacy`, `r-ux-ui-design`, `r-api-design`, `r-observability`, `r-performance`. A project skill is an extra name listed here. The project skills are [`corpus-pipeline`](.claude/skills/corpus-pipeline/SKILL.md), which describes `corpus`, its pipeline, and its tools, and which `r-develop` and `r-review` load for each change, and [`corpus-measure`](.claude/skills/corpus-measure/SKILL.md), which measures with the model how a change alters what `corpus` extracts.
 
 This project ships with the merge only. It has no GitHub workflow. The skill `r-github-pipeline` is installed only because its makefile defines the targets that `make check-docs` looks for.
 
@@ -19,7 +19,7 @@ The general rules, the Agents section, and the communication contract stand once
 ## Project
 
 - The board is under `docs/`: start at [docs/README.md](docs/README.md). The work is [docs/ROADMAP.md](docs/ROADMAP.md), the rules are the ADRs in `docs/adr/`, and the plans are in `docs/proposals/`.
-- Pipeline: `acquire → convert → summarize → render` (translate opt-in). Usage is [README.md](README.md). What an agent needs beyond it is the [pipeline reference](.claude/skills/emailtodisk-develop/reference.md).
+- Pipeline: `acquire → convert → summarize → render` (translate opt-in). Usage is [README.md](README.md). What an agent needs beyond it is the [pipeline reference](.claude/skills/corpus-pipeline/reference.md).
 - APM installs the guard hooks of RalfSkills to `.claude/hooks/ralfskills/` and adds them to `.claude/settings.json`. The hooks refuse `git add` without a path and an inline Python script that writes a file of the project outside `build/`.
 - The browser page of `corpus serve` is a React page in `ui/`. `make build` builds it, and Git does not hold the build. The UI without a build step is at `/classic`. [ADR-0014](docs/adr/ADR-0014.md) has the rules.
 - Eight Make targets run on the host and not in Podman, because they need the Keychain, the local model, or whisper.cpp. [ADR-0013](docs/adr/ADR-0013.md) names them and replaces four rules of the installed skills for this repository.

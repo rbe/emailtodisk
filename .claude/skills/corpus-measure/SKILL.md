@@ -1,5 +1,5 @@
 ---
-name: bench-a-change
+name: corpus-measure
 description: >-
   Measure a prompt, schema or model change against the fact corpus instead of
   asserting it worked: baseline first, both arms in one session, distribution
@@ -120,9 +120,7 @@ Records live in `.bench/` and are untracked — measurements of a working tree, 
 of a commit. Never `rm -rf .bench`.
 
 The fact tests (`make test-model`) and `make test-relations` answer a different
-question — whether a known-correct fixture still passes; the
-[`review`](../review/SKILL.md#2-the-instruments) skill lists them with the other
-instruments.
+question — whether a known-correct fixture still passes.
 
 ## Then
 
@@ -131,6 +129,6 @@ the archive. Say so when reporting, and name the axis that will pick the work ba
 up: `--redo-changed-prompt`, narrowed with `--only-kind` if the change was aimed
 at one kind.
 
-Record the measurement where the work is recorded — a wave entry, or the
-**What shipped** section of the feature page. A number that lived only in a
+Record the measurement where the work is recorded — the history file of the
+slice in `docs/history/`. A number that lived only in a
 terminal is a number nobody can check.
