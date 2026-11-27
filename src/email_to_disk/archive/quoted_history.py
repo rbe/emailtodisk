@@ -4,7 +4,7 @@ Feature 40, step 1. A reply
 carries the other party's words under the replier's ``From``, so a body read
 whole files every quoted sentence under the person who quoted it, and again
 under every later reply that quotes it (review
-[RV4](../../../docs/AUDIT-2026-09-28.md#rv4)). ``mail_spans`` cuts the text of
+RV4). ``mail_spans`` cuts the text of
 ``message_body.txt`` into the sender's own text, quoted history and forwarded
 messages: ``Span``s whose ``Envelope`` says who wrote each, to whom, who passed
 it on, when, and how each of those was known (``archive/envelope.py``).
@@ -449,7 +449,7 @@ def party_of(text: str, evidence: str, cue: str = "") -> Party | None:
     ``Name <address>``, ``"Nachname, Vorname" <address>``, ``Name
     [mailto:address]``, ``Name (address)``, a bare address or a bare name. A
     name is never split on its comma (review
-    [RC9](../../../docs/AUDIT-2026-09-28.md#rc9)); quotes around it go.
+    RC9); quotes around it go.
     """
     value = " ".join(str(text or "").split())
     if len(value) > _MAX_PARTY:

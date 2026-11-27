@@ -3,7 +3,7 @@
 A link on the page, and every redirect hop, is fetched only on the typed
 origin (scheme, host and port) or on a public address. ``user:password@`` in
 the typed URL authenticates there, goes nowhere else, and is never written or
-printed. RC20 in ``docs/AUDIT-2026-09-28.md``.
+printed. RC20 of the old review of 28 September 2026.
 
 Hermetic: the resolver is a table (``NAMES``); every outbound connection goes
 through a guard that lets only 127.0.0.1 through, routes the one "public"

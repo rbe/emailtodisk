@@ -47,9 +47,6 @@ The general rules, the Agents section, and the communication contract stand once
 - Domain-neutral vocabulary: no "legal", "case", or "court" in names, docstrings, or defaults.
 - **Update the board in the same change as the work.** `r-record` says which file and in what form.
   Do not leave a roadmap row, an ADR, a proposal, or `docs/artifacts.md` describing a world the code no longer is.
-- **The dated audits are snapshots** (`docs/AUDIT-*.md`, listed in [docs/README.md](docs/README.md)).
-  Their findings stay as written; each one's status banner is kept current by the change that closes
-  a finding. Read the banner first.
 
 ## Style
 

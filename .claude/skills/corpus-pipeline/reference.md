@@ -295,10 +295,10 @@ Bench first, with [`corpus-measure`](../corpus-measure/SKILL.md).
 
 `prompt_id` covers five ingredients: the extraction JSON schema, the extraction
 template before substitution, the context instruction over a sentinel body
-([A5](../../../docs/AUDIT-2026-08-22.md#a5) — landed as
+(old audit finding A5 — landed as
 old wave 29),
 the four chunking inputs and decoding switches
-([A6](../../../docs/AUDIT-2026-08-22.md#a6) — same wave), and the rendered system
+(old audit finding A6 — same wave), and the rendered system
 prompt. Inverting the context rule, changing `num_ctx`, or flipping
 `enable_thinking` now moves the hash. `--redo-changed-prompt` with `settings=`
 surfaces the staleness; `--redo-changed-model` still compares only the model

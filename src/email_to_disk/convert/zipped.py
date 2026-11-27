@@ -16,7 +16,7 @@ converted and deleted, one at a time, and the folder gains exactly one file.
 line. It reads every member fully into memory with no size limit, converts with
 MarkItDown's converters - so a scan inside a ZIP gets no OCR fallback and an
 `.odt` no reader at all - and drops a member it cannot read without a word. This
-project's rule ([RC8](../../../docs/AUDIT-2026-09-28.md#rc8)) is that nothing an
+project's rule (RC8) is that nothing an
 email carried disappears without a count. Here a member goes to the converter
 registered for its suffix (`ConverterRegistry.for_suffix`, without the
 pipeline-output rule: inside a ZIP, a `notes.md` is the sender's document), so a

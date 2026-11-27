@@ -743,7 +743,7 @@ class ArchiveStorage:
     ) -> list[Path]:
         """Every attachment no extractor reads: the rest of what the walk above sees.
 
-        Review [RC8](../../../docs/AUDIT-2026-09-28.md#rc8): a ``.doc``, ``.xls``,
+        Review RC8: a ``.doc``, ``.xls``,
         ``.rtf``, ``.heic``, ``.msg``, ``winmail.dat``, ``.zip`` or voice
         message was neither converted nor counted, so a message whose content
         was only that reported nothing missing. Counting it is the whole fix

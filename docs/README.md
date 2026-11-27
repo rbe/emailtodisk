@@ -21,17 +21,16 @@ History stays in Git.
 | [`UPDATING_ARCHIVE.md`](../UPDATING_ARCHIVE.md) | In the repository root: the steps that an archive made by older code needs, each with its command, in order. | Before new code runs on an existing archive. |
 | [`artifacts.md`](artifacts.md) | Each file that the pipeline reads or writes, the stage that owns it, and the cost of its loss. | When a file name in an archive is not known, and before a new file is added. |
 | [`backends.md`](backends.md) | For a person who runs the pipeline: what constrained decoding is, and how to check it for each backend. | Before a long run, and when output is malformed or a run is slow. |
-| [`REFACTORING.md`](REFACTORING.md) | The map of the package layout pass of 22 August 2026: what moved and which names to use. [ADR-0003](adr/ADR-0003.md) holds its rules. | Before a tree from before that pass is read. |
-| [`AUDIT-2026-08-22.md`](AUDIT-2026-08-22.md) | A dated audit of the code and of the claims of the documents. | For the reasons of an older decision. |
-| [`AUDIT-2026-09-28.md`](AUDIT-2026-09-28.md) | A dated review against the question that the archive answers: who said what, when, whether it happened, and where accounts differ. | Before the next product work is chosen. |
-| [`AUDIT-2026-11-02.md`](AUDIT-2026-11-02.md) | A dated review of the agent instructions and of the documents against the code. | For the reasons of an older decision. |
-
-Each dated audit is a snapshot. Its findings stay as they were written on that day.
 
 ## The old board
 
 Until 26 November 2026 the board was `docs/waves/` (150 files), `docs/features/` (44 files), `docs/bugs/` (8 files), and `docs/DECISIONS.md`. The onboarding to RalfSkills v0.5.0 moved each fact that is still true to the roadmap, the ADRs, and the proposals, and then deleted these paths.
 
 - The commit `b114953` is the last commit on `main` that holds the old board. `git show b114953:docs/waves/README.md` prints a file of it.
-- Code comments, tests, the single documents above, and the dated audits still name old labels, such as "bug 42", "wave 110", "feature 38", and "DECISIONS #32". A link to one of the deleted paths has no target. The label names a file of the old board in that commit.
+- Code comments, tests, and the single documents above still name old labels, such as "bug 42", "wave 110", "feature 38", and "DECISIONS #32". A link to one of the deleted paths has no target. The label names a file of the old board in that commit.
 - A new roadmap row, ADR, or proposal names the old label of the fact that it holds.
+
+On 27 November 2026 the owner deleted the three dated audits `docs/AUDIT-2026-08-22.md`, `docs/AUDIT-2026-09-28.md`, and `docs/AUDIT-2026-11-02.md`, and `docs/REFACTORING.md`. No finding of an audit was open: the last one, RQ12 of the review of 28 September 2026, closed with W-2 on 27 November 2026. Phase 4 of the review of 28 September 2026 is [W-16](ROADMAP.md#w-16), [W-17](ROADMAP.md#w-17), and [W-25](ROADMAP.md#w-25). Phase 3 of `REFACTORING.md` is [W-29](ROADMAP.md#w-29), [W-30](ROADMAP.md#w-30), and [W-31](ROADMAP.md#w-31). Its rules are [ADR-0003](adr/ADR-0003.md).
+
+- The commit `ea125e7` is the last commit on `main` that holds these four files. `git show ea125e7:docs/AUDIT-2026-09-28.md` prints one of them.
+- A code comment or a test that names a finding, such as "review RC8", "audit L4", or "old audit finding A5", names a row of that file in that commit.
