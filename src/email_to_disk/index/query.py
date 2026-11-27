@@ -2658,9 +2658,10 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
             )
             if result.quoted_copies_hidden:
                 result.notes.append(
-                    f"{result.quoted_copies_hidden} record(s) are quoted copies of a "
-                    "statement whose original message is in the archive, and are listed "
-                    "there rather than here. --with-quoted-copies shows them."
+                    f"{result.quoted_copies_hidden} record(s) are copies of a statement "
+                    "whose original message is in the archive, quoted or read from the "
+                    "same attachment, and are listed there rather than here. "
+                    "--with-quoted-copies shows them."
                 )
 
     obligations: dict[int, _Obligation] = {}
@@ -3059,7 +3060,9 @@ def _who_line(hit: EventHit | PassageHit) -> str:
         segments.append("when unknown")
     if hit.party("passed_on_by"):
         segments.append(f"passed on by {_parties_text(hit.party('passed_on_by'))}")
-    if hit.copy_of:
+    if hit.copy_of and hit.span_kind != "quoted":
+        segments.append(f"copy of {hit.copy_of}, read from the same attachment")
+    elif hit.copy_of:
         segments.append(f"quoted copy of {hit.copy_of}")
     elif hit.quoted_from:
         segments.append(f"quoted from {hit.quoted_from}")

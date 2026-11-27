@@ -34,6 +34,11 @@ from email_to_disk.analysis.schema import (
 )
 from email_to_disk.archive import time_frame
 from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.archive.provenance import (
+    SIDECAR_MANIFEST_NAME,
+    SidecarRecord,
+    render_manifest,
+)
 from email_to_disk.index.build import build_index
 from email_to_disk.index.dates import filed_date
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME, normalise
@@ -52,6 +57,7 @@ from email_to_disk.index.saved_queries import (
     spec_from_payload,
     spec_to_payload,
 )
+from email_to_disk.index.record_roles import format_attribution
 from email_to_disk.index.schema import create_schema, index_path
 
 ZONE = "Europe/Berlin"
@@ -784,8 +790,9 @@ def test_a_quoted_copy_is_hidden_and_counted_unless_asked_for(tmp_path):
     assert records(default).count((FIRST, "Bitte um den Vertrag")) == 1
     assert default.quoted_copies_hidden == 1
     assert (
-        "1 record(s) are quoted copies of a statement whose original message is in the "
-        "archive, and are listed there rather than here. --with-quoted-copies shows them."
+        "1 record(s) are copies of a statement whose original message is in the "
+        "archive, quoted or read from the same attachment, and are listed there rather "
+        "than here. --with-quoted-copies shows them."
     ) in default.notes
     copy = [
         hit
@@ -1361,8 +1368,13 @@ def mail(
     body: str,
     records: list[tuple[EventKind, str, str | None]],
     in_reply_to: str = "",
+    attachment: tuple[str, bytes, str] | None = None,
 ) -> None:
-    """One analysed mail unit: its stored message, body, metadata and records."""
+    """One analysed mail unit: its stored message, body, metadata and records.
+
+    ``attachment`` is ``(name, bytes, converted text)``: the file and its
+    sidecar ``<name>.md``. When it is given, every record cites the sidecar.
+    """
     unit = root / name
     unit.mkdir(parents=True)
     message = EmailMessage()
@@ -1381,6 +1393,13 @@ def mail(
     }
     if in_reply_to:
         metadata["in_reply_to"] = [in_reply_to]
+    cited = "message_body.txt"
+    if attachment is not None:
+        filename, content, text = attachment
+        (unit / filename).write_bytes(content)
+        cited = f"{filename}.md"
+        (unit / cited).write_text(text, encoding="utf-8")
+        metadata["attachments"] = [filename]
     (unit / "unit_metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
     store.save(
         unit,
@@ -1408,7 +1427,7 @@ def mail(
                     subtype="",
                     description=quote[:24],
                     actors=(),
-                    source=SourceRef(file="message_body.txt", quote=quote),
+                    source=SourceRef(file=cited, quote=quote),
                     confidence=0.9,
                     amount=None,
                     currency="",
@@ -1482,6 +1501,133 @@ def test_index_then_query_lists_what_anna_said_and_hides_its_quoted_copy(tmp_pat
     assert [
         (unit.path, hit.quote) for unit in to_anna.units for hit in unit.events
     ] == [(REPLY, PROMISE)]
+
+
+INVOICE_LINE = "Bitte überweisen Sie den Betrag bis zum 31.01.2024"
+
+
+def invoice(number: str) -> tuple[str, bytes, str]:
+    """An invoice PDF and its converted text; the number makes the bytes differ."""
+    text = f"Rechnung {number}\n\n{INVOICE_LINE}.\n"
+    return "Rechnung.pdf", f"%PDF-1.4 Rechnung {number}".encode(), text
+
+
+def invoice_mail(root: Path, name: str, number: str, *, date: str, iso: str) -> None:
+    """A mail from Anna that carries one invoice and its payment record."""
+    mail(
+        root,
+        name,
+        sender=ANNA_HEADER,
+        to=RALF_HEADER,
+        date=date,
+        iso=iso,
+        message_id=f"<{name}@example.test>",
+        body="Hallo Ralf,\n\nanbei die Rechnung.\n\nAnna\n",
+        records=[(EventKind.PAYMENT, INVOICE_LINE, None)],
+        attachment=invoice(number),
+    )
+
+
+def unanswered_payments(root: Path) -> list[str]:
+    """The unit of each payment ``query --unanswered`` lists."""
+    found = ask(root, unanswered=True, kinds=("payment",))
+    return [unit.path for unit in found.units for _ in unit.events]
+
+
+def test_a_payment_in_the_same_attachment_is_listed_once(tmp_path):
+    """One invoice sent in two mails is one obligation; two invoices that share a sentence are two.
+
+    id: ADR-0008
+    """
+    same = tmp_path / "same"
+    invoice_mail(
+        same,
+        FIRST,
+        "R-1",
+        date="Wed, 10 Jan 2024 08:00:00 +0100",
+        iso="2024-01-10T08:00:00+01:00",
+    )
+    invoice_mail(
+        same,
+        REPLY,
+        "R-1",
+        date="Mon, 15 Jan 2024 09:30:00 +0100",
+        iso="2024-01-15T09:30:00+01:00",
+    )
+    different = tmp_path / "different"
+    invoice_mail(
+        different,
+        FIRST,
+        "R-1",
+        date="Wed, 10 Jan 2024 08:00:00 +0100",
+        iso="2024-01-10T08:00:00+01:00",
+    )
+    invoice_mail(
+        different,
+        REPLY,
+        "R-2",
+        date="Mon, 15 Jan 2024 09:30:00 +0100",
+        iso="2024-01-15T09:30:00+01:00",
+    )
+    stats = build_index(ArchiveStorage(same))
+    build_index(ArchiveStorage(different))
+
+    assert stats.attribution.attachment_copies == 1
+    assert any(
+        line.strip().startswith("attachment   1 hidden as copies")
+        for line in format_attribution(stats.attribution)
+    )
+    assert unanswered_payments(same) == [FIRST]
+    assert sorted(unanswered_payments(different)) == [FIRST, REPLY]
+    with_copies = ask(same, kinds=("payment",), with_quoted_copies=True)
+    copy = next(
+        hit for unit in with_copies.units if unit.path == REPLY for hit in unit.events
+    )
+    assert (copy.quoted_copy, copy.copy_of, copy.quoted_from) == (
+        True,
+        f"{FIRST}#0",
+        "",
+    )
+    _, text, _ = run(same, kinds=("payment",), with_quoted_copies=True)
+    assert f"copy of {FIRST}#0, read from the same attachment" in text
+
+
+def test_without_the_attachment_on_disk_no_reading_is_a_copy(tmp_path):
+    """The digest is of the attachment's bytes: a sidecar whose file is gone matches nothing.
+
+    id: ADR-0008
+    """
+    invoice_mail(
+        tmp_path,
+        FIRST,
+        "R-1",
+        date="Wed, 10 Jan 2024 08:00:00 +0100",
+        iso="2024-01-10T08:00:00+01:00",
+    )
+    invoice_mail(
+        tmp_path,
+        REPLY,
+        "R-1",
+        date="Mon, 15 Jan 2024 09:30:00 +0100",
+        iso="2024-01-15T09:30:00+01:00",
+    )
+    for unit in (FIRST, REPLY):
+        (tmp_path / unit / "Rechnung.pdf").unlink()
+        (tmp_path / unit / SIDECAR_MANIFEST_NAME).write_text(
+            render_manifest(
+                {
+                    "Rechnung.pdf.md": SidecarRecord(
+                        source_file="Rechnung.pdf", extractor="pdf"
+                    )
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    stats = build_index(ArchiveStorage(tmp_path))
+
+    assert stats.attribution.attachment_copies == 0
+    assert sorted(unanswered_payments(tmp_path)) == [FIRST, REPLY]
 
 
 def test_a_web_page_is_said_to_the_public_not_to_nobody_known(tmp_path):

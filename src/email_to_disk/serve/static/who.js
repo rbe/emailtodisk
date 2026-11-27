@@ -122,7 +122,9 @@ export function whoLine(record, { links = false } = {}) {
   const about = partiesIn(record, "about");
   if (about.length) segments.push(`about ${partiesHtml(about)}`);
 
-  if (record.copy_of) {
+  if (record.copy_of && record.span_kind !== "quoted") {
+    segments.push(`<span class="copy">copy of ${unitRef(record.copy_of, unitOf(record.copy_of), links)}, read from the same attachment</span>`);
+  } else if (record.copy_of) {
     segments.push(`<span class="copy">quoted copy of ${unitRef(record.copy_of, unitOf(record.copy_of), links)}</span>`);
   } else if (record.quoted_from) {
     segments.push(`quoted from ${unitRef(record.quoted_from, record.quoted_from, links)}`);

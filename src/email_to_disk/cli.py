@@ -1769,7 +1769,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help=(
             "Also list records read from a reply's quoted history whose original "
-            "message is in the archive, and, with --text, passages of quoted history "
+            "message is in the archive, records read from an attachment that an "
+            "earlier message carried with the same bytes, and, with --text, passages of quoted history "
             "whose original is. Both are hidden by default and counted apart, "
             "records and passages: the original is listed where it was said"
         ),

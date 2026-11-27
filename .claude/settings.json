@@ -7,15 +7,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/block-bare-git-add.sh\"",
-            "timeout": 10,
-            "statusMessage": "Checking git staging scope"
+            "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/ralfskills/hooks/scripts/block-bare-git-add.sh\"",
+            "timeout": 10
           },
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/block-source-heredoc-write.sh\"",
-            "timeout": 10,
-            "statusMessage": "Checking for hand-rolled source edits"
+            "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/ralfskills/hooks/scripts/block-python-file-write.sh\"",
+            "timeout": 10
           }
         ]
       }
