@@ -41,7 +41,7 @@ Tests:
 
 Work:
 
-- Edit a file under `src/` or `docs/` with Edit or Write. A hook refuses a Python heredoc that rewrites one.
+- Edit a file of the project with Edit or Write. A RalfSkills hook refuses an inline Python script that writes one outside `build/`.
 - Develop against `.bench/mailbox/` or the fixtures, never against a real mailbox. ([ADR-0002](../../../docs/adr/ADR-0002.md))
 - Stage each path by name. Do not type `git add -A`, `git add .`, or `git add -u` without a path. The working copy can hold real mail, and a hook refuses these forms. On 18 August 2026 a command that staged the whole working copy put a real message into a commit.
 - Check each report of an agent by hand. Run the gates yourself, use the behaviour from end to end, and compare the reports of two agents. Twice a report said that all tests passed while the code was broken: `html_to_text()` returned `""` for each document with `<meta>`, and no fixture had `<meta>`.
