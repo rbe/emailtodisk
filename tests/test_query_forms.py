@@ -1767,3 +1767,24 @@ def test_a2_a_collision_without_sz_keeps_the_wording_without_it(tmp_path, forms_
 
     note = _left_out_note(payload, "zahlen")
     assert "because the index folds case, accents and umlauts and a search" in note
+
+
+def test_haus_finds_haeuser_by_its_fold_and_gezahlt_needs_the_forms_file(
+    tmp_path, forms_file
+):
+    """A changed vowel is found by the fold; another changed stem only by the owner's forms file.
+
+    "Häuser" folds to "hauser", so the prefix "haus" finds it with no file.
+    "gezahlt" does not start with "zahlen", so only `--forms` finds it.
+
+    id: ADR-0008
+    """
+    corpus(tmp_path)
+
+    _, haus = answer(tmp_path, text="Haus")
+    _, zahlen = answer(tmp_path, text="zahlen")
+    _, with_forms = answer(tmp_path, text="zahlen", word_forms=forms_file, forms=True)
+
+    assert {"h", "i"} <= set(names(haus))
+    assert "b" not in names(zahlen)
+    assert named(listed(with_forms, "b")[0]) == [("gezahlt", ("zahlen",), False)]
