@@ -5,7 +5,7 @@ file system ([MS-CFB]) holding named streams - ``WordDocument``, ``1Table``,
 ``Data`` - and the text lives inside those. Reading the container is about a
 hundred lines of ``struct``, so it costs no package (``olefile`` would be the
 one to add) and nothing that could reach the network, the bar
-[feature 32](../../../docs/features/32-opendocument-extraction.md) set when
+feature 32 set when
 OpenDocument was read the same way.
 
 **Only the root's own streams are named.** An embedded object - a spreadsheet

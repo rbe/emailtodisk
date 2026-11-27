@@ -1,6 +1,6 @@
 """Sidecar naming, attachment discovery, and the reconstructed conversion history.
 
-``conversion_history.json`` is retired ([bug 52](../docs/bugs/extraction.md)):
+``conversion_history.json`` is retired (bug 52):
 `convert` writes no such file, and `stats` reconstructs what it used to say from
 the attachments on disk and each folder's ``.sidecars.json``. The tests below
 are what holds that closed - a leftover file must not be written, read, or win.

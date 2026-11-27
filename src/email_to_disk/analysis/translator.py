@@ -12,7 +12,7 @@ them. It now follows the same three rules every other stage does:
    write time with a front-matter block recording the stage, the source file
    and the language pair, so the next run recognises it *by record* rather than
    by guessing at its name - the narrow first slice of
-   ``docs/features/02-sidecar-provenance-tracking.md``. Files written before
+   `old feature 2`. Files written before
    that block existed fall back to the shared, conservative filename rules in
    ``storage.is_generated_markdown``, never to "assume it is an input".
 3. **It chunks.** A document larger than the model's context window is split

@@ -1,6 +1,6 @@
 """``import-url --cookies/--user/--header``: a login sent to the typed origin and nowhere else.
 
-Decided 13 and 17 November (``docs/DECISIONS.md`` → Next, module 7). Over the
+Decided 13 and 17 November (module 7 of the old decision list). Over the
 wire against loopback HTTPS sites on the hermetic test network of
 ``test_import_url_hosts`` (a resolver table, a connection guard that lets only
 127.0.0.1 through, a certificate made for the module). Nothing here can reach

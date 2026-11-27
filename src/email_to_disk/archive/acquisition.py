@@ -6,7 +6,7 @@ Correct durability, quadratic cost: message N rewrote N mappings, so a 50k
 message export wrote on the order of a billion mappings' worth of JSON to do
 50k messages' worth of work. A transaction per message buys the same contract
 at a constant price
-([feature 14](../../../docs/features/14-scale-sqlite-state-and-sharding.md)).
+(feature 14).
 
 **Not the read index.** ``.index.sqlite3`` is rebuilt wholesale and moved into
 place, so write-path state kept in it would be destroyed by every

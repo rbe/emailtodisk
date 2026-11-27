@@ -729,7 +729,7 @@ def run_reorganize(
 ) -> None:
     """``corpus reorganize``. Moves folders and rederives state; no model calls.
 
-    The migration half of [feature 14](../../docs/features/14-scale-sqlite-state-and-sharding.md):
+    The migration half of feature 14:
     month folders become day folders, and each stream's acquisition state is
     rebuilt from the units on disk rather than carried over.
     """
@@ -2215,7 +2215,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help="Fetch at most N document links from the page (default 20)",
     )
-    # Login, decided 13 and 17 November (DECISIONS.md -> Next, module 7). No
+    # Login, decided 13 and 17 November (the old decision list -> Next, module 7). No
     # option takes a secret: argv is visible to every process on the machine.
     sub["import-url"].add_argument(
         "--cookies",

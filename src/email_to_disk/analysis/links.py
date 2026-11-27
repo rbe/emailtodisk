@@ -3,7 +3,7 @@
 Every record in this archive cites a file and a verbatim quote, and the timeline
 prints both - as text. The evidence is there, was verified against the file, and
 the reader still has to go and find it by hand
-([feature 31](../../../docs/features/31-linked-citations-in-the-timeline.md)).
+(feature 31).
 
 **Resolved at render time, not stored.** `EmailAnalysis.folder` holds only the
 directory name (`2021-08-11_1258_Auftrag_11`), not the `2021-08/` above it -

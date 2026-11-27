@@ -615,7 +615,7 @@ def test_a_document_named_like_one_of_ours_cannot_overwrite_ours(
 
 
 # ---------------------------------------------------------------------------
-# One declared zone (DECISIONS #32 (a))
+# One declared zone (ADR-0012 (a))
 # ---------------------------------------------------------------------------
 
 

@@ -1,6 +1,6 @@
 """Who wrote each stretch of a mail body: the sender, someone quoted, or someone forwarded.
 
-[Feature 40](../../../docs/features/40-who-said-it-and-when.md), step 1. A reply
+Feature 40, step 1. A reply
 carries the other party's words under the replier's ``From``, so a body read
 whole files every quoted sentence under the person who quoted it, and again
 under every later reply that quotes it (review

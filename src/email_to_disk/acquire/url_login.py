@@ -1,6 +1,6 @@
 """``import-url --cookies/--user/--header``: a login for the typed origin, for one run.
 
-Decided 13 and 17 November (``docs/DECISIONS.md`` → Next, module 7), reversing
+Decided 13 and 17 November (module 7 of the old decision list), reversing
 feature 37's "leaves login alone". Three ways, any of them together:
 
 - ``--cookies FILE``: a browser's cookie export (Netscape ``cookies.txt``).

@@ -9,7 +9,7 @@ from before that rule is honoured as already-converted so upgrading does not
 re-OCR existing archives. See ``ArchiveStorage.existing_sidecar_for``.
 
 A sidecar a human corrected is never overwritten without being asked
-([feature 41](../../../docs/features/41-a-correction-a-re-run-cannot-erase.md)):
+(feature 41):
 ``--force`` keeps it, and only ``discard_edits`` replaces it, after setting
 the human's version aside as a hidden sibling.
 """

@@ -1,6 +1,6 @@
 """Tier 3: asking the model whether one record answers another.
 
-[Feature 17](../../../docs/features/17-query-and-navigation-ui.md) puts three
+Feature 17 puts three
 tiers under its relation stack, and this is the last of them. The first two are
 in `relations.py` and run inside `index` with no model calls: reply edges are a
 header fact, and structural heuristics are cheap SQL that **generates candidates
@@ -16,7 +16,7 @@ one that does not finish.
 seconds and may be deleted at will; an adjudication costs local inference and
 cannot be. So verdicts live in `relations.json` at the archive root - the same
 category as `people.json`, and the exception to "everything in the index is
-derived" that [feature 14](../../../docs/features/14-scale-sqlite-state-and-sharding.md)
+derived" that feature 14
 already carved out. `index` reads them back rather than regenerating them.
 
 **Keys are archive-relative, not index row ids.** A row id is assigned by the
@@ -30,7 +30,7 @@ no longer matches is not applied.
 **Unsure is a "no".** The prompt says so and the reader is told so: an obligation
 left open is a question someone can still look at; one closed wrongly is a
 question they will never ask again. That asymmetry is the same one running
-through [feature 19](../../../docs/features/19-absence-queries.md).
+through feature 19.
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ FILE_VERSION = 1
 NO_OUTCOME = "none"
 
 #: What the model is allowed to say. Every field bounded - the same discipline
-#: [bug 54](../../../docs/bugs/analysis.md) imposed on extraction. ``outcome``
+#: bug 54 imposed on extraction. ``outcome``
 #: is required rather than conditional on ``answers``: an if/then is not
 #: something every constrained-decoding backend honours, and a field the model
 #: may skip is one it skips. With a false answer it is ``none`` and ignored.
@@ -104,8 +104,8 @@ class Verdict:
     to_quote: str = ""
     #: Where the model that decided it ran, stamped by ``create_provider`` as
     #: on every ``analysis.json`` (schema 6). ``relate --remote`` sends both
-    #: quotes to a hosted model, so the verdict has to say so ([bug
-    #: 94](../../../docs/bugs/llm.md)). ``None`` is unrecorded: a verdict
+    #: quotes to a hosted model, so the verdict has to say so (bug
+    #: 94). ``None`` is unrecorded: a verdict
     #: written before this field, never one known to be local.
     inference_provider: str = ""
     inference_host: str = ""

@@ -396,7 +396,7 @@ class ArchiveStorage:
         a source reference is a filename inside the folder and never an absolute
         path - and a record naming a location on the machine that wrote it is
         silently about nothing once the tree is copied
-        ([bug 52](../../../docs/bugs/extraction.md)).
+        (bug 52).
         ``ArchiveStorage.resolve_full_path`` is the way back to something a human
         can open.
 
@@ -454,7 +454,7 @@ class ArchiveStorage:
         an absolute one or one climbing out with ``..`` is refused rather than
         written wherever it points.
 
-        The day and time are the archive's declared zone's (DECISIONS #32), not
+        The day and time are the archive's declared zone's (ADR-0012), not
         the machine's and not the sender's: a mail stamped ``23:30 +0000`` is
         filed under the next day in Berlin. A naive ``msg_date`` is read as
         already being in that zone.
@@ -715,7 +715,7 @@ class ArchiveStorage:
         Scoped to the analysis units rather than to the whole tree. ``rglob("*")``
         over the archive root enumerated everything on every ``convert`` and
         every ``summarize``, at a cost with no relation to how much was new -
-        which [feature 14](../../../docs/features/14-scale-sqlite-state-and-sharding.md)
+        which feature 14
         named as degrading before the JSON did. The walk *inside* each unit
         stays, because ``import`` can bring in a directory of nested files.
 
@@ -967,7 +967,7 @@ class ArchiveStorage:
         absolute paths, so copying the mailbox left every record naming a
         location on the machine that wrote it, and it was cleared and rebuilt on
         every run, so it only ever described the latest one
-        ([bug 52](../../../docs/bugs/extraction.md), DECISIONS #4). Both are
+        (bug 52, old decision 4). Both are
         properties of being one file at the archive root, which is why it was
         retired rather than repaired: ``.sidecars.json`` already records the same
         event per folder, relatively, merged.

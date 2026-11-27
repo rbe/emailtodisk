@@ -192,7 +192,7 @@ def _classify_date(date: str | None) -> str:
     "2024-07-15T14:30", so a perfectly readable timestamped date was counted as
     **unparseable** — a quality regression that would really have been an
     instrument failure, and precisely the risk
-    [feature 30](../../../docs/features/30-time-of-day-on-records.md) named before
+    feature 30 named before
     it was built.
     """
     if not date or not date.strip():
@@ -395,7 +395,7 @@ def _ocr_derived_sources(unit_dir: Path) -> set[str]:
 
     Two sources of evidence, unioned rather than ranked. A recorded
     ``used_ocr`` is the extractor's own answer at the time
-    ([feature 2](../../../docs/features/02-sidecar-provenance-tracking.md)) and
+    (feature 2) and
     counts even when the sidecar carries no marker - the markers are a
     rendering choice. The marker scan is how this was derived before there were
     manifests, and it counts for every ``.md`` in the folder, including one the
@@ -404,9 +404,9 @@ def _ocr_derived_sources(unit_dir: Path) -> set[str]:
     Including one the manifest mentions is the point: a *presence* test would
     let a row saying ``used_ocr: false`` suppress markers sitting in the file's
     own bytes. Only the writer of such a row was repaired
-    ([bug 53](../../../docs/bugs/extraction.md)), so an archive converted
+    (bug 53), so an archive converted
     before that repair still has them, and a report is the wrong place to
-    require a re-convert first ([bug 63](../../../docs/bugs/extraction.md)).
+    require a re-convert first (bug 63).
     A recorded False therefore does not out-vote the bytes; it only means
     "nothing to add". Failed rows are excluded upstream by
     ``provenance.written_sidecars``, which measured nothing either way.

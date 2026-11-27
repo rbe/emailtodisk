@@ -1,4 +1,4 @@
-"""The archive's one frame of time (DECISIONS #32 (a), audit L4).
+"""The archive's one frame of time (ADR-0012 (a), audit L4).
 
 The rules are in ``archive/time_frame.py``: a moment is an instant, a day
 belongs to one declared zone, and what the source stated is kept.

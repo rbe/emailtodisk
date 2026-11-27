@@ -3,7 +3,7 @@
 An OpenDocument file is a ZIP holding `content.xml`, and both halves of that are
 in the standard library. So this format costs no new package, no C extension and
 nothing that could reach the network - the bar this project sets, and the reason
-[`docs/bugs/README.md`](../../../docs/bugs/README.md) records an HTML parsing
+the old bug list recorded an HTML parsing
 library being *rejected* for a ten-line fix.
 
 **Why not wait for MarkItDown to grow the format.** It is already a dependency

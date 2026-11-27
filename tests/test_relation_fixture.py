@@ -11,7 +11,7 @@ settle:
 - this archive simply holds few pairs that stand in an answer relation.
 
 Only a case with a *known* correct verdict tells those apart, which is
-[feature 23](../docs/features/23-fixtures-covering-every-fact.md)'s argument one
+feature 23's argument one
 layer up. `answered_request` is that case: an explicit request, and a reply that
 names the same document and says it has been sent.
 

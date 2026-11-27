@@ -7,13 +7,13 @@ text parts were empty, a message whose HTML converted to nothing because the
 converter has a bug, and a message with nothing in it at all. Only the third is
 a defect, and it is the one this project has already shipped twice - the
 ``<meta>`` regression that returned ``""`` for every HTML document while 285
-tests stayed green, and [bug 18](../../../docs/bugs/export.md), an unclosed
+tests stayed green, and bug 18, an unclosed
 ``<head>`` doing the same thing again. Both were found by accident.
 
 A raw "N messages have no body" count could not have found either, because it
 has a non-zero floor: some messages legitimately have none, so the number is
 never zero and a reader learns to ignore it. That is the open question
-[feature 4](../../../docs/features/04-extraction-coverage-reporting.md) raised, and
+feature 4 raised, and
 the answer here is to classify rather than to count. ``HTML_UNREADABLE`` has a
 floor of zero - an HTML body that yields no text is always a conversion failure
 - so it can be alarming without ever crying wolf, and the benign classes are

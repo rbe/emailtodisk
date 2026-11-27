@@ -7,7 +7,7 @@ the archive root names a unit by its path (``people.json`` and
 ``queries.json`` name none; the index and the timeline are rebuilt). The
 rewrite runs in a ``finally``, which covers an exception and Ctrl-C but not a
 machine that stops: a re-run plans only what has not moved, so the keys of the
-units that did would name missing folders for good (DECISIONS #37).
+units that did would name missing folders for good (ADR-0012).
 
 So the run writes its plan here before the first rename, durably (temporary
 file, fsync, rename, fsync of the directory), and removes the file only after

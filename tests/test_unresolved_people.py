@@ -4,7 +4,7 @@
 report is not where a name belongs. But a count on its own cannot be acted on:
 unreachable mentions are either merge-shaped, and `people.json` can settle them
 by hand, or they are not people at all. This listing is the difference, and it is
-a listing only: `people --draft` writes stubs; DECISIONS #9 is draft-then-revise, not an automatic merge.
+a listing only: `people --draft` writes stubs; old decision 9 is draft-then-revise, not an automatic merge.
 """
 
 from __future__ import annotations

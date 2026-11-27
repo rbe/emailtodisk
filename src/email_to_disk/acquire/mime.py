@@ -463,7 +463,7 @@ class ThreadingHeaders:
     value ever produced when a header is missing. A synthetic Message-ID is
     deliberately never fabricated here: content-addressed identity for
     messages that have none is a separate, later feature
-    (docs/features/05-content-addressed-message-identity.md), and inventing
+    (old feature 5), and inventing
     one in this layer would collide with it.
     """
 

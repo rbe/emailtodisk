@@ -145,7 +145,7 @@ def build_extraction_prompt(
         subject=ctx.subject,
         # The writer's own clock, without its offset: the shape this line has
         # always had. It only resolves "morgen" and "diesen Freitag", which mean
-        # the sender's day (DECISIONS #32; `time_frame.as_written`).
+        # the sender's day (ADR-0012; `time_frame.as_written`).
         timestamp=time_frame.as_written(ctx.sent_at) or ctx.date_str,
         filename=filename,
         part=part,

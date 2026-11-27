@@ -11,7 +11,7 @@ because pass/fail is what the fact tests report and *distribution* is what the
 question is about.
 
 The pieces to answer it already existed and nothing joined them: the fact corpus
-([feature 23](../docs/features/23-fixtures-covering-every-fact.md)), the
+(feature 23), the
 expectations beside it, and `report`'s aggregation over stored analyses. This
 joins them and adds the two things that were missing - a record stamped with the
 prompt and the settings that produced it, and a diff.
@@ -226,7 +226,7 @@ def verdict_for(
 
     The rule itself is ``expectations.problems``, shared with the fact tests:
     a second copy here is how ``precisions`` went unchecked until
-    [feature 30](../docs/features/30-time-of-day-on-records.md) - the fact
+    feature 30 - the fact
     tests checked it and this, the instrument used to decide whether a prompt
     change helped, did not. ``observed`` carries the rest (quotes, action
     items, the module 9 fields, participants); without it only what the

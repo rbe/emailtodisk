@@ -1,7 +1,7 @@
 """`import-chat`: a conversation export becomes analysis units.
 
 The third acquisition stage, beside `export` (IMAP) and `import` (a directory),
-and the one that finally makes [feature 9](../../../../docs/features/09-source-abstraction.md)'s
+and the one that finally makes feature 9's
 seam carry three implementations rather than two. It does exactly what that page
 says a Source does - enumerate, segment, identify, materialise - and owns no
 extraction: media referenced by the conversation are copied in as files and the
@@ -18,7 +18,7 @@ before anything reads it.
 records which message a reply answers; WhatsApp's `_chat.txt` flattens the
 quote into ordinary text and records nothing. So the edge is read where it
 exists and never reconstructed where it does not
-([feature 33](../../../../docs/features/33-chat-replies-and-repeated-messages.md)).
+(feature 33).
 It leaves here in two shapes: `reply_edges` keeps every message-level edge
 verbatim, and `message_id`/`in_reply_to` lift the edge to the *unit*, which is
 what `threads.py` joins on - so a chat segment enters the same reply graph mail
@@ -73,7 +73,7 @@ old header is not new either. A matched burst whose messages changed is
 counted and left alone by a plain import, and rewritten in place by
 ``--refresh``; it is never imported a second time.
 
-**A parser correction is applied explicitly** ([bug 86](../../../../docs/bugs/index-and-chat.md)).
+**A parser correction is applied explicitly** (bug 86).
 It changes the parsed opening messages, so the fingerprint no longer matches
 and ``--refresh`` refuses, exactly as it would for another conversation.
 ``--refresh --reparse`` is the operator saying which of the two it is: it
@@ -98,7 +98,7 @@ other messenger refuses the import. Bursts still under ``chat/`` or at the root
 stop it before any new burst is written: ``corpus nest`` moves them first, or
 the conversation would sit in two trees.
 
-**Every time is written on the archive's clock** (DECISIONS #32). A WhatsApp
+**Every time is written on the archive's clock** (ADR-0012). A WhatsApp
 line states no offset and is read in the zone the exporting phone showed -
 the archive's ``time_zone``, or ``--zone`` for an export made abroad - and a
 Telegram title's stated offset is kept. Bodies, anchors, fingerprints and
@@ -398,7 +398,7 @@ def conversation_fingerprint(
 def _wall(moment: datetime, zone: tzinfo | str) -> datetime:
     """``moment`` on the declared zone's clock: how every time in a body is written.
 
-    Not the export's own clock (DECISIONS #32). Two exports of one conversation -
+    Not the export's own clock (ADR-0012). Two exports of one conversation -
     one made abroad and read with ``--zone``, one made at home - must render the
     same body, or the second import is a duplicate of the first. For an export
     made in the declared zone this is the time exactly as the export wrote it.
@@ -1178,7 +1178,7 @@ def import_segment(
         # source `--redo-changed-sources` looks at. So under --refresh it is
         # brought up to date for free.
         #
-        # This is [bug 57](../../../../docs/bugs/index-and-chat.md): without it a burst is
+        # This is bug 57: without it a burst is
         # only given its `message_id` when its rendering happens to change, so
         # the *target* of a cross-segment reply - which usually contains no
         # reply itself, and therefore does not change - never gets one, and

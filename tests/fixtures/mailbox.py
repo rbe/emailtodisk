@@ -18,7 +18,7 @@ Design notes
 - Folder *placement* dates are the fixed ``Message.placement_date`` values
   assigned below - not the result of parsing each message's ``Date``
   header through the real code. ``EmailTools.parse_email_date`` falls back
-  to the current time for a missing or unparseable header (DECISIONS #32
+  to the current time for a missing or unparseable header (ADR-0012
   made the parse itself independent of the host's zone, but not of the
   clock), so calling it here would make this fixture's output depend on
   when the tests run. Using the raw ``.eml`` bytes' ``Date`` header (or
@@ -774,7 +774,7 @@ def _b_partial_dates(seed: int) -> _BuilderResult:
 def _b_named_times(seed: int) -> _BuilderResult:
     """A message that names clock times, and one that only names a day.
 
-    [Feature 30](../../docs/features/30-time-of-day-on-records.md) added
+    Feature 30 added
     `minute` precision because a chat burst is minutes long and everything
     extracted from one was rounded to its date. The fixture has to test both
     directions: a time the text states must be *kept*, and a day stated without
