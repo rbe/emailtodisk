@@ -5,7 +5,9 @@
 #
 # Node runs the tests of the browser modules. Tesseract and Poppler run
 # make test-ocr. media-types gives /etc/mime.types, which the standard
-# library reads to name an attachment that has no file name.
+# library reads when `corpus serve` names the type of a file it sends. The
+# name of an attachment with no file name does not read it
+# (acquire/attachments.py, extension_for).
 # coverage.py is the tool of make coverage.
 FROM docker.io/library/python:3.13-slim
 
