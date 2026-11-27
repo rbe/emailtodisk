@@ -696,15 +696,17 @@ class ArchiveStorage:
 
     def find_convertible_attachments(
         self,
-        suffixes: Iterable[str] | None = None,
+        suffixes: Iterable[str],
         *,
         unit_dirs: Iterable[Path] | None = None,
     ) -> list[Path]:
         """Every attachment under the mailbox that some extractor can convert.
 
-        ``suffixes`` defaults to the suffix set of the default extractor
-        registry, so registering a new extractor is enough to make its format
-        discoverable - there is no second list to update.
+        ``suffixes`` is the suffix set of the extractor registry, which the
+        caller passes (``convert.registry.default_registry().suffixes()``), so
+        registering a new extractor is enough to make its format discoverable.
+        This module does not import ``convert``: the archive layer loads no
+        layer above it.
 
         Pipeline outputs (``*.md`` sidecars, ``email.eml``, ``export_state.json``,
         ``MASTER_TIMELINE.md``, dotfiles, ...) are excluded unconditionally; see
@@ -735,7 +737,7 @@ class ArchiveStorage:
 
     def find_unreadable_attachments(
         self,
-        suffixes: Iterable[str] | None = None,
+        suffixes: Iterable[str],
         *,
         unit_dirs: Iterable[Path] | None = None,
     ) -> list[Path]:
@@ -760,7 +762,7 @@ class ArchiveStorage:
 
     def find_non_documents(
         self,
-        suffixes: Iterable[str] | None = None,
+        suffixes: Iterable[str],
         *,
         unit_dirs: Iterable[Path] | None = None,
     ) -> list[Path]:
@@ -777,13 +779,7 @@ class ArchiveStorage:
         )
 
     @staticmethod
-    def _extractor_suffixes(suffixes: Iterable[str] | None) -> set[str]:
-        if suffixes is None:
-            # Imported lazily: convert.registry imports this module, so a
-            # module-level import here would be circular.
-            from email_to_disk.convert.registry import default_registry
-
-            suffixes = default_registry().suffixes()
+    def _extractor_suffixes(suffixes: Iterable[str]) -> set[str]:
         return {s.lower() for s in suffixes}
 
     def _attachment_candidates(self, unit_dirs: Iterable[Path] | None) -> list[Path]:
@@ -859,7 +855,7 @@ class ArchiveStorage:
 
     def get_unconverted_or_failed_attachments(
         self,
-        suffixes: Iterable[str] | None = None,
+        suffixes: Iterable[str],
         *,
         unit_dirs: Iterable[Path] | None = None,
     ) -> list[Path]:
@@ -960,8 +956,11 @@ class ArchiveStorage:
 
     # ── Conversion history ────────────────────────────────────────────
 
-    def load_history(self) -> ConversionHistory:
+    def load_history(self, suffixes: Iterable[str]) -> ConversionHistory:
         """What conversion has done to this archive, reconstructed from the archive.
+
+        ``suffixes`` is the suffix set of the extractor registry, as for
+        ``find_convertible_attachments``.
 
         There is no history *file* any more. ``conversion_history.json`` stored
         absolute paths, so copying the mailbox left every record naming a
@@ -983,7 +982,7 @@ class ArchiveStorage:
         sidecar reads as failed, with the recorded reason when a failed attempt
         left one and the generic finding when it did not.
         """
-        attachments = self.find_convertible_attachments()
+        attachments = self.find_convertible_attachments(suffixes)
         manifests: dict[Path, dict[str, SidecarRecord]] = {}
         counts = {STATUS_CONVERTED: 0, STATUS_SKIPPED: 0, STATUS_FAILED: 0}
         records: list[ConversionRecord] = []
@@ -1005,9 +1004,12 @@ class ArchiveStorage:
             failed=counts[STATUS_FAILED],
             records=records,
             unreadable=[
-                self.relative_to_root(p) for p in self.find_unreadable_attachments()
+                self.relative_to_root(p)
+                for p in self.find_unreadable_attachments(suffixes)
             ],
-            not_documents=[self.relative_to_root(p) for p in self.find_non_documents()],
+            not_documents=[
+                self.relative_to_root(p) for p in self.find_non_documents(suffixes)
+            ],
         )
 
     #: Stands in for the timestamp a manifest did not record, which is every

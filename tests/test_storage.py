@@ -38,6 +38,10 @@ from email_to_disk.archive.storage import (
 )
 
 from tests.fixtures.documents import make_docx, make_text_pdf, make_txt
+from email_to_disk.convert.registry import default_registry
+
+#: The suffix set `convert` and `stats` pass: every format a registered extractor reads.
+SUFFIXES = default_registry().suffixes()
 
 
 def make_settings(tmp_path: Path, **overrides) -> PipelineSettings:
@@ -212,7 +216,9 @@ def build_mailbox(tmp_path: Path) -> Path:
 def test_find_convertible_attachments_includes_every_supported_format(tmp_path):
     """id: ADR-0012"""
     build_mailbox(tmp_path)
-    found = {p.name for p in ArchiveStorage(tmp_path).find_convertible_attachments()}
+    found = {
+        p.name for p in ArchiveStorage(tmp_path).find_convertible_attachments(SUFFIXES)
+    }
     assert found == {
         "report.pdf",
         "letter.docx",
@@ -225,7 +231,9 @@ def test_find_convertible_attachments_includes_every_supported_format(tmp_path):
 def test_find_convertible_attachments_excludes_pipeline_outputs(tmp_path):
     """id: ADR-0012"""
     build_mailbox(tmp_path)
-    found = {p.name for p in ArchiveStorage(tmp_path).find_convertible_attachments()}
+    found = {
+        p.name for p in ArchiveStorage(tmp_path).find_convertible_attachments(SUFFIXES)
+    }
     for excluded in (
         "report.pdf.md",
         "letter.md",
@@ -253,7 +261,7 @@ def test_find_convertible_attachments_honours_an_explicit_suffix_set(tmp_path):
 def test_find_convertible_attachments_skips_directories(tmp_path):
     """id: ADR-0012"""
     (tmp_path / "weird.pdf").mkdir()
-    assert ArchiveStorage(tmp_path).find_convertible_attachments() == []
+    assert ArchiveStorage(tmp_path).find_convertible_attachments(SUFFIXES) == []
 
 
 def test_find_pdf_attachments_alias_returns_only_pdfs(tmp_path):
@@ -267,7 +275,9 @@ def test_unconverted_attachments_respect_both_sidecar_names(tmp_path):
     """id: ADR-0012"""
     unit_dir = build_mailbox(tmp_path)
     storage = ArchiveStorage(tmp_path)
-    unconverted = {p.name for p in storage.get_unconverted_or_failed_attachments()}
+    unconverted = {
+        p.name for p in storage.get_unconverted_or_failed_attachments(SUFFIXES)
+    }
 
     # report.pdf has a new-style sidecar, letter.docx a legacy one.
     assert "report.pdf" not in unconverted
@@ -411,7 +421,7 @@ def test_a_leftover_history_file_is_ignored_rather_than_read(tmp_path):
         json.dumps(LEFTOVER_HISTORY), encoding="utf-8"
     )
 
-    history = ArchiveStorage(tmp_path).load_history()
+    history = ArchiveStorage(tmp_path).load_history(SUFFIXES)
 
     assert history.total_found == 1
     assert [r.source_path for r in history.records] == [
@@ -432,7 +442,7 @@ def test_a_leftover_history_file_cannot_win_over_the_sidecars(tmp_path):
         json.dumps(LEFTOVER_HISTORY), encoding="utf-8"
     )
 
-    history = ArchiveStorage(tmp_path).load_history()
+    history = ArchiveStorage(tmp_path).load_history(SUFFIXES)
 
     assert history.converted == 1
     assert all("someone-else" not in r.source_path for r in history.records)
@@ -450,7 +460,7 @@ def test_a_leftover_history_file_is_still_not_an_attachment(tmp_path):
     )
     (tmp_path / LEGACY_HISTORY_FILENAME).write_text("{}", encoding="utf-8")
 
-    assert ArchiveStorage(tmp_path).find_convertible_attachments() == []
+    assert ArchiveStorage(tmp_path).find_convertible_attachments(SUFFIXES) == []
 
 
 def test_the_history_names_files_inside_the_archive_not_on_this_machine(tmp_path):
@@ -465,7 +475,7 @@ def test_the_history_names_files_inside_the_archive_not_on_this_machine(tmp_path
     )
     storage = ArchiveStorage(tmp_path)
 
-    history = storage.load_history()
+    history = storage.load_history(SUFFIXES)
 
     assert history.records, "nothing asserted otherwise"
     for record in history.records:
@@ -515,7 +525,7 @@ def test_a_failed_attempt_keeps_its_reason_where_stats_can_find_it(tmp_path):
     assert recorded.status == "failed"
     assert "Broken symlink" in recorded.error_message
 
-    history = ArchiveStorage(tmp_path).load_history()
+    history = ArchiveStorage(tmp_path).load_history(SUFFIXES)
     assert history.failed == 1
     assert "Broken symlink" in (history.records[0].error_message or "")
     assert not (tmp_path / HISTORY_FILENAME).exists()
@@ -556,7 +566,7 @@ def test_the_reconstructed_history_reads_a_sidecar_with_no_record_as_converted(
     (unit_dir / "done.pdf.md").write_text("converted already", encoding="utf-8")
     (unit_dir / "todo.pdf").write_bytes(make_text_pdf())
 
-    history = ArchiveStorage(tmp_path).load_history()
+    history = ArchiveStorage(tmp_path).load_history(SUFFIXES)
 
     assert history.last_run == "Archive scan"
     assert history.total_found == 2
@@ -571,7 +581,7 @@ def test_the_reconstructed_history_keeps_what_the_extractor_knew(tmp_path):
     """id: ADR-0012"""
     unit_dir = _archive_with_one_converted_attachment(tmp_path)
 
-    history = ArchiveStorage(tmp_path).load_history()
+    history = ArchiveStorage(tmp_path).load_history(SUFFIXES)
 
     assert history.converted == 1
     assert history.records[0].extractor == "pdf"
@@ -590,7 +600,7 @@ def test_a_skip_is_reported_as_a_skip_not_a_conversion(tmp_path):
     _archive_with_one_converted_attachment(tmp_path)
     run_extraction(make_settings(tmp_path))
 
-    history = ArchiveStorage(tmp_path).load_history()
+    history = ArchiveStorage(tmp_path).load_history(SUFFIXES)
 
     assert (history.converted, history.skipped, history.failed) == (0, 1, 0)
 

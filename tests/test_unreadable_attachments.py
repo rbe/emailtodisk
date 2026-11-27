@@ -25,6 +25,10 @@ from email_to_disk.acquire.mail_exporter import extract_body_and_attachments
 from email_to_disk.archive.body_outcome import BodyOutcome, classify_body
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.convert.driver import run_extraction
+from email_to_disk.convert.registry import default_registry
+
+#: The suffix set `convert` and `stats` pass: every format a registered extractor reads.
+SUFFIXES = default_registry().suffixes()
 
 
 def parse(raw: str):
@@ -205,7 +209,7 @@ def test_stats_reads_the_same_count_from_the_archive(tmp_path):
     """id: ADR-0006"""
     unit_with_formats(tmp_path)
 
-    history = ArchiveStorage(tmp_path).load_history()
+    history = ArchiveStorage(tmp_path).load_history(SUFFIXES)
 
     assert sorted(Path(name).name for name in history.unreadable) == sorted(UNREADABLE)
     assert history.unreadable_by_suffix() == {
@@ -249,7 +253,7 @@ def test_stats_reads_the_same_split_from_the_archive(tmp_path):
     folder = unit_with_formats(tmp_path)
     (folder / "smime.p7s").write_bytes(b"\x30\x82")
 
-    history = ArchiveStorage(tmp_path).load_history()
+    history = ArchiveStorage(tmp_path).load_history(SUFFIXES)
 
     assert history.not_documents_by_suffix() == {".p7s": 1}
     assert ".p7s" not in history.unreadable_by_suffix()
@@ -274,7 +278,7 @@ def test_pipeline_output_is_not_counted_as_unreadable(tmp_path):
     (folder / "email.eml").write_text("x", encoding="utf-8")
     (folder / ".sidecars.json").write_text("{}", encoding="utf-8")
 
-    unreadable = ArchiveStorage(tmp_path).find_unreadable_attachments()
+    unreadable = ArchiveStorage(tmp_path).find_unreadable_attachments(SUFFIXES)
 
     assert sorted(p.name for p in unreadable) == sorted(UNREADABLE)
 

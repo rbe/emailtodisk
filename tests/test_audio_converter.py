@@ -36,6 +36,10 @@ from email_to_disk.convert.driver import (
 from email_to_disk.convert.registry import ConverterRegistry, build_default_registry
 from email_to_disk.convert.speech import state
 from tests.fixtures import speech as fake
+from email_to_disk.convert.registry import default_registry
+
+#: The suffix set `convert` and `stats` pass: every format a registered extractor reads.
+SUFFIXES = default_registry().suffixes()
 
 UNIT = "2026-03-01_0900_Sprachnachricht_1"
 
@@ -389,7 +393,7 @@ def test_stats_counts_transcripts_from_the_archive(
     run_extraction(settings_for(root, **engine.settings()))
     capsys.readouterr()
 
-    history = ArchiveStorage(root, zone=None).load_history()
+    history = ArchiveStorage(root, zone=None).load_history(SUFFIXES)
     print_stats_summary(history)
 
     assert history.counts_by_extractor()["audio"]["transcribed"] == 1
@@ -899,7 +903,7 @@ def test_a_skipped_transcript_is_not_counted_as_transcribed_by_this_run(
 
     assert "   audio      0 converted, 1 skipped, 0 failed\n" in capsys.readouterr().out
     assert history.counts_by_extractor()["audio"]["transcribed"] == 0
-    stored = ArchiveStorage(root, zone=None).load_history()
+    stored = ArchiveStorage(root, zone=None).load_history(SUFFIXES)
     assert stored.counts_by_extractor()["audio"]["transcribed"] == 1
 
 

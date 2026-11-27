@@ -4,7 +4,6 @@ The things to do. A row is a feature, a defect, or a question, and is not done. 
 
 | Id | Kind | Title | Proposal |
 | --- | --- | --- | --- |
-| <a id="w-3"></a>W-3 | defect | `archive/storage.py` imports `analysis` and `convert` inside functions, so a lower layer loads two layers above it. No behaviour is wrong. Old bug 112, finding L9 of `docs/AUDIT-2026-08-22.md`. | |
 | <a id="w-4"></a>W-4 | question | Does the record of a transcript keep the commit that `refs/main` named when the speech model was resolved? Choices: (a) no, the record keeps the file name and `model_sha256`, as today; (b) yes, a new field, which is a schema change. Recommended: (a). Old decision 38. | |
 | <a id="w-5"></a>W-5 | question | When `refs/main` is missing, or its snapshot lacks the file, does the lookup of a speech model fall back to the one snapshot that holds the file? Choices: (a) no, it stays a failure with its own reason, as built; (b) yes, when exactly one snapshot holds the file. Recommended: (a). Old decision 39. | |
 | <a id="w-6"></a>W-6 | question | A `models--ORG--NAME` folder that is a link out of the cache root is refused with "not in the local Hugging Face cache". Choices: (a) keep the refusal and its text; (b) keep the refusal and give it its own reason; (c) accept the link. Recommended: (b), or (c) if the owner keeps models on another disk. Old decision 40. | |
