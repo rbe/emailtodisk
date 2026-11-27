@@ -39,6 +39,10 @@ from email_to_disk.convert.driver import (
 from email_to_disk.convert.plain import PlainTextConverter
 from email_to_disk.convert.registry import ConverterRegistry
 from email_to_disk.convert.sidecar import STATUS_KEPT_EDITED
+from email_to_disk.convert.registry import default_registry
+
+#: The suffix set `convert` and `stats` pass: every format a registered extractor reads.
+SUFFIXES = default_registry().suffixes()
 
 UNIT = "2024-01-15_0930_a_1001"
 ORIGINAL = "Rechnung vom 15.05.2026, zahlbar bis 15.05.2026."
@@ -313,7 +317,7 @@ def test_stats_prints_no_kept_line_it_never_checked(tmp_path, settings_for, caps
     storage = ArchiveStorage(tmp_path)
     capsys.readouterr()
 
-    print_stats_summary(storage.load_history(), storage=storage)
+    print_stats_summary(storage.load_history(SUFFIXES), storage=storage)
 
     assert "Kept (Hand-Edited)" not in capsys.readouterr().out
 
@@ -465,7 +469,7 @@ def test_the_hidden_copy_is_never_an_input_on_the_next_run(tmp_path, settings_fo
     storage = ArchiveStorage(tmp_path)
 
     assert is_pipeline_output(copy)
-    assert copy not in storage.find_convertible_attachments()
+    assert copy not in storage.find_convertible_attachments(SUFFIXES)
     assert storage.existing_sidecar_for(folder / "scan.txt") == folder / "scan.txt.md"
     loaded = storage.load_unit(folder)
     assert loaded is not None and set(loaded.documents) == {"scan.txt.md"}

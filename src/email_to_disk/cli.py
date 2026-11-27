@@ -19,6 +19,7 @@ from email_to_disk.convert.driver import (
     edit_option_refusal,
     mark_hand_edited,
 )
+from email_to_disk.convert.registry import default_registry
 from email_to_disk.secrets import (
     KeychainSecretProvider,
     SERVICE_NAME,
@@ -602,7 +603,7 @@ def run_stats(
     settings: PipelineSettings, args: argparse.Namespace | None = None
 ) -> None:
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
-    history = storage.load_history()
+    history = storage.load_history(default_registry().suffixes())
     print_stats_summary(history, storage=storage, verbose=settings.verbose)
 
 

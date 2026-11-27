@@ -67,7 +67,7 @@ def test_convert_missing_unit_refuses_and_does_not_walk(
     calls: list[object] = []
     original = ArchiveStorage.find_convertible_attachments
 
-    def wrapped(self, suffixes=None, *, unit_dirs=None):
+    def wrapped(self, suffixes, *, unit_dirs=None):
         calls.append(unit_dirs)
         return original(self, suffixes, unit_dirs=unit_dirs)
 
@@ -212,3 +212,21 @@ def test_convert_and_summarize_pass_unit_through(tmp_path, settings_for, monkeyp
     run_summarize(settings_for(tmp_path), args)
     assert summarised["only_units"] == (SELECTED,)
     assert summarised["only_kinds"] == ("payment",)
+
+
+def test_stats_counts_the_attachments_of_every_format_convert_reads(
+    tmp_path, settings_for, capsys
+):
+    """`corpus stats` passes the registry's suffixes, which storage no longer looks up.
+
+    id: ADR-0003
+    """
+    from email_to_disk.cli import run_stats
+
+    selected, other = two_units(tmp_path)
+    (selected / "scan.txt").write_text("ocr junk a", encoding="utf-8")
+    (other / "notes.docx").write_bytes(b"PK")
+
+    run_stats(settings_for(tmp_path))
+
+    assert "Total Attachments Found  : 2" in capsys.readouterr().out
