@@ -1302,7 +1302,7 @@ one it is ignored, and the run says so once.
 
 ## Requirements
 
-Python ≥ 3.10, [uv](https://docs.astral.sh/uv/), and for the full feature set:
+Python ≥ 3.12 (the fixed versions of Pillow and soupsieve need it), [uv](https://docs.astral.sh/uv/), and for the full feature set:
 
 ```bash
 brew install ollama tesseract tesseract-lang poppler
