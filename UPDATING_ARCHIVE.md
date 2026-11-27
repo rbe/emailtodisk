@@ -176,7 +176,9 @@ uv run corpus render
 uv run corpus index
 ```
 
-Run this after step 7. `render` writes each `unit_summary.md` and the timeline from the stored analyses. `index` rebuilds `.index.sqlite3` at version 19. `query` and the browser page refuse an older index with "Rebuild it:  corpus index".
+Run this after step 7. `render` writes each `unit_summary.md` and the timeline from the stored analyses. `index` rebuilds `.index.sqlite3` at version 20. `query` and the browser page refuse an older index with "Rebuild it:  corpus index".
+
+Version 20 lists a payment from one attachment once. If several messages carry the same file with the same bytes, `index` keeps the record of the earliest message. It hides the record of each later message as a copy. `query --with-quoted-copies` shows the copies again. The coverage block of `index` counts them in the line `attachment`. If your index has version 19, run `index` again, even when step 7 changed nothing.
 
 Read the coverage block that `index` prints. The line `owner:` names the addresses that it treats as yours. If one is missing, add it to `owner_addresses` (step 1) and run `index` again.
 

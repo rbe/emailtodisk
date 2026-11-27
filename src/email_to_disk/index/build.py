@@ -48,6 +48,7 @@ from email_to_disk.analysis.schema import EmailAnalysis, Participant
 from email_to_disk.analysis.verify import normalise_for_matching
 from email_to_disk.archive.envelope import SpanKind
 from email_to_disk.index import passage_rows, record_roles
+from email_to_disk.index.attachment_copies import link_attachment_copies
 from email_to_disk.index.passage_copies import mark_copies
 from email_to_disk.index.passages import PASSAGE_RULES
 from email_to_disk.index.raw_inputs import raw_inputs
@@ -1143,6 +1144,9 @@ def build_index(
         resolve_record_roles(conn)
         resolve_record_roles(conn, table="passage_roles")
         record_roles.link_quoted_copies(conn, storage, stats.attribution)
+        stats.attribution.attachment_copies = link_attachment_copies(
+            conn, storage.base_path
+        )
         stats.passages.copies_hidden = mark_copies(conn, storage, copies)
         record_roles.finish(conn, stats.attribution)
         stats.attribution.failed_units = len(failed)

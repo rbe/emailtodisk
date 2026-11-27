@@ -13,10 +13,10 @@
 # make build writes the page to src/email_to_disk/serve/static/app/,
 # which Git ignores. docs/adr/ADR-0014.md has the rules.
 #
-# COVERAGE_CMD does not run `git add -N .` as the template does: the
-# working copy of this project can hold real mail, and no recipe stages
-# a path that nobody named. A new file counts in the diff after
-# `git add <path>`.
+# make coverage first writes build/change.diff with CHANGE_DIFF of
+# r-project-setup. It stages nothing. It adds each untracked file that
+# Git does not ignore, so the real mail in Organized_Mailbox/ and
+# .bench/ stays out, because .gitignore names both.
 #
 # The targets after the include that are marked "host" need a tool of
 # the owner's machine. docs/adr/ADR-0013.md says which and why.
@@ -46,8 +46,6 @@ TEST_CHANGED_CMD = $(DEV) python3 scripts/pytest_contract.py changed; \
 	if [ -z "$$page" ]; then printf '%s\n' "test-changed: no file of the React page changed."; \
 	else $(NODE_DEPS); $(NODE) npm exec -- vitest related --run $$page; fi
 COVERAGE_CMD = set -eu; \
-	base=$$(git merge-base HEAD origin/$(DEFAULT_BRANCH) 2>/dev/null || git merge-base HEAD $(DEFAULT_BRANCH) 2>/dev/null || git rev-parse -q --verify HEAD 2>/dev/null || git hash-object -t tree /dev/null); \
-	git diff "$$base" > build/coverage/change.diff; \
 	$(DEV) python3 scripts/pytest_contract.py cover; \
 	REPORT=build/coverage/coverage.xml $(DIFF_COVER); \
 	mv build/coverage/diff.md build/coverage/diff-python.md; \

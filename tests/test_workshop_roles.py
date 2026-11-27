@@ -613,3 +613,32 @@ def test_a_name_that_is_markup_is_rendered_as_text(tmp_path):
     assert "<b>" not in lines[1]
     # An index that says nothing about a record adds nothing to its card.
     assert lines[2] == ""
+
+
+def test_a_copy_read_from_the_same_attachment_says_so_and_not_quoted(tmp_path):
+    """id: ADR-0008"""
+    quoted = {
+        **unstated(),
+        "location": "quote",
+        "span_kind": "quoted",
+        "copy_of": "a#0",
+        "quoted_copy": True,
+    }
+    attachment = {
+        **unstated(),
+        "location": "quote",
+        "span_kind": "document",
+        "copy_of": "a#0",
+        "quoted_copy": True,
+    }
+
+    lines = _render([quoted, attachment])
+
+    texts = []
+    for line in lines:
+        markup = _Markup()
+        markup.feed(line)
+        texts.append(markup.text)
+    assert "quoted copy of" in texts[0]
+    assert "read from the same attachment" in texts[1]
+    assert "quoted copy of" not in texts[1]
