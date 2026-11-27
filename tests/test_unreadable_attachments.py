@@ -18,6 +18,7 @@ precisely the headers a mailer left out.
 from __future__ import annotations
 
 import email
+import mimetypes
 from pathlib import Path
 
 from email_to_disk.acquire.mail_exporter import extract_body_and_attachments
@@ -280,3 +281,32 @@ def test_pipeline_output_is_not_counted_as_unreadable(tmp_path):
     unreadable = ArchiveStorage(tmp_path).find_unreadable_attachments(SUFFIXES)
 
     assert sorted(p.name for p in unreadable) == sorted(UNREADABLE)
+
+
+def test_an_invite_is_named_ics_on_a_machine_without_a_mime_table(
+    tmp_path, monkeypatch
+):
+    """The name of a part with no file name does not depend on /etc/mime.types.
+
+    id: ADR-0005
+    """
+    monkeypatch.setattr(mimetypes, "guess_extension", lambda *_a, **_k: None)
+    raw = (
+        HEAD
+        + 'Content-Type: multipart/mixed; boundary="b"\n\n'
+        + "--b\nContent-Type: text/plain; charset=utf-8\n\nTermin am Freitag.\n"
+        + "--b\nContent-Type: text/calendar; method=REQUEST; charset=utf-8\n\n"
+        + "BEGIN:VCALENDAR\nEND:VCALENDAR\n"
+        + "--b\nContent-Type: application/vnd.openxmlformats-officedocument"
+        + ".wordprocessingml.document\nContent-Transfer-Encoding: base64\n\nUEsDBA==\n"
+        + "--b\nContent-Type: application/x-unknown-to-everyone\n\nxyz\n"
+        + "--b--\n"
+    )
+
+    _, result = exported(tmp_path, raw)
+
+    assert result.attachments == [
+        "attachment_1.ics",
+        "attachment_2.docx",
+        "attachment_3.bin",
+    ]
