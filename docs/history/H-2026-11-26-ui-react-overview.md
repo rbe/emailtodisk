@@ -16,7 +16,7 @@ The owner chose on 26 November 2026: view by view, old UI at `/classic`, German 
 
 ## Develop
 
-`GET /api/overview`, `index/overview.py`, the React page in `ui/`, `/classic`, Node commands in the Makefile, skill `r-node`. [ADR-0014](../adr/ADR-0014.md) is new. Rest of the rework: W-23, [W-24](../ROADMAP.md#w-24), [W-25](../ROADMAP.md#w-25), P-9.
+`GET /api/overview`, `index/overview.py`, the React page in `ui/`, `/classic`, Node commands in the Makefile, skill `r-node`. [ADR-0014](../adr/ADR-0014.md) is new. Rest of the rework: W-23, W-24, [W-25](../ROADMAP.md#w-25), P-9.
 
 ## Review
 

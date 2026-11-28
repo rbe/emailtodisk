@@ -8,6 +8,11 @@ means the change was refused and the document is the one that came in.
 
 from __future__ import annotations
 
+from email_to_disk.index.disputes import (
+    DESCRIPTION_LIMIT,
+    DESCRIPTION_TOO_LONG,
+    NO_DISPUTE,
+)
 from email_to_disk.index.people import normalise
 from email_to_disk.index.people_draft import _as_list, _people_entries, is_unedited_stub
 
@@ -16,6 +21,15 @@ NAME_TAKEN = "A group of that name already exists."
 NO_GROUP = "No group of that name exists."
 NO_PERSON = "That name is not a person in people.json."
 STUB_PERSON = "Keep that person in the queue first."
+NO_DIRECTION = "direction must be up or down."
+NO_PLACE = "The group is already at that end of the list."
+NO_COLOUR = "That is not one of the colours of a group."
+
+#: The colours of a group. The page has a style for each name in light and dark mode.
+COLOURS = ("blue", "orange", "green", "red", "purple", "brown", "pink", "grey")
+
+#: How far each direction moves a group in the list.
+MOVES = {"up": -1, "down": 1}
 
 
 def group_entries(document: dict) -> list[dict]:
@@ -118,6 +132,77 @@ def set_member(
         others.append(written)
     groups[at] = {**groups[at], "members": others}
     return {**document, "groups": groups}, ""
+
+
+def move_group(document: dict, name: str, direction: str) -> tuple[dict, str]:
+    """Move a group one place up or down in the list. The list order is the order shown."""
+    if direction not in MOVES:
+        return document, NO_DIRECTION
+    groups = group_entries(document)
+    at = _position(groups, name)
+    if at < 0:
+        return document, NO_GROUP
+    to = at + MOVES[direction]
+    if not 0 <= to < len(groups):
+        return document, NO_PLACE
+    groups[at], groups[to] = groups[to], groups[at]
+    return {**document, "groups": groups}, ""
+
+
+def _with_detail(document: dict, name: str, key: str, value: str) -> tuple[dict, str]:
+    """The group of that name with ``key`` set to ``value``, or without the key for empty."""
+    groups = group_entries(document)
+    at = _position(groups, name)
+    if at < 0:
+        return document, NO_GROUP
+    group = {k: v for k, v in groups[at].items() if k != key}
+    groups[at] = {**group, key: value} if value else group
+    return {**document, "groups": groups}, ""
+
+
+def set_group_dispute(
+    document: dict, name: str, dispute: str, known: set[str]
+) -> tuple[dict, str]:
+    """Make a group a side of one dispute of ``known``, or of none for an empty id."""
+    tidy = str(dispute or "").strip()
+    if tidy and tidy not in known:
+        return document, NO_DISPUTE
+    return _with_detail(document, name, "dispute", tidy)
+
+
+def set_group_colour(document: dict, name: str, colour: str) -> tuple[dict, str]:
+    """Give a group one colour of ``COLOURS``, or no colour for an empty name."""
+    tidy = str(colour or "").strip()
+    if tidy and tidy not in COLOURS:
+        return document, NO_COLOUR
+    return _with_detail(document, name, "colour", tidy)
+
+
+def describe_group(document: dict, name: str, description: str) -> tuple[dict, str]:
+    """Set the description of a group. An empty text removes it."""
+    tidy = str(description or "").strip()
+    if len(tidy) > DESCRIPTION_LIMIT:
+        return document, DESCRIPTION_TOO_LONG
+    return _with_detail(document, name, "description", tidy)
+
+
+def group_details(group: dict) -> dict:
+    """The dispute id, the colour, and the description of a group, each "" when unset."""
+    colour = str(group.get("colour") or "").strip()
+    return {
+        "dispute": str(group.get("dispute") or "").strip(),
+        "colour": colour if colour in COLOURS else "",
+        "description": str(group.get("description") or "").strip(),
+    }
+
+
+def sides_of(document: dict, dispute_id: str) -> list[str]:
+    """The names of the groups that name the dispute ``dispute_id``."""
+    return [
+        group["name"]
+        for group in group_entries(document)
+        if group_details(group)["dispute"] == dispute_id
+    ]
 
 
 def _alias_owner(document: dict) -> dict[str, str]:

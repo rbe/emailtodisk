@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  type ChangeTarget,
+  type DisputeAction,
   type GroupAction,
   type Groups,
   asRequestFailed,
@@ -18,29 +20,36 @@ export interface Refused {
   message: string;
 }
 
+// The undo of the last change, and the file that the change wrote.
+export interface LastUndo {
+  target: ChangeTarget;
+  undo: unknown;
+}
+
 export interface GroupsControl {
   state: GroupsState;
   // True while the server works on a change. The page then takes no second change.
   busy: boolean;
   refused: Refused | null;
   // The undo of the last change, or null when no change can be taken back.
-  undo: unknown;
+  undo: LastUndo | null;
   reload: () => void;
   // Sends one change. The promise says whether the server made the change.
   change: (
-    action: GroupAction,
+    action: GroupAction | DisputeAction,
     body: Record<string, unknown>,
+    target?: ChangeTarget,
   ) => Promise<boolean>;
 }
 
-// Loads the groups, and sends each change of the reader to the server. The
-// server owns the groups: the page shows what each answer holds.
+// Loads the groups and the disputes, and sends each change of the reader to
+// the server. The server owns both: the page shows what each answer holds.
 export function useGroups(): GroupsControl {
   const [state, setState] = useState<GroupsState>({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<Refused | null>(null);
-  const [undo, setUndo] = useState<unknown>(null);
+  const [undo, setUndo] = useState<LastUndo | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -67,13 +76,17 @@ export function useGroups(): GroupsControl {
   }, []);
 
   const change = useCallback(
-    async (action: GroupAction, body: Record<string, unknown>) => {
+    async (
+      action: GroupAction | DisputeAction,
+      body: Record<string, unknown>,
+      target: ChangeTarget = "groups",
+    ) => {
       setBusy(true);
       setRefused(null);
       try {
-        const groups = await changeGroups(action, body);
+        const groups = await changeGroups(action, body, target);
         setState({ phase: "loaded", groups });
-        setUndo(groups.undo ?? null);
+        setUndo(groups.undo ? { target, undo: groups.undo } : null);
         return true;
       } catch (cause) {
         const failed = asRequestFailed(cause);
