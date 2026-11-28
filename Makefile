@@ -4,8 +4,8 @@
 # make setup builds the image DEV_IMAGE from the Containerfile. The
 # tests and the tools of this project run in that image through $(DEV).
 # Ruff is the formatter and the linter. The tests are pytest functions,
-# so scripts/pytest_contract.py runs them for coverage and test-changed
-# in place of the unittest scripts of the r-project-report skill.
+# so pytest_cover.py of the r-project-report skill runs them for coverage
+# and test-changed in place of the unittest scripts of that skill.
 #
 # The React page of `corpus serve` is in ui/. Node and npm run through
 # $(NODE), which is Podman with ui/ as the working directory. Prettier,
@@ -46,12 +46,12 @@ FORMAT_FIX_CMD = $(RUFF) format $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm 
 LINT_CMD = $(RUFF) check $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- eslint . && $(NODE) npm exec -- tsc --noEmit
 # Vitest selects the tests of the React page from its module graph, so
 # the changed-tests map of the r-project-report skill holds Python only.
-TEST_CHANGED_CMD = $(DEV) python3 scripts/pytest_contract.py changed; \
+TEST_CHANGED_CMD = $(DEV) python3 .claude/skills/r-project-report/scripts/pytest_cover.py changed; \
 	page=$$(sed -n 's|^ui/\(src/.*\)$$|\1|p' build/coverage/changed.txt | tr '\n' ' '); \
 	if [ -z "$$page" ]; then printf '%s\n' "test-changed: no file of the React page changed."; \
 	else $(NODE_DEPS); $(NODE) npm exec -- vitest related --run $$page; fi
 COVERAGE_CMD = set -eu; \
-	$(DEV) python3 scripts/pytest_contract.py cover; \
+	$(DEV) python3 .claude/skills/r-project-report/scripts/pytest_cover.py cover; \
 	REPORT=build/coverage/coverage.xml $(DIFF_COVER); \
 	mv build/coverage/diff.md build/coverage/diff-python.md; \
 	$(NODE_DEPS); \
