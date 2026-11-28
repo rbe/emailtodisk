@@ -73,6 +73,8 @@ describe("the frame of the page", () => {
     await userEvent.tab();
     expect(screen.getByRole("link", { name: "Groups" })).toHaveFocus();
     await userEvent.tab();
+    expect(screen.getByRole("link", { name: "Notes" })).toHaveFocus();
+    await userEvent.tab();
     expect(screen.getByRole("link", { name: "Classic UI" })).toHaveFocus();
     await userEvent.tab();
     expect(screen.getByRole("button", { name: "Deutsch" })).toHaveFocus();
@@ -99,6 +101,42 @@ describe("the frame of the page", () => {
       await screen.findByRole("heading", { level: 1, name: "Groups" }),
     ).toBeVisible();
     expect(screen.getByRole("link", { name: "Groups" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("link", { name: "Overview" })).not.toHaveAttribute(
+      "aria-current",
+    );
+    window.history.pushState({}, "", "/");
+  });
+
+  // id: ADR-0009
+  it("shows the page Notes at /notes and marks it as the current page", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(
+        async () =>
+          new Response(
+            JSON.stringify({
+              has_index: true,
+              built_at: "",
+              outcomes: [],
+              index_older: false,
+              without_outcome: 0,
+              with_outcome: 0,
+              notes: [],
+            }),
+          ),
+      ),
+    );
+    window.history.pushState({}, "", "/notes");
+
+    render(<App />);
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Notes" }),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "Notes" })).toHaveAttribute(
       "aria-current",
       "page",
     );

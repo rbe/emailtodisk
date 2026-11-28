@@ -7,15 +7,25 @@ import {
   translator,
 } from "./language";
 import { GroupsPage } from "./groups/GroupsPage";
+import { NotesPage } from "./notes/NotesPage";
 import { OverviewPage } from "./overview/OverviewPage";
 
-// The server serves this page at each of these paths (ADR-0016).
+// The server serves this page at each of these paths (ADR-0009, ADR-0016).
 const GROUPS_PATH = "/groups";
+const NOTES_PATH = "/notes";
+
+function Page({ path, language }: { path: string; language: Language }) {
+  if (path === GROUPS_PATH) return <GroupsPage language={language} />;
+  if (path === NOTES_PATH) return <NotesPage language={language} />;
+  return <OverviewPage language={language} />;
+}
 
 export function App() {
   const [language, setLanguage] = useState<Language>(initialLanguage);
   const t = useMemo(() => translator(language), [language]);
-  const onGroups = window.location.pathname === GROUPS_PATH;
+  const path = window.location.pathname;
+  const onGroups = path === GROUPS_PATH;
+  const onNotes = path === NOTES_PATH;
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -34,11 +44,14 @@ export function App() {
       <header className="top">
         <p className="mark">{t("appName")}</p>
         <nav aria-label={t("navigation")}>
-          <a href="/" aria-current={onGroups ? undefined : "page"}>
+          <a href="/" aria-current={onGroups || onNotes ? undefined : "page"}>
             {t("overview")}
           </a>
           <a href={GROUPS_PATH} aria-current={onGroups ? "page" : undefined}>
             {t("groups")}
+          </a>
+          <a href={NOTES_PATH} aria-current={onNotes ? "page" : undefined}>
+            {t("notes")}
           </a>
           <a href="/classic">{t("classicUi")}</a>
         </nav>
@@ -57,11 +70,7 @@ export function App() {
         </div>
       </header>
       <main id="main" tabIndex={-1}>
-        {onGroups ? (
-          <GroupsPage language={language} />
-        ) : (
-          <OverviewPage language={language} />
-        )}
+        <Page path={path} language={language} />
       </main>
     </>
   );

@@ -159,6 +159,21 @@ def load(unit_dir: Path, *, archive_root: str | Path | None = None) -> list[Anno
     return document.notes
 
 
+def load_silently(unit_dir: Path) -> list[Annotation]:
+    """The notes of ``annotations.json`` as ``load`` reads them, with no warning printed.
+
+    For the server, which reads the file for each request and must not print a
+    path. A file that is missing or cannot be read gives an empty list.
+    """
+    path = annotations_path(unit_dir)
+    if not path.exists():
+        return []
+    try:
+        return _read_file(path).notes
+    except AnnotationError:
+        return []
+
+
 def save(unit_dir: Path, annotations: Sequence[Annotation]) -> Path:
     """Replace the notes. Refuses when the existing file is corrupt.
 
