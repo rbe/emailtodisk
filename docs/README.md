@@ -20,6 +20,8 @@ History stays in Git.
 |---|---|---|
 | [`UPDATING_ARCHIVE.md`](../UPDATING_ARCHIVE.md) | In the repository root: the steps that an archive made by older code needs, each with its command, in order. | Before new code runs on an existing archive. |
 | [`artifacts.md`](artifacts.md) | Each file that the pipeline reads or writes, the stage that owns it, and the cost of its loss. | When a file name in an archive is not known, and before a new file is added. |
+| [`glossary.md`](glossary.md) | One row for each term that the owner and the agents use for one thing. `r-record` writes each row. | Before a text names a thing of the project, and before a new name is chosen. |
+| [`groups-guide.de.md`](groups-guide.de.md) | In German, for a person who uses the browser UI: how to set up groups of people for a large conflict, with an invented example of 16 people and 11 groups. | Before the first group is created, and in each change to groups, which updates it. |
 | [`backends.md`](backends.md) | For a person who runs the pipeline: what constrained decoding is, and how to check it for each backend. | Before a long run, and when output is malformed or a run is slow. |
 
 ## The old board
