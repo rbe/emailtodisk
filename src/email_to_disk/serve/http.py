@@ -108,13 +108,14 @@ from email_to_disk.index.saved_queries import (
 from email_to_disk.serve.bind import host_header_is_loopback, origin_is_this_server
 from email_to_disk.serve.importing import ImportRefused, run_workshop_import
 from email_to_disk.serve.lookups import workshop_lookups
+from email_to_disk.serve.notes import notes_answer, set_note_outcome
 
 
 STATIC_DIR = Path(__file__).parent / "static"
 #: The React page that `make build` writes. Git does not hold it (ADR-0014).
 APP_DIR = STATIC_DIR / "app"
 #: The paths at which the server serves the React page.
-APP_PAGES = frozenset({"/", "/groups"})
+APP_PAGES = frozenset({"/", "/groups", "/notes"})
 #: The pages of the UI that the React page replaces view by view.
 CLASSIC_PAGES = frozenset(
     {
@@ -1232,6 +1233,15 @@ def _route(
             return err
         assert payload is not None
         return _handle_groups_post(root, path, payload)
+    if method == "GET" and path == "/api/notes":
+        return _json_ok(notes_answer(root))
+    if method == "POST" and path == "/api/notes/outcome":
+        payload, err = _read_json(request)
+        if err is not None:
+            return err
+        assert payload is not None
+        status, body = set_note_outcome(_archive(root, settings), root, payload)
+        return _json_ok(body, status)
     if method == "GET" and path.startswith("/app/assets/"):
         return _static(path.rsplit("/", 1)[-1], APP_DIR / "assets")
     if method == "GET" and path in CLASSIC_PAGES:

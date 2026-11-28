@@ -122,6 +122,71 @@ export function changeGroups(
   });
 }
 
+// A record that cites the quote of a note.
+export interface NoteRecord {
+  kind: string;
+  date: string;
+  description: string;
+}
+
+// A note is the text of the owner about a matter that ended outside the
+// archive. `outcome` is empty for a note without an outcome. `cited` is false
+// when no record of the index cites the quote.
+export interface Note {
+  path: string;
+  source_file: string;
+  quote: string;
+  note: string;
+  on: string;
+  medium: string;
+  participants: string[];
+  outcome: string;
+  cited: boolean;
+  records: NoteRecord[];
+}
+
+// What the page Notes shows. `outcomes` holds each outcome that the server
+// takes. `index_older` is true when a file holds another outcome than the index.
+export interface Notes {
+  has_index: boolean;
+  built_at: string;
+  outcomes: string[];
+  index_older: boolean;
+  without_outcome: number;
+  with_outcome: number;
+  notes: Note[];
+}
+
+export function fetchNotes(signal?: AbortSignal): Promise<Notes> {
+  return request<Notes>("/api/notes", { signal });
+}
+
+// Sets the outcome of one note. The server answers with the notes after the change.
+export function setNoteOutcome(note: Note, outcome: string): Promise<Notes> {
+  return request<Notes>("/api/notes/outcome", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      path: note.path,
+      source_file: note.source_file,
+      quote: note.quote,
+      on: note.on,
+      note: note.note,
+      outcome,
+    }),
+  });
+}
+
+// Builds the index, as `corpus index` does.
+export function buildIndex(): Promise<unknown> {
+  return request<unknown>("/api/index", { method: "POST" });
+}
+
+// The file of a unit that holds the quote of a note.
+export function sourceFile(note: Note): string {
+  return `/api/file?path=${encodeURIComponent(`${note.path}/${note.source_file}`)}`;
+}
+
 // A failure of a request as the pages show it.
 export function asRequestFailed(cause: unknown): RequestFailed {
   return cause instanceof RequestFailed ? cause : new RequestFailed(0, "");
