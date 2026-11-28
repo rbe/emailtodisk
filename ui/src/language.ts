@@ -66,6 +66,39 @@ const TEXTS = {
     cancel: "Cancel",
     membersOf: "People in the group {name}",
     removeMember: "Remove {person} from the group {name}",
+    disputes: "Disputes",
+    disputesIntro:
+      "A dispute is one subject that the people argue about. A group that names a dispute is a side of that dispute.",
+    noDisputes: "No dispute exists.",
+    newDisputeName: "Name of the new dispute",
+    createDispute: "Create dispute",
+    disputeName: "Name of the dispute {name}",
+    disputeDescription: "Description of the dispute {name}",
+    deleteDispute: "Delete the dispute {name}",
+    confirmDeleteDispute:
+      "Delete the dispute {name}? The server refuses while a group names it.",
+    groupDescription: "Description of the group {name}",
+    saveDescription: "Save description",
+    groupDispute: "Dispute of the group {name}",
+    noDispute: "No dispute",
+    groupColour: "Colour of the group {name}",
+    noColour: "No colour",
+    saveChoice: "Save",
+    moveUp: "Move the group {name} up",
+    moveDown: "Move the group {name} down",
+    up: "Up",
+    down: "Down",
+    sidesOf: "Sides of the dispute {name}",
+    noSides: "No group names this dispute.",
+    otherGroups: "Other groups",
+    colour_blue: "Blue",
+    colour_orange: "Orange",
+    colour_green: "Green",
+    colour_red: "Red",
+    colour_purple: "Purple",
+    colour_brown: "Brown",
+    colour_pink: "Pink",
+    colour_grey: "Grey",
     changeSaved: "The change is saved.",
     undoLastChange: "Undo the last change",
     changeRefused: "The server did not make the change",
@@ -157,6 +190,39 @@ const TEXTS = {
     cancel: "Abbrechen",
     membersOf: "Personen in der Gruppe {name}",
     removeMember: "{person} aus der Gruppe {name} entfernen",
+    disputes: "Streitpunkte",
+    disputesIntro:
+      "Ein Streitpunkt ist ein Thema, über das die Personen streiten. Eine Gruppe, die einen Streitpunkt nennt, ist eine Seite dieses Streitpunkts.",
+    noDisputes: "Es gibt keinen Streitpunkt.",
+    newDisputeName: "Name des neuen Streitpunkts",
+    createDispute: "Streitpunkt anlegen",
+    disputeName: "Name des Streitpunkts {name}",
+    disputeDescription: "Beschreibung des Streitpunkts {name}",
+    deleteDispute: "Streitpunkt {name} löschen",
+    confirmDeleteDispute:
+      "Streitpunkt {name} löschen? Der Server lehnt das ab, solange eine Gruppe ihn nennt.",
+    groupDescription: "Beschreibung der Gruppe {name}",
+    saveDescription: "Beschreibung speichern",
+    groupDispute: "Streitpunkt der Gruppe {name}",
+    noDispute: "Kein Streitpunkt",
+    groupColour: "Farbe der Gruppe {name}",
+    noColour: "Keine Farbe",
+    saveChoice: "Speichern",
+    moveUp: "Gruppe {name} nach oben verschieben",
+    moveDown: "Gruppe {name} nach unten verschieben",
+    up: "Nach oben",
+    down: "Nach unten",
+    sidesOf: "Seiten des Streitpunkts {name}",
+    noSides: "Keine Gruppe nennt diesen Streitpunkt.",
+    otherGroups: "Weitere Gruppen",
+    colour_blue: "Blau",
+    colour_orange: "Orange",
+    colour_green: "Grün",
+    colour_red: "Rot",
+    colour_purple: "Lila",
+    colour_brown: "Braun",
+    colour_pink: "Rosa",
+    colour_grey: "Grau",
     changeSaved: "Die Änderung ist gespeichert.",
     undoLastChange: "Letzte Änderung rückgängig machen",
     changeRefused: "Der Server hat die Änderung nicht ausgeführt",
@@ -202,6 +268,13 @@ export function translator(language: Language): Translate {
       (text, [name, value]) => text.replace(`{${name}}`, String(value)),
       TEXTS[language][key] as string,
     );
+}
+
+// The name of a colour of a group. A colour that the page has no text for
+// shows as the server names it.
+export function colourName(colour: string, t: Translate): string {
+  const key = `colour_${colour}`;
+  return key in TEXTS.en ? t(key as TextKey) : colour;
 }
 
 function isLanguage(value: unknown): value is Language {

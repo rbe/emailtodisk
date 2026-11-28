@@ -368,6 +368,14 @@ describe("the page Groups", () => {
 
     await userEvent.tab();
     expect(
+      screen.getByRole("textbox", { name: "Name of the new dispute" }),
+    ).toHaveFocus();
+    await userEvent.tab();
+    expect(
+      screen.getByRole("button", { name: "Create dispute" }),
+    ).toHaveFocus();
+    await userEvent.tab();
+    expect(
       screen.getByRole("textbox", { name: "Name of the new group" }),
     ).toHaveFocus();
     await userEvent.tab();
@@ -378,6 +386,22 @@ describe("the page Groups", () => {
     ).toHaveFocus();
     await userEvent.tab();
     expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus();
+    await userEvent.tab();
+    expect(
+      screen.getByRole("combobox", { name: "Dispute of the group Side A" }),
+    ).toHaveFocus();
+    await userEvent.tab();
+    expect(
+      screen.getByRole("combobox", { name: "Colour of the group Side A" }),
+    ).toHaveFocus();
+    await userEvent.tab();
+    expect(
+      screen.getByRole("textbox", { name: "Description of the group Side A" }),
+    ).toHaveFocus();
+    await userEvent.tab();
+    expect(
+      screen.getByRole("button", { name: "Save description" }),
+    ).toHaveFocus();
     await userEvent.tab();
     expect(
       screen.getByRole("checkbox", { name: "Anna Beispiel" }),

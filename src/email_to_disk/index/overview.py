@@ -11,7 +11,8 @@ import sqlite3
 from collections.abc import Iterable
 
 from email_to_disk.index.people import normalise
-from email_to_disk.index.people_groups import group_entries, person_names
+from email_to_disk.index.disputes import dispute_entries
+from email_to_disk.index.people_groups import group_details, group_entries, person_names
 
 #: How many people the overview lists.
 PEOPLE_SHOWN = 10
@@ -132,6 +133,7 @@ def _groups(conn: sqlite3.Connection, document: dict) -> tuple[list[dict], set[i
         groups.append(
             {
                 "name": group["name"],
+                **group_details(group),
                 "records": _records_of(conn, ids),
                 "members": [
                     {key: member[key] for key in ("name", "records", "state")}
@@ -142,11 +144,23 @@ def _groups(conn: sqlite3.Connection, document: dict) -> tuple[list[dict], set[i
     return groups, grouped
 
 
-def archive_overview(conn: sqlite3.Connection, document: dict | None = None) -> dict:
-    """What the page Overview shows, from an open index and the `people.json` document."""
+def archive_overview(
+    conn: sqlite3.Connection,
+    document: dict | None = None,
+    disputes: dict | None = None,
+) -> dict:
+    """What the page Overview shows, from an open index, `people.json`, and `disputes.json`.
+
+    Each group names its dispute by id. The page shows the groups of one
+    dispute beside each other, in the order of `groups`.
+    """
     by_kind = _records_by_kind(conn)
     groups, grouped = _groups(conn, document or {})
     return {
+        "disputes": [
+            {key: dispute[key] for key in ("id", "name", "description")}
+            for dispute in dispute_entries(disputes or {})
+        ],
         "time_span": _time_span(conn),
         "units": int(conn.execute("SELECT COUNT(*) FROM units").fetchone()[0]),
         "records": sum(row["records"] for row in by_kind),

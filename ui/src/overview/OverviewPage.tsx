@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import {
+  type Dispute,
   type GroupCount,
   type MemberCount,
   type Overview,
@@ -178,15 +179,25 @@ function Member({ member, t }: { member: MemberCount; t: Translate }) {
   );
 }
 
-function Group({ group, language, t }: Shown & { group: GroupCount }) {
+function Group({
+  group,
+  side = false,
+  language,
+  t,
+}: Shown & { group: GroupCount; side?: boolean }) {
+  const Heading = side ? "h4" : "h3";
+  const colour = group.colour ? ` colour-${group.colour}` : "";
   return (
-    <section className="group" aria-label={group.name}>
-      <h3>
+    <section className={`group${colour}`} aria-label={group.name}>
+      <Heading>
         {group.name}{" "}
         <span className="where">
           {t("groupRecords", { count: formatNumber(group.records, language) })}
         </span>
-      </h3>
+      </Heading>
+      {group.description ? (
+        <p className="description">{group.description}</p>
+      ) : null}
       {group.members.length === 0 ? (
         <p>{t("noMembers")}</p>
       ) : (
@@ -217,17 +228,67 @@ function Group({ group, language, t }: Shown & { group: GroupCount }) {
   );
 }
 
+// One dispute with its sides beside each other, in the order of the groups.
+function DisputeSides({
+  dispute,
+  sides,
+  language,
+  t,
+}: Shown & { dispute: Dispute; sides: GroupCount[] }) {
+  return (
+    <section
+      className="dispute"
+      aria-label={t("sidesOf", { name: dispute.name })}
+    >
+      <h3>{dispute.name}</h3>
+      {dispute.description ? (
+        <p className="description">{dispute.description}</p>
+      ) : null}
+      {sides.length === 0 ? <p>{t("noSides")}</p> : null}
+      <div className="sides">
+        {sides.map((group) => (
+          <Group
+            key={group.name}
+            group={group}
+            side
+            language={language}
+            t={t}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function Groups({ overview, language, t }: Shown & { overview: Overview }) {
   const groups = overview.groups ?? [];
+  const disputes = overview.disputes ?? [];
+  const known = new Set(disputes.map((dispute) => dispute.id));
+  const others = groups.filter((group) => !known.has(group.dispute ?? ""));
   return (
     <section className="card groups" aria-labelledby="groups">
       <h2 id="groups">{t("groups")}</h2>
       {overview.groups_problem ? (
         <p role="alert">{overview.groups_problem}</p>
       ) : null}
+      {overview.disputes_problem ? (
+        <p role="alert">{overview.disputes_problem}</p>
+      ) : null}
       {groups.length === 0 ? <p>{t("noGroups")}</p> : null}
+      {disputes.map((dispute) => (
+        <DisputeSides
+          key={dispute.id}
+          dispute={dispute}
+          sides={groups.filter((group) => group.dispute === dispute.id)}
+          language={language}
+          t={t}
+        />
+      ))}
+      {disputes.length > 0 && others.length > 0 ? (
+        <h3>{t("otherGroups")}</h3>
+      ) : null}
       <div className="tables">
-        {groups.map((group) => (
+        {others.map((group) => (
           <Group key={group.name} group={group} language={language} t={t} />
         ))}
       </div>

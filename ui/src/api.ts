@@ -26,6 +26,24 @@ export interface Overview {
   groups?: GroupCount[];
   people_in_no_group?: PersonCount[];
   groups_problem?: string;
+  disputes?: Dispute[];
+  disputes_problem?: string;
+}
+
+// A dispute is one subject that the people argue about, an entry of
+// `disputes.json`. A group that names its `id` is a side of the dispute.
+export interface Dispute {
+  id: string;
+  name: string;
+  description: string;
+}
+
+// What a group holds besides its name and its members. Each is "" when unset.
+// `dispute` is the id of a dispute, and `colour` is one name of `colours`.
+export interface GroupDetails {
+  dispute?: string;
+  colour?: string;
+  description?: string;
 }
 
 // `state` says why a member has no count: `not_indexed` is a person that the
@@ -36,7 +54,7 @@ export interface MemberCount {
   state: string;
 }
 
-export interface GroupCount {
+export interface GroupCount extends GroupDetails {
   name: string;
   records: number;
   members: MemberCount[];
@@ -47,21 +65,41 @@ export interface Member {
   known: boolean;
 }
 
-export interface Group {
+export interface Group extends GroupDetails {
   name: string;
   members: Member[];
 }
 
-// What the page Groups shows. `people` holds each name that can be a member.
-// `undo` comes with the answer to a change and takes that change back.
+// What the page Groups shows. `people` holds each name that can be a member,
+// and `colours` each colour that a group can have. `undo` comes with the
+// answer to a change and takes that change back.
 export interface Groups {
   has_people_file: boolean;
   people: string[];
   groups: Group[];
+  colours?: string[];
+  disputes?: Dispute[];
+  disputes_problem?: string;
   undo?: unknown;
 }
 
-export type GroupAction = "create" | "rename" | "delete" | "member" | "undo";
+export type GroupAction =
+  | "create"
+  | "rename"
+  | "delete"
+  | "member"
+  | "move"
+  | "dispute"
+  | "colour"
+  | "describe"
+  | "undo";
+
+export type DisputeAction =
+  "create" | "rename" | "describe" | "delete" | "undo";
+
+// The file that a change writes: `people.json` for the groups,
+// `disputes.json` for the disputes.
+export type ChangeTarget = "groups" | "disputes";
 
 // A request that the server answered with an error, or did not answer.
 // `status` is 0 when no answer came.
@@ -110,12 +148,14 @@ export function fetchGroups(signal?: AbortSignal): Promise<Groups> {
   return request<Groups>("/api/groups", { signal });
 }
 
-// One change of the groups. The server answers with the groups after the change.
+// One change of the groups or of the disputes. The server answers with the
+// groups and the disputes after the change.
 export function changeGroups(
-  action: GroupAction,
+  action: GroupAction | DisputeAction,
   body: Record<string, unknown>,
+  target: ChangeTarget = "groups",
 ): Promise<Groups> {
-  return request<Groups>(`/api/groups/${action}`, {
+  return request<Groups>(`/api/${target}/${action}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

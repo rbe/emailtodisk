@@ -2,19 +2,20 @@
 
 ## Zweck und Begriffe
 
-Dieser Leitfaden zeigt an einem erfundenen Konflikt, wie Sie Gruppen in emailtodisk anlegen und lesen. Alle Namen und alle Zahlen in diesem Leitfaden sind erfunden.
+Dieser Leitfaden zeigt an einem erfundenen Konflikt, wie Sie Streitpunkte und Gruppen in emailtodisk anlegen und lesen. Alle Namen und alle Zahlen in diesem Leitfaden sind erfunden.
 
-Der Leitfaden beschreibt den Stand des Zweigs `main` vom 28. November 2026. Die Regeln stehen in der Datei `docs/adr/ADR-0016.md`. Jede Änderung an den Gruppen ändert diesen Leitfaden im selben Pull Request.
+Der Leitfaden beschreibt den Stand des Zweigs `ui-disputes-and-sides` vom 28. November 2026. Die Regeln für Gruppen stehen in der Datei `docs/adr/ADR-0016.md`. Die Regeln für Streitpunkte stehen in der Datei `docs/adr/ADR-0018.md`. Jede Änderung an den Gruppen ändert diesen Leitfaden im selben Pull Request.
 
 | Begriff | Bedeutung in emailtodisk |
 | --- | --- |
 | Gruppe | Ein Name, den Sie wählen, mit den Personen, die Sie zuordnen. |
-| Seite | Kein eigener Begriff der Software. Eine Seite ist eine Gruppe, der Sie einen Namen wie „Seite Mutter“ geben. |
+| Streitpunkt | Ein Thema, über das die Personen streiten. Ein Streitpunkt ist ein Eintrag in der Datei `disputes.json`. |
+| Seite | Eine Gruppe, die einen Streitpunkt nennt. Eine Seite ist kein eigener Eintrag. |
 | Mitglied | Eine Person einer Gruppe. Eine Person kann Mitglied in mehreren Gruppen sein, auch in keiner. |
 | Person | Ein Eintrag unter `people` in der Datei `people.json`. Nur eine Person, die Sie übernommen haben, kann Mitglied sein. |
 | Eintrag | Ein Sachverhalt, den das lokale Modell aus einer Nachricht gelesen hat. Die Oberfläche zählt Einträge je Person und je Gruppe. |
 
-Die Software kennt also nur Gruppen. Ob eine Gruppe eine Seite, eine Familie oder eine Behörde bedeutet, legen Sie allein mit dem Namen fest.
+Eine Gruppe ohne Streitpunkt ist keine Seite. Ob eine solche Gruppe eine Familie oder eine Behörde bedeutet, legen Sie mit dem Namen und der Beschreibung fest.
 
 ## Der erfundene Konflikt
 
@@ -43,21 +44,28 @@ Eine Besonderheit macht das Beispiel schwierig: Helga Beispiel unterstützt beim
 
 ## Die Gruppen für diesen Konflikt
 
-Dieser Leitfaden empfiehlt für den Konflikt 11 Gruppen in 3 Arten: Seiten je Streitpunkt, Kreise und Stellen. Die Art steht nur im Namen der Gruppe.
+Dieser Leitfaden empfiehlt für den Konflikt 2 Streitpunkte und 11 Gruppen in 3 Arten: Seiten je Streitpunkt, Kreise und Stellen. Eine Seite nennt ihren Streitpunkt. Ein Kreis und eine Stelle nennen keinen Streitpunkt.
 
-| Art | Gruppe | Mitglieder |
-| --- | --- | --- |
-| Seite | Wohnort: Seite Mutter | Maria Beispiel, Helga Beispiel, Claudia Berg |
-| Seite | Wohnort: Seite Vater | Thomas Muster, Stefan Muster, Sandra Neu, Martin Holz |
-| Seite | Umgang: Seite Mutter | Maria Beispiel, Claudia Berg |
-| Seite | Umgang: Seite Vater | Thomas Muster, Stefan Muster, Sandra Neu, Helga Beispiel, Martin Holz |
-| Kreis | Kinder | Lena Muster, Jonas Muster |
-| Kreis | Familie | Maria Beispiel, Thomas Muster, Lena Muster, Jonas Muster, Helga Beispiel, Stefan Muster |
-| Stelle | Kindergarten | Petra Kraus, Aylin Demir |
-| Stelle | Ärzte | Dr. Eva Roth, Dr. Jan Winter |
-| Stelle | Jugendamt | Karin Vogel |
-| Stelle | Gericht | Dr. Anne Seidel, Paul Lang |
-| Stelle | Anwälte | Claudia Berg, Martin Holz |
+| Streitpunkt | Beschreibung |
+| --- | --- |
+| Wohnort | Bei wem leben die Kinder? |
+| Umgang | Wie oft sehen die Kinder den anderen Elternteil? |
+
+| Art | Gruppe | Streitpunkt | Farbe | Mitglieder |
+| --- | --- | --- | --- | --- |
+| Seite | Wohnort: Seite Mutter | Wohnort | Rot | Maria Beispiel, Helga Beispiel, Claudia Berg |
+| Seite | Wohnort: Seite Vater | Wohnort | Blau | Thomas Muster, Stefan Muster, Sandra Neu, Martin Holz |
+| Seite | Umgang: Seite Mutter | Umgang | Rot | Maria Beispiel, Claudia Berg |
+| Seite | Umgang: Seite Vater | Umgang | Blau | Thomas Muster, Stefan Muster, Sandra Neu, Helga Beispiel, Martin Holz |
+| Kreis | Kinder | kein | Grün | Lena Muster, Jonas Muster |
+| Kreis | Familie | kein | Grün | Maria Beispiel, Thomas Muster, Lena Muster, Jonas Muster, Helga Beispiel, Stefan Muster |
+| Stelle | Kindergarten | kein | Grau | Petra Kraus, Aylin Demir |
+| Stelle | Ärzte | kein | Grau | Dr. Eva Roth, Dr. Jan Winter |
+| Stelle | Jugendamt | kein | Grau | Karin Vogel |
+| Stelle | Gericht | kein | Grau | Dr. Anne Seidel, Paul Lang |
+| Stelle | Anwälte | kein | Grau | Claudia Berg, Martin Holz |
+
+Ein Gruppenname ist eindeutig. Deshalb heißen die Seiten der Mutter „Wohnort: Seite Mutter“ und „Umgang: Seite Mutter“ und nicht beide „Seite Mutter“.
 
 ### Personen in mehreren Gruppen
 
@@ -77,11 +85,12 @@ Dieser Leitfaden empfiehlt für den Konflikt 11 Gruppen in 3 Arten: Seiten je St
 
 Helga Beispiel zeigt den Nutzen von Seiten je Streitpunkt. Mit nur zwei Gruppen „Seite Mutter“ und „Seite Vater“ müssten Sie Helga in beide Gruppen setzen. Die Übersicht würde dann nicht zeigen, bei welchem Streitpunkt sie wo steht.
 
-### Drei Empfehlungen für die Zuordnung
+### Vier Empfehlungen für die Zuordnung
 
 - Setzen Sie die Kinder in keine Seite. Die Kinder sind der Gegenstand des Streits und keine Partei.
 - Setzen Sie Personen einer neutralen Stelle in keine Seite. Das gilt hier für Kindergarten, Ärzte, Jugendamt und Gericht. Eine Zuordnung zu einer Seite wäre eine Wertung von Ihnen, die jeder Leser der Übersicht sieht.
-- Beginnen Sie den Namen jeder Seite mit dem Streitpunkt. Die Seiten eines Streitpunkts stehen dann in der Liste erkennbar zusammen.
+- Geben Sie jeder Seite einen Streitpunkt. Beginnen Sie den Namen der Seite mit dem Streitpunkt, weil ein Gruppenname eindeutig sein muss.
+- Geben Sie den Seiten derselben Partei in jedem Streitpunkt dieselbe Farbe. Im Beispiel sind die Seiten der Mutter rot und die Seiten des Vaters blau.
 
 ### Eine Stelle ist keine Person
 
@@ -89,22 +98,38 @@ Eine Gruppe enthält nur Personen. Die Schreibweise „das Jugendamt“ oder „
 
 ### So steht es in people.json
 
+Die Oberfläche schreibt die Streitpunkte in die Datei `disputes.json`. Die Datei liegt im Archiv neben `people.json`. Jeder Streitpunkt bekommt beim Anlegen eine feste Kennung wie `d-1`:
+
+```json
+{
+  "disputes": [
+    { "id": "d-1", "name": "Wohnort", "description": "Bei wem leben die Kinder?" },
+    { "id": "d-2", "name": "Umgang", "description": "Wie oft sehen die Kinder den anderen Elternteil?" }
+  ]
+}
+```
+
 Die Oberfläche schreibt die Gruppen in den Schlüssel `groups` der Datei `people.json`. Zwei der 11 Gruppen als Beispiel:
 
 ```json
 "groups": [
   {
     "name": "Wohnort: Seite Mutter",
-    "members": ["Maria Beispiel", "Helga Beispiel", "Claudia Berg"]
+    "members": ["Maria Beispiel", "Helga Beispiel", "Claudia Berg"],
+    "dispute": "d-1",
+    "colour": "red"
   },
   {
     "name": "Umgang: Seite Vater",
-    "members": ["Thomas Muster", "Stefan Muster", "Sandra Neu", "Helga Beispiel", "Martin Holz"]
+    "members": ["Thomas Muster", "Stefan Muster", "Sandra Neu", "Helga Beispiel", "Martin Holz"],
+    "dispute": "d-2",
+    "colour": "blue",
+    "description": "Mehr Zeit der Kinder beim Vater"
   }
 ]
 ```
 
-Ein Mitglied ist der Name der Person, wie er unter `people` steht.
+Ein Mitglied ist der Name der Person, wie er unter `people` steht. Der Schlüssel `dispute` enthält die Kennung des Streitpunkts und nicht seinen Namen. Wenn Sie einen Streitpunkt umbenennen, ändert sich `people.json` deshalb nicht. Die Farbe ist einer von 8 Namen: `blue`, `orange`, `green`, `red`, `purple`, `brown`, `pink` und `grey`.
 
 ## Die Schritte in der Oberfläche
 
@@ -114,9 +139,12 @@ Voraussetzung: Das Archiv hat einen Index, Sie haben `make build` ausgeführt, u
 
 1. **Personen übernehmen.** Öffnen Sie `/classic/people`. Wählen Sie jede der 16 Personen, ordnen Sie ihre Adressen zu und drücken Sie „Keep“. Diese Seite ist noch Teil der klassischen Oberfläche und hat nur englische Texte.
 2. **Index neu erstellen.** Die klassische Oberfläche meldet nach Schritt 1, dass `people.json` neuer ist als der Index. Erstellen Sie den Index dort neu oder mit `corpus index`. Ohne diesen Schritt zählt die Übersicht für eine neu übernommene Person keine Einträge.
-3. **Gruppen anlegen.** Öffnen Sie `/groups`. Schreiben Sie den Namen in das Feld „Name der neuen Gruppe“ und drücken Sie „Gruppe anlegen“. Legen Sie die 11 Gruppen in der Reihenfolge der Tabelle oben an. Die Übersicht zeigt die Gruppen in der Reihenfolge, in der Sie sie angelegt haben.
-4. **Personen zuordnen.** Jede Gruppe zeigt ein Kontrollkästchen für jede übernommene Person. Setzen Sie das Kästchen für jedes Mitglied. Die Seite speichert jede Änderung sofort. Für Helga Beispiel setzen Sie drei Kästchen: in „Wohnort: Seite Mutter“, in „Umgang: Seite Vater“ und in „Familie“.
-5. **Ergebnis lesen.** Öffnen Sie `/`. Der Abschnitt „Gruppen“ zeigt jede Gruppe mit ihren Mitgliedern.
+3. **Streitpunkte anlegen.** Öffnen Sie `/groups`. Der Abschnitt „Streitpunkte“ steht über den Gruppen. Schreiben Sie „Wohnort“ in das Feld „Name des neuen Streitpunkts“ und drücken Sie „Streitpunkt anlegen“. Legen Sie danach „Umgang“ an. Schreiben Sie die Beschreibung in das Feld „Beschreibung des Streitpunkts …“ und drücken Sie „Beschreibung speichern“.
+4. **Gruppen anlegen.** Schreiben Sie den Namen in das Feld „Name der neuen Gruppe“ und drücken Sie „Gruppe anlegen“. Eine neue Gruppe steht am Ende der Liste.
+5. **Streitpunkt und Farbe wählen.** Jede Gruppe hat die Auswahl „Streitpunkt der Gruppe …“ und „Farbe der Gruppe …“. Die Seite speichert die Wahl sofort. Für „Wohnort: Seite Mutter“ wählen Sie „Wohnort“ und „Rot“. Für einen Kreis und eine Stelle wählen Sie „Kein Streitpunkt“.
+6. **Reihenfolge festlegen.** Die Schaltflächen „Nach oben“ und „Nach unten“ verschieben eine Gruppe um einen Platz. Die Übersicht zeigt die Seiten eines Streitpunkts in dieser Reihenfolge von links nach rechts. Setzen Sie im Beispiel die Seiten der Mutter vor die Seiten des Vaters.
+7. **Personen zuordnen.** Jede Gruppe zeigt ein Kontrollkästchen für jede übernommene Person. Setzen Sie das Kästchen für jedes Mitglied. Die Seite speichert jede Änderung sofort. Für Helga Beispiel setzen Sie drei Kästchen: in „Wohnort: Seite Mutter“, in „Umgang: Seite Vater“ und in „Familie“.
+8. **Ergebnis lesen.** Öffnen Sie `/`. Der Abschnitt „Gruppen“ zeigt jeden Streitpunkt mit seinen Seiten nebeneinander. Darunter stehen unter „Weitere Gruppen“ die Gruppen ohne Streitpunkt.
 
 ### Fehler korrigieren
 
@@ -126,18 +154,23 @@ Voraussetzung: Das Archiv hat einen Index, Sie haben `make build` ausgeführt, u
 | Eine Gruppe umbenennen | Ändern Sie den Namen im Feld der Gruppe und drücken Sie „Umbenennen“. Die Mitglieder und der Platz in der Liste bleiben. |
 | Eine Gruppe löschen | Drücken Sie „Gruppe … löschen“ und bestätigen Sie. Die Personen bleiben in `people.json`. |
 | Eine Person aus einer Gruppe nehmen | Entfernen Sie das Häkchen im Kästchen der Person. |
+| Einen Streitpunkt umbenennen | Ändern Sie den Namen im Feld des Streitpunkts und drücken Sie „Umbenennen“. Jede Seite behält den Streitpunkt, weil sie seine Kennung nennt. |
+| Einen Streitpunkt löschen | Wählen Sie zuerst für jede Seite „Kein Streitpunkt“. Drücken Sie dann „Streitpunkt … löschen“ und bestätigen Sie. Solange eine Gruppe den Streitpunkt nennt, lehnt der Server das Löschen ab und nennt die Gruppen. |
+| Einer Gruppe die Farbe nehmen | Wählen Sie „Keine Farbe“. |
 
 Wenn der Server eine Änderung ablehnt, zeigt die Seite den Status und den Grund. Ein Beispiel ist ein zweiter Gruppenname „Familie“. Ihre Eingabe bleibt im Feld stehen.
 
 ### Was Sie nicht tun müssen
 
-- Nach einer Änderung an einer Gruppe müssen Sie den Index nicht neu erstellen. Der Server liest die Gruppen bei jeder Anfrage aus `people.json`.
+- Nach einer Änderung an einer Gruppe oder an einem Streitpunkt müssen Sie den Index nicht neu erstellen. Der Server liest die Gruppen bei jeder Anfrage aus `people.json` und die Streitpunkte aus `disputes.json`.
 - Wenn Sie eine Person in der Warteschlange umbenennen oder mit einer anderen Person zusammenführen, müssen Sie die Gruppen nicht anpassen. Derselbe Schreibvorgang ändert den Namen in jeder Gruppe.
 - Wenn `corpus people --ignore-below` eine Person aus `people.json` nimmt, müssen Sie die Gruppen nicht anpassen. Derselbe Schreibvorgang entfernt die Person aus jeder Gruppe.
 
 ## Was die Übersicht zeigt und wie der Server zählt
 
-Die Übersicht zeigt für jede Gruppe den Namen, die Zahl der Einträge und jedes Mitglied mit seiner Zahl der Einträge. Eine zweite Liste zeigt die 10 Personen ohne Gruppe mit den meisten Einträgen.
+Die Übersicht zeigt für jeden Streitpunkt einen Abschnitt mit dem Namen und der Beschreibung. Im Abschnitt stehen die Seiten nebeneinander, in der Reihenfolge der Gruppen. Ein Streitpunkt ohne Seite zeigt „Keine Gruppe nennt diesen Streitpunkt.“
+
+Für jede Gruppe zeigt die Übersicht den Namen, die Beschreibung, die Zahl der Einträge und jedes Mitglied mit seiner Zahl der Einträge. Die Farbe einer Gruppe erscheint als Streifen links neben der Gruppe. Der Name steht immer daneben, die Farbe ist also nie das einzige Merkmal. Unter „Weitere Gruppen“ stehen die Gruppen ohne Streitpunkt. Eine zweite Liste zeigt die 10 Personen ohne Gruppe mit den meisten Einträgen.
 
 ### Die Zählregeln
 
@@ -172,11 +205,15 @@ Ein Klick auf ein Mitglied öffnet die Abfrage der klassischen Oberfläche für 
 
 ## Regeln und Grenzen
 
-Sechs Regeln und vier Grenzen bestimmen, was Sie mit Gruppen heute tun können.
+Zehn Regeln und vier Grenzen bestimmen, was Sie mit Gruppen und Streitpunkten heute tun können.
 
 ### Regeln
 
 - Ein Gruppenname ist eindeutig. Groß- und Kleinschreibung unterscheiden zwei Namen nicht.
+- Ein Name eines Streitpunkts ist eindeutig. Er hat höchstens 200 Zeichen. Eine Beschreibung hat höchstens 1.000 Zeichen.
+- Eine Gruppe nennt höchstens einen Streitpunkt.
+- Der Server löscht einen Streitpunkt nur, wenn keine Gruppe ihn nennt.
+- Wenn `disputes.json` kein lesbares JSON ist, zeigt die Oberfläche eine Meldung und ändert die Datei nicht. Korrigieren Sie die Datei dann von Hand.
 - Eine Person kann in mehreren Gruppen sein und in keiner.
 - Nur eine Person aus `people.json` kann Mitglied sein. Einen Entwurfseintrag, den Sie nicht bearbeitet haben, zeigt die Seite Gruppen nicht.
 - Eine Änderung an einer Gruppe braucht keinen neuen Index.
@@ -188,8 +225,8 @@ Sechs Regeln und vier Grenzen bestimmen, was Sie mit Gruppen heute tun können.
 | Grenze | Folge im Beispiel |
 | --- | --- |
 | Die Zeitleiste und die Abfrage kennen keine Gruppen. | Sie können nicht nach „Umgang: Seite Vater“ filtern. Sie öffnen die Abfrage für jede Person einzeln. |
-| Eine Gruppe hat keine Farbe und keine Beschreibung. | Die Art der Gruppe steht nur im Namen. |
-| Sie können die Reihenfolge der Gruppen nicht ändern. | Legen Sie die Gruppen in der gewünschten Reihenfolge an. |
+| Die Zeitleiste und die Abfrage kennen keine Streitpunkte. | Sie können nicht nach „Wohnort“ filtern. |
+| Ein Gruppenname gilt für alle Streitpunkte. | Zwei Seiten heißen nicht beide „Seite Mutter“. Der Name nennt deshalb den Streitpunkt. |
 | Die Seite Gruppen hat keinen Filter für Personen. | Bei 16 Personen und 11 Gruppen zeigt die Seite 176 Kästchen. Bei mehreren hundert Personen wird jede Gruppe eine lange Liste. |
 
 ### Vorsicht bei Namen aus Chats
@@ -198,17 +235,15 @@ Ein Anzeigename aus einem Chat bezeichnet eine Person nur innerhalb seiner Unter
 
 ## Was sich ändern wird
 
-Der Eigentümer hat am 27. November 2026 drei Änderungen entschieden. Keine davon ist gebaut. Der Vorschlag `docs/proposals/P-10.md` beschreibt sie.
+Der Eigentümer hat am 27. November 2026 eine weitere Änderung entschieden. Sie ist nicht gebaut. Der Vorschlag `docs/proposals/P-10.md` beschreibt sie.
 
-- Ein Streitpunkt bekommt einen eigenen Eintrag in einer Datei `disputes.json`. Eine Gruppe kann einen Streitpunkt nennen und ist dann eine Seite dieses Streitpunkts. Die Übersicht zeigt die Seiten eines Streitpunkts nebeneinander. Der Streitpunkt steht dann nicht mehr im Namen der Gruppe.
-- Eine Gruppe bekommt eine Position, die Sie wählen, eine Farbe und eine Beschreibung.
 - `people.json` bekommt Einträge für eine Stelle wie den Kindergarten, mit ihren Adressen und ihren Mitarbeitern. Eine Stelle kann dann Mitglied einer Gruppe sein.
 
 ## Wie die Aussagen geprüft sind
 
-Claude hat diesen Leitfaden am 26. November 2026 als Bericht geschrieben und am 28. November 2026 an den Stand von `main` angepasst.
+Claude hat diesen Leitfaden am 26. November 2026 als Bericht geschrieben und am 28. November 2026 zweimal angepasst: an den Stand von `main` und an die Streitpunkte.
 
-- Claude hat die Regeln und die Zählregeln im Code gelesen und die Tests dazu ausgeführt: `src/email_to_disk/index/people_groups.py`, `src/email_to_disk/index/overview.py`, `tests/test_people_groups.py`, `tests/test_serve_groups.py`.
+- Claude hat die Regeln und die Zählregeln im Code gelesen und die Tests dazu ausgeführt: `src/email_to_disk/index/people_groups.py`, `src/email_to_disk/index/disputes.py`, `src/email_to_disk/index/overview.py`, `tests/test_people_groups.py`, `tests/test_serve_groups.py`, `tests/test_disputes.py`, `tests/test_serve_disputes.py`.
 - Claude hat die Schritte auf den Seiten Gruppen und Übersicht in einem Browser ausgeführt, auf einem erzeugten Archiv mit 4 Personen und 2 Gruppen.
 - Claude hat das Beispiel mit 16 Personen und 11 Gruppen nicht ausgeführt.
 - Claude hat die Schritte in der Warteschlange `/classic/people` und die Regel für `corpus people --ignore-below` im Code gelesen und nicht ausgeführt.

@@ -8,6 +8,17 @@
   --accent: #1f5fa8;
   --accent-ink: #ffffff;
   --radius: 10px;
+  /* The colours of a group (ADR-0016). Each has a contrast of at least 3 to 1 */
+  /* against the surface in its mode. The name of the group is always shown, */
+  /* so a colour is never the only mark of a group. */
+  --colour-blue: #1f5fa8;
+  --colour-orange: #b35900;
+  --colour-green: #2e7d32;
+  --colour-red: #c62828;
+  --colour-purple: #6a3fa0;
+  --colour-brown: #795548;
+  --colour-pink: #ad1457;
+  --colour-grey: #616161;
   font-family:
     system-ui,
     -apple-system,
@@ -27,6 +38,14 @@
     --line: #353a44;
     --accent: #8ab8f0;
     --accent-ink: #10131a;
+    --colour-blue: #8ab8f0;
+    --colour-orange: #f0a35e;
+    --colour-green: #7cc47f;
+    --colour-red: #f08a8a;
+    --colour-purple: #c3a6f0;
+    --colour-brown: #c9a58c;
+    --colour-pink: #f08cbc;
+    --colour-grey: #b4b8bf;
   }
 }
 
@@ -154,7 +173,7 @@ h2 {
 }
 
 .tables {
-  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
   align-items: start;
 }
 
@@ -229,6 +248,71 @@ h3 {
 
 .groups .tables {
   margin: 0.5rem 0;
+}
+
+.dispute {
+  margin: 0.75rem 0 1.25rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.description {
+  margin: 0 0 0.5rem;
+  color: var(--muted);
+  white-space: pre-line;
+}
+
+.colour-blue {
+  --group-colour: var(--colour-blue);
+}
+.colour-orange {
+  --group-colour: var(--colour-orange);
+}
+.colour-green {
+  --group-colour: var(--colour-green);
+}
+.colour-red {
+  --group-colour: var(--colour-red);
+}
+.colour-purple {
+  --group-colour: var(--colour-purple);
+}
+.colour-brown {
+  --group-colour: var(--colour-brown);
+}
+.colour-pink {
+  --group-colour: var(--colour-pink);
+}
+.colour-grey {
+  --group-colour: var(--colour-grey);
+}
+
+.group[class*="colour-"] {
+  padding-left: 0.75rem;
+  border-left: 6px solid var(--group-colour);
+}
+
+select,
+textarea {
+  font: inherit;
+  padding: 0.3rem 0.6rem;
+  color: var(--ink);
+  background: var(--page);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+textarea {
+  min-width: 16rem;
+  max-width: 100%;
+  resize: vertical;
 }
 
 h2.name {

@@ -43,23 +43,16 @@ from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index, build_index_for
 from email_to_disk.index.freshness import index_freshness
 from email_to_disk.index.overview import archive_overview
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME, normalise
+from email_to_disk.index.disputes import DISPUTES_FILENAME, load_disputes_document
+from email_to_disk.index.disputes import UNREADABLE as DISPUTES_UNREADABLE
+from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
 from email_to_disk.index.people_draft import (
     ignore_below,
     load_people_document,
     mention_counts,
     write_people_document,
 )
-from email_to_disk.index.people_groups import (
-    create_group,
-    delete_group,
-    eligible_people,
-    follow_people,
-    group_entries,
-    person_names,
-    rename_group,
-    set_member,
-)
+from email_to_disk.index.people_groups import follow_people
 from email_to_disk.index.people_queue import (
     FREQUENT_MENTIONS,
     attach_to_address,
@@ -108,6 +101,13 @@ from email_to_disk.index.saved_queries import (
 from email_to_disk.serve.bind import host_header_is_loopback, origin_is_this_server
 from email_to_disk.serve.importing import ImportRefused, run_workshop_import
 from email_to_disk.serve.lookups import workshop_lookups
+from email_to_disk.serve.groups import (
+    NO_PEOPLE_FILE,
+    PEOPLE_UNREADABLE,
+    change_disputes,
+    change_groups,
+    groups_answer,
+)
 from email_to_disk.serve.notes import notes_answer, set_note_outcome
 
 
@@ -208,6 +208,12 @@ def _json_ok(payload: dict, status: int = 200) -> ServeResponse:
         status,
         json.dumps(payload, ensure_ascii=False).encode("utf-8"),
     )
+
+
+def _answer(answer: tuple[int, dict]) -> ServeResponse:
+    """The response for a status and a body that a module under `serve/` answered."""
+    status, body = answer
+    return _json_ok(body, status)
 
 
 def _gate(request: ServeRequest) -> ServeResponse | None:
@@ -361,15 +367,9 @@ def _load_people(root: Path) -> tuple[dict | None, ServeResponse | None]:
     path = _people_path(root)
     document = load_people_document(path)
     if document is None:
-        return None, _json_error(
-            409,
-            "people.json exists but is not readable JSON. Fix it by hand.",
-        )
+        return None, _json_error(409, PEOPLE_UNREADABLE)
     if not path.exists():
-        return None, _json_error(
-            404,
-            "No people.json. Draft one first: corpus people --draft",
-        )
+        return None, _json_error(404, NO_PEOPLE_FILE)
     return document, None
 
 
@@ -587,85 +587,6 @@ def _handle_people_post(
         return err
     assert fresh is not None
     return _json_ok({"reindexed": rebuilt, "state": _state_payload(root, fresh)})
-
-
-def _groups_payload(root: Path, document: dict) -> dict:
-    """The groups and the people that can be members, as the page Groups shows them."""
-    written = person_names(document)
-    return {
-        "has_people_file": _people_path(root).exists(),
-        "people": sorted(eligible_people(document), key=str.casefold),
-        "groups": [
-            {
-                "name": group["name"],
-                "members": [
-                    {
-                        "name": written.get(normalise(member), member),
-                        "known": normalise(member) in written,
-                    }
-                    for member in group["members"]
-                ],
-            }
-            for group in group_entries(document)
-        ],
-    }
-
-
-def _handle_groups_get(root: Path) -> ServeResponse:
-    """The groups of people.json. An archive with no people.json has no group."""
-    document = load_people_document(_people_path(root))
-    if document is None:
-        return _json_error(
-            409, "people.json exists but is not readable JSON. Fix it by hand."
-        )
-    return _json_ok(_groups_payload(root, document))
-
-
-def _changed_groups(
-    document: dict, path: str, payload: dict
-) -> tuple[dict, str] | None:
-    """The document after one group change, or None when no such change exists."""
-    name = str(payload.get("name") or "")
-    if path == "/api/groups/create":
-        return create_group(document, name)
-    if path == "/api/groups/rename":
-        return rename_group(document, name, str(payload.get("new_name") or ""))
-    if path == "/api/groups/delete":
-        return delete_group(document, name)
-    if path == "/api/groups/member":
-        if not isinstance(payload.get("member"), bool):
-            return document, "member must be true or false."
-        return set_member(
-            document,
-            str(payload.get("group") or ""),
-            str(payload.get("person") or ""),
-            payload["member"],
-        )
-    return None
-
-
-def _handle_groups_post(root: Path, path: str, payload: dict) -> ServeResponse:
-    """One change of the groups. The answer holds the groups and the undo of the change."""
-    before, error = _load_people(root)
-    if error is not None:
-        return error
-    assert before is not None
-    if path == "/api/groups/undo":
-        after, message = apply_undo(before, payload.get("undo"))
-        if message:
-            return _json_error(409, message)
-        _save(root, after)
-        return _json_ok(_groups_payload(root, after))
-    changed = _changed_groups(before, path, payload)
-    if changed is None:
-        return _json_error(404, "No such group action.")
-    after, message = changed
-    if message:
-        return _json_error(400, message)
-    _save(root, after)
-    return _json_ok(
-        {**_groups_payload(root, after), "undo": undo_snapshot(before, after)}
-    )
 
 
 def _handle_people_post_undoable(
@@ -1144,8 +1065,9 @@ def _handle_overview_get(root: Path) -> ServeResponse:
     if conn is None:
         return _json_ok({"has_index": False, "built_at": ""})
     document = load_people_document(_people_path(root))
+    disputes = load_disputes_document(root / DISPUTES_FILENAME)
     try:
-        overview = archive_overview(conn, document)
+        overview = archive_overview(conn, document, disputes)
     finally:
         conn.close()
     return _json_ok(
@@ -1153,9 +1075,8 @@ def _handle_overview_get(root: Path) -> ServeResponse:
             "has_index": True,
             "built_at": state["built_at"],
             **overview,
-            "groups_problem": ""
-            if document is not None
-            else "people.json exists but is not readable JSON. Fix it by hand.",
+            "groups_problem": "" if document is not None else PEOPLE_UNREADABLE,
+            "disputes_problem": "" if disputes is not None else DISPUTES_UNREADABLE,
         }
     )
 
@@ -1226,13 +1147,15 @@ def _route(
     if method == "GET" and path in APP_PAGES:
         return _app_page()
     if method == "GET" and path == "/api/groups":
-        return _handle_groups_get(root)
-    if method == "POST" and path.startswith("/api/groups/"):
+        return _answer(groups_answer(root))
+    if method == "POST" and path.startswith(("/api/groups/", "/api/disputes/")):
         payload, err = _read_json(request)
         if err is not None:
             return err
         assert payload is not None
-        return _handle_groups_post(root, path, payload)
+        if path.startswith("/api/disputes/"):
+            return _answer(change_disputes(root, path, payload))
+        return _answer(change_groups(root, path, payload))
     if method == "GET" and path == "/api/notes":
         return _json_ok(notes_answer(root))
     if method == "POST" and path == "/api/notes/outcome":

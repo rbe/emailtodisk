@@ -16,7 +16,7 @@ The owner chose on 26 November 2026: key `groups` in `people.json`, controls on 
 
 ## Develop
 
-`index/people_groups.py`, routes under `/api/groups`, groups in `GET /api/overview`, the page Groups at `/groups`, the section Groups of the Overview. The digest of `index/freshness.py` leaves out `groups`. `corpus people --draft` keeps `groups`. Rest: [W-24](../ROADMAP.md#w-24), [W-25](../ROADMAP.md#w-25), [P-10](../proposals/P-10.md).
+`index/people_groups.py`, routes under `/api/groups`, groups in `GET /api/overview`, the page Groups at `/groups`, the section Groups of the Overview. The digest of `index/freshness.py` leaves out `groups`. `corpus people --draft` keeps `groups`. Rest: W-24, [W-25](../ROADMAP.md#w-25), [P-10](../proposals/P-10.md).
 
 ## Review
 

@@ -7,6 +7,7 @@ import json
 from email_to_disk.analysis.schema import EventKind, Participant
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
+from email_to_disk.index.people_groups import COLOURS
 from email_to_disk.serve import http
 from email_to_disk.serve.http import dispatch
 from tests.test_index_query import event, unit
@@ -29,6 +30,9 @@ PEOPLE = [
     },
     {"name": "Clara", "aliases": ["Clara"]},
 ]
+
+#: The dispute, the colour, and the description of a group that has none (ADR-0016).
+NO_DETAILS = {"dispute": "", "colour": "", "description": ""}
 
 
 def _write_people(root, **keys):
@@ -79,7 +83,14 @@ def _indexed(root, **keys):
 
 def test_an_archive_with_no_people_json_has_no_group_and_no_person(tmp_path):
     """id: ADR-0016"""
-    assert _get(tmp_path) == {"has_people_file": False, "people": [], "groups": []}
+    assert _get(tmp_path) == {
+        "has_people_file": False,
+        "people": [],
+        "colours": list(COLOURS),
+        "disputes": [],
+        "disputes_problem": "",
+        "groups": [],
+    }
 
 
 def test_the_groups_route_names_the_people_that_can_be_members(tmp_path):
@@ -91,9 +102,13 @@ def test_the_groups_route_names_the_people_that_can_be_members(tmp_path):
     assert _get(root) == {
         "has_people_file": True,
         "people": ["Anna Beispiel", "Bob Muster"],
+        "colours": list(COLOURS),
+        "disputes": [],
+        "disputes_problem": "",
         "groups": [
             {
                 "name": "Side A",
+                **NO_DETAILS,
                 "members": [
                     {"name": "Anna Beispiel", "known": True},
                     {"name": "Dora", "known": False},
@@ -119,7 +134,7 @@ def test_the_browser_creates_renames_fills_and_deletes_a_group(tmp_path):
 
     status, body = _post(root, "/api/groups/create", {"name": "Side A"})
     assert status == 200
-    assert body["groups"] == [{"name": "Side A", "members": []}]
+    assert body["groups"] == [{"name": "Side A", **NO_DETAILS, "members": []}]
 
     status, body = _post(
         root,
@@ -142,7 +157,7 @@ def test_the_browser_creates_renames_fills_and_deletes_a_group(tmp_path):
         "/api/groups/member",
         {"group": "Family", "person": "Bob Muster", "member": False},
     )
-    assert body["groups"] == [{"name": "Family", "members": []}]
+    assert body["groups"] == [{"name": "Family", **NO_DETAILS, "members": []}]
 
     status, body = _post(root, "/api/groups/delete", {"name": "Family"})
     assert status == 200
@@ -298,6 +313,7 @@ def test_a_group_counts_a_record_once_and_each_member_alone(tmp_path):
     assert body["groups"] == [
         {
             "name": "Side A",
+            **NO_DETAILS,
             "records": 4,
             "members": [
                 {"name": "Anna Beispiel", "records": 3, "state": "counted"},
@@ -306,10 +322,11 @@ def test_a_group_counts_a_record_once_and_each_member_alone(tmp_path):
         },
         {
             "name": "Family",
+            **NO_DETAILS,
             "records": 2,
             "members": [{"name": "Bob Muster", "records": 2, "state": "counted"}],
         },
-        {"name": "Empty", "records": 0, "members": []},
+        {"name": "Empty", **NO_DETAILS, "records": 0, "members": []},
     ]
 
 
@@ -345,6 +362,7 @@ def test_a_member_states_why_it_has_no_count(tmp_path):
     assert body["groups"] == [
         {
             "name": "Side A",
+            **NO_DETAILS,
             "records": 0,
             "members": [
                 {"name": "Dora Neu", "records": 0, "state": "not_indexed"},
