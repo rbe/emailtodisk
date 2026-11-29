@@ -28,7 +28,7 @@ DEV = podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID) \
 # Host mode (TOOLS=host of r-project-setup): the tests run in the .venv
 # of `make host-setup` through uv, for a machine without Podman, such as
 # a cloud session. RUFF comes from tools.mk of r-project-setup.
-ifeq ($(TOOLS),host)
+ifeq ($(value TOOLS),host)
 DEV = env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(CURDIR)/src" uv run --frozen --with "coverage==$(COVERAGE_VERSION)" --
 endif
 RUFF_EXCLUDES = --exclude .claude --exclude apm_modules --exclude build --exclude docs --exclude .git --exclude .venv
@@ -73,7 +73,7 @@ NODE = podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID) -e HO
 include .claude/skills/r-node/node.mk
 # Host mode: node.mk sets NODE to node and npm from PATH. This project
 # runs them in ui/, so it replaces that NODE after the include.
-ifeq ($(TOOLS),host)
+ifeq ($(value TOOLS),host)
 NODE = sh -c 'cd ui && exec env npm_config_update_notifier=false "$$0" "$$@"'
 endif
 
