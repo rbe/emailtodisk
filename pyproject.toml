@@ -36,6 +36,8 @@ packages = ["src/email_to_disk"]
 artifacts = ["src/email_to_disk/serve/static/app/"]
 
 [tool.pytest.ini_options]
+# Only the project tests. The installed skills under apm_modules/ are not tested here.
+testpaths = ["tests"]
 markers = [
     # Needs a running local model. Skipped unless --run-model is passed, so the
     # default suite stays hermetic - the whole suite runs in ~14 seconds and

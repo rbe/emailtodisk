@@ -67,8 +67,6 @@ __pycache__/
 *.pyc
 .ruff_cache/
 .venv/
-docs/adr/index.toon
-docs/skill-index.toon
 node_modules/
 ui/coverage/
 src/email_to_disk/serve/static/app/
