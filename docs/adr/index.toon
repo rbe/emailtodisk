@@ -15,5 +15,5 @@ adr_index[18]{id,status,title,adrs,skills,roadmap}:
   ADR-0014,Accepted,The browser page is a React page in ui/ that only shows what the server sends,ADR-0009;ADR-0013,r-node;r-ux-ui-design;r-api-design;r-develop;r-review,W-24;W-25
   ADR-0015,Accepted,A known defect is fixed before a feature is built,,r-plan;r-develop;r-review,
   ADR-0016,Accepted,Groups of people are the key groups of people.json,ADR-0008;ADR-0009;ADR-0014;ADR-0018,r-python;r-node;r-api-design;r-ux-ui-design;r-privacy;r-develop;r-review,W-23;W-24
-  ADR-0017,Accepted,The readers of analysis.json and the tests of corpus follow fixed rules,ADR-0001;ADR-0002;ADR-0010;ADR-0012,corpus-pipeline;r-python;r-develop;r-review,
+  ADR-0017,Accepted,The tests of corpus follow fixed rules,ADR-0001;ADR-0002;ADR-0010;ADR-0012,corpus-pipeline;r-python;r-develop;r-review,
   ADR-0018,Accepted,"Disputes are the file disputes.json, and a group names a dispute by its id",ADR-0014;ADR-0016,r-python;r-node;r-api-design;r-ux-ui-design;r-privacy;r-develop;r-review,W-24
