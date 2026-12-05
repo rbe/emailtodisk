@@ -8,7 +8,7 @@
 # and test-changed in place of the unittest scripts of that skill.
 #
 # The React page of `corpus serve` is in ui/. Node and npm run through
-# $(NODE), which is Podman with ui/ as the working directory. Prettier,
+# $(NODE) of r-node, which is Podman with ui/ as the working directory. Prettier,
 # ESLint, the TypeScript compiler, and Vitest come from ui/package.json.
 # make build writes the page to src/email_to_disk/serve/static/app/,
 # which Git ignores. docs/adr/ADR-0014.md has the rules.
@@ -64,18 +64,11 @@ COVERAGE_CMD = set -eu; \
 include .claude/skills/r-project-setup/project.mk
 # The target python-tooling comes from python.mk of the r-python skill.
 include .claude/skills/r-python/python.mk
-# The target npm comes from node.mk of the r-node skill. $(NODE) here
-# differs from node.mk in two points: the working directory is ui/, and
-# PODMAN_NET_ARGS reaches the container.
-NODE = podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID) -e HOME=/tmp -e CI \
-	-e npm_config_cache=/tmp/npm-cache -e npm_config_update_notifier=false \
-	$(PODMAN_NET_ARGS) -v "$(CURDIR)":/work:Z -w /work/ui $(NODE_IMAGE)
+# The target npm comes from node.mk of the r-node skill. package.json is
+# in ui/, so NODE_WORKDIR names that folder. In host mode node.mk makes
+# $(NODE) change into ui/ of the project root.
+NODE_WORKDIR = /work/ui
 include .claude/skills/r-node/node.mk
-# Host mode: node.mk sets NODE to node and npm from PATH. This project
-# runs them in ui/, so it replaces that NODE after the include.
-ifeq ($(value TOOLS),host)
-NODE = sh -c 'cd ui && exec env npm_config_update_notifier=false "$$0" "$$@"'
-endif
 
 # Project targets in Podman.
 
