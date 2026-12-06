@@ -101,9 +101,9 @@ def sidecar_shows_ocr(path: Path) -> bool:
         return False
 
 
-#: The suffixes the audio converter reads. Here, not in ``convert``, because a
-#: row for an audio file's sidecar is a transcript whoever writes the row, and
-#: this package must not import that one.
+#: Audio files: a voice message or another recording with no picture. Here,
+#: not in ``convert``, because a row for an audio file's sidecar is a
+#: transcript whoever writes the row, and this package must not import that one.
 AUDIO_SUFFIXES = (
     ".opus",
     ".ogg",
@@ -118,9 +118,23 @@ AUDIO_SUFFIXES = (
 )
 
 
+#: Video files. The audio converter transcribes their sound track and reads
+#: no picture. A chat sends a video, a round video message, or a screen
+#: recording in these containers.
+VIDEO_SUFFIXES = (".mp4", ".mov")
+
+#: The suffixes the audio converter reads: its sidecar is a transcript.
+HEARD_SUFFIXES = AUDIO_SUFFIXES + VIDEO_SUFFIXES
+
+
 def is_audio_name(name: str) -> bool:
-    """Whether a file of this name is one the audio converter transcribes."""
+    """Whether a file of this name is an audio file, such as a voice message."""
     return Path(name).suffix.lower() in AUDIO_SUFFIXES
+
+
+def is_heard_name(name: str) -> bool:
+    """Whether a file of this name is one the audio converter transcribes."""
+    return Path(name).suffix.lower() in HEARD_SUFFIXES
 
 
 @dataclass(frozen=True)

@@ -88,7 +88,7 @@ from email_to_disk.archive.envelope import (
 )
 from email_to_disk.archive.letter_cues import document_envelope, named_envelope
 from email_to_disk.archive.page_cues import page_envelope
-from email_to_disk.archive.provenance import is_audio_name, written_sidecars
+from email_to_disk.archive.provenance import is_heard_name, written_sidecars
 from email_to_disk.archive.quoted_history import mail_spans
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.archive.units import (
@@ -578,7 +578,7 @@ def source_of(unit_dir: Path, name: str) -> tuple[str, bool]:
         source = record.source_file if record is not None else ""
         if not source and name.endswith(".md") and (unit_dir / name[:-3]).is_file():
             source = name[:-3]
-        transcribed = bool(record is not None and record.transcribed) or is_audio_name(
+        transcribed = bool(record is not None and record.transcribed) or is_heard_name(
             source
         )
         return source, transcribed

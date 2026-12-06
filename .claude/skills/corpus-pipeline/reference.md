@@ -50,6 +50,10 @@ value never holds a path or the program's own text, and `diag` sets the 5 s time
 `state.runner`); `diag/machine.py` names no engine. whisper.cpp keeps the version pattern
 (`VERSION_NUMBER`, `version_number()`) in `whisper_cpp.py`, and the same number is what
 `engine_version` stores in a transcript's `.sidecars.json` row.
+The audio converter reads `HEARD_SUFFIXES` in `archive/provenance.py`: `AUDIO_SUFFIXES` plus
+`VIDEO_SUFFIXES` (`.mp4`, `.mov`, sound track only). `is_heard_name` asks "is its sidecar a
+transcript"; `is_audio_name` asks "is it an audio file", which only the chat media-line linking
+(`media_lines.py`) needs, because a video there is never the voice file of a line.
 
 ## Operating a long run
 

@@ -1,5 +1,9 @@
 """Audio attachments: a voice message becomes text, on this machine.
 
+A video (``.mp4``, ``.mov``) goes the same way: ffmpeg takes its first sound
+track, and nothing reads the picture. A video with no sound track is a counted
+failure with its own reason (``decode.NO_SOUND_TRACK``).
+
 ```
 note.ogg --ffmpeg--> 16 kHz mono WAV (system temp, removed after)
          --engine--> segments + language
@@ -27,7 +31,7 @@ from pathlib import Path
 import tempfile
 from typing import TYPE_CHECKING
 
-from email_to_disk.archive.provenance import AUDIO_SUFFIXES
+from email_to_disk.archive.provenance import HEARD_SUFFIXES
 from email_to_disk.convert import speech
 from email_to_disk.convert.base import ConversionResult, Converter, display_path, emit
 from email_to_disk.convert.speech import decode, phantoms, state
@@ -46,7 +50,7 @@ _NO_VAD_NOTICE = (
 
 class AudioConverter(Converter):
     name = "audio"
-    suffixes = AUDIO_SUFFIXES
+    suffixes = HEARD_SUFFIXES
 
     def to_markdown(self, path: Path, settings: "PipelineSettings") -> ConversionResult:
         try:

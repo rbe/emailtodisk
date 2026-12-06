@@ -221,13 +221,14 @@ def test_stats_reads_the_same_count_from_the_archive(tmp_path):
     }
 
 
-def test_a_signature_and_an_icon_are_counted_as_not_documents_not_as_gaps(
+def test_a_signature_an_icon_and_a_sticker_are_counted_as_not_documents_not_as_gaps(
     tmp_path, settings_for, capsys
 ):
     """id: ADR-0006"""
     folder = unit_with_formats(tmp_path)
     (folder / "smime.p7s").write_bytes(b"\x30\x82")
     (folder / "Logo.ICO").write_bytes(b"\x00\x00\x01\x00")
+    (folder / "AnimatedSticker.tgs").write_bytes(b"\x1f\x8b")
     # An opaque-signed or encrypted S/MIME message is its content, not a signature.
     (folder / "smime.p7m").write_bytes(b"\x30\x82")
 
@@ -237,6 +238,7 @@ def test_a_signature_and_an_icon_are_counted_as_not_documents_not_as_gaps(
         [*UNREADABLE, "smime.p7m"]
     )
     assert sorted(Path(n).name for n in history.not_documents) == [
+        "AnimatedSticker.tgs",
         "Logo.ICO",
         "smime.p7s",
     ]
@@ -245,7 +247,7 @@ def test_a_signature_and_an_icon_are_counted_as_not_documents_not_as_gaps(
         " No Extractor For Format  : 6 (.7z 1, .dat 1, .heic 1, .mkv 1, .p7m 1, .xls 1)"
         in out
     )
-    assert " Not A Document           : 2 (.ico 1, .p7s 1)" in out
+    assert " Not A Document           : 3 (.ico 1, .p7s 1, .tgs 1)" in out
 
 
 def test_stats_reads_the_same_split_from_the_archive(tmp_path):
