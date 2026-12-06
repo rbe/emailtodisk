@@ -38,13 +38,14 @@ RUFF_EXCLUDES = --exclude .claude --exclude apm_modules --exclude build --exclud
 # CI hand-over, the Deps blocks of .github/workflows/ci.yml. The jobs after
 # setup run on other machines, so make setup packs what it built into
 # build/deps/ when the variable CI is set: the image DEV_IMAGE as a tar, and
-# the packages of ui/ as node_modules.tar. DEV_DEPS loads the image when the
-# machine has none. NODE_DEPS unpacks the packages when ui/ has none. On a
-# laptop there is no tar, so DEV_DEPS does nothing and NODE_DEPS installs
-# the locked dev dependencies.
+# the packages of ui/ as node_modules.tar. The target dev-image loads that
+# tar when the machine has no DEV_IMAGE, and builds the image when there is
+# no tar either. Each target that runs $(PYTHON) in CI needs it first, also
+# toon, which setup runs before SETUP_CMD. NODE_DEPS unpacks the packages
+# when ui/ has none. On a laptop there is no tar, so NODE_DEPS installs the
+# locked dev dependencies.
 DEV_IMAGE_TAR = build/deps/dev-image.tar
 NODE_MODULES_TAR = build/deps/node_modules.tar
-DEV_DEPS = if ! podman image exists $(DEV_IMAGE) && [ -f $(DEV_IMAGE_TAR) ]; then podman load -i $(DEV_IMAGE_TAR); fi
 PACK_DEPS = if [ -n "$$CI" ]; then mkdir -p build/deps build/summaries && podman save -o $(DEV_IMAGE_TAR) $(DEV_IMAGE) && tar -cf $(NODE_MODULES_TAR) -C ui node_modules && printf '\# setup\n\nImage %s and ui/node_modules packed.\n' "$(DEV_IMAGE)" > build/summaries/setup.md; fi
 
 # A fresh checkout has no ui/node_modules. The Node tools run from the
@@ -53,19 +54,18 @@ NODE_DEPS = if [ ! -d ui/node_modules ]; then if [ -f $(NODE_MODULES_TAR) ]; the
 
 SETUP_CMD = podman build $(PODMAN_BUILD_ARGS) -t $(DEV_IMAGE) -f Containerfile . && $(NODE) npm ci && $(PACK_DEPS)
 BUILD_CMD = $(NODE_DEPS) && $(NODE) npm run build
-TEST_CMD = $(DEV_DEPS); $(DEV) -m pytest -q -p no:cacheprovider $(ARGS) && $(NODE_DEPS) && $(NODE) npm exec -- vitest run
+TEST_CMD = $(DEV) -m pytest -q -p no:cacheprovider $(ARGS) && $(NODE_DEPS) && $(NODE) npm exec -- vitest run
 INTEGRATION_CMD = true
 FORMAT_CMD = $(RUFF) format --check $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- prettier --check .
 FORMAT_FIX_CMD = $(RUFF) format $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- prettier --write .
 LINT_CMD = $(RUFF) check $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- eslint . && $(NODE) npm exec -- tsc --noEmit
 # Vitest selects the tests of the React page from its module graph, so
 # the changed-tests map of the r-project-report skill holds Python only.
-TEST_CHANGED_CMD = $(DEV_DEPS); $(DEV) .claude/skills/r-project-report/scripts/pytest_cover.py changed; \
+TEST_CHANGED_CMD = $(DEV) .claude/skills/r-project-report/scripts/pytest_cover.py changed; \
 	page=$$(sed -n 's|^ui/\(src/.*\)$$|\1|p' build/coverage/changed.txt | tr '\n' ' '); \
 	if [ -z "$$page" ]; then printf '%s\n' "test-changed: no file of the React page changed."; \
 	else $(NODE_DEPS); $(NODE) npm exec -- vitest related --run $$page; fi
 COVERAGE_CMD = set -eu; \
-	$(DEV_DEPS); \
 	$(DEV) .claude/skills/r-project-report/scripts/pytest_cover.py cover; \
 	REPORT=build/coverage/coverage.xml $(DIFF_COVER); \
 	mv build/coverage/diff.md build/coverage/diff-python.md; \
@@ -92,7 +92,17 @@ include .claude/skills/r-node/node.mk
 
 # Project targets in Podman.
 
-.PHONY: config testdata quote-stall test-ocr clean
+.PHONY: dev-image config testdata quote-stall test-ocr clean
+
+# DEV_IMAGE is PYTHON_IMAGE, so every $(PYTHON) of the skills needs it.
+# A CI job after setup loads it from the deps artifact. Host mode has no image.
+dev-image:
+	@set -eu; \
+	if [ "$(value TOOLS)" = host ] || podman image exists $(DEV_IMAGE); then exit 0; fi; \
+	if [ -f $(DEV_IMAGE_TAR) ]; then podman load -q -i $(DEV_IMAGE_TAR); \
+	else podman build $(PODMAN_BUILD_ARGS) -t $(DEV_IMAGE) -f Containerfile .; fi
+
+toon check-docs test test-changed coverage: dev-image
 
 # The CLI renders config.json from the settings defaults themselves. A
 # template written out here would be a second copy of those defaults.
