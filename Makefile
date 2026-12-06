@@ -2,7 +2,9 @@
 # r-python skill. .coveragerc comes from the same skill.
 #
 # make setup builds the image DEV_IMAGE from the Containerfile. The
-# tests and the tools of this project run in that image through $(DEV).
+# tests and the tools of this project run in that image through $(DEV),
+# which is $(PYTHON) of r-project-setup with DEV_IMAGE as PYTHON_IMAGE.
+# The RalfSkills scripts run in the same image, so make setup comes first.
 # Ruff is the formatter and the linter. The tests are pytest functions,
 # so pytest_cover.py of the r-project-report skill runs them for coverage
 # and test-changed in place of the unittest scripts of that skill.
@@ -22,14 +24,14 @@
 # the owner's machine. docs/adr/ADR-0013.md says which and why.
 
 DEV_IMAGE ?= localhost/emailtodisk-dev:latest
-DEV = podman run --rm $(PYTHON_USERNS) --user $(PYTHON_UID):$(PYTHON_GID) \
-	-e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/work/src \
-	-v "$(CURDIR)":/work:Z -w /work $(DEV_IMAGE)
+PYTHON_IMAGE = $(DEV_IMAGE)
+PYTHON_RUN_ARGS = -e HOME=/tmp
+DEV = $(PYTHON)
 # Host mode (TOOLS=host of r-project-setup): the tests run in the .venv
 # of `make host-setup` through uv, for a machine without Podman, such as
 # a cloud session. RUFF comes from tools.mk of r-project-setup.
 ifeq ($(value TOOLS),host)
-DEV = env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(CURDIR)/src" uv run --frozen --with "coverage==$(COVERAGE_VERSION)" --
+DEV = env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(CURDIR)/src" uv run --frozen --with "coverage==$(COVERAGE_VERSION)" -- python3
 endif
 RUFF_EXCLUDES = --exclude .claude --exclude apm_modules --exclude build --exclude docs --exclude .git --exclude .venv
 
@@ -39,19 +41,19 @@ NODE_DEPS = if [ ! -d ui/node_modules ]; then $(NODE) npm ci; fi
 
 SETUP_CMD = podman build $(PODMAN_BUILD_ARGS) -t $(DEV_IMAGE) -f Containerfile . && $(NODE) npm ci
 BUILD_CMD = $(NODE_DEPS) && $(NODE) npm run build
-TEST_CMD = $(DEV) python3 -m pytest -q -p no:cacheprovider $(ARGS) && $(NODE_DEPS) && $(NODE) npm exec -- vitest run
+TEST_CMD = $(DEV) -m pytest -q -p no:cacheprovider $(ARGS) && $(NODE_DEPS) && $(NODE) npm exec -- vitest run
 INTEGRATION_CMD = true
 FORMAT_CMD = $(RUFF) format --check $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- prettier --check .
 FORMAT_FIX_CMD = $(RUFF) format $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- prettier --write .
 LINT_CMD = $(RUFF) check $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- eslint . && $(NODE) npm exec -- tsc --noEmit
 # Vitest selects the tests of the React page from its module graph, so
 # the changed-tests map of the r-project-report skill holds Python only.
-TEST_CHANGED_CMD = $(DEV) python3 .claude/skills/r-project-report/scripts/pytest_cover.py changed; \
+TEST_CHANGED_CMD = $(DEV) .claude/skills/r-project-report/scripts/pytest_cover.py changed; \
 	page=$$(sed -n 's|^ui/\(src/.*\)$$|\1|p' build/coverage/changed.txt | tr '\n' ' '); \
 	if [ -z "$$page" ]; then printf '%s\n' "test-changed: no file of the React page changed."; \
 	else $(NODE_DEPS); $(NODE) npm exec -- vitest related --run $$page; fi
 COVERAGE_CMD = set -eu; \
-	$(DEV) python3 .claude/skills/r-project-report/scripts/pytest_cover.py cover; \
+	$(DEV) .claude/skills/r-project-report/scripts/pytest_cover.py cover; \
 	REPORT=build/coverage/coverage.xml $(DIFF_COVER); \
 	mv build/coverage/diff.md build/coverage/diff-python.md; \
 	$(NODE_DEPS); \
@@ -77,22 +79,22 @@ include .claude/skills/r-node/node.mk
 # The CLI renders config.json from the settings defaults themselves. A
 # template written out here would be a second copy of those defaults.
 config: ## Write config.json from the settings defaults when it is missing
-	$(DEV) python3 -m email_to_disk.cli config
+	$(DEV) -m email_to_disk.cli config
 
 # The synthetic mailbox lives under .bench/ in its own subdirectory:
 # `rm -rf .bench` would wipe the prompt-benchmark records.
 testdata: ## Build a synthetic mailbox into .bench/mailbox/ (no network, no real mail)
 	@rm -rf .bench/mailbox
 	@mkdir -p .bench
-	$(DEV) python3 -c "from pathlib import Path; from tests.fixtures import build_mailbox; build_mailbox(Path('.bench/mailbox'))"
+	$(DEV) -c "from pathlib import Path; from tests.fixtures import build_mailbox; build_mailbox(Path('.bench/mailbox'))"
 
 quote-stall: ## Build one nested-quote unit into .bench/quote-stall/
 	@rm -rf .bench/quote-stall
 	@mkdir -p .bench
-	$(DEV) python3 -c "from pathlib import Path; from tests.fixtures import write_quote_stall_mailbox; write_quote_stall_mailbox(Path('.bench/quote-stall'))"
+	$(DEV) -c "from pathlib import Path; from tests.fixtures import write_quote_stall_mailbox; write_quote_stall_mailbox(Path('.bench/quote-stall'))"
 
 test-ocr: ## Run the Tesseract tests over a rendered page
-	$(DEV) python3 -m pytest -q -p no:cacheprovider -m ocr --run-ocr
+	$(DEV) -m pytest -q -p no:cacheprovider -m ocr --run-ocr
 
 clean: ## Remove build artifacts, caches, and the host virtual environment
 	@rm -rf .venv build dist *.egg-info src/*.egg-info
