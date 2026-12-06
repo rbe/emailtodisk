@@ -33,7 +33,7 @@ from email_to_disk.archive.provenance import (
     merged_manifest,
     read_manifest,
     render_manifest,
-    is_audio_name,
+    is_heard_name,
     sidecar_digest,
     sidecar_shows_ocr,
     transcript_fields,
@@ -383,7 +383,7 @@ def run_extraction(
                 )
                 provenance = {
                     "transcribed": (carried is not None and carried.transcribed)
-                    or is_audio_name(path.name),
+                    or is_heard_name(path.name),
                 }
                 if carried is not None:
                     provenance.update(
@@ -492,7 +492,7 @@ def _holds_transcript(path: Path, storage: ArchiveStorage) -> bool:
     existing = storage.existing_sidecar_for(path)
     if existing is None:
         return False
-    if is_audio_name(path.name):
+    if is_heard_name(path.name):
         return True
     row = read_manifest(existing.parent).get(normalise_filename(existing.name))
     return (
@@ -514,7 +514,7 @@ def _heard_members_guard(
     sidecar and the row then stay, as they do for a single audio file.
     """
     existing = storage.existing_sidecar_for(path)
-    if existing is None or is_audio_name(path.name):
+    if existing is None or is_heard_name(path.name):
         return None
     row = read_manifest(existing.parent).get(normalise_filename(existing.name))
     if row is None or row.status == STATUS_FAILED or not row.transcribed_members:
@@ -718,7 +718,7 @@ def _marked_record(sidecar: Path) -> SidecarRecord:
         generated_at=timestamps.now(),
         hand_edited=True,
         # An audio file's sidecar is a transcript, corrected or not.
-        transcribed=source is not None and is_audio_name(source.name),
+        transcribed=source is not None and is_heard_name(source.name),
     )
 
 

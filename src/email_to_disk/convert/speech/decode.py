@@ -23,11 +23,17 @@ from email_to_disk.convert.speech.base import Runner, SpeechError
 FFMPEG = "ffmpeg"
 NO_FFMPEG = "ffmpeg not found (brew install ffmpeg)"
 NOT_AUDIO = "ffmpeg could not decode this file as audio"
+NO_SOUND_TRACK = "no sound track, so nothing to transcribe"
 NOTHING_HEARD = "no speech detected"
+
+#: What ffmpeg writes to stderr when ``-map 0:a:0`` finds no sound track, as
+#: in a silent video or a screen recording ("Stream map '0:a:0' matches no
+#: streams."). Any other failure stays ``NOT_AUDIO``.
+_NO_AUDIO_STREAM = b"matches no streams"
 
 SAMPLE_RATE = 16_000
 
-#: ffmpeg's demuxer names for the containers behind ``AUDIO_SUFFIXES``, and
+#: ffmpeg's demuxer names for the containers behind ``HEARD_SUFFIXES``, and
 #: for what such a file often really is (a WebM named ``.ogg``, ADTS named
 #: ``.m4a``). Nothing that reads other files: no concat, hls, dash, image2.
 DEMUXERS = (
@@ -78,10 +84,12 @@ def decode(
 ) -> float:
     """Write ``wav`` from ``source`` and return its length in seconds.
 
-    Raises ``SpeechError`` when ffmpeg cannot read it, when it holds no audio,
-    or when it is longer than ``max_minutes``.
+    Raises ``SpeechError`` when ffmpeg cannot read it, when it has no sound
+    track, when it holds no audio, or when it is longer than ``max_minutes``.
     """
     done = run(ffmpeg_argv(ffmpeg, source, wav, max_minutes))
+    if done.returncode != 0 and _NO_AUDIO_STREAM in (done.stderr or b""):
+        raise SpeechError(NO_SOUND_TRACK)
     if done.returncode != 0 or not wav.is_file():
         raise SpeechError(NOT_AUDIO)
     seconds = wav_seconds(wav)

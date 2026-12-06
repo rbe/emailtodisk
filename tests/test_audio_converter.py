@@ -19,6 +19,9 @@ from email_to_disk.acquire.process import process_new_units
 from email_to_disk.archive.provenance import (
     AUDIO_SUFFIXES,
     SIDECAR_MANIFEST_NAME,
+    VIDEO_SUFFIXES,
+    is_audio_name,
+    is_heard_name,
     SidecarRecord,
     read_manifest,
     render_manifest,
@@ -141,10 +144,10 @@ def test_a_voice_note_becomes_a_sidecar_of_words_and_a_row_of_provenance(
     assert str(engine.model.parent) not in (folder / SIDECAR_MANIFEST_NAME).read_text()
 
 
-def test_every_audio_suffix_is_claimed_by_the_one_converter():
+def test_every_audio_and_video_suffix_is_claimed_by_the_one_converter():
     """id: ADR-0006"""
     registry = build_default_registry()
-    assert AudioConverter.suffixes == AUDIO_SUFFIXES
+    assert AudioConverter.suffixes == AUDIO_SUFFIXES + VIDEO_SUFFIXES
     for suffix in (
         ".opus",
         ".ogg",
@@ -156,8 +159,85 @@ def test_every_audio_suffix_is_claimed_by_the_one_converter():
         ".amr",
         ".caf",
         ".flac",
+        ".mp4",
+        ".mov",
     ):
         assert registry.for_suffix(suffix).name == "audio"
+
+
+def test_a_video_is_heard_but_is_never_taken_for_a_voice_message():
+    """A chat links a lone voice file to its line by ``is_audio_name``.
+
+    A video there is never that file, so only the converter's own test,
+    ``is_heard_name``, takes it.
+
+    id: ADR-0006
+    """
+    assert is_heard_name("Videonachricht.MP4") and is_heard_name("note.ogg")
+    assert not is_audio_name("Videonachricht.MP4") and is_audio_name("note.ogg")
+    assert not is_heard_name("AnimatedSticker.tgs")
+
+
+def test_the_sound_track_of_a_video_becomes_a_transcript(
+    tmp_path, settings_for, engine
+):
+    """id: ADR-0006"""
+    folder = unit(tmp_path)
+    audio(folder, "Videonachricht.MP4")
+    audio(folder, "Bildschirm.mov")
+
+    history = run_extraction(settings_for(tmp_path / "archive", **engine.settings()))
+
+    assert (history.converted, history.failed, history.unreadable) == (2, 0, [])
+    for name in ("Videonachricht.MP4", "Bildschirm.mov"):
+        assert (folder / f"{name}.md").read_text(encoding="utf-8") == (
+            "Ich bringe die Unterlagen morgen vorbei.\n"
+        )
+        row = read_manifest(folder)[f"{name}.md"]
+        assert (row.extractor, row.status, row.transcribed) == (
+            "audio",
+            "converted",
+            True,
+        )
+    # Only the sound track is decoded, never the picture.
+    assert all("0:a:0" in call for call in engine.calls("ffmpeg"))
+
+
+def test_a_video_with_no_sound_track_fails_with_its_own_reason(
+    tmp_path, settings_for, engine
+):
+    """id: ADR-0006"""
+    folder = unit(tmp_path)
+    audio(folder, "stumm.mp4")
+    engine.exits("ffmpeg", 234)
+    engine.ffmpeg_complains(
+        "Stream map '0:a:0' matches no streams.\n"
+        "To ignore this, add a trailing '?' to the map.\n"
+    )
+
+    history = run_extraction(settings_for(tmp_path / "archive", **engine.settings()))
+
+    assert history.failed == 1
+    row = read_manifest(folder)["stumm.mp4.md"]
+    assert row.status == "failed"
+    assert row.error_message == "no sound track, so nothing to transcribe"
+    heard = [c for c in engine.calls("whisper-cli") if "--version" not in c]
+    assert heard == []
+
+
+def test_any_other_ffmpeg_failure_still_says_it_could_not_decode(
+    tmp_path, settings_for, engine
+):
+    """id: ADR-0006"""
+    folder = unit(tmp_path)
+    audio(folder, "kaputt.mp4")
+    engine.exits("ffmpeg", 1)
+    engine.ffmpeg_complains("moov atom not found\n")
+
+    run_extraction(settings_for(tmp_path / "archive", **engine.settings()))
+
+    row = read_manifest(folder)["kaputt.mp4.md"]
+    assert row.error_message == "ffmpeg could not decode this file as audio"
 
 
 def test_without_a_vad_model_the_run_says_so_once(
@@ -569,7 +649,7 @@ def test_import_url_does_not_fetch_audio_linked_from_a_page():
     )
 
     assert urls == ["https://example.com/files/antrag.pdf"]
-    assert not set(AUDIO_SUFFIXES) & document_suffixes()
+    assert not set(AUDIO_SUFFIXES + VIDEO_SUFFIXES) & document_suffixes()
 
 
 def test_process_says_what_it_transcribed(

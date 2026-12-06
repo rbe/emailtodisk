@@ -21,6 +21,8 @@ here = pathlib.Path(__file__).resolve().parent
 with open(here / "calls.jsonl", "a", encoding="utf-8") as log:
     log.write(json.dumps(["ffmpeg", *sys.argv[1:]]) + "\\n")
 code = int((here / "ffmpeg.exit").read_text()) if (here / "ffmpeg.exit").exists() else 0
+if (here / "ffmpeg.stderr").exists():
+    sys.stderr.write((here / "ffmpeg.stderr").read_text())
 if code == 0:
     seconds = float((here / "seconds").read_text())
     with wave.open(sys.argv[-1], "wb") as out:
@@ -88,6 +90,10 @@ class FakeEngine:
 
     def exits(self, program: str, code: int) -> None:
         (self.bin / f"{program}.exit").write_text(str(code), encoding="utf-8")
+
+    def ffmpeg_complains(self, text: str) -> None:
+        """What the fake ffmpeg writes to stderr on its next runs."""
+        (self.bin / "ffmpeg.stderr").write_text(text, encoding="utf-8")
 
     def audio_lasts(self, seconds: float) -> None:
         (self.bin / "seconds").write_text(str(seconds), encoding="utf-8")

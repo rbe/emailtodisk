@@ -22,7 +22,7 @@ from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.conversion import HISTORY_FILENAME, LEGACY_HISTORY_FILENAME
-from email_to_disk.archive.provenance import is_audio_name
+from email_to_disk.archive.provenance import is_heard_name
 from email_to_disk.archive.translation_record import parse_front_matter, read_provenance
 
 # ---------------------------------------------------------------------------
@@ -137,8 +137,10 @@ PIPELINE_OUTPUT_SUFFIXES = frozenset({".md", ".json", ".eml", ".tmp", ".sqlite3"
 # S/MIME signature (``smime.p7s``) signs the message it came with, and an icon
 # is a logo a mailer embedded. They are still counted, on a line of their own,
 # so "No Extractor For Format" names only real gaps (wave 94). ``.p7m`` is not
-# here: an opaque-signed or encrypted S/MIME message *is* its content.
-NOT_DOCUMENT_SUFFIXES = frozenset({".p7s", ".ico"})
+# here: an opaque-signed or encrypted S/MIME message *is* its content. A
+# ``.tgs`` is a Telegram animated sticker: a compressed animation, no text and
+# no sound.
+NOT_DOCUMENT_SUFFIXES = frozenset({".p7s", ".ico", ".tgs"})
 
 # ---------------------------------------------------------------------------
 # Types
@@ -494,7 +496,7 @@ def _sidecar_sources(name: str, sibling_names: set[str]) -> set[str]:
         and (
             other == stem
             or (
-                not is_audio_name(other) and Path(other).with_suffix(".md").name == name
+                not is_heard_name(other) and Path(other).with_suffix(".md").name == name
             )
         )
     }
@@ -511,7 +513,7 @@ def _is_superseded_legacy_sidecar(name: str, sibling_names: set[str]) -> bool:
     return any(
         other.startswith(prefix)
         and not other.endswith(".md")
-        and not is_audio_name(other)
+        and not is_heard_name(other)
         and f"{other}.md" in sibling_names
         for other in sibling_names
     )

@@ -117,7 +117,7 @@ uv run corpus convert --force --only pdf,odt,fodt,ics,txt,md,html,htm,zip
 uv run corpus convert
 ```
 
-The first command reads again each kind whose reading changed. It also reads each ZIP again, so that a voice message inside a ZIP is transcribed. The second command converts each file that has no sidecar yet. If `extraction.asr_model` is set (step 1), this includes each voice message.
+The first command reads again each kind whose reading changed. It also reads each ZIP again, so that a voice message inside a ZIP is transcribed. The second command converts each file that has no sidecar yet. If `extraction.asr_model` is set (step 1), this includes each voice message and the sound track of each video (`.mp4`, `.mov`).
 
 Before you transcribe the whole archive, `make test-asr ASR_MODEL=<model file>` transcribes one synthesised sentence with your installation. To try one unit first: `uv run corpus convert --unit FOLDER-NAME`.
 

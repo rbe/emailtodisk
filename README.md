@@ -419,7 +419,8 @@ uv run corpus convert --force --only pdf
 uv run corpus convert --force --only pdf --workers 4
 
 # Audio attachments (voice messages: .opus .ogg .oga .m4a .mp3 .wav .aac .amr .caf
-# .flac) are transcribed on this machine by whisper.cpp, once a model is set - see
+# .flac) and the sound track of a video (.mp4 .mov; the picture is not read)
+# are transcribed on this machine by whisper.cpp, once a model is set - see
 # "Transcribing audio" under Requirements. The transcript is note.ogg.md: the words,
 # no timestamps. Without a model or the engine each one is a counted failure whose
 # reason names what is missing; --retry-failed picks them up afterwards. One inside
@@ -430,10 +431,12 @@ uv run corpus convert --only opus,ogg,m4a
 # A transcript you corrected by hand is kept even then (see --discard-edits).
 uv run corpus convert --force --only opus,ogg,m4a --asr-model ~/models/ggml-medium.bin
 
-# What no extractor reads (.heic, .xls, winmail.dat, a video, ...) is kept
+# What no extractor reads (.heic, .xls, winmail.dat, ...) is kept
 # and counted by suffix under "No Extractor For Format"; --verbose lists each file.
-# An S/MIME signature (.p7s) or an icon (.ico) is no document and is counted on its
-# own line, "Not A Document". Inside a ZIP, its sidecar lists what was not read.
+# An S/MIME signature (.p7s), an icon (.ico) or a Telegram animated sticker (.tgs)
+# is no document and is counted on its own line, "Not A Document". A video with
+# no sound track fails with the reason "no sound track". Inside a ZIP, its sidecar
+# lists what was not read.
 uv run corpus stats --verbose
 
 # ...then re-analyse only the messages whose extracted text actually changed,
@@ -1316,7 +1319,8 @@ first second rather than on message 200.
 
 ### Transcribing audio
 
-Optional. Voice messages and other audio attachments are transcribed by
+Optional. Voice messages, other audio attachments, and the sound track of a video
+(`.mp4`, `.mov`) are transcribed by
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp), on this machine. Nothing is sent
 anywhere, and the pipeline never downloads a model: that step is yours.
 

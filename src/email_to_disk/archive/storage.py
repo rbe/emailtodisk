@@ -21,7 +21,7 @@ from email_to_disk.archive.provenance import (
     STATUS_FAILED,
     STATUS_SKIPPED,
     SidecarRecord,
-    is_audio_name,
+    is_heard_name,
     read_manifest,
     written_sidecars,
 )
@@ -945,7 +945,7 @@ class ArchiveStorage:
         # Audio became convertible long after the legacy name was retired, so
         # `memo.md` beside `memo.ogg` is some other file's text, never its
         # transcript. Taking it for one left the recording unheard for good.
-        if not is_audio_name(attachment_path.name):
+        if not is_heard_name(attachment_path.name):
             candidates.append(ArchiveStorage.legacy_sidecar_path_for(attachment_path))
         for candidate in candidates:
             if candidate.name in brought_in:
@@ -1062,7 +1062,7 @@ class ArchiveStorage:
             page_count=recorded.page_count if recorded is not None else None,
             transcribed=existing is not None
             and (
-                is_audio_name(path.name)
+                is_heard_name(path.name)
                 or (
                     recorded is not None
                     and (recorded.transcribed or bool(recorded.transcribed_members))
