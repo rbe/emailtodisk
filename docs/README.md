@@ -23,6 +23,7 @@ History stays in Git.
 | [`glossary.md`](glossary.md) | One row for each term that the owner and the agents use for one thing. `r-record` writes each row. | Before a text names a thing of the project, and before a new name is chosen. |
 | [`groups-guide.de.md`](groups-guide.de.md) | In German, for a person who uses the browser UI: how to set up groups of people for a large conflict, with an invented example of 16 people and 11 groups. | Before the first group is created, and in each change to groups, which updates it. |
 | [`backends.md`](backends.md) | For a person who runs the pipeline: what constrained decoding is, and how to check it for each backend. | Before a long run, and when output is malformed or a run is slow. |
+| [`ocr-engines.md`](ocr-engines.md) | A comparison of the OCR of `convert` with Unlimited-OCR, Surya, and Docling, from December 2026, with a result and a next step. | Before a change to how `convert` reads scanned pages or images. |
 
 ## The old board
 
