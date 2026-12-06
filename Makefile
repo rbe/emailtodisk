@@ -35,11 +35,24 @@ DEV = env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(CURDIR)/src" uv run --frozen -
 endif
 RUFF_EXCLUDES = --exclude .claude --exclude apm_modules --exclude build --exclude docs --exclude .git --exclude .venv
 
-# A fresh checkout has no ui/node_modules. The Node tools run from the
-# locked dev dependencies, so each Node command installs them first.
-NODE_DEPS = if [ ! -d ui/node_modules ]; then $(NODE) npm ci; fi
+# CI hand-over, the Deps blocks of .github/workflows/ci.yml. The jobs after
+# setup run on other machines, so make setup packs what it built into
+# build/deps/ when the variable CI is set: the image DEV_IMAGE as a tar, and
+# the packages of ui/ as node_modules.tar. The target dev-image loads that
+# tar when the machine has no DEV_IMAGE, and builds the image when there is
+# no tar either. Each target that runs $(PYTHON) in CI needs it first, also
+# toon, which setup runs before SETUP_CMD. NODE_DEPS unpacks the packages
+# when ui/ has none. On a laptop there is no tar, so NODE_DEPS installs the
+# locked dev dependencies.
+DEV_IMAGE_TAR = build/deps/dev-image.tar
+NODE_MODULES_TAR = build/deps/node_modules.tar
+PACK_DEPS = if [ -n "$$CI" ]; then mkdir -p build/deps build/summaries && podman save -o $(DEV_IMAGE_TAR) $(DEV_IMAGE) && tar -cf $(NODE_MODULES_TAR) -C ui node_modules && printf '\# setup\n\nImage %s and ui/node_modules packed.\n' "$(DEV_IMAGE)" > build/summaries/setup.md; fi
 
-SETUP_CMD = podman build $(PODMAN_BUILD_ARGS) -t $(DEV_IMAGE) -f Containerfile . && $(NODE) npm ci
+# A fresh checkout has no ui/node_modules. The Node tools run from the
+# locked dev dependencies, so each Node command installs or unpacks them first.
+NODE_DEPS = if [ ! -d ui/node_modules ]; then if [ -f $(NODE_MODULES_TAR) ]; then tar -xf $(NODE_MODULES_TAR) -C ui; else $(NODE) npm ci; fi; fi
+
+SETUP_CMD = podman build $(PODMAN_BUILD_ARGS) -t $(DEV_IMAGE) -f Containerfile . && $(NODE) npm ci && $(PACK_DEPS)
 BUILD_CMD = $(NODE_DEPS) && $(NODE) npm run build
 TEST_CMD = $(DEV) -m pytest -q -p no:cacheprovider $(ARGS) && $(NODE_DEPS) && $(NODE) npm exec -- vitest run
 INTEGRATION_CMD = true
@@ -63,7 +76,12 @@ COVERAGE_CMD = set -eu; \
 	mv build/coverage/diff.md build/coverage/diff-ui.md; \
 	cat build/coverage/diff-python.md build/coverage/diff-ui.md > build/coverage/diff.md
 
-include .claude/skills/r-project-setup/project.mk
+# The pipeline jobs of .github/workflows/ci.yml. The project ships with the
+# merge, so there is no publish job and no docs job (docs/pipeline-rules.md).
+SDLC_JOBS = setup build test
+SDLC_CI = setup build editorconfig format lint test integration coverage report
+
+include .claude/skills/r-github-pipeline/sdlc.mk
 # The target python-tooling comes from python.mk of the r-python skill.
 include .claude/skills/r-python/python.mk
 # The target npm comes from node.mk of the r-node skill. package.json is
@@ -74,7 +92,17 @@ include .claude/skills/r-node/node.mk
 
 # Project targets in Podman.
 
-.PHONY: config testdata quote-stall test-ocr clean
+.PHONY: dev-image config testdata quote-stall test-ocr clean
+
+# DEV_IMAGE is PYTHON_IMAGE, so every $(PYTHON) of the skills needs it.
+# A CI job after setup loads it from the deps artifact. Host mode has no image.
+dev-image:
+	@set -eu; \
+	if [ "$(value TOOLS)" = host ] || podman image exists $(DEV_IMAGE); then exit 0; fi; \
+	if [ -f $(DEV_IMAGE_TAR) ]; then podman load -q -i $(DEV_IMAGE_TAR); \
+	else podman build $(PODMAN_BUILD_ARGS) -t $(DEV_IMAGE) -f Containerfile .; fi
+
+toon check-docs test test-changed coverage: dev-image
 
 # The CLI renders config.json from the settings defaults themselves. A
 # template written out here would be a second copy of those defaults.
