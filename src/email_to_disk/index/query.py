@@ -2107,12 +2107,6 @@ def _participants_for_unit(
     return hits
 
 
-_PRECISION_FORMATS = {
-    "second": "%Y-%m-%d %H:%M:%S",
-    "minute": "%Y-%m-%d %H:%M",
-}
-
-
 def said_at_shown(said_at: str, original: str, precision: str, zone: str) -> str:
     """When a record was said, for a reader, to the precision the source stated.
 
@@ -2126,19 +2120,11 @@ def said_at_shown(said_at: str, original: str, precision: str, zone: str) -> str
         return ""
     if precision == "day":
         return said_at[:10]
-    pattern = _PRECISION_FORMATS.get(precision, _PRECISION_FORMATS["second"])
-    stated = (
-        original
-        if original and time_frame.parse(original, zone) is not None
-        else said_at
-    )
-    moment = time_frame.parse(stated, zone)
-    if moment is None:
+    if original and time_frame.parse(original, zone) is not None:
+        return time_frame.shown(original, zone, precision)
+    if time_frame.parse(said_at, zone) is None:
         return said_at
-    text = moment.astimezone(time_frame.zone_of(zone)).strftime(pattern)
-    if not time_frame.stated_offset_differs(stated, zone):
-        return text
-    return f"{text} (sent {moment.strftime(pattern)} {time_frame.offset_text(moment)})"
+    return time_frame.shown(said_at, zone, precision)
 
 
 def _chunks(ids: Sequence[int], size: int = 500):
