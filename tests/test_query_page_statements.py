@@ -25,7 +25,9 @@ from html.parser import HTMLParser
 
 import pytest
 
-from email_to_disk.index.query import QuerySpec, render_json, render_text
+from email_to_disk.index.query_json import render_json
+from email_to_disk.index.query_spec import QuerySpec
+from email_to_disk.index.query_text import render_text
 from email_to_disk.serve.http import STATIC_DIR
 from tests.test_index_query import ask
 from tests.test_query_outcomes import ANSWERS, OBLIGATION, archive, note, relate

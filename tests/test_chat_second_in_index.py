@@ -29,13 +29,11 @@ import pytest
 from email_to_disk.acquire.chat.importer import run_chat_import
 from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 from email_to_disk.index.build import build_index, build_index_for
-from email_to_disk.index.query import (
-    QuerySpec,
-    open_index,
-    render_json,
-    render_text,
-    search,
-)
+from email_to_disk.index.query import search
+from email_to_disk.index.query_command import open_index
+from email_to_disk.index.query_json import render_json
+from email_to_disk.index.query_spec import QuerySpec
+from email_to_disk.index.query_text import render_text
 from email_to_disk.index.schema import INDEX_VERSION, index_path
 from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 from tests.test_passages import indexed, needs_fts
@@ -648,7 +646,7 @@ def test_the_command_takes_a_said_bound_with_seconds_and_lists_the_right_passage
 ):
     """id: ADR-0008"""
     from tests.test_query_roles import args
-    from email_to_disk.index.query import run_query
+    from email_to_disk.index.query_command import run_query
 
     settings, _ = imported(tmp_path, settings_for)
     indexed(settings.output_dir)
@@ -688,7 +686,7 @@ def test_a_bad_time_is_still_refused_by_the_command(
 ):
     """id: ADR-0008"""
     from tests.test_query_roles import args
-    from email_to_disk.index.query import run_query
+    from email_to_disk.index.query_command import run_query
 
     settings, _ = imported(tmp_path, settings_for)
     indexed(settings.output_dir)

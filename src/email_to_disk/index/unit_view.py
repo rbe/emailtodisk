@@ -72,7 +72,8 @@ from email_to_disk.archive.units import (
     unit_register,
 )
 from email_to_disk.index.build import _document_role
-from email_to_disk.index.query import open_index, thread_mates
+from email_to_disk.index.query import thread_mates
+from email_to_disk.index.query_command import open_index
 from email_to_disk.index.schema import index_zone
 from email_to_disk.index.timeline import record_statements, unstated
 

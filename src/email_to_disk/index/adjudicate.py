@@ -523,7 +523,7 @@ def run_relate(settings, args=None) -> None:
     to be safe to run at any time, and a command that sometimes spends an hour
     of local inference is not that command.
     """
-    from email_to_disk.index.query import open_index
+    from email_to_disk.index.query_command import open_index
     from email_to_disk.llm import create_provider
     from email_to_disk.archive.storage import ArchiveStorage
 

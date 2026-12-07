@@ -15,7 +15,9 @@ from email_to_disk.index.people_edit import (
     topic_kind,
 )
 from email_to_disk.index.people_queue import list_entries, queue_items
-from email_to_disk.index.query import QuerySpec, open_index, search
+from email_to_disk.index.query import search
+from email_to_disk.index.query_command import open_index
+from email_to_disk.index.query_spec import QuerySpec
 from tests.test_index_query import ANNA, event, unit
 from tests.test_people_draft import indexed
 

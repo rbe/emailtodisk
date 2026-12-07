@@ -42,7 +42,9 @@ from email_to_disk.archive.quoted_history import mail_spans
 from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 from email_to_disk.index import passages as passage_cut
 from email_to_disk.index.build import build_index, format_stats
-from email_to_disk.index.query import QuerySpec, index_unavailable, open_index, search
+from email_to_disk.index.query import search
+from email_to_disk.index.query_command import index_unavailable, open_index
+from email_to_disk.index.query_spec import QuerySpec
 from email_to_disk.index.schema import INDEX_VERSION, index_path
 from email_to_disk.index.search_fold import search_fold
 from tests.fixtures.chat import (

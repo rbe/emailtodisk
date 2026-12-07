@@ -33,7 +33,9 @@ from email_to_disk.index.adjudicate import (
     write_verdicts,
 )
 from email_to_disk.index.build import build_index
-from email_to_disk.index.query import QuerySpec, open_index, search
+from email_to_disk.index.query import search
+from email_to_disk.index.query_command import open_index
+from email_to_disk.index.query_spec import QuerySpec
 from email_to_disk.index.schema import index_path
 from email_to_disk.archive.storage import ArchiveStorage
 

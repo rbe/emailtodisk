@@ -134,7 +134,7 @@ def _dests_read_by(fn, seen: set | None = None) -> set[str]:
             name = _call_name(node)
             if name == "spec_from_args":
                 # It reads each saved QuerySpec field by name, from the field list.
-                from email_to_disk.index.query import SAVED_FIELDS
+                from email_to_disk.index.query_spec import SAVED_FIELDS
 
                 dests |= {f.name for f in SAVED_FIELDS}
             if name and (name.startswith("run_") or name == "spec_from_args"):

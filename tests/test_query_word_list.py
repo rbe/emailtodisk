@@ -21,7 +21,9 @@ from pathlib import Path
 import pytest
 
 from email_to_disk.index import compound, trigram, word_list
-from email_to_disk.index.query import QuerySpec, render_json, run_query, spec_from_args
+from email_to_disk.index.query_command import run_query
+from email_to_disk.index.query_json import render_json
+from email_to_disk.index.query_spec import QuerySpec, spec_from_args
 from tests.test_passages import mail
 from tests.test_query_roles import args
 from tests.test_query_text import answer, ask, fts
@@ -523,7 +525,7 @@ def test_no_list_is_today_s_output_plus_one_note(tmp_path):
     """id: ADR-0008"""
     from dataclasses import replace
 
-    from email_to_disk.index.query import render_text
+    from email_to_disk.index.query_text import render_text
 
     corpus(tmp_path)
     spec = QuerySpec(text="ende")

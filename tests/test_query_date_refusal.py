@@ -13,9 +13,9 @@ import json
 
 import pytest
 
-from email_to_disk.index.query import QuerySpec, date_refusal
+from email_to_disk.index.query_spec import QuerySpec, date_refusal
 from email_to_disk.index.saved_queries import SAVED_QUERIES_FILENAME
-from email_to_disk.index.query import run_query
+from email_to_disk.index.query_command import run_query
 from tests.test_query_outcomes import archive
 from tests.test_query_roles import args
 from tests.test_serve import _req
@@ -165,7 +165,7 @@ def test_the_command_exits_non_zero_and_runs_nothing(
 ):
     """id: ADR-0008"""
     root = archive(tmp_path)
-    from email_to_disk.index import query as query_module
+    from email_to_disk.index import query_command as query_module
 
     ran = []
     monkeypatch.setattr(query_module, "search", lambda *a, **k: ran.append(1))

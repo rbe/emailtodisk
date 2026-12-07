@@ -18,7 +18,7 @@ from email_to_disk.index.people_groups import (
     set_member,
 )
 from email_to_disk.index.people_queue import ignore_name, merge_names, save_person
-from email_to_disk.index.query import UnresolvedPeople
+from email_to_disk.index.unresolved_people import UnresolvedPeople
 
 
 def _document() -> dict:

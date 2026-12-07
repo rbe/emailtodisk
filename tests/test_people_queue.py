@@ -19,7 +19,7 @@ from email_to_disk.index.people_queue import (
     set_status,
     detach_alias,
 )
-from email_to_disk.index.query import open_index
+from email_to_disk.index.query_command import open_index
 from email_to_disk.analysis.schema import Participant
 from tests.test_index_query import event, unit
 
