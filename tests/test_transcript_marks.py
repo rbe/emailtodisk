@@ -18,7 +18,10 @@ import pytest
 
 from email_to_disk.acquire.chat.importer import run_chat_import
 from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.query import QuerySpec, open_index, render_text, search
+from email_to_disk.index.query import search
+from email_to_disk.index.query_command import open_index
+from email_to_disk.index.query_spec import QuerySpec
+from email_to_disk.index.query_text import render_text
 from email_to_disk.index.timeline import timeline_window
 from email_to_disk.index.unit_view import unit_detail
 from email_to_disk.serve.http import STATIC_DIR

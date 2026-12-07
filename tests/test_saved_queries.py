@@ -13,7 +13,8 @@ from types import SimpleNamespace
 
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
-from email_to_disk.index.query import QuerySpec, run_query
+from email_to_disk.index.query_command import run_query
+from email_to_disk.index.query_spec import QuerySpec
 from email_to_disk.index.saved_queries import (
     SAVED_QUERIES_FILENAME,
     canonical_name,

@@ -15,12 +15,10 @@ from email_to_disk.analysis.render import render_email_summary
 from email_to_disk.analysis.report import build_report, render_json, render_text
 from email_to_disk.analysis.shards import SHARD_DIRNAME
 from email_to_disk.archive.provenance import TranscriptRecord
-from email_to_disk.index.query import (
-    QuerySpec,
-    open_index,
-    render_text as query_text,
-    search,
-)
+from email_to_disk.index.query import search
+from email_to_disk.index.query_command import open_index
+from email_to_disk.index.query_spec import QuerySpec
+from email_to_disk.index.query_text import render_text as query_text
 from email_to_disk.index.timeline import timeline_window
 from email_to_disk.index.unit_view import unit_detail
 from tests.test_index_record_roles import event, save

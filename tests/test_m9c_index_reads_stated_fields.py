@@ -26,7 +26,9 @@ from email_to_disk.analysis.schema import EventKind, Participant, SourceRef
 from email_to_disk.archive.annotations import add
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index, format_stats
-from email_to_disk.index.query import QuerySpec, render_json, render_text
+from email_to_disk.index.query_json import render_json
+from email_to_disk.index.query_spec import QuerySpec
+from email_to_disk.index.query_text import render_text
 from email_to_disk.index.record_roles import ABOUT_ACTORS
 from email_to_disk.index.relations import (
     DERIVATION_MODEL,
@@ -240,7 +242,8 @@ def test_the_closure_is_named_reported_paid_in_the_json(tmp_path):
 
     id: ADR-0008
     """
-    from email_to_disk.index.query import _obligations_in_scope, open_index
+    from email_to_disk.index.query import _obligations_in_scope
+    from email_to_disk.index.query_command import open_index
 
     unit(
         tmp_path,

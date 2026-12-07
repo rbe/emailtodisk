@@ -16,7 +16,7 @@ from email_to_disk.archive.annotations import (
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.freshness import index_freshness
 from email_to_disk.index.notes_view import archive_notes, no_notes
-from email_to_disk.index.query import open_index
+from email_to_disk.index.query_command import open_index
 
 NOT_FOUND = ("No unit", "No note against that quote")
 

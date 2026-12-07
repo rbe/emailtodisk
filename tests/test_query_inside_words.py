@@ -17,7 +17,9 @@ import pytest
 
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index import trigram
-from email_to_disk.index.query import QuerySpec, open_index, render_json
+from email_to_disk.index.query_command import open_index
+from email_to_disk.index.query_json import render_json
+from email_to_disk.index.query_spec import QuerySpec
 from tests.fixtures.chat import WHATSAPP_VOICE_FILE, whatsapp_voice_note
 from tests.test_passages import (
     ANNA,

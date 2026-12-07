@@ -18,13 +18,10 @@ import sqlite3
 import pytest
 
 from email_to_disk.index import synonym_hits, trigram
-from email_to_disk.index.query import (
-    QuerySpec,
-    render_json,
-    render_text,
-    run_query,
-    spec_from_args,
-)
+from email_to_disk.index.query_command import run_query
+from email_to_disk.index.query_json import render_json
+from email_to_disk.index.query_spec import QuerySpec, spec_from_args
+from email_to_disk.index.query_text import render_text
 from tests.test_passages import mail
 from tests.test_query_roles import args
 from tests.test_query_text import answer, ask, fts

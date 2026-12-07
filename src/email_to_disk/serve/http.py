@@ -71,14 +71,13 @@ from email_to_disk.index.people_queue import (
     detach_alias,
 )
 from email_to_disk.index.people_undo import apply_undo, undo_snapshot
-from email_to_disk.index.query import (
+from email_to_disk.index.query import search
+from email_to_disk.index.query_command import index_unavailable, open_index
+from email_to_disk.index.query_json import render_json
+from email_to_disk.index.query_spec import (
     LIST_FIELD_NAMES,
     combination_refusal,
     date_refusal,
-    index_unavailable,
-    open_index,
-    render_json,
-    search,
 )
 from email_to_disk.index.reanalyze import (
     REANALYZE_FILENAME,

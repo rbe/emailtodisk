@@ -21,13 +21,11 @@ from email_to_disk.analysis import store
 from email_to_disk.analysis.schema import SCHEMA_VERSION, EmailAnalysis, Participant
 from email_to_disk.index.attachment_claim import attachment_claim
 from email_to_disk.index.build import build_index
-from email_to_disk.index.query import (
-    QuerySpec,
-    open_index,
-    render_json,
-    render_text,
-    search,
-)
+from email_to_disk.index.query import search
+from email_to_disk.index.query_command import open_index
+from email_to_disk.index.query_json import render_json
+from email_to_disk.index.query_spec import QuerySpec
+from email_to_disk.index.query_text import render_text
 from email_to_disk.index.schema import INDEX_VERSION, index_path
 from email_to_disk.archive.storage import ArchiveStorage
 

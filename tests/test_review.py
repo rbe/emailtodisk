@@ -52,7 +52,9 @@ from email_to_disk.index.corrections_view import (
     corrections_listing,
     render_corrections_text,
 )
-from email_to_disk.index.query import QuerySpec, render_json, render_text
+from email_to_disk.index.query_json import render_json
+from email_to_disk.index.query_spec import QuerySpec
+from email_to_disk.index.query_text import render_text
 from email_to_disk.index.schema import index_path
 from email_to_disk.index.unit_view import unit_detail
 from email_to_disk.serve.http import dispatch

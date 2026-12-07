@@ -44,7 +44,9 @@ from email_to_disk.archive.storage import (
 from email_to_disk.archive.units import ANNOTATIONS_FILENAME as UNITS_NAME
 from email_to_disk.cli import build_parser, run_annotate
 from email_to_disk.index.build import build_index, format_stats
-from email_to_disk.index.query import QuerySpec, render_json, render_text
+from email_to_disk.index.query_json import render_json
+from email_to_disk.index.query_spec import QuerySpec
+from email_to_disk.index.query_text import render_text
 from email_to_disk.index.schema import INDEX_VERSION, index_path
 from tests.test_index_query import ANNA, BODY, ask, event, unit
 

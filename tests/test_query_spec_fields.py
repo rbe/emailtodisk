@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import fields
 
 from email_to_disk.cli import build_parser
-from email_to_disk.index.query import (
+from email_to_disk.index.query_spec import (
     LIST_FIELD_NAMES,
     QUALIFIER,
     QUESTION,

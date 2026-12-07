@@ -61,7 +61,7 @@ def index_freshness(archive_root: Path | str) -> dict:
     ``people_changed`` is True or False, or None when there is no index of
     this version or it records no digest.
     """
-    from email_to_disk.index.query import open_index
+    from email_to_disk.index.query_command import open_index
 
     conn = open_index(archive_root, quiet=True)
     if conn is None:

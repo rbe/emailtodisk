@@ -693,7 +693,9 @@ def test_count_open_agrees_with_query_unanswered(tmp_path):
 
     id: ADR-0008
     """
-    from email_to_disk.index.query import QuerySpec, open_index, search
+    from email_to_disk.index.query import search
+    from email_to_disk.index.query_command import open_index
+    from email_to_disk.index.query_spec import QuerySpec
 
     unit(
         tmp_path,

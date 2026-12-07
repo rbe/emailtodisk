@@ -42,16 +42,11 @@ from email_to_disk.archive.provenance import (
 from email_to_disk.index.build import build_index
 from email_to_disk.index.dates import filed_date
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME, normalise
-from email_to_disk.index.query import (
-    QuerySpec,
-    open_index,
-    render_json,
-    render_text,
-    run_query,
-    said_at_shown,
-    search,
-    spec_from_args,
-)
+from email_to_disk.index.query import said_at_shown, search
+from email_to_disk.index.query_command import open_index, run_query
+from email_to_disk.index.query_json import render_json
+from email_to_disk.index.query_spec import QuerySpec, spec_from_args
+from email_to_disk.index.query_text import render_text
 from email_to_disk.index.saved_queries import (
     SAVED_QUERIES_FILENAME,
     spec_from_payload,

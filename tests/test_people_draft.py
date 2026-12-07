@@ -22,7 +22,9 @@ from email_to_disk.index.people_draft import (
     ignore_below,
     run_people,
 )
-from email_to_disk.index.query import QuerySpec, open_index, unresolved_people
+from email_to_disk.index.query_command import open_index
+from email_to_disk.index.query_spec import QuerySpec
+from email_to_disk.index.unresolved_people import unresolved_people
 from email_to_disk.analysis.schema import Participant
 from tests.test_index_query import event, unit
 

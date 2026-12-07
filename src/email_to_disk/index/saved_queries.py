@@ -24,7 +24,7 @@ import re
 from pathlib import Path
 
 from email_to_disk.archive.units import load_json_document, write_json_document
-from email_to_disk.index.query import SAVED_FIELDS, QuerySpec
+from email_to_disk.index.query_spec import SAVED_FIELDS, QuerySpec
 
 
 SAVED_QUERIES_FILENAME = "queries.json"

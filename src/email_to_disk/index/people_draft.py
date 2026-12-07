@@ -23,12 +23,9 @@ from pathlib import Path
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.units import load_json_document, write_json_document
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME, is_address, normalise
-from email_to_disk.index.query import (
-    QuerySpec,
-    UnresolvedPeople,
-    open_index,
-    unresolved_people,
-)
+from email_to_disk.index.query_command import open_index
+from email_to_disk.index.query_spec import QuerySpec
+from email_to_disk.index.unresolved_people import UnresolvedPeople, unresolved_people
 
 
 DRAFT_NOTE = (
