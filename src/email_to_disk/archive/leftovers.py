@@ -40,8 +40,9 @@ from email_to_disk.archive.identity import digest_file
 from email_to_disk.archive.provenance import written_sidecars
 from email_to_disk.archive.units import (
     BODY_FILENAME,
+    FILE_KINDS,
     UnitKind,
-    _read_unit_kind,
+    read_unit_kind,
     is_pipeline_output,
 )
 
@@ -94,12 +95,12 @@ def scan_unit(
 ) -> None:
     """Fold one unit into ``found``. An unreadable folder or file counts as nothing."""
     try:
-        kind = _read_unit_kind(metadata)
+        kind = read_unit_kind(metadata)
         if kind is UnitKind.MAIL:
             _reexport_copies(unit_dir, archive_root, found)
         elif kind is UnitKind.CHAT:
             _chat_outside(unit_dir, metadata or {}, archive_root, found)
-        elif kind is UnitKind.DOCUMENT:
+        elif kind in FILE_KINDS:
             _would_fork(unit_dir, metadata or {}, archive_root, found)
     except OSError:
         return

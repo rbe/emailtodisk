@@ -628,6 +628,7 @@ def test_an_imported_web_page_is_its_author_s_and_addressed_to_the_public(tmp_pa
             "hinweis.html": html,
             "hinweis.html.md": "Die Sprechstunde entfällt am Freitag.\n",
         },
+        kind="webpage",
         source_url="https://example.test/hinweis",
         source_url_final="https://www.example.test/hinweis",
     )

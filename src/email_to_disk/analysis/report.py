@@ -59,7 +59,7 @@ from email_to_disk.archive.storage import (
     BODY_FILENAME,
     ArchiveStorage,
     UnitKind,
-    _read_unit_kind,
+    read_unit_kind,
     analysable_inputs,
 )
 from email_to_disk.archive.leftovers import Leftovers, scan_unit
@@ -319,7 +319,7 @@ def build_report(
             archive_root if archive_root is not None else unit_dir.parent,
             data.leftovers,
         )
-        if _read_unit_kind(metadata) is UnitKind.MAIL:
+        if read_unit_kind(metadata) is UnitKind.MAIL:
             outcome, recorded = body_outcome_for(unit_dir, metadata)
             data.body_outcomes[outcome.value] += 1
             if recorded:

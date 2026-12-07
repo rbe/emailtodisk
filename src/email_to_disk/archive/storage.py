@@ -84,8 +84,9 @@ from email_to_disk.archive.units import (  # noqa: F401
     _read_addresses,
     _read_recorded_participants,
     _read_threading,
-    _read_unit_kind,
+    read_unit_kind,
     recorded_input_names,
+    UnitMetadata,
     _sidecar_sources,
     _split_address,
     recorded_header_participants,
@@ -601,7 +602,7 @@ class ArchiveStorage:
         uid, subject, sent_at, date_str = _identify_message(folder_name, metadata)
         sender, recipients = _read_addresses(unit_dir / EML_FILENAME, self.archive_root)
         message_id, in_reply_to, references = _read_threading(metadata)
-        kind = _read_unit_kind(metadata)
+        kind = read_unit_kind(metadata)
         recorded_participants = _read_recorded_participants(metadata)
 
         return AnalysisUnit(
@@ -683,6 +684,14 @@ class ArchiveStorage:
             print(f"Warning: failed to parse {where}: {e}")
             return None
         return data if isinstance(data, dict) else None
+
+    @staticmethod
+    def read_metadata(
+        unit_dir: Path, *, archive_root: str | Path | None = None
+    ) -> UnitMetadata | None:
+        """The unit's metadata as ``UnitMetadata``, or None where ``load_unit_metadata`` gives None."""
+        data = ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive_root)
+        return None if data is None else UnitMetadata.from_dict(data)
 
     @staticmethod
     def recorded_input_names(unit_dir: Path) -> frozenset[str]:

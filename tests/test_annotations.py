@@ -66,7 +66,7 @@ def test_annotations_filename_is_pipeline_output_not_analysis_output():
 
 def test_index_version_is_twenty():
     """id: ADR-0007"""
-    assert INDEX_VERSION == 20
+    assert INDEX_VERSION == 21
     assert ANNOTATIONS_SCHEMA == 2
 
 

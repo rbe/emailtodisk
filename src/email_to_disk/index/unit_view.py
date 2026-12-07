@@ -61,7 +61,7 @@ from email_to_disk.archive.storage import (
     LEGACY_UNIT_METADATA_FILENAME,
     UNIT_METADATA_FILENAME,
     ArchiveStorage,
-    _read_unit_kind,
+    read_unit_kind,
 )
 from email_to_disk.archive.units import (
     ANALYSIS_FILENAME,
@@ -224,7 +224,7 @@ def _unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dic
         # The declared zone's clock, with the sender's own where it differs.
         "date_shown": time_frame.shown(recorded, zone) if recorded else "",
         "subject": str((metadata or {}).get("subject") or ""),
-        "source_kind": _read_unit_kind(metadata).value,
+        "source_kind": read_unit_kind(metadata).value,
         "register": unit_register(metadata),
         "gist": "",
         "events": [],

@@ -766,7 +766,7 @@ def run_url_import(
         copied.append(destination.name)
 
     metadata = {
-        "kind": UnitKind.DOCUMENT.value,
+        "kind": UnitKind.WEBPAGE.value,
         "title": title,
         "date": time_frame.stamp_in(when, storage.zone),
         "date_synthesised": True,

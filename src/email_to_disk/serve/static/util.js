@@ -104,6 +104,7 @@ export function kindLabel(kind) {
   if (kind === "mail" || kind === "email") return "mail";
   if (kind === "chat") return "chat";
   if (kind === "document") return "document";
+  if (kind === "webpage") return "web page";
   return kind || "message";
 }
 

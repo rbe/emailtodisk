@@ -7,7 +7,7 @@ functions that decide what is an input versus what this pipeline wrote.
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from email.parser import BytesParser
 from enum import Enum
@@ -163,6 +163,14 @@ class UnitKind(str, Enum):
     MAIL = "mail"
     DOCUMENT = "document"
     CHAT = "chat"
+    #: A page that ``import-url`` fetched (ADR-0005). A unit imported before
+    #: this member existed says ``document``; ``corpus upgrade`` rewrites it.
+    WEBPAGE = "webpage"
+
+
+#: The kinds whose files acquisition copied whole: an imported file or a
+#: fetched page. Neither has a body that a mailer or a chat export wrote.
+FILE_KINDS = frozenset({UnitKind.DOCUMENT, UnitKind.WEBPAGE})
 
 
 #: What the unit is *for*, not where it came from. ``UnitKind`` is the
@@ -636,7 +644,7 @@ def recorded_input_names(metadata: dict | None) -> frozenset[str]:
     return frozenset(found)
 
 
-def _read_unit_kind(metadata: dict | None) -> UnitKind:
+def read_unit_kind(metadata: dict | None) -> UnitKind:
     """What acquired this unit, from its recorded metadata.
 
     An absent or unrecognised value reads as MAIL rather than raising: every
@@ -646,12 +654,51 @@ def _read_unit_kind(metadata: dict | None) -> UnitKind:
     folder outright would make a newer archive unreadable to answer a question
     that has a safe answer.
     """
-    if not metadata:
-        return UnitKind.MAIL
-    try:
-        return UnitKind(str(metadata.get("kind", "")) or UnitKind.MAIL.value)
-    except ValueError:
-        return UnitKind.MAIL
+    return UnitMetadata.from_dict(metadata).kind
+
+
+def _text(data: dict, key: str) -> str:
+    return str(data.get(key) or "")
+
+
+@dataclass(frozen=True)
+class UnitMetadata:
+    """``unit_metadata.json`` as the readers share it, each default held once.
+
+    ``kind_recorded`` says whether the file named a kind this version knows.
+    ``read_unit_kind`` reads an unrecorded kind as MAIL; ``nest`` needs the
+    difference, because it reports a unit it cannot place rather than guess.
+    ``raw`` keeps every key, for a field that only one reader needs. Writers
+    keep writing a ``dict``.
+    """
+
+    kind: UnitKind = UnitKind.MAIL
+    kind_recorded: bool = False
+    conversation: str = ""
+    conversation_fingerprint: str = ""
+    platform: str = ""
+    source_url: str = ""
+    source_path: str = ""
+    raw: dict = field(default_factory=dict, compare=False, repr=False)
+
+    @classmethod
+    def from_dict(cls, data: dict | None) -> "UnitMetadata":
+        data = data if isinstance(data, dict) else {}
+        recorded = _text(data, "kind").strip()
+        try:
+            kind, known = UnitKind(recorded), True
+        except ValueError:
+            kind, known = UnitKind.MAIL, False
+        return cls(
+            kind=kind,
+            kind_recorded=known,
+            conversation=_text(data, "conversation"),
+            conversation_fingerprint=_text(data, "conversation_fingerprint"),
+            platform=_text(data, "platform"),
+            source_url=_text(data, "source_url"),
+            source_path=_text(data, "source_path"),
+            raw=data,
+        )
 
 
 def _read_threading(

@@ -90,7 +90,7 @@ from email_to_disk.archive.storage import (
     UNIT_METADATA_FILENAME,
     ArchiveStorage,
     UnitKind,
-    _read_unit_kind,
+    read_unit_kind,
     is_markdown_input,
     is_markdown_name,
     recorded_header_participants,
@@ -335,7 +335,7 @@ def _insert_unit(
     zone,
 ) -> int:
     data = metadata or {}
-    kind = _read_unit_kind(metadata)
+    kind = read_unit_kind(metadata)
     source_kind, source_id = _source_of(metadata, kind)
     subject = str(data.get("subject") or (analysis.subject if analysis else ""))
     attachment_count, claims_attachment, claim = _attachment_claim_columns(
@@ -1063,7 +1063,7 @@ def build_index(
             )
             unit_ids[relative] = unit_id
             stats.units += 1
-            unit_kind = _read_unit_kind(metadata)
+            unit_kind = read_unit_kind(metadata)
             stats.by_source[unit_kind.value] = (
                 stats.by_source.get(unit_kind.value, 0) + 1
             )
