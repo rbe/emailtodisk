@@ -173,20 +173,30 @@ def stated_offset_differs(value: object, zone: tzinfo | str) -> bool:
     return stated.utcoffset() != stated.astimezone(zone_of(zone)).utcoffset()
 
 
-def shown(value: object, zone: tzinfo | str) -> str:
+#: How ``shown`` writes a moment, by the precision its source stated.
+_CLOCKS = {"second": "%Y-%m-%d %H:%M:%S", "minute": "%Y-%m-%d %H:%M"}
+
+
+def shown(value: object, zone: tzinfo | str, precision: str = "second") -> str:
     """For a reader: the declared zone's wall clock, and the source's own where it differs.
 
     ``2024-03-14 00:30:00``, or, for a mail whose ``Date`` said ``+0000``,
     ``2024-03-14 00:30:00 (sent 2024-03-13 23:30:00 +00:00)``. A value that is
     not a readable stamp is returned as it was written rather than hidden.
+    ``precision`` is "second", "minute" or "day"; an unknown one is "second".
+    A day is only the day in the declared zone, without the source's clock.
     """
     original = parse(value, zone)
     if original is None:
         return str(value or "").strip()
-    text = original.astimezone(zone_of(zone)).strftime("%Y-%m-%d %H:%M:%S")
+    filed = original.astimezone(zone_of(zone))
+    if precision == "day":
+        return filed.strftime("%Y-%m-%d")
+    pattern = _CLOCKS.get(precision, _CLOCKS["second"])
+    text = filed.strftime(pattern)
     if not stated_offset_differs(value, zone):
         return text
-    return f"{text} (sent {original.strftime('%Y-%m-%d %H:%M:%S')} {offset_text(original)})"
+    return f"{text} (sent {original.strftime(pattern)} {offset_text(original)})"
 
 
 def as_written(value: object) -> str:

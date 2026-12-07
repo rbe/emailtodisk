@@ -79,6 +79,25 @@ def test_the_original_is_shown_only_where_it_differs():
     )
 
 
+def test_a_moment_is_shown_to_the_precision_its_source_stated():
+    """id: ADR-0012"""
+    stamp = "2024-03-13T23:30:00+00:00"
+    assert time_frame.shown(stamp, BERLIN, "minute") == (
+        "2024-03-14 00:30 (sent 2024-03-13 23:30 +00:00)"
+    )
+    # A day is the day it is filed under in the declared zone, with no clock.
+    assert time_frame.shown(stamp, BERLIN, "day") == "2024-03-14"
+    assert time_frame.shown(stamp, BERLIN, "hour") == time_frame.shown(stamp, BERLIN)
+
+
+def test_one_rule_writes_every_time_shown_to_a_reader():
+    """id: ADR-0012"""
+    for path in ("analysis/render.py", "index/query.py"):
+        source = (SRC / path).read_text(encoding="utf-8")
+        assert "(sent {" not in source, path
+        assert "time_frame.shown(" in source, path
+
+
 def test_an_unreadable_value_is_shown_as_written_and_sorts_as_unknown():
     """id: ADR-0012"""
     assert time_frame.shown("Unknown Date", BERLIN) == "Unknown Date"

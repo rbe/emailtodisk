@@ -389,7 +389,6 @@ SAID_PARTIES_SHOWN = 6
 
 _PARTY_LIMIT = 120
 _WRITTEN_LIMIT = 60
-_CLOCKS = {"second": "%Y-%m-%d %H:%M:%S", "minute": "%Y-%m-%d %H:%M"}
 
 
 class WhoSaid:
@@ -460,19 +459,9 @@ def _clock(moment: Moment | None, zone: tzinfo | str) -> str:
     if not stamp:
         return ""
     try:
-        stated = time_frame.parse(stamp, zone)
-        if stated is None:
+        if time_frame.parse(stamp, zone) is None:
             return ""
-        filed = stated.astimezone(time_frame.zone_of(zone))
-        if moment.precision == "day":
-            return filed.strftime("%Y-%m-%d")
-        pattern = _CLOCKS.get(moment.precision, _CLOCKS["second"])
-        text = filed.strftime(pattern)
-        if time_frame.stated_offset_differs(stamp, zone):
-            text += (
-                f" (sent {stated.strftime(pattern)} {time_frame.offset_text(stated)})"
-            )
-        return text
+        return time_frame.shown(stamp, zone, moment.precision)
     except (ValueError, OverflowError):
         return ""
 
