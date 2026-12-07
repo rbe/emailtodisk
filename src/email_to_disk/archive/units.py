@@ -168,11 +168,6 @@ class UnitKind(str, Enum):
     WEBPAGE = "webpage"
 
 
-#: The kinds whose files acquisition copied whole: an imported file or a
-#: fetched page. Neither has a body that a mailer or a chat export wrote.
-FILE_KINDS = frozenset({UnitKind.DOCUMENT, UnitKind.WEBPAGE})
-
-
 #: What the unit is *for*, not where it came from. ``UnitKind`` is the
 #: acquisition source (mail / document / chat). Register is the job: a letter
 #: is correspondence; a handbook is knowledge. Missing on every unit written

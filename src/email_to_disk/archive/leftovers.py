@@ -38,9 +38,9 @@ from typing import Any
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.identity import digest_file
 from email_to_disk.archive.provenance import written_sidecars
+from email_to_disk.archive.unit_kinds import traits_of
 from email_to_disk.archive.units import (
     BODY_FILENAME,
-    FILE_KINDS,
     UnitKind,
     read_unit_kind,
     is_pipeline_output,
@@ -100,7 +100,7 @@ def scan_unit(
             _reexport_copies(unit_dir, archive_root, found)
         elif kind is UnitKind.CHAT:
             _chat_outside(unit_dir, metadata or {}, archive_root, found)
-        elif kind in FILE_KINDS:
+        elif traits_of(kind).whole_files:
             _would_fork(unit_dir, metadata or {}, archive_root, found)
     except OSError:
         return

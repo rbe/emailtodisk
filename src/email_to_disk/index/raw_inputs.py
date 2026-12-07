@@ -16,9 +16,9 @@ from pathlib import Path
 
 from email_to_disk.archive.html_text import html_to_text
 from email_to_disk.archive.provenance import written_sidecars
+from email_to_disk.archive.unit_kinds import traits_of
 from email_to_disk.archive.units import (
     BODY_FILENAME,
-    FILE_KINDS,
     REGISTER_KNOWLEDGE,
     read_unit_kind,
     unit_register,
@@ -43,7 +43,7 @@ def raw_inputs(
     """
     data = dict(metadata) if metadata else None
     if (
-        read_unit_kind(data) not in FILE_KINDS
+        not traits_of(read_unit_kind(data)).whole_files
         and unit_register(data) != REGISTER_KNOWLEDGE
     ):
         return {}

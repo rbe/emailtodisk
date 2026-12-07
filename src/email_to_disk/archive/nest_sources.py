@@ -46,9 +46,9 @@ from email_to_disk.archive.nest_plan import (
 )
 from email_to_disk.archive.reorganize import _PERIOD_DIR
 from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.archive.unit_kinds import traits_of
 from email_to_disk.archive.units import (
     EML_FILENAME,
-    FILE_KINDS,
     UnitKind,
     UnitMetadata,
 )
@@ -104,7 +104,7 @@ def classify_metadata(unit_dir: Path, metadata: dict) -> str:
     unit = UnitMetadata.from_dict(metadata)
     if unit.kind_recorded and unit.kind is UnitKind.CHAT:
         return "chat"
-    if unit.kind_recorded and unit.kind in FILE_KINDS:
+    if unit.kind_recorded and traits_of(unit.kind).whole_files:
         return "document"
     if (unit_dir / EML_FILENAME).is_file():
         return "mail"
