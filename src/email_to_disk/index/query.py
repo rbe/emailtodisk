@@ -61,7 +61,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from email_to_disk.analysis.schema import (
@@ -436,13 +436,10 @@ class UnitHit:
     #: unit matched, because it holds the typed word only inside them and the list does not
     #: explain them. Empty for any other unit and where no list sorted.
     found_only_by_letters: list[str] = field(default_factory=list)
-    #: With ``--synonyms``: the ``(typed word, synonym)`` pairs that are the only reason this
-    #: unit matched. Empty for any other unit.
-    found_only_by_synonym: list[tuple[str, str]] = field(default_factory=list)
-    #: With ``--forms``: the ``(form, lemmas, is a lemma)`` that are the only reason this unit matched.
-    found_only_by_form: list[tuple[str, tuple[str, ...], bool]] = field(
-        default_factory=list
-    )
+    #: By ``_Expansion.key``: what that expansion found in this unit, where it is the only
+    #: reason the unit matched. ``--synonyms`` names ``(typed word, synonym)`` pairs,
+    #: ``--forms`` names ``(form, lemmas, is a lemma)``. No entry for any other unit.
+    found_only_by: dict[str, list[tuple]] = field(default_factory=dict)
 
 
 @dataclass
@@ -561,21 +558,13 @@ class QueryResult:
     word_list: dict | None = None
     #: The two clauses over ``passages p`` the listing reads; None where no list sorted.
     inside_split: "_InsideSplit | None" = field(default=None, repr=False)
-    #: ``--synonyms`` (feature 43, module 4): the passages found by a synonym of a typed word,
-    #: in a list of their own, not in any count above; and how many more holding a synonym an
-    #: earlier list already shows.
-    matched_passages_by_synonym: int = 0
-    matched_passages_synonym_listed_above: int = 0
-    synonym_rows: synonym_hits.Rows | None = field(default=None, repr=False)
-    synonym_counts: synonym_hits.Counts | None = field(default=None, repr=False)
-    #: ``--forms`` (feature 43, module 5): the same, for the other forms of a typed word.
-    matched_passages_by_form: int = 0
+    #: ``--synonyms`` and ``--forms`` (feature 43, modules 4 and 5), by ``_Expansion.key``: the
+    #: list's rows and its counts. The passages it found are a list of their own, not in any
+    #: count above; ``counts.listed_above`` holds how many more an earlier list already shows.
+    expansions: dict[str, "_ExpansionCount"] = field(default_factory=dict, repr=False)
     #: With both flags: the passages in the synonym list and the forms list alike (each list counts
     #: them, the totals do not add them twice to the honesty counts).
     matched_passages_in_synonym_and_form_lists: int = 0
-    matched_passages_form_listed_above: int = 0
-    form_rows: synonym_hits.Rows | None = field(default=None, repr=False)
-    form_counts: synonym_hits.Counts | None = field(default=None, repr=False)
     passage_copies_hidden: int = 0
     passages_speaker_unknown: int = 0
     passages_suspect: int = 0
@@ -996,46 +985,175 @@ class _TextRows:
     inside: tuple[str, list] | None = None
     #: The units a record or a unit field (subject, gist) selected, whatever the passages hold.
     not_by_passage: frozenset[int] = frozenset()
-    #: ``--synonyms``: the synonym list's rows (None without the flag, or where it could not apply),
-    #: and the units that matched by it alone.
-    synonyms: "synonym_hits.Rows | None" = None
-    synonym_only_units: frozenset[int] = frozenset()
-    #: ``--forms``: the other-forms list's rows, and the units that matched by it alone.
-    forms: "synonym_hits.Rows | None" = None
-    form_only_units: frozenset[int] = frozenset()
+    #: By ``_Expansion.key``: the rows of each list that ``--synonyms`` or ``--forms`` asked
+    #: for and that could apply. A list that could not apply has no entry.
+    expanded: dict[str, "_ExpandedRows"] = field(default_factory=dict)
+
+    @property
+    def expansion_only_units(self) -> frozenset[int]:
+        """The units that only a synonym or another form found."""
+        return frozenset().union(
+            *(found.only_units for found in self.expanded.values())
+        )
 
 
-def _form_rows(
+@dataclass(frozen=True)
+class _ExpandedRows:
+    """The rows one expansion found, and the units it alone found."""
+
+    rows: synonym_hits.Rows
+    only_units: frozenset[int]
+
+
+@dataclass(frozen=True)
+class _ExpansionCount:
+    """The rows one expansion found, and its counts over the matched units."""
+
+    rows: synonym_hits.Rows
+    counts: synonym_hits.Counts
+
+    @property
+    def matched(self) -> int:
+        return self.counts.passages.matched
+
+    @property
+    def listed_above(self) -> int:
+        return self.counts.listed_above
+
+
+@dataclass(frozen=True)
+class _Expansion:
+    """One way ``--text`` widens the typed words (feature 43): ``--synonyms`` or ``--forms``.
+
+    Each step that searches, shows, counts or writes an expansion runs over ``_EXPANSIONS``,
+    in its order. ``key`` names the JSON keys: ``found_only_by_<key>``,
+    ``matched_passages_by_<key>`` and ``<key>s``.
+    """
+
+    key: str
+    flag: str
+    #: ``no <added> was added``.
+    added: str
+    #: ``by <holding>``, ``passage(s) holding <holding>``.
+    holding: str
+    #: ``<flag> searches <searches>; without --text it was ignored.``
+    searches: str
+    asked: Callable[[QuerySpec], bool]
+    #: Loads the operator's file and searches it.
+    search: Callable[..., synonym_hits.Rows]
+    #: The keyword of `shown_passages` that names what a passage holds.
+    named_argument: str
+    #: Whether a passage is in this list, what it holds, and the key that orders it as the file does.
+    lists: Callable[[PassageHit], bool]
+    held: Callable[[PassageHit], list]
+    order_key: Callable[[object], object]
+    heading: Callable[[list], str]
+    pair_names: Callable[[list], str]
+    #: Each found word and its passages, for the text output.
+    shares: Callable[[synonym_hits.Rows, list[tuple[str, str, int]]], str]
+    report: Callable[[synonym_hits.Rows | None, synonym_hits.Counts | None], dict]
+    only_json: Callable[[tuple], dict]
+
+
+def _search_synonyms(
     conn: sqlite3.Connection,
     spec: QuerySpec,
     match: TextMatch,
-    records_alone: bool,
     scope: tuple[list[str], list],
     second: tuple[str, list] | None,
     notes: list[str],
-) -> "synonym_hits.Rows | None":
-    """The other-forms list for ``--forms``, or None with a note saying why there is none."""
+) -> synonym_hits.Rows:
+    from email_to_disk.index import word_list
+
+    loaded = word_list.load(spec.word_list)
+    shown = shown_path(loaded.path, _archive_root(conn)) if loaded.path else ""
+    return synonym_hits.search(conn, match.query, loaded, shown, scope, second, notes)
+
+
+def _search_forms(
+    conn: sqlite3.Connection,
+    spec: QuerySpec,
+    match: TextMatch,
+    scope: tuple[list[str], list],
+    second: tuple[str, list] | None,
+    notes: list[str],
+) -> synonym_hits.Rows:
     from email_to_disk.index import word_forms
 
-    if records_alone:
-        notes.append(
-            "--forms: passages were not searched here, so no other form was added."
-        )
-        return None
-    if not match.fts:
-        notes.append(
-            "--forms needs FTS5, which this SQLite lacks, so no other form was added."
-        )
-        return None
-    if match.query.empty:
-        return None
     loaded = word_forms.load(spec.word_forms)
     shown = shown_path(loaded.path, _archive_root(conn)) if loaded.path else ""
     return form_hits.search(conn, match.query, loaded, shown, scope, second, notes)
 
 
-def _synonym_rows(
+def _synonym_shares(
+    rows: synonym_hits.Rows, by_synonym: list[tuple[str, str, int]]
+) -> str:
+    return ", ".join(
+        f"{written} (for {of}) {number}" for of, written, number in by_synonym
+    )
+
+
+def _form_shares(
+    rows: synonym_hits.Rows, by_synonym: list[tuple[str, str, int]]
+) -> str:
+    by_name = {(form.of, form.written): form for form in rows.expansion.used}
+    return ", ".join(
+        f"{by_name[(of, written)].label} {number}" for of, written, number in by_synonym
+    )
+
+
+_EXPANSIONS: tuple[_Expansion, ...] = (
+    _Expansion(
+        key="synonym",
+        flag="--synonyms",
+        added="synonym",
+        holding="a synonym",
+        searches="the typed words' synonyms",
+        asked=lambda spec: spec.synonyms,
+        search=_search_synonyms,
+        named_argument="named",
+        lists=lambda hit: hit.by_synonym,
+        held=lambda hit: hit.synonyms,
+        order_key=lambda synonym: (synonym.of, synonym.written),
+        heading=synonym_hits.heading,
+        pair_names=synonym_hits.pair_names,
+        shares=_synonym_shares,
+        report=synonym_hits.report,
+        only_json=lambda pair: {"of": pair[0], "synonym": pair[1]},
+    ),
+    _Expansion(
+        key="form",
+        flag="--forms",
+        added="other form",
+        holding="another form",
+        searches="the other forms of the typed words",
+        asked=lambda spec: spec.forms,
+        search=_search_forms,
+        named_argument="named_forms",
+        lists=lambda hit: hit.by_form,
+        held=lambda hit: hit.forms,
+        order_key=lambda form: form.named,
+        heading=form_hits.heading,
+        pair_names=form_hits.pair_names,
+        shares=_form_shares,
+        report=form_hits.report,
+        only_json=lambda named: {
+            "form": named[0],
+            "lemmas": list(named[1]),
+            "is_lemma": named[2],
+        },
+    ),
+)
+
+
+def _expansion_of(passage: PassageHit) -> _Expansion | None:
+    """The expansion whose list holds ``passage``; None for a passage of the typed words."""
+    return next((kind for kind in _EXPANSIONS if kind.lists(passage)), None)
+
+
+def _expansion_rows(
     conn: sqlite3.Connection,
+    kind: _Expansion,
     spec: QuerySpec,
     match: TextMatch,
     records_alone: bool,
@@ -1043,24 +1161,20 @@ def _synonym_rows(
     second: tuple[str, list] | None,
     notes: list[str],
 ) -> "synonym_hits.Rows | None":
-    """The synonym list for ``--synonyms``, or None with a note saying why there is none."""
-    from email_to_disk.index import word_list
-
+    """The list of one expansion, or None with a note saying why there is none."""
     if records_alone:
         notes.append(
-            "--synonyms: passages were not searched here, so no synonym was added."
+            f"{kind.flag}: passages were not searched here, so no {kind.added} was added."
         )
         return None
     if not match.fts:
         notes.append(
-            "--synonyms needs FTS5, which this SQLite lacks, so no synonym was added."
+            f"{kind.flag} needs FTS5, which this SQLite lacks, so no {kind.added} was added."
         )
         return None
     if match.query.empty:
         return None
-    loaded = word_list.load(spec.word_list)
-    shown = shown_path(loaded.path, _archive_root(conn)) if loaded.path else ""
-    return synonym_hits.search(conn, match.query, loaded, shown, scope, second, notes)
+    return kind.search(conn, spec, match, scope, second, notes)
 
 
 def _passage_filters(
@@ -1202,13 +1316,14 @@ def _text_rows(
                         clause[1],
                     )
                 )
-    synonym_rows = form_rows = None
-    synonym_only: frozenset[int] = frozenset()
-    form_only: frozenset[int] = frozenset()
+    expanded: dict[str, _ExpandedRows] = {}
     found_by_words = frozenset(units)
-    if spec.synonyms:
-        synonym_rows = _synonym_rows(
+    for kind in _EXPANSIONS:
+        if not kind.asked(spec):
+            continue
+        rows = _expansion_rows(
             conn,
+            kind,
             spec,
             match,
             records_alone,
@@ -1216,24 +1331,13 @@ def _text_rows(
             second,
             notes,
         )
-        if synonym_rows is not None:
+        if rows is not None:
             # A unit the list adds says so under itself: it matched by nothing else.
-            synonym_only = frozenset(synonym_rows.units - found_by_words)
-            units.update(synonym_rows.units)
-    if spec.forms:
-        form_rows = _form_rows(
-            conn,
-            spec,
-            match,
-            records_alone,
-            ([*visible, *filters], list(filter_params)),
-            second,
-            notes,
-        )
-        if form_rows is not None:
-            # The same, apart from the synonyms: neither list changes what the other says.
-            form_only = frozenset(form_rows.units - found_by_words)
-            units.update(form_rows.units)
+            # Each list is apart from the others: neither changes what the other says.
+            expanded[kind.key] = _ExpandedRows(
+                rows, frozenset(rows.units - found_by_words)
+            )
+            units.update(rows.units)
     # Either pass's hit: what a hidden copy or a missing said_at is counted over.
     either_sql, either_params = passage_sql, list(passage_params)
     if second is not None:
@@ -1282,10 +1386,7 @@ def _text_rows(
         said_at_unknown=unplaced,
         inside=inside,
         not_by_passage=not_by_passage,
-        synonyms=synonym_rows,
-        synonym_only_units=synonym_only,
-        forms=form_rows,
-        form_only_units=form_only,
+        expanded=expanded,
     )
 
 
@@ -2344,17 +2445,19 @@ def _shown_inside(
     return merged
 
 
-def _shown_synonyms(
+def _shown_expanded(
     conn: sqlite3.Connection,
+    kind: _Expansion,
     spec: QuerySpec,
     text_rows: _TextRows,
     shown_ids: list[int],
     zone: str,
 ) -> dict[int, list[PassageHit]]:
-    """The synonym list's passages under each shown unit, grouped by the synonym they hold."""
-    rows = text_rows.synonyms
-    if rows is None or rows.new is None:
+    """One expansion's passages under each shown unit, grouped by the word they hold."""
+    found_rows = text_rows.expanded.get(kind.key)
+    if found_rows is None or found_rows.rows.new is None:
         return {}
+    rows = found_rows.rows
     found = shown_passages(
         conn,
         shown_ids,
@@ -2362,66 +2465,31 @@ def _shown_synonyms(
         most=max(0, spec.passages),
         query=rows.expansion.highlight(),
         zone=zone,
-        named=rows.expansion.found_in,
+        **{kind.named_argument: rows.expansion.found_in},
     )
-    order = {(s.of, s.written): number for number, s in enumerate(rows.expansion.used)}
+    order = {
+        kind.order_key(word): number for number, word in enumerate(rows.expansion.used)
+    }
     for hits in found.values():
-        # Stable: file order within a synonym, and one heading per synonym.
-        hits.sort(key=lambda hit: tuple(order.get(pair, 0) for pair in hit.synonyms))
+        # Stable: file order within a word, and one heading per word.
+        hits.sort(key=lambda hit: tuple(order.get(one, 0) for one in kind.held(hit)))
     return found
 
 
-def _name_units_found_only_by_synonym(
-    conn: sqlite3.Connection, text_rows: _TextRows, shown: list[tuple[int, UnitHit]]
-) -> None:
-    """Under each shown unit that matched only by a synonym, the synonyms it holds (every hit says why)."""
-    rows = text_rows.synonyms
-    if rows is None:
-        return
-    only = [unit_id for unit_id, _ in shown if unit_id in text_rows.synonym_only_units]
-    pairs = synonym_hits.unit_pairs(conn, rows, only)
-    for unit_id, unit in shown:
-        unit.found_only_by_synonym = pairs.get(unit_id, [])
-
-
-def _shown_forms(
+def _name_units_found_only_by_expansion(
     conn: sqlite3.Connection,
-    spec: QuerySpec,
+    kind: _Expansion,
     text_rows: _TextRows,
-    shown_ids: list[int],
-    zone: str,
-) -> dict[int, list[PassageHit]]:
-    """The other-forms list's passages under each shown unit, grouped by the form they hold."""
-    rows = text_rows.forms
-    if rows is None or rows.new is None:
-        return {}
-    found = shown_passages(
-        conn,
-        shown_ids,
-        *rows.new,
-        most=max(0, spec.passages),
-        query=rows.expansion.highlight(),
-        zone=zone,
-        named_forms=rows.expansion.found_in,
-    )
-    order = {form.named: number for number, form in enumerate(rows.expansion.used)}
-    for hits in found.values():
-        # Stable: file order within a form, and one heading per form.
-        hits.sort(key=lambda hit: tuple(order.get(one, 0) for one in hit.forms))
-    return found
-
-
-def _name_units_found_only_by_form(
-    conn: sqlite3.Connection, text_rows: _TextRows, shown: list[tuple[int, UnitHit]]
+    shown: list[tuple[int, UnitHit]],
 ) -> None:
-    """Under each shown unit that matched only by another form, the forms it holds (every hit says why)."""
-    rows = text_rows.forms
-    if rows is None:
+    """Under each shown unit that matched only by this expansion, the words it holds (every hit says why)."""
+    found_rows = text_rows.expanded.get(kind.key)
+    if found_rows is None:
         return
-    only = [unit_id for unit_id, _ in shown if unit_id in text_rows.form_only_units]
-    named = synonym_hits.unit_pairs(conn, rows, only)
+    only = [unit_id for unit_id, _ in shown if unit_id in found_rows.only_units]
+    named = synonym_hits.unit_pairs(conn, found_rows.rows, only)
     for unit_id, unit in shown:
-        unit.found_only_by_form = named.get(unit_id, [])
+        unit.found_only_by[kind.key] = named.get(unit_id, [])
 
 
 def _count_text_passages(
@@ -2446,62 +2514,45 @@ def _count_text_passages(
         result.matched_passages_inside = weaker.matched
         result.passages_speaker_unknown += weaker.speaker_unknown
         result.passages_suspect += weaker.suspect
-    if text_rows.synonyms is not None:
-        result.synonym_rows = text_rows.synonyms
-        found = synonym_hits.count(conn, text_rows.synonyms, sorted(matched))
-        result.synonym_counts = found
-        result.matched_passages_by_synonym = found.passages.matched
-        result.matched_passages_synonym_listed_above = found.listed_above
+    for kind in _EXPANSIONS:
+        found_rows = text_rows.expanded.get(kind.key)
+        if found_rows is None:
+            continue
+        found = synonym_hits.count(conn, found_rows.rows, sorted(matched))
+        result.expansions[kind.key] = _ExpansionCount(found_rows.rows, found)
         result.passages_speaker_unknown += found.passages.speaker_unknown
         result.passages_suspect += found.passages.suspect
-        if text_rows.synonyms.copies is not None:
+        if found_rows.rows.copies is not None:
             found.copies_hidden = count_in(
                 conn,
                 None if unit_scope is None else sorted(unit_scope),
-                *text_rows.synonyms.copies,
+                *found_rows.rows.copies,
             )
             if found.copies_hidden:
                 result.notes.append(
-                    f"{found.copies_hidden} passage(s) holding a synonym are quoted copies of "
+                    f"{found.copies_hidden} passage(s) holding {kind.holding} are quoted copies of "
                     "a message that is in the archive, and are listed there rather than here. "
                     "--with-quoted-copies shows them."
                 )
-    if text_rows.forms is not None:
-        result.form_rows = text_rows.forms
-        found = synonym_hits.count(conn, text_rows.forms, sorted(matched))
-        result.form_counts = found
-        result.matched_passages_by_form = found.passages.matched
-        result.matched_passages_form_listed_above = found.listed_above
-        result.passages_speaker_unknown += found.passages.speaker_unknown
-        result.passages_suspect += found.passages.suspect
-        if text_rows.forms.copies is not None:
-            found.copies_hidden = count_in(
-                conn,
-                None if unit_scope is None else sorted(unit_scope),
-                *text_rows.forms.copies,
-            )
-            if found.copies_hidden:
-                result.notes.append(
-                    f"{found.copies_hidden} passage(s) holding another form are quoted copies of "
-                    "a message that is in the archive, and are listed there rather than here. "
-                    "--with-quoted-copies shows them."
-                )
-        if (
-            text_rows.synonyms is not None
-            and text_rows.synonyms.new is not None
-            and text_rows.forms.new is not None
-        ):
-            # Neither list changes the other's, so a passage holding both a synonym and a form is in
-            # both; it is counted in each list but must not be added twice to what is said of it.
-            both = count_passages(
-                conn,
-                sorted(matched),
-                f"({text_rows.synonyms.new[0]}) AND ({text_rows.forms.new[0]})",
-                [*text_rows.synonyms.new[1], *text_rows.forms.new[1]],
-            )
-            result.matched_passages_in_synonym_and_form_lists = both.matched
-            result.passages_speaker_unknown -= both.speaker_unknown
-            result.passages_suspect -= both.suspect
+    synonyms = text_rows.expanded.get("synonym")
+    forms = text_rows.expanded.get("form")
+    if (
+        synonyms is not None
+        and forms is not None
+        and synonyms.rows.new is not None
+        and forms.rows.new is not None
+    ):
+        # Neither list changes the other's, so a passage holding both a synonym and a form is in
+        # both; it is counted in each list but must not be added twice to what is said of it.
+        both = count_passages(
+            conn,
+            sorted(matched),
+            f"({synonyms.rows.new[0]}) AND ({forms.rows.new[0]})",
+            [*synonyms.rows.new[1], *forms.rows.new[1]],
+        )
+        result.matched_passages_in_synonym_and_form_lists = both.matched
+        result.passages_speaker_unknown -= both.speaker_unknown
+        result.passages_suspect -= both.suspect
     if text_rows.copies is not None:
         result.passage_copies_hidden = count_in(
             conn, None if unit_scope is None else sorted(unit_scope), *text_rows.copies
@@ -2709,14 +2760,11 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
         result.notes.append(
             "--letters-only lists what --text found inside longer words; without --text it was ignored."
         )
-    if text_rows is None and spec.synonyms:
-        result.notes.append(
-            "--synonyms searches the typed words' synonyms; without --text it was ignored."
-        )
-    if text_rows is None and spec.forms:
-        result.notes.append(
-            "--forms searches the other forms of the typed words; without --text it was ignored."
-        )
+    for kind in _EXPANSIONS:
+        if text_rows is None and kind.asked(spec):
+            result.notes.append(
+                f"{kind.flag} searches {kind.searches}; without --text it was ignored."
+            )
 
     # The same note can come from two flags naming one string (--person Anna
     # --said-by Anna); it is one fact, said once.
@@ -2739,11 +2787,9 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
     zone = index_zone(conn)
     if text_rows is not None and spec.by_relevance:
         order = _by_relevance(conn, result, text_rows, order)
-    if text_rows is not None and (
-        text_rows.synonym_only_units or text_rows.form_only_units
-    ):
+    if text_rows is not None and text_rows.expansion_only_units:
         # A unit only a synonym or another form found never pushes one the typed word found off a page.
-        added = text_rows.synonym_only_units | text_rows.form_only_units
+        added = text_rows.expansion_only_units
         order = sorted(order, key=lambda row: int(row["id"]) in added)
 
     where, params = _event_clauses(spec, roles, shown=True, statements=statements)
@@ -2849,30 +2895,23 @@ def search(conn: sqlite3.Connection, spec: QuerySpec) -> QueryResult:
             inside_words=not text_rows.match.fts,
         )
         weaker = _shown_inside(conn, result, spec, text_rows, shown_ids, zone)
-        synonymous = _shown_synonyms(conn, spec, text_rows, shown_ids, zone)
-        formy = _shown_forms(conn, spec, text_rows, shown_ids, zone)
-        _name_units_found_only_by_letters(
-            conn, result, list(zip(shown_ids, result.units))
-        )
-        _name_units_found_only_by_synonym(
-            conn, text_rows, list(zip(shown_ids, result.units))
-        )
-        _name_units_found_only_by_form(
-            conn, text_rows, list(zip(shown_ids, result.units))
-        )
-        for unit_id, unit in zip(shown_ids, result.units):
+        expanded = [
+            _shown_expanded(conn, kind, spec, text_rows, shown_ids, zone)
+            for kind in _EXPANSIONS
+        ]
+        listed = list(zip(shown_ids, result.units))
+        _name_units_found_only_by_letters(conn, result, listed)
+        for kind in _EXPANSIONS:
+            _name_units_found_only_by_expansion(conn, kind, text_rows, listed)
+        for unit_id, unit in listed:
             # --passages N is the total under a unit: the first pass's rows, then
             # the weaker ones, then the synonyms', then the other forms', while room remains.
             first = found.get(unit_id, [])
             room = max(0, spec.passages) - len(first)
-            unit.passages = (
-                first
-                + (
-                    weaker.get(unit_id, [])
-                    + synonymous.get(unit_id, [])
-                    + formy.get(unit_id, [])
-                )[:room]
-            )
+            later = list(weaker.get(unit_id, []))
+            for by_unit in expanded:
+                later += by_unit.get(unit_id, [])
+            unit.passages = first + later[:room]
     if result.matched_by_send_date:
         result.notes.append(
             f"{result.matched_by_send_date} unit(s) hold no dated record and were matched "
@@ -3145,23 +3184,18 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
                 "             found only inside a longer word, by letters: "
                 + ", ".join(unit.found_only_by_letters)
             )
-        if unit.found_only_by_synonym and unit.found_only_by_form:
-            # Found by both: neither "only" is true of one alone.
+        found_only = [
+            (kind, unit.found_only_by[kind.key])
+            for kind in _EXPANSIONS
+            if unit.found_only_by.get(kind.key)
+        ]
+        if found_only:
+            # Found by more than one: no "only" is true of one alone, so all are named together.
             lines.append(
-                "             found only by a synonym and by another form: "
-                + synonym_hits.pair_names(unit.found_only_by_synonym)
-                + "; "
-                + form_hits.pair_names(unit.found_only_by_form)
-            )
-        elif unit.found_only_by_synonym:
-            lines.append(
-                "             found only by a synonym: "
-                + synonym_hits.pair_names(unit.found_only_by_synonym)
-            )
-        elif unit.found_only_by_form:
-            lines.append(
-                "             found only by another form: "
-                + form_hits.pair_names(unit.found_only_by_form)
+                "             found only "
+                + " and ".join(f"by {kind.holding}" for kind, _ in found_only)
+                + ": "
+                + "; ".join(kind.pair_names(named) for kind, named in found_only)
             )
         if spec.verified_only and unit.no_records:
             # Kept: --verified-only narrows records, and this hit has none.
@@ -3212,17 +3246,11 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
                 lines.append(f"             {marks[: width - 13]}")
         weaker_heading: str | None = None
         for passage in unit.passages:
-            if passage.by_synonym:
+            by_kind = _expansion_of(passage)
+            if by_kind is not None:
+                held = by_kind.held(passage)
                 shown_heading = (
-                    synonym_hits.heading(passage.synonyms)
-                    if passage.synonyms
-                    else "by a synonym"
-                )
-            elif passage.by_form:
-                shown_heading = (
-                    form_hits.heading(passage.forms)
-                    if passage.forms
-                    else "by another form"
+                    by_kind.heading(held) if held else f"by {by_kind.holding}"
                 )
             elif passage.inside_word:
                 shown_heading = _INSIDE_HEADINGS[passage.inside_kind]
@@ -3261,10 +3289,10 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
                     summary += f" + {count} {words}"
         elif result.matched_passages_inside:
             summary += f" + {result.matched_passages_inside} inside a longer word"
-        if result.matched_passages_by_synonym:
-            summary += f" + {result.matched_passages_by_synonym} by a synonym"
-        if result.matched_passages_by_form:
-            summary += f" + {result.matched_passages_by_form} by another form"
+        for kind in _EXPANSIONS:
+            counted = result.expansions.get(kind.key)
+            if counted is not None and counted.matched:
+                summary += f" + {counted.matched} by {kind.holding}"
         if result.matched_passages_in_synonym_and_form_lists:
             summary += (
                 f" ({result.matched_passages_in_synonym_and_form_lists} of them in both the synonym list "
@@ -3298,10 +3326,10 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
             f"passage(s): {named}."
             + ("" if spec.letters_only else " --letters-only lists them.")
         )
-    if spec.text and spec.synonyms and result.synonym_counts is not None:
-        lines += _synonym_lines(result)
-    if spec.text and spec.forms and result.form_counts is not None:
-        lines += _form_lines(result)
+    for kind in _EXPANSIONS:
+        counted = result.expansions.get(kind.key)
+        if spec.text and kind.asked(spec) and counted is not None:
+            lines += _expansion_lines(kind, counted)
     if spec.says_attached:
         audit = result.attachments
         lines.append(
@@ -3333,20 +3361,17 @@ def render_text(result: QueryResult, spec: QuerySpec, width: int = 96) -> str:
     return "\n".join(lines).rstrip()
 
 
-def _synonym_lines(result: QueryResult) -> list[str]:
-    """The synonym list's count, each synonym's share, and what an earlier list already shows."""
+def _expansion_lines(kind: _Expansion, counted: _ExpansionCount) -> list[str]:
+    """One expansion's count, each word's share, and what an earlier list already shows."""
     lines: list[str] = []
-    counts = result.synonym_counts
-    new = result.matched_passages_by_synonym
-    above = result.matched_passages_synonym_listed_above
+    by_word = counted.counts.by_synonym
+    new = counted.matched
+    above = counted.listed_above
     if new:
-        named = ", ".join(
-            f"{written} (for {of}) {number}"
-            for of, written, number in counts.by_synonym
-        )
-        overlap = sum(number for _, _, number in counts.by_synonym) > new
+        named = kind.shares(counted.rows, by_word)
+        overlap = sum(number for _, _, number in by_word) > new
         lines.append(
-            f"By a synonym, {new} passage(s): {named}."
+            f"By {kind.holding}, {new} passage(s): {named}."
             + (
                 " (a passage holding more than one is counted under each)"
                 if overlap
@@ -3354,43 +3379,10 @@ def _synonym_lines(result: QueryResult) -> list[str]:
             )
         )
     if above:
-        lead = "" if new else "By a synonym, none that no earlier list holds. "
+        lead = "" if new else f"By {kind.holding}, none that no earlier list holds. "
         more = "more " if new else ""
         lines.append(
-            f"{lead}{above} {more}passage(s) holding a synonym are already listed above, in the list of "
-            "words found inside longer words, and not repeated."
-        )
-    return lines
-
-
-def _form_lines(result: QueryResult) -> list[str]:
-    """The other-forms list's count, each form's share, and what an earlier list already shows."""
-    lines: list[str] = []
-    counts = result.form_counts
-    new = result.matched_passages_by_form
-    above = result.matched_passages_form_listed_above
-    if new:
-        by_name = {
-            (form.of, form.written): form for form in result.form_rows.expansion.used
-        }
-        named = ", ".join(
-            f"{by_name[(of, written)].label} {number}"
-            for of, written, number in counts.by_synonym
-        )
-        overlap = sum(number for _, _, number in counts.by_synonym) > new
-        lines.append(
-            f"By another form, {new} passage(s): {named}."
-            + (
-                " (a passage holding more than one is counted under each)"
-                if overlap
-                else ""
-            )
-        )
-    if above:
-        lead = "" if new else "By another form, none that no earlier list holds. "
-        more = "more " if new else ""
-        lines.append(
-            f"{lead}{above} {more}passage(s) holding another form are already listed above, in the list of "
+            f"{lead}{above} {more}passage(s) holding {kind.holding} are already listed above, in the list of "
             "words found inside longer words, and not repeated."
         )
     return lines
@@ -3645,32 +3637,15 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
                     if result.inside_split is not None
                     else {}
                 ),
-                # Feature 43, module 4: only on a run that asked for synonyms.
-                **(
-                    {
-                        "found_only_by_synonym": [
-                            {"of": of, "synonym": written}
-                            for of, written in unit.found_only_by_synonym
-                        ]
-                    }
-                    if spec.synonyms and spec.text
-                    else {}
-                ),
-                # Feature 43, module 5: only on a run that asked for other forms.
-                **(
-                    {
-                        "found_only_by_form": [
-                            {
-                                "form": written,
-                                "lemmas": list(lemmas),
-                                "is_lemma": is_lemma,
-                            }
-                            for written, lemmas, is_lemma in unit.found_only_by_form
-                        ]
-                    }
-                    if spec.forms and spec.text
-                    else {}
-                ),
+                # Feature 43, modules 4 and 5: only on a run that asked for that expansion.
+                **{
+                    f"found_only_by_{kind.key}": [
+                        kind.only_json(named)
+                        for named in unit.found_only_by.get(kind.key, [])
+                    ]
+                    for kind in _EXPANSIONS
+                    if kind.asked(spec) and spec.text
+                },
             }
             for unit in result.units
         ],
@@ -3704,26 +3679,29 @@ def render_json(result: QueryResult, spec: QuerySpec) -> dict:
             result.letters_only_more_capped
         )
         payload["word_list"] = dict(result.word_list or {})
-    if spec.synonyms and spec.text:
-        # Module 4: counted apart, never inside the totals above.
-        payload["matched_passages_by_synonym"] = result.matched_passages_by_synonym
-        payload["matched_passages_by_synonym_listed_above"] = (
-            result.matched_passages_synonym_listed_above
+    for kind in _EXPANSIONS:
+        if not (kind.asked(spec) and spec.text):
+            continue
+        # Modules 4 and 5: counted apart, never inside the totals above.
+        counted = result.expansions.get(kind.key)
+        payload[f"matched_passages_by_{kind.key}"] = counted.matched if counted else 0
+        payload[f"matched_passages_by_{kind.key}_listed_above"] = (
+            counted.listed_above if counted else 0
         )
-        payload["synonyms"] = synonym_hits.report(
-            result.synonym_rows, result.synonym_counts
+        payload[f"{kind.key}s"] = (
+            kind.report(counted.rows, counted.counts)
+            if counted
+            else kind.report(None, None)
         )
-    if spec.forms and spec.text:
-        # Module 5: counted apart, never inside the totals above.
-        payload["matched_passages_by_form"] = result.matched_passages_by_form
-        payload["matched_passages_by_form_listed_above"] = (
-            result.matched_passages_form_listed_above
+    if (
+        spec.synonyms
+        and spec.forms
+        and spec.text
+        and result.matched_passages_in_synonym_and_form_lists
+    ):
+        payload["matched_passages_in_synonym_and_form_lists"] = (
+            result.matched_passages_in_synonym_and_form_lists
         )
-        payload["forms"] = form_hits.report(result.form_rows, result.form_counts)
-        if spec.synonyms and result.matched_passages_in_synonym_and_form_lists:
-            payload["matched_passages_in_synonym_and_form_lists"] = (
-                result.matched_passages_in_synonym_and_form_lists
-            )
     if spec.uses_roles:
         payload["role_coverage"] = {
             flag: {
