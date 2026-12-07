@@ -32,7 +32,6 @@ CONTRADICTED = DATE_CHECK_CONTRADICTED
 ABSENT = DATE_CHECK_ABSENT
 #: What `query --date-check` calls ``""``.
 UNCHECKED = "unchecked"
-DATE_CHECKS: tuple[str, ...] = (CONFIRMED, CONTRADICTED, ABSENT, UNCHECKED)
 
 #: Why a record with a date is filed as undated.
 UNREADABLE = "unreadable"

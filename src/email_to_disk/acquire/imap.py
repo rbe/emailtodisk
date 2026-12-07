@@ -68,6 +68,7 @@ from email_to_disk.archive.nest_mail import (
     refuse_until_nested,
 )
 from email_to_disk.archive.storage import (
+    EML_FILENAME,
     EXPORT_STATE_SCHEMA_VERSION,
     UNIT_METADATA_FILENAME,
     UnitKind,
@@ -527,7 +528,7 @@ def backfill_identities(storage: ArchiveStorage, state: ExportState) -> int:
         )
         identity = str(stored.get("message_identity", "") or "")
         if not identity:
-            eml = folder / "email.eml"
+            eml = folder / EML_FILENAME
             if not eml.is_file():
                 continue
             try:
@@ -644,7 +645,7 @@ def process_single_email(
         # An empty folder is the only one this call can claim: whatever is in it
         # later, this call wrote.
         created_here = reused is None and not any(unit_dir.iterdir())
-        (unit_dir / "email.eml").write_bytes(raw_email)
+        (unit_dir / EML_FILENAME).write_bytes(raw_email)
 
         result = extract_body_and_attachments(msg, unit_dir, storage.archive_root)
         write_export_metadata(

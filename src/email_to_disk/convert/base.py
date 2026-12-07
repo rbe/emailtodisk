@@ -212,13 +212,3 @@ class Converter(ABC):
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return f"<{type(self).__name__} name={self.name!r} suffixes={self.suffixes!r}>"
-
-
-def read_text_file(path: Path) -> str:
-    """Decode a text file without ever raising on encoding - see ``decode_text``.
-
-    ``decode_text`` and ``DecodedText`` are ``archive.text_decoding``'s,
-    imported here so a converter finds them beside the rest of its contract;
-    that module is the one decoder, shared with the chat importer.
-    """
-    return decode_text(path.read_bytes()).text

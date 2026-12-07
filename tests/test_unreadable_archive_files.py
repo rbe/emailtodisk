@@ -33,7 +33,11 @@ from email_to_disk.archive.nest_mail import (
 from email_to_disk.archive.storage import ArchiveStorage, ExportState
 from email_to_disk.archive.units import BODY_FILENAME, UNIT_METADATA_FILENAME
 from email_to_disk.index.adjudicate import read_verdicts
+from email_to_disk.index.disputes import DISPUTES_FILENAME, load_disputes_document
+from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
+from email_to_disk.index.people_draft import load_people_document
 from email_to_disk.index.reanalyze import REANALYZE_FILENAME, load_document
+from email_to_disk.index.saved_queries import load_queries_document
 from email_to_disk.settings import PipelineSettings
 from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 from tests.test_nest_moves_interrupted import (
@@ -101,6 +105,19 @@ def test_relations_and_reanalyze_that_are_not_utf8_read_as_unusable(tmp_path):
 
     assert read_verdicts(tmp_path) == {}
     assert load_document(tmp_path / REANALYZE_FILENAME) is None
+
+
+def test_people_disputes_and_queries_that_are_not_utf8_read_as_unusable(tmp_path):
+    """id: ADR-0012"""
+    people = tmp_path / MANUAL_PEOPLE_FILENAME
+    disputes = tmp_path / DISPUTES_FILENAME
+    queries = tmp_path / "queries.json"
+    for path in (people, disputes, queries):
+        path.write_bytes(b'{"x": "\xff"}')
+
+    assert load_people_document(people) is None
+    assert load_disputes_document(disputes) is None
+    assert load_queries_document(queries) is None
 
 
 def test_nest_still_repoints_reanalyze_when_relations_is_not_utf8(tmp_path):

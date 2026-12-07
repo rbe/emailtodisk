@@ -78,8 +78,6 @@ DROP_RATE_BUCKETS: tuple[tuple[str, Callable[[float], bool]], ...] = (
 )
 
 _ISO_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_ISO_MONTH = re.compile(r"^\d{4}-\d{2}$")
-_ISO_YEAR = re.compile(r"^\d{4}$")
 
 _SUBTYPES_SHOWN = 10
 

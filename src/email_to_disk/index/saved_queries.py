@@ -20,11 +20,10 @@ Feature 17.
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 
-from email_to_disk.archive.storage import atomic_write_text
+from email_to_disk.archive.units import load_json_document, write_json_document
 from email_to_disk.index.query import QuerySpec
 
 
@@ -134,13 +133,8 @@ def load_queries_document(path: Path) -> dict | None:
     Missing is empty. Unreadable JSON is None so the caller can refuse rather
     than overwrite a named question it could not parse.
     """
-    if not path.exists():
-        return {"queries": {}}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    if not isinstance(data, dict):
+    data = load_json_document(path)
+    if data is None:
         return None
     queries = data.get("queries")
     if queries is None:
@@ -172,4 +166,4 @@ def get_payload(document: dict, name: str) -> dict | None:
 
 
 def write_queries_document(path: Path, document: dict) -> None:
-    atomic_write_text(path, json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+    write_json_document(path, document)

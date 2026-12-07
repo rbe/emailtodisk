@@ -33,6 +33,7 @@ from pathlib import Path
 from email_to_disk.index.dates import date_problem, known_to, period_key
 from email_to_disk.index.query import (
     HIT_ROLES,
+    _json_object,
     index_unavailable,
     open_index,
     said_at_shown,
@@ -305,14 +306,6 @@ def _materialize(
             }
         )
     return records
-
-
-def _json_object(text: str | None) -> dict:
-    try:
-        parsed = json.loads(text) if text else {}
-    except ValueError:
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
 
 
 def unstated() -> dict:

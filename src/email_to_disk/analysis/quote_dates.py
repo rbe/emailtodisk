@@ -10,7 +10,8 @@ language-neutral - it calls ``date_check`` and knows no month name:
 
 - digit dates: ``12.07.2024``, ``12.7.24`` (a two-digit year is read as no
   year), ``12.07.`` with no year, ``2024-07-12``;
-- month names, from ``MONTH_NAMES`` (German and English, extendable):
+- month names, from ``archive.month_names.MONTH_NAMES`` (German and English,
+  extendable, shared with ``archive.quoted_history``):
   ``12. Juli 2024``, ``12 July 2024``, ``July 12, 2024``, ``July 12th``,
   ``12. Juli`` with no year, and ``Juli 2024`` with no day.
 
@@ -44,68 +45,8 @@ from email_to_disk.analysis.schema import (
     DATE_CHECK_CONTRADICTED,
     parse_date,
 )
+from email_to_disk.archive.month_names import MONTH_NAMES
 
-GERMAN_MONTHS: Mapping[str, int] = {
-    "januar": 1,
-    "jänner": 1,
-    "jaenner": 1,
-    "jan": 1,
-    "februar": 2,
-    "feber": 2,
-    "feb": 2,
-    "märz": 3,
-    "maerz": 3,
-    "mär": 3,
-    "mrz": 3,
-    "april": 4,
-    "apr": 4,
-    "mai": 5,
-    "juni": 6,
-    "jun": 6,
-    "juli": 7,
-    "jul": 7,
-    "august": 8,
-    "aug": 8,
-    "september": 9,
-    "sept": 9,
-    "sep": 9,
-    "oktober": 10,
-    "okt": 10,
-    "november": 11,
-    "nov": 11,
-    "dezember": 12,
-    "dez": 12,
-}
-
-ENGLISH_MONTHS: Mapping[str, int] = {
-    "january": 1,
-    "jan": 1,
-    "february": 2,
-    "feb": 2,
-    "march": 3,
-    "mar": 3,
-    "april": 4,
-    "apr": 4,
-    "may": 5,
-    "june": 6,
-    "jun": 6,
-    "july": 7,
-    "jul": 7,
-    "august": 8,
-    "aug": 8,
-    "september": 9,
-    "sept": 9,
-    "sep": 9,
-    "october": 10,
-    "oct": 10,
-    "november": 11,
-    "nov": 11,
-    "december": 12,
-    "dec": 12,
-}
-
-#: Every month name read, casefolded. Add a language by adding its dict here.
-MONTH_NAMES: Mapping[str, int] = {**GERMAN_MONTHS, **ENGLISH_MONTHS}
 
 #: Words that join two days into a range or a list. Add a language's here.
 RANGE_WORDS: tuple[str, ...] = (

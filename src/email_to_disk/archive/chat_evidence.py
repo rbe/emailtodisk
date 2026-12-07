@@ -119,6 +119,11 @@ _TELEGRAM_PLACEHOLDER = re.compile(
 )
 
 
+def recorded_platform(metadata: dict) -> str:
+    """The platform a unit records, compared without case. ``import-chat`` and ``nest`` share it."""
+    return str(metadata.get("platform") or "").strip().casefold()
+
+
 def unit_evidence(metadata: dict, unit_dir: Path | None = None) -> Evidence:
     """Every platform this one unit names, and by what.
 
@@ -128,7 +133,7 @@ def unit_evidence(metadata: dict, unit_dir: Path | None = None) -> Evidence:
     unit does not have (``nest_chat`` adds it).
     """
     found: Evidence = {}
-    recorded = str(metadata.get("platform") or "").strip().casefold()
+    recorded = recorded_platform(metadata)
     if recorded:
         _add(found, recorded, RECORDED)
     if "message_id" in metadata:

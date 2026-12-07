@@ -90,9 +90,3 @@ def redact_path(path: str | os.PathLike[str]) -> str:
         return text
     keep = leaf if leaf.startswith(".") or len(leaf) <= 12 else "<name>"
     return f"{parent}/{keep}"
-
-
-def count_redactions(before: str, after: str) -> int:
-    """How many placeholders this pass introduced, for the bundle's own header."""
-    placeholders = ("<address>", "<account>", "<phone>", "<unit>", "<name>")
-    return sum(after.count(p) - before.count(p) for p in placeholders)

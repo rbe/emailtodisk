@@ -92,6 +92,7 @@ from email_to_disk.archive.envelope import (
     SpanKind,
     partition_problem,
 )
+from email_to_disk.archive.month_names import MONTH_NAMES
 from email_to_disk.archive.units import BODY_FILENAME
 
 _OWN = SpanKind.OWN.value
@@ -262,49 +263,7 @@ _DATE_IN_TEXT = re.compile(
 # Dates (decision 7)
 # --------------------------------------------------------------------------
 
-_MONTHS = {
-    "januar": 1,
-    "jänner": 1,
-    "jaenner": 1,
-    "january": 1,
-    "jan": 1,
-    "jän": 1,
-    "februar": 2,
-    "feber": 2,
-    "february": 2,
-    "feb": 2,
-    "märz": 3,
-    "maerz": 3,
-    "march": 3,
-    "mär": 3,
-    "mrz": 3,
-    "mar": 3,
-    "april": 4,
-    "apr": 4,
-    "mai": 5,
-    "may": 5,
-    "juni": 6,
-    "june": 6,
-    "jun": 6,
-    "juli": 7,
-    "july": 7,
-    "jul": 7,
-    "august": 8,
-    "aug": 8,
-    "september": 9,
-    "sept": 9,
-    "sep": 9,
-    "oktober": 10,
-    "october": 10,
-    "okt": 10,
-    "oct": 10,
-    "november": 11,
-    "nov": 11,
-    "dezember": 12,
-    "december": 12,
-    "dez": 12,
-    "dec": 12,
-}
+_MONTHS = MONTH_NAMES
 _MONTH_WORDS = "|".join(sorted(_MONTHS, key=len, reverse=True))
 _LETTER = r"[^\W\d_]"
 

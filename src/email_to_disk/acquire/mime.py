@@ -34,7 +34,7 @@ from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive.html_text import html_to_text
 from email_to_disk.archive.identity import digest_attachments
-from email_to_disk.archive.storage import BODY_FILENAME
+from email_to_disk.archive.storage import BODY_FILENAME, EML_FILENAME
 
 # Every message is parsed with this policy, never the ``email`` package's
 # default (Compat32). The difference that matters is RFC 2231 parameter
@@ -530,7 +530,7 @@ def folder_attachments_digest(folder: Path, stored: dict) -> str:
         return str(recorded)
     try:
         message = email.message_from_bytes(
-            (folder / "email.eml").read_bytes(), policy=MESSAGE_POLICY
+            (folder / EML_FILENAME).read_bytes(), policy=MESSAGE_POLICY
         )
         return attachments_digest(message)
     except Exception:  # unknown, never a failed export or a crash mid-report

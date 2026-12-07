@@ -9,10 +9,9 @@ was refused and the document is the one that came in.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
-from email_to_disk.archive.units import atomic_write_text
+from email_to_disk.archive.units import load_json_document, write_json_document
 from email_to_disk.index.people import normalise
 from email_to_disk.index.people_draft import _as_list
 
@@ -32,19 +31,12 @@ DESCRIPTION_TOO_LONG = f"A description has at most {DESCRIPTION_LIMIT} character
 UNREADABLE = "disputes.json exists but is not readable JSON. Fix it by hand."
 
 
-def load_disputes_document(path: Path) -> dict | None:
-    """The file as a mapping, empty when it is missing, None when it is not readable JSON."""
-    if not path.exists():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    return data if isinstance(data, dict) else None
+#: ``disputes.json`` as a mapping: empty when missing, None when unusable.
+load_disputes_document = load_json_document
 
 
 def write_disputes_document(path: Path, document: dict) -> None:
-    atomic_write_text(path, json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+    write_json_document(path, document)
 
 
 def dispute_entries(document: dict) -> list[dict]:

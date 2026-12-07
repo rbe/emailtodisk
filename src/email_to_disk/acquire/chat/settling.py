@@ -52,6 +52,7 @@ from email_to_disk.archive.chat_evidence import (
     RECORDED,
     Evidence,
     merge,
+    recorded_platform as recorded_platform,
     settle,
     unit_evidence,
 )
@@ -125,11 +126,6 @@ class Settlement:
         """Whether the refusal for ``nest`` waits for this refresh to stamp its bursts."""
         unnested = {id(burst) for burst in self.unnested}
         return any(id(burst) in unnested for burst in self.stamped)
-
-
-def recorded_platform(metadata: dict) -> str:
-    """The platform a unit records, compared without case as ``nest`` compares it."""
-    return str(metadata.get("platform") or "").strip().casefold()
 
 
 def place_of(unit_dir: Path, base: Path, tree: Path) -> str:

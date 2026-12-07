@@ -57,6 +57,7 @@ from email_to_disk.archive.storage import (
     ArchiveStorage,
     atomic_write_text,
 )
+from email_to_disk.archive.units import write_json_document
 from email_to_disk.llm import create_provider
 from email_to_disk.settings import PipelineSettings
 
@@ -355,10 +356,7 @@ def _stored_prompt_hash(unit_dir: Path) -> str:
 
 
 def _write_unit_trace(unit_dir: Path, trace: ExplainTrace) -> None:
-    atomic_write_text(
-        Path(unit_dir) / EXPLAIN_RECORD_FILENAME,
-        json.dumps(trace_to_dict(trace), indent=2, ensure_ascii=False) + "\n",
-    )
+    write_json_document(Path(unit_dir) / EXPLAIN_RECORD_FILENAME, trace_to_dict(trace))
     atomic_write_text(Path(unit_dir) / EXPLAIN_FILENAME, render_unit_markdown(trace))
 
 

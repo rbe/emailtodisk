@@ -52,7 +52,7 @@ DISPUTES_CONFLICT = (
 Answer = tuple[int, dict]
 
 
-def _people_path(root: Path) -> Path:
+def people_path(root: Path) -> Path:
     return root / MANUAL_PEOPLE_FILENAME
 
 
@@ -68,7 +68,7 @@ def groups_payload(root: Path, document: dict, disputes: dict | None) -> dict:
     """The groups, the disputes, and the people that can be members, as the page Groups shows them."""
     written = person_names(document)
     return {
-        "has_people_file": _people_path(root).exists(),
+        "has_people_file": people_path(root).exists(),
         "people": sorted(eligible_people(document), key=str.casefold),
         "colours": list(COLOURS),
         "disputes": [
@@ -95,18 +95,19 @@ def groups_payload(root: Path, document: dict, disputes: dict | None) -> dict:
 
 def groups_answer(root: Path) -> Answer:
     """The groups of people.json. An archive with no people.json has no group."""
-    document = load_people_document(_people_path(root))
+    document = load_people_document(people_path(root))
     if document is None:
         return _error(409, PEOPLE_UNREADABLE)
     disputes = load_disputes_document(_disputes_path(root))
     return 200, groups_payload(root, document, disputes)
 
 
-def _load_people(root: Path) -> tuple[dict | None, Answer | None]:
-    document = load_people_document(_people_path(root))
+def load_people(root: Path) -> tuple[dict | None, Answer | None]:
+    """``people.json`` for a change, or the error: 409 when unreadable, 404 when missing."""
+    document = load_people_document(people_path(root))
     if document is None:
         return None, _error(409, PEOPLE_UNREADABLE)
-    if not _people_path(root).exists():
+    if not people_path(root).exists():
         return None, _error(404, NO_PEOPLE_FILE)
     return document, None
 
@@ -147,7 +148,7 @@ def _changed_groups(
 
 def change_groups(root: Path, path: str, payload: dict) -> Answer:
     """One change of the groups. The answer holds the groups and the undo of the change."""
-    before, error = _load_people(root)
+    before, error = load_people(root)
     if error is not None:
         return error
     assert before is not None
@@ -156,7 +157,7 @@ def change_groups(root: Path, path: str, payload: dict) -> Answer:
         after, message = apply_undo(before, payload.get("undo"))
         if message:
             return _error(409, message)
-        write_people_document(_people_path(root), after)
+        write_people_document(people_path(root), after)
         return 200, groups_payload(root, after, disputes)
     if path == "/api/groups/dispute" and disputes is None:
         return _error(409, UNREADABLE)
@@ -166,7 +167,7 @@ def change_groups(root: Path, path: str, payload: dict) -> Answer:
     after, message = changed
     if message:
         return _error(400, message)
-    write_people_document(_people_path(root), after)
+    write_people_document(people_path(root), after)
     return 200, {
         **groups_payload(root, after, disputes),
         "undo": undo_snapshot(before, after),
@@ -193,7 +194,7 @@ def _changed_disputes(
 
 def change_disputes(root: Path, path: str, payload: dict) -> Answer:
     """One change of disputes.json. The answer holds the groups, the disputes, and the undo."""
-    people, error = _load_people(root)
+    people, error = load_people(root)
     if error is not None:
         return error
     assert people is not None

@@ -42,6 +42,7 @@ from email_to_disk.archive.chat_evidence import (
     claims,
     merge,
     platform_name,
+    recorded_platform,
     settle,
     unit_evidence,
 )
@@ -199,7 +200,7 @@ def plan_chats(
         if platform is not None:
             tree = chat_tree(platform, group.conversation)
             for unit_dir, metadata in group.units:
-                record = "" if _recorded(metadata) == platform else platform
+                record = "" if recorded_platform(metadata) == platform else platform
                 place(plan, unit_dir, tree, why, record)
         else:
             _hold(plan, group, why, record_entry=not guard)
@@ -378,7 +379,7 @@ def _rejoined(
 def _guard_reads(group: ChatGroup, archive: Path) -> bool:
     """A group with a unit at the root, or one recording WhatsApp or Telegram."""
     return any(
-        _at_root(unit_dir, archive) or _recorded(metadata) in CHAT_PLATFORMS
+        _at_root(unit_dir, archive) or recorded_platform(metadata) in CHAT_PLATFORMS
         for unit_dir, metadata in group.units
     )
 
@@ -468,10 +469,6 @@ def _grouped(units: list[tuple[Path, dict]]) -> list[ChatGroup]:
         )
         group.units.append((unit_dir, metadata))
     return list(groups.values())
-
-
-def _recorded(metadata: dict) -> str:
-    return str(metadata.get("platform") or "").strip().casefold()
 
 
 def _at_root(unit_dir: Path, archive: Path) -> bool:

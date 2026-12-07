@@ -37,7 +37,7 @@ from email_to_disk.archive import time_frame
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.acquire.mime import MESSAGE_POLICY, extract_threading_headers
-from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.archive.storage import EML_FILENAME, ArchiveStorage
 
 # Why a message has the parent it has. Recorded rather than derived so the
 # reconstruction can be audited: "which edges came from a truncated References
@@ -217,7 +217,7 @@ def load_thread_messages(storage: ArchiveStorage) -> list[ThreadMessage]:
             not (message_id or in_reply_to or references) or not subject or not sent_at
         )
         msg = (
-            _parse_headers(unit_dir / "email.eml", storage.archive_root)
+            _parse_headers(unit_dir / EML_FILENAME, storage.archive_root)
             if needs_headers
             else None
         )
