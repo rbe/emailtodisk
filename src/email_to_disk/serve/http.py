@@ -25,6 +25,7 @@ browser would receive rather than only what ``dispatch`` built.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 import threading
@@ -1113,6 +1114,43 @@ def dispatch(
         )
 
 
+@dataclass(frozen=True)
+class _Call:
+    """What a route's handler gets: the request, where it goes, and its JSON body if it reads one."""
+
+    root: Path
+    request: ServeRequest
+    parsed: object
+    path: str
+    near_miss_threshold: float
+    settings: object
+    payload: dict = field(default_factory=dict)
+
+    def query_value(self, name: str) -> str:
+        return (parse_qs(self.parsed.query).get(name) or [""])[0]
+
+
+@dataclass(frozen=True)
+class _Route:
+    """One route: the method, the exact paths or the path prefixes it answers, and its handler.
+
+    ``reads_body``: the handler gets the JSON body, read once in ``_route``. A
+    body that is not a JSON object answers 400 before the handler runs.
+    """
+
+    method: str
+    handle: Callable[[_Call], ServeResponse]
+    paths: frozenset[str] = frozenset()
+    prefixes: tuple[str, ...] = ()
+    reads_body: bool = False
+
+    def answers(self, method: str, path: str) -> bool:
+        return method == self.method and (
+            path in self.paths
+            or (bool(self.prefixes) and path.startswith(self.prefixes))
+        )
+
+
 def _route(
     root: Path,
     request: ServeRequest,
@@ -1123,149 +1161,188 @@ def _route(
     near_miss_threshold: float,
     settings,
 ) -> ServeResponse:
-    if method == "GET" and path in APP_PAGES:
-        return _app_page()
-    if method == "GET" and path == "/api/groups":
-        return _answer(groups_answer(root))
-    if method == "POST" and path.startswith(("/api/groups/", "/api/disputes/")):
-        payload, err = _read_json(request)
-        if err is not None:
-            return err
-        assert payload is not None
-        if path.startswith("/api/disputes/"):
-            return _answer(change_disputes(root, path, payload))
-        return _answer(change_groups(root, path, payload))
-    if method == "GET" and path == "/api/notes":
-        return _json_ok(notes_answer(root))
-    if method == "POST" and path == "/api/notes/outcome":
-        payload, err = _read_json(request)
-        if err is not None:
-            return err
-        assert payload is not None
-        status, body = set_note_outcome(_archive(root, settings), root, payload)
-        return _json_ok(body, status)
-    if method == "GET" and path.startswith("/app/assets/"):
-        return _static(path.rsplit("/", 1)[-1], APP_DIR / "assets")
-    if method == "GET" and path in CLASSIC_PAGES:
-        return _static("index.html")
-    if method == "GET" and path.startswith("/static/"):
-        return _static(path.rsplit("/", 1)[-1])
-    if method == "GET" and path == "/api/overview":
-        return _handle_overview_get(root)
-
-    if method == "GET" and path == "/api/lookups":
-        return _json_ok(workshop_lookups())
-    if method == "GET" and path == "/api/index/state":
-        return _json_ok(index_freshness(root))
-    if method == "GET" and path in {"/api/people", "/api/people/queue"}:
-        return _handle_people_get(root, parsed)
-    if method == "GET" and path == "/api/people/card":
-        return _handle_people_get(root, parsed)
-    if method == "POST" and path.startswith("/api/people/"):
-        payload, err = _read_json(request)
-        if err is not None:
-            return err
-        assert payload is not None
-        return _handle_people_post_undoable(root, parsed, payload, settings)
-    if method == "GET" and path == "/api/queries":
-        return _handle_query_get(root)
-    if method == "GET" and path == "/api/unit":
-        token = (parse_qs(parsed.query).get("path") or [""])[0]
-        detail = unit_detail(_archive(root, settings), token)
-        if detail.get("error"):
-            return _json_error(int(detail.get("status") or 404), str(detail["error"]))
-        return _json_ok(detail)
-    if method == "GET" and path == "/api/file":
-        token = (parse_qs(parsed.query).get("path") or [""])[0]
-        payload = unit_file(root, token, _header(request, "Range"))
-        if payload.get("error"):
-            return _json_error(int(payload.get("status") or 404), str(payload["error"]))
-        headers = {
-            "Content-Disposition": str(payload.get("disposition") or "inline"),
-            "Cache-Control": "no-store",
-            # Never fall back to no policy: a result without one is still confined.
-            "Content-Security-Policy": str(payload.get("csp") or FILE_CSP),
-        }
-        if payload.get("accept_ranges"):
-            headers["Accept-Ranges"] = "bytes"
-        if payload.get("unsatisfiable"):
-            headers["Content-Range"] = f"bytes */{payload['size']}"
-            return ServeResponse(
-                416,
-                b"",
-                content_type=str(
-                    payload.get("content_type") or "application/octet-stream"
-                ),
-                extra_headers=headers,
-            )
-        status = 200
-        if payload.get("range"):
-            start, end, size = payload["range"]
-            headers["Content-Range"] = f"bytes {start}-{end}/{size}"
-            status = 206
-        return ServeResponse(
-            status,
-            payload["body"],
-            content_type=str(payload.get("content_type") or "application/octet-stream"),
-            extra_headers=headers,
+    """The first route of ``_ROUTES`` that answers ``method`` and ``path``, else 404."""
+    for route in _ROUTES:
+        if not route.answers(method, path):
+            continue
+        payload: dict = {}
+        if route.reads_body:
+            read, err = _read_json(request)
+            if err is not None:
+                return err
+            assert read is not None
+            payload = read
+        return route.handle(
+            _Call(root, request, parsed, path, near_miss_threshold, settings, payload)
         )
-    if method == "POST" and path in {"/api/query", "/api/query/save"}:
-        payload, err = _read_json(request)
-        if err is not None:
-            return err
-        assert payload is not None
-        return _handle_query_post(
-            root,
-            parsed,
-            payload,
-            near_miss_threshold=near_miss_threshold,
-            word_list=settings.search.word_list if settings is not None else "",
-        )
-    if method == "POST" and path == "/api/index":
-        return _handle_index_post(root, settings)
-    if method == "POST" and path == "/api/import":
-        payload, err = _read_json(request)
-        if err is not None:
-            return err
-        assert payload is not None
-        try:
-            return _json_ok(run_workshop_import(root, payload, settings))
-        except ImportRefused as refused:
-            return _json_error(refused.status, refused.message)
-    if method == "GET" and path == "/api/reanalyze":
-        return _handle_reanalyze_get(root)
-    if method == "POST" and path.startswith("/api/reanalyze"):
-        payload, err = _read_json(request)
-        if err is not None:
-            return err
-        assert payload is not None
-        return _handle_reanalyze_post(root, parsed, payload, settings)
-    if method == "POST" and path == "/api/timeline":
-        payload, err = _read_json(request)
-        if err is not None:
-            return err
-        assert payload is not None
-        return _handle_timeline_post(root, payload)
-    if method == "POST" and path == "/api/annotate":
-        payload, err = _read_json(request)
-        if err is not None:
-            return err
-        assert payload is not None
-        return _handle_annotate_post(root, payload, settings)
-    if method == "POST" and path == "/api/refile":
-        payload, err = _read_json(request)
-        if err is not None:
-            return err
-        assert payload is not None
-        return _handle_refile_post(root, payload, settings)
-    if method == "POST" and path == "/api/correct":
-        payload, err = _read_json(request)
-        if err is not None:
-            return err
-        assert payload is not None
-        return _handle_correct_post(root, payload, settings)
-
     return _json_error(404, "Not found.")
+
+
+def _groups_post(call: _Call) -> ServeResponse:
+    if call.path.startswith("/api/disputes/"):
+        return _answer(change_disputes(call.root, call.path, call.payload))
+    return _answer(change_groups(call.root, call.path, call.payload))
+
+
+def _notes_outcome_post(call: _Call) -> ServeResponse:
+    status, body = set_note_outcome(
+        _archive(call.root, call.settings), call.root, call.payload
+    )
+    return _json_ok(body, status)
+
+
+def _unit_get(call: _Call) -> ServeResponse:
+    detail = unit_detail(_archive(call.root, call.settings), call.query_value("path"))
+    if detail.get("error"):
+        return _json_error(int(detail.get("status") or 404), str(detail["error"]))
+    return _json_ok(detail)
+
+
+def _query_post(call: _Call) -> ServeResponse:
+    return _handle_query_post(
+        call.root,
+        call.parsed,
+        call.payload,
+        near_miss_threshold=call.near_miss_threshold,
+        word_list=call.settings.search.word_list if call.settings is not None else "",
+    )
+
+
+def _import_post(call: _Call) -> ServeResponse:
+    try:
+        return _json_ok(run_workshop_import(call.root, call.payload, call.settings))
+    except ImportRefused as refused:
+        return _json_error(refused.status, refused.message)
+
+
+def _file_get(call: _Call) -> ServeResponse:
+    payload = unit_file(
+        call.root, call.query_value("path"), _header(call.request, "Range")
+    )
+    if payload.get("error"):
+        return _json_error(int(payload.get("status") or 404), str(payload["error"]))
+    headers = {
+        "Content-Disposition": str(payload.get("disposition") or "inline"),
+        "Cache-Control": "no-store",
+        # Never fall back to no policy: a result without one is still confined.
+        "Content-Security-Policy": str(payload.get("csp") or FILE_CSP),
+    }
+    if payload.get("accept_ranges"):
+        headers["Accept-Ranges"] = "bytes"
+    content_type = str(payload.get("content_type") or "application/octet-stream")
+    if payload.get("unsatisfiable"):
+        headers["Content-Range"] = f"bytes */{payload['size']}"
+        return ServeResponse(416, b"", content_type=content_type, extra_headers=headers)
+    status = 200
+    if payload.get("range"):
+        start, end, size = payload["range"]
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+        status = 206
+    return ServeResponse(
+        status, payload["body"], content_type=content_type, extra_headers=headers
+    )
+
+
+def _paths(*paths: str) -> frozenset[str]:
+    return frozenset(paths)
+
+
+#: Every route of the workshop, in the order they are tried. A prefix route
+#: answers every path under it, so an exact route of the same method comes first.
+_ROUTES: tuple[_Route, ...] = (
+    _Route("GET", lambda call: _app_page(), paths=APP_PAGES),
+    _Route(
+        "GET", lambda call: _answer(groups_answer(call.root)), _paths("/api/groups")
+    ),
+    _Route(
+        "POST",
+        _groups_post,
+        prefixes=("/api/groups/", "/api/disputes/"),
+        reads_body=True,
+    ),
+    _Route("GET", lambda call: _json_ok(notes_answer(call.root)), _paths("/api/notes")),
+    _Route("POST", _notes_outcome_post, _paths("/api/notes/outcome"), reads_body=True),
+    _Route(
+        "GET",
+        lambda call: _static(call.path.rsplit("/", 1)[-1], APP_DIR / "assets"),
+        prefixes=("/app/assets/",),
+    ),
+    _Route("GET", lambda call: _static("index.html"), paths=CLASSIC_PAGES),
+    _Route(
+        "GET",
+        lambda call: _static(call.path.rsplit("/", 1)[-1]),
+        prefixes=("/static/",),
+    ),
+    _Route(
+        "GET", lambda call: _handle_overview_get(call.root), _paths("/api/overview")
+    ),
+    _Route("GET", lambda call: _json_ok(workshop_lookups()), _paths("/api/lookups")),
+    _Route(
+        "GET",
+        lambda call: _json_ok(index_freshness(call.root)),
+        _paths("/api/index/state"),
+    ),
+    _Route(
+        "GET",
+        lambda call: _handle_people_get(call.root, call.parsed),
+        _paths("/api/people", "/api/people/queue", "/api/people/card"),
+    ),
+    _Route(
+        "POST",
+        lambda call: _handle_people_post_undoable(
+            call.root, call.parsed, call.payload, call.settings
+        ),
+        prefixes=("/api/people/",),
+        reads_body=True,
+    ),
+    _Route("GET", lambda call: _handle_query_get(call.root), _paths("/api/queries")),
+    _Route("GET", _unit_get, _paths("/api/unit")),
+    _Route("GET", _file_get, _paths("/api/file")),
+    _Route(
+        "POST", _query_post, _paths("/api/query", "/api/query/save"), reads_body=True
+    ),
+    _Route(
+        "POST",
+        lambda call: _handle_index_post(call.root, call.settings),
+        _paths("/api/index"),
+    ),
+    _Route("POST", _import_post, _paths("/api/import"), reads_body=True),
+    _Route(
+        "GET", lambda call: _handle_reanalyze_get(call.root), _paths("/api/reanalyze")
+    ),
+    _Route(
+        "POST",
+        lambda call: _handle_reanalyze_post(
+            call.root, call.parsed, call.payload, call.settings
+        ),
+        prefixes=("/api/reanalyze",),
+        reads_body=True,
+    ),
+    _Route(
+        "POST",
+        lambda call: _handle_timeline_post(call.root, call.payload),
+        _paths("/api/timeline"),
+        reads_body=True,
+    ),
+    _Route(
+        "POST",
+        lambda call: _handle_annotate_post(call.root, call.payload, call.settings),
+        _paths("/api/annotate"),
+        reads_body=True,
+    ),
+    _Route(
+        "POST",
+        lambda call: _handle_refile_post(call.root, call.payload, call.settings),
+        _paths("/api/refile"),
+        reads_body=True,
+    ),
+    _Route(
+        "POST",
+        lambda call: _handle_correct_post(call.root, call.payload, call.settings),
+        _paths("/api/correct"),
+        reads_body=True,
+    ),
+)
 
 
 def make_server(settings, host: str, port: int):
