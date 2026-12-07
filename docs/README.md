@@ -1,18 +1,6 @@
 # docs
 
-The board of the project, and the documents that answer one question each. `r-record` writes each id and each board document.
-
-## Where to write
-
-| path | what it holds |
-|---|---|
-| [`ROADMAP.md`](ROADMAP.md) | The things to do: one table row for each feature, defect, and open question. A row is deleted when its slice closes. |
-| [`adr/`](adr/) | The architecture and development rules. An ADR with the status `Accepted` is a rule for each change. |
-| [`proposals/`](proposals/) | The plan of one roadmap row. The file is deleted when its slice closes. |
-| `history/` | One file for each started slice. The folder does not exist until the first slice starts. |
-| `ids.yaml` | One counter for each kind of id. `make id` writes it. |
-
-History stays in Git.
+The documents of the project that answer one question each. The `r-record` skill says where a board entry goes.
 
 ## Single documents
 
