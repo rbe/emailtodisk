@@ -1646,22 +1646,6 @@ def test_the_backfill_flag_is_refused_beside_an_import(
     assert not archive.exists() or not any(archive.rglob(UNIT_METADATA_FILENAME))
 
 
-def test_the_module_entry_point_refuses_the_same(tmp_path, monkeypatch, capsys):
-    """id: ADR-0005"""
-    monkeypatch.setattr(
-        "email_to_disk.settings.resolve_or_exit", lambda **kwargs: object()
-    )
-    assert importer.main(["--backfill-media-lines", "--refresh"]) == 1
-    assert importer.main(["--backfill-media-lines", "--from", str(tmp_path)]) == 1
-    out = capsys.readouterr().out
-    assert (
-        "--backfill-media-lines cannot be combined with --refresh or --reparse." in out
-    )
-    assert (
-        "--backfill-media-lines reads the archive, not an export; omit --from." in out
-    )
-
-
 # ---------------------------------------------------------------------------
 # Review of module 3
 # ---------------------------------------------------------------------------

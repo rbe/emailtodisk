@@ -117,7 +117,6 @@ for byte as before; one written before the rule is corrected by ``--refresh
 
 from __future__ import annotations
 
-import argparse
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
 import json
@@ -2822,86 +2821,3 @@ def refuse_media_lines_backfill(
             "--backfill-media-lines and --backfill-fingerprints are run one at a time."
         )
     return ""
-
-
-def main(argv: list[str] | None = None) -> int:
-    from email_to_disk.settings import build_overrides, resolve_or_exit
-
-    parser = argparse.ArgumentParser(description="Import a chat export.")
-    parser.add_argument("--from", dest="source")
-    parser.add_argument(
-        "--archive-dir",
-        "--dir",
-        dest="dir",
-        help="The archive this pipeline owns: where units are written and analysed",
-    )
-    parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--overlap", type=int, default=DEFAULT_OVERLAP)
-    parser.add_argument("--refresh", action="store_true")
-    parser.add_argument("--reparse", action="store_true")
-    parser.add_argument("--zone", default=None)
-    parser.add_argument("--date-order", choices=whatsapp.DATE_ORDERS, default=None)
-    parser.add_argument(
-        "--backfill-fingerprints",
-        action="store_true",
-        help=(
-            "Stamp conversation_fingerprint from stored chat bodies so a later "
-            "--refresh can prove sameness. Writes metadata only. No export, no "
-            "body rewrite, no model."
-        ),
-    )
-    parser.add_argument(
-        "--backfill-media-lines",
-        action="store_true",
-        help=(
-            "Record which line carried each file of older chat units, from the "
-            "stored bodies (WhatsApp). Writes metadata only. No export, no body "
-            "rewrite, no model."
-        ),
-    )
-    args = parser.parse_args(argv)
-
-    settings = resolve_or_exit(overrides=build_overrides(args))
-
-    if args.backfill_media_lines:
-        refusal = refuse_media_lines_backfill(
-            refresh=args.refresh,
-            reparse=args.reparse,
-            process=False,
-            source=args.source,
-            fingerprints=args.backfill_fingerprints,
-        )
-        if refusal:
-            print(refusal)
-            return 1
-        run_media_lines_backfill(settings, dry_run=args.dry_run)
-        return 0
-
-    if args.backfill_fingerprints:
-        if args.refresh or args.reparse:
-            print(
-                "--backfill-fingerprints cannot be combined with --refresh or --reparse."
-            )
-            return 1
-        if args.source:
-            print(
-                "--backfill-fingerprints reads the archive, not an export; omit --from."
-            )
-            return 1
-        run_fingerprint_backfill(settings, dry_run=args.dry_run)
-        return 0
-
-    if not args.source:
-        print("import-chat needs a source: corpus import-chat --from /path/to/export")
-        return 1
-    run_chat_import(
-        settings,
-        args.source,
-        dry_run=args.dry_run,
-        overlap=args.overlap,
-        refresh=args.refresh,
-        date_order=args.date_order,
-        zone=args.zone,
-        reparse=args.reparse,
-    )
-    return 0
