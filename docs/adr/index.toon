@@ -3,7 +3,7 @@ adr_index[18]{id,status,title,adrs,skills,roadmap}:
   ADR-0002,Accepted,No agent runs a command on real mail or spends inference unless the owner asks,ADR-0001,r-privacy;r-develop;r-review,
   ADR-0003,Accepted,"Packages at the top, one name for one thing, no framework",,r-python;r-develop;r-review,
   ADR-0004,Accepted,"Four stages, files are authoritative, the database is derived",ADR-0003,r-python;r-performance;r-develop;r-review,
-  ADR-0005,Accepted,Acquisition writes analysis units of one shape,ADR-0001;ADR-0004,r-python;r-privacy;r-develop;r-review,
+  ADR-0005,Accepted,Acquisition writes analysis units of one shape,ADR-0001;ADR-0004,r-python;r-privacy;r-develop;r-review,W-53;W-56
   ADR-0006,Accepted,Conversion goes through one format registry and records what it writes,ADR-0001;ADR-0004,r-python;r-develop;r-review,W-4;W-5;W-6
   ADR-0007,Accepted,"Analysis keeps the source language, verifies each quote, and marks a changed prompt",ADR-0002;ADR-0004,r-python;r-performance;r-develop;r-review,
   ADR-0008,Accepted,"The index is derived, and a query states what it found and how",ADR-0001;ADR-0004;ADR-0007,r-python;r-performance;r-develop;r-review,
