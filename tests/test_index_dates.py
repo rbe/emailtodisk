@@ -17,7 +17,9 @@ from email_to_disk.analysis.schema import Event, EventKind
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index import build
 from email_to_disk.index.build import build_index
-from email_to_disk.index.query import QuerySpec, render_json, render_text
+from email_to_disk.index.query_json import render_json
+from email_to_disk.index.query_spec import QuerySpec
+from email_to_disk.index.query_text import render_text
 from email_to_disk.index.timeline import MONTH_CAP, timeline_window
 from tests.test_index_query import ANNA, ask, corpus, event, unit
 

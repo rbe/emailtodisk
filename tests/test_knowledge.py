@@ -16,7 +16,9 @@ from email_to_disk.analysis.pipeline import process_mailbox_timeline
 from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 from email_to_disk.archive.units import REGISTER_KNOWLEDGE
 from email_to_disk.index.build import build_index
-from email_to_disk.index.query import QuerySpec, open_index, search
+from email_to_disk.index.query import search
+from email_to_disk.index.query_command import open_index
+from email_to_disk.index.query_spec import QuerySpec
 from tests.test_index_query import event, unit as mail_unit
 
 

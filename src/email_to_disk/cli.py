@@ -9,7 +9,7 @@ from email_to_disk.analysis.report import run_report
 from email_to_disk.index.build import run_index
 from email_to_disk.index import form_hits
 from email_to_disk.index.adjudicate import run_relate
-from email_to_disk.index.query import run_query
+from email_to_disk.index.query_command import run_query
 from email_to_disk.index.people_draft import run_people
 from email_to_disk.serve import run_serve
 from email_to_disk.acquire.process import process_new_units

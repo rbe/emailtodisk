@@ -35,7 +35,8 @@ from email_to_disk.archive import corrections
 from email_to_disk.archive.corrections import Correction, CorrectionError
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
-from email_to_disk.index.query import QuerySpec, render_json
+from email_to_disk.index.query_json import render_json
+from email_to_disk.index.query_spec import QuerySpec
 from email_to_disk.index.relations import (
     DERIVATION_PAID,
     DERIVATION_REPLY,
@@ -96,7 +97,8 @@ def unanswered(root: Path) -> list[str]:
 
 
 def closed_by_itself(root: Path) -> list[tuple[str, str, str]]:
-    from email_to_disk.index.query import _obligations_in_scope, open_index
+    from email_to_disk.index.query import _obligations_in_scope
+    from email_to_disk.index.query_command import open_index
 
     conn = open_index(root)
     conn.row_factory = sqlite3.Row

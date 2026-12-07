@@ -8,7 +8,7 @@ from email_to_disk.analysis.schema import EventKind, Participant
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
 from email_to_disk.index.overview import PEOPLE_SHOWN, archive_overview
-from email_to_disk.index.query import open_index
+from email_to_disk.index.query_command import open_index
 from email_to_disk.serve import http
 from email_to_disk.serve.http import dispatch
 from tests.test_index_query import event, unit

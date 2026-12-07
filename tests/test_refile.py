@@ -10,7 +10,9 @@ from email_to_disk.analysis.knowledge import STRATEGY_KNOWLEDGE
 from email_to_disk.archive.refile import RefileError, refile_unit, run_refile
 from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 from email_to_disk.archive.units import REGISTER_CORRESPONDENCE, REGISTER_KNOWLEDGE
-from email_to_disk.index.query import QuerySpec, open_index, search
+from email_to_disk.index.query import search
+from email_to_disk.index.query_command import open_index
+from email_to_disk.index.query_spec import QuerySpec
 from email_to_disk.index.reanalyze import REANALYZE_FILENAME, list_units, load_document
 from tests.test_index_query import event, unit
 

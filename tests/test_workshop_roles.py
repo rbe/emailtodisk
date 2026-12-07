@@ -31,7 +31,10 @@ from email_to_disk.analysis import store
 from email_to_disk.analysis.schema import EventKind
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
-from email_to_disk.index.query import QuerySpec, open_index, render_json, search
+from email_to_disk.index.query import search
+from email_to_disk.index.query_command import open_index
+from email_to_disk.index.query_json import render_json
+from email_to_disk.index.query_spec import QuerySpec
 from email_to_disk.index.schema import index_path
 from email_to_disk.index.timeline import timeline_window, unstated
 from email_to_disk.index.unit_view import ROLES_STALE_NOTE, unit_detail

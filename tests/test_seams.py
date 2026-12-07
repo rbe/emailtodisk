@@ -33,7 +33,8 @@ from email_to_disk.archive.storage import (
 )
 from email_to_disk.convert.driver import run_extraction
 from email_to_disk.index.build import build_index
-from email_to_disk.index.query import QuerySpec, search
+from email_to_disk.index.query import search
+from email_to_disk.index.query_spec import QuerySpec
 from email_to_disk.index.schema import index_path
 from email_to_disk.settings import PipelineSettings
 from tests.fixtures.chat import (

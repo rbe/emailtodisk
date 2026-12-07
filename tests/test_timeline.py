@@ -10,7 +10,7 @@ import pytest
 from email_to_disk.archive.annotations import add, annotations_path, find_unit_dir
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
-from email_to_disk.index.query import open_index
+from email_to_disk.index.query_command import open_index
 from email_to_disk.index.timeline import timeline_window
 from email_to_disk.serve.http import ServeRequest, dispatch
 from tests.test_index_query import BODY, event, unit

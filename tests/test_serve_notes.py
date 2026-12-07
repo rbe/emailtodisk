@@ -14,7 +14,7 @@ from email_to_disk.archive import annotations
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
 from email_to_disk.index.notes_view import archive_notes
-from email_to_disk.index.query import open_index
+from email_to_disk.index.query_command import open_index
 from email_to_disk.serve import http
 from email_to_disk.serve.http import dispatch
 from tests.test_index_query import BODY, event, unit

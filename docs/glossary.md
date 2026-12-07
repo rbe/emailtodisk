@@ -29,7 +29,7 @@ Each row is one term that the user and the agents use for one thing. `r-record` 
 | people.json | The file in the archive root that holds the people, groups, and topics that the operator maintains. | `src/email_to_disk/index/people.py` |
 | person | One human being with names and addresses, an entry of the key `people` in `people.json`. | `src/email_to_disk/index/people_edit.py` |
 | proposal | The plan of one roadmap row, a file in `docs/proposals/` that is deleted when its slice closes. | `docs/proposals` |
-| query | A question that `corpus query` answers from the index, described by a `QuerySpec`. | `src/email_to_disk/index/query.py` |
+| query | A question that `corpus query` answers from the index, described by a `QuerySpec`. | `src/email_to_disk/index/query_spec.py` |
 | record | One typed item in `analysis.json`: an event, an action item, or a participant. | `src/email_to_disk/analysis/schema.py` |
 | refile | The command that changes the register of an existing unit between knowledge and correspondence. | `src/email_to_disk/archive/refile.py` |
 | register | The job of a unit: `correspondence` or `knowledge`. It differs from the kind, which names the source. | `src/email_to_disk/archive/units.py` |
