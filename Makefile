@@ -79,7 +79,6 @@ COVERAGE_CMD = set -eu; \
 # The pipeline jobs of .github/workflows/ci.yml. The project ships with the
 # merge, so there is no publish job and no docs job (docs/pipeline-rules.md).
 SDLC_JOBS = setup build test
-SDLC_CI = setup build editorconfig format lint test integration coverage report
 
 include .claude/skills/r-github-pipeline/sdlc.mk
 # The target python-tooling comes from python.mk of the r-python skill.

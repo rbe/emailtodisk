@@ -630,7 +630,7 @@ def test_the_text_output_of_a_run_with_the_flag_is_the_json_s_story(tmp_path, li
     spec = QuerySpec(**spec_kwargs)
 
     assert (
-        result.matched_passages_by_synonym
+        result.expansions["synonym"].matched
         == render_json(result, spec)["matched_passages_by_synonym"]
         == 4
     )
