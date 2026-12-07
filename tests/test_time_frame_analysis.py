@@ -16,7 +16,6 @@ from types import SimpleNamespace
 
 from email_to_disk.analysis import store
 from email_to_disk.analysis.analyzers.structured import build_extraction_prompt
-from email_to_disk.analysis.conversations import build_conversations
 from email_to_disk.analysis.pipeline import render_mailbox
 from email_to_disk.analysis.render import render_email_summary, render_master_timeline
 from email_to_disk.analysis.schema import SCHEMA_VERSION, EmailAnalysis, Participant
@@ -31,7 +30,6 @@ KATHMANDU = "2024-03-14T05:00:00+05:45"  # 23:15 UTC
 UTC_LATE = "2024-03-13T23:30:00+00:00"  # a UTC server's stamp: 23:30 UTC
 
 STAMPS = {"legacy": LEGACY, "chat": CHAT, "kathmandu": KATHMANDU, "utc": UTC_LATE}
-INSTANT_ORDER = ["legacy", "chat", "kathmandu", "utc"]
 
 
 def analysis(folder: str, sent_at: str) -> EmailAnalysis:
@@ -86,9 +84,6 @@ def test_a_thread_is_ordered_by_the_instant_on_a_mixed_archive(tmp_path):
     storage = archive(tmp_path)
     graph = build_thread_graph(load_thread_messages(storage))
 
-    [conversation] = build_conversations(graph, storage)
-
-    assert conversation.message_keys == [folder(name) for name in INSTANT_ORDER]
     latencies = {child: seconds for child, _parent, seconds in graph.reply_latencies()}
     assert latencies == {
         folder("chat"): 1800.0,
@@ -175,7 +170,7 @@ def test_render_writes_summaries_in_the_configured_zone(tmp_path, settings_for):
 
 def test_the_machines_own_zone_changes_nothing(tmp_path, settings_for, monkeypatch):
     """id: ADR-0007"""
-    storage = archive(tmp_path)
+    archive(tmp_path)
     render_mailbox(settings_for(tmp_path))
     berlin_machine = (tmp_path / "MASTER_TIMELINE.md").read_text(encoding="utf-8")
     shards = sorted(p.name for p in (tmp_path / "timeline").iterdir())
@@ -184,8 +179,6 @@ def test_the_machines_own_zone_changes_nothing(tmp_path, settings_for, monkeypat
     time.tzset()
     try:
         render_mailbox(settings_for(tmp_path))
-        graph = build_thread_graph(load_thread_messages(storage))
-        [conversation] = build_conversations(graph, storage)
     finally:
         monkeypatch.undo()
         time.tzset()
@@ -194,4 +187,3 @@ def test_the_machines_own_zone_changes_nothing(tmp_path, settings_for, monkeypat
         encoding="utf-8"
     ) == berlin_machine
     assert sorted(p.name for p in (tmp_path / "timeline").iterdir()) == shards
-    assert conversation.message_keys == [folder(name) for name in INSTANT_ORDER]

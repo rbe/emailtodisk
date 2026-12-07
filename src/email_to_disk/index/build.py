@@ -50,6 +50,7 @@ from email_to_disk.archive.envelope import SpanKind
 from email_to_disk.index import passage_rows, record_roles
 from email_to_disk.index.attachment_copies import link_attachment_copies
 from email_to_disk.index.passage_copies import mark_copies
+from email_to_disk.index.thread_gaps import gap_reason
 from email_to_disk.index.passages import PASSAGE_RULES
 from email_to_disk.index.raw_inputs import raw_inputs
 from email_to_disk.index import trigram
@@ -96,7 +97,6 @@ from email_to_disk.archive.storage import (
     unit_register,
 )
 from email_to_disk.archive.units import CORRECTIONS_FILENAME, recorded_input_names
-from email_to_disk.analysis.conversations import gap_reason
 from email_to_disk.analysis.threads import build_thread_graph, load_thread_messages
 from email_to_disk.archive import time_frame, timestamps
 

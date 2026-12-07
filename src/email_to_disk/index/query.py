@@ -73,7 +73,12 @@ from email_to_disk.analysis.schema import (
 from email_to_disk.archive import time_frame
 from email_to_disk.archive.display import shown_path
 from email_to_disk.index.conversation_members import LINE_KINDS, member_units
-from email_to_disk.index.dates import UNCHECKED, date_problem, date_problem_text
+from email_to_disk.index.dates import (
+    UNCHECKED,
+    date_problem,
+    date_problem_text,
+    period_over,
+)
 from email_to_disk.index.passage_hits import (
     PassageHit,
     count_in,
@@ -1661,10 +1666,7 @@ def _is_overdue(date: str, as_of: str) -> bool:
     Cannot-tell is not overdue: an unparseable `--as-of` marks nothing rather
     than everything, and an unreadable event date is excluded rather than guessed.
     A partial date names a period (bug 108): ``2024-07`` is overdue from 1 August.
-    The cut is the analysis side's own, so `query` and `report` agree.
     """
-    from email_to_disk.analysis.conversations import period_over
-
     now = parse_date(as_of)
     return now is not None and period_over(date, now[:3])
 
