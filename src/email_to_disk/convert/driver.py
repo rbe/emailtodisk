@@ -80,6 +80,442 @@ def _normalise_only(only: tuple[str, ...] | list[str] | None) -> set[str] | None
     return suffixes or None
 
 
+def _restrict_to_only_suffixes(
+    registry: ConverterRegistry, only: tuple[str, ...] | list[str] | None
+) -> set[str]:
+    """Return the suffixes this run converts: the registry's, narrowed by ``--only``."""
+    known_suffixes = registry.suffixes()
+    only_suffixes = _normalise_only(only)
+    if only_suffixes is not None:
+        unknown = only_suffixes - known_suffixes
+        if unknown:
+            print(
+                f"Warning: no extractor is registered for {', '.join(sorted(unknown))}"
+            )
+        known_suffixes = known_suffixes & only_suffixes
+        print(
+            f"Only processing {', '.join(sorted(known_suffixes))} - the summary below "
+            f"describes those formats alone. 'stats' reads the archive itself, so it "
+            f"still reports every format. Nothing on disk is removed."
+        )
+    return known_suffixes
+
+
+def _select_targets(
+    storage: ArchiveStorage,
+    known_suffixes: set[str],
+    selected_dirs: list[Path] | None,
+    all_files: list[Path],
+    retry_failed_only: bool,
+) -> list[Path]:
+    """Return the attachments to process: all of them, or only failed ones on a retry."""
+    if retry_failed_only:
+        targets = storage.get_unconverted_or_failed_attachments(
+            known_suffixes, unit_dirs=selected_dirs
+        )
+        print(
+            f"Retry Mode: Found {len(targets)} failed or unconverted attachment(s)"
+            " for reprocessing."
+        )
+    else:
+        targets = all_files
+    return targets
+
+
+def _start_history(
+    storage: ArchiveStorage,
+    registry: ConverterRegistry,
+    selected_dirs: list[Path] | None,
+    all_files: list[Path],
+) -> ConversionHistory:
+    """Open this run's history with the files found and the ones nothing reads."""
+    # This run, and nothing else. Nothing is loaded first and nothing is
+    # written afterwards: the durable record is each folder's `.sidecars.json`,
+    # and `stats` reconstructs the archive-wide view from those (bug 52).
+    return ConversionHistory(
+        last_run=timestamps.now(),
+        total_found=len(all_files),
+        # Against the whole registry, not --only: a format nothing reads is the
+        # finding whichever formats this run converts (review RC8).
+        unreadable=[
+            storage.relative_to_root(p)
+            for p in storage.find_unreadable_attachments(
+                registry.suffixes(), unit_dirs=selected_dirs
+            )
+        ],
+        not_documents=[
+            storage.relative_to_root(p)
+            for p in storage.find_non_documents(
+                registry.suffixes(), unit_dirs=selected_dirs
+            )
+        ],
+    )
+
+
+def _extract_or_pass_over(
+    path: Path,
+    settings: PipelineSettings,
+    registry: ConverterRegistry,
+    storage: ArchiveStorage,
+    target_set: set[Path],
+    keep_transcripts: bool,
+    discard_edits: bool,
+) -> tuple[str, Path, ConversionResult, str]:
+    """One file's outcome, plus the digest of the sidecar it wrote ("" otherwise)."""
+    overwrite = settings.force
+    retry_failed_only = settings.retry_failed
+    kept_transcript = keep_transcripts and _holds_transcript(path, storage)
+    if (path in target_set or overwrite) and not kept_transcript:
+        status, sidecar, result = convert_file(
+            path,
+            settings,
+            registry=registry,
+            overwrite=(overwrite or retry_failed_only),
+            discard_edits=discard_edits,
+            accept=_heard_members_guard(path, storage),
+        )
+        # Taken here, in the worker, straight after the write: read at the
+        # end of a long run instead, it could record an edit made meanwhile
+        # as convert's own text, and that file would never be protected.
+        digest = sidecar_digest(sidecar) if status == "converted" else ""
+        return status, sidecar, result, digest
+    existing = storage.existing_sidecar_for(path)
+    extractor = registry.for_path(path)
+    name = extractor.name if extractor is not None else "none"
+    if existing is not None:
+        # --retry-failed passes over every file that has a sidecar, so a
+        # hand-edited one is never overwritten here; it is still counted.
+        if edited_by_hand(existing):
+            return (
+                STATUS_KEPT_EDITED,
+                existing,
+                ConversionResult.skipped(name, "Hand-edited sidecar kept"),
+                "",
+            )
+        return (
+            "skipped",
+            existing,
+            ConversionResult.skipped(
+                name,
+                TRANSCRIPT_KEPT if kept_transcript else "Sidecar already exists",
+            ),
+            "",
+        )
+    return (
+        "failed",
+        ArchiveStorage.sidecar_path_for(path),
+        ConversionResult.failure(name, "No valid Markdown sidecar found"),
+        "",
+    )
+
+
+def _convert_all(
+    settings: PipelineSettings,
+    registry: ConverterRegistry,
+    storage: ArchiveStorage,
+    all_files: list[Path],
+    target_set: set[Path],
+    keep_transcripts: bool,
+    discard_edits: bool,
+) -> tuple[dict[Path, tuple[str, Path, ConversionResult | None, str]], bool]:
+    """Convert every file, in one thread or a pool; return the outcomes and whether a stop cut the run short."""
+    workers = max(1, settings.extraction.workers)
+    stopped_early = False
+
+    def process_with_control(path):
+        """One file, unless the run has been paused or stopped meanwhile.
+
+        Checked inside the worker rather than before the pool, because
+        `pool.map` submits everything at once - a check outside would only ever
+        see the state at submission time. A stopped run returns each remaining
+        file untouched, which reads downstream as "not converted" rather than
+        as a failure.
+        """
+        nonlocal stopped_early
+        state = control.wait_while_paused(settings.output_dir)
+        if state.is_stopping:
+            stopped_early = True
+            return ("skipped", ArchiveStorage.sidecar_path_for(path), None, "")
+        return _extract_or_pass_over(
+            path,
+            settings,
+            registry,
+            storage,
+            target_set,
+            keep_transcripts,
+            discard_edits,
+        )
+
+    if workers > 1:
+        print(f"Converting with {workers} workers.")
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            # Results are collected into a dict and read back below in
+            # `all_files` order, never in completion order. Two runs over the
+            # same mailbox must produce the same records in the same order, or
+            # the printed summary varies between runs for no reason - and a
+            # record read back against the wrong file would write a manifest
+            # row naming another folder's attachment.
+            outcomes = dict(zip(all_files, pool.map(process_with_control, all_files)))
+    else:
+        outcomes = {path: process_with_control(path) for path in all_files}
+    return outcomes, stopped_early
+
+
+def _acknowledge_stop(settings: PipelineSettings) -> None:
+    """Clear the stop request that ended the run early, and say so."""
+    # Cleared here because the stop has now been honoured: leaving the file
+    # in place would make the next `convert` stop before converting
+    # anything, which reads as the stage having nothing left to do.
+    control.clear(settings.output_dir)
+    print(
+        "\n⏹  Stopped early. Files not yet converted are untouched; re-run the "
+        "same command to continue."
+    )
+
+
+def _previous_row(
+    previous: dict[Path, dict[str, SidecarRecord]], sidecar: Path
+) -> SidecarRecord | None:
+    """The folder's manifest row for ``sidecar`` as it stood before this run."""
+    if sidecar.parent not in previous:
+        previous[sidecar.parent] = read_manifest(sidecar.parent)
+    return previous[sidecar.parent].get(normalise_filename(sidecar.name))
+
+
+def _conversion_record(
+    storage: ArchiveStorage,
+    path: Path,
+    sidecar: Path,
+    status: str,
+    result: ConversionResult,
+) -> ConversionRecord:
+    """The history record of one file's outcome."""
+    heard = result.transcript is not None or bool(result.transcribed_members)
+    return ConversionRecord(
+        # Named inside the archive, never as a location on this
+        # machine (bug 52). `relative_to_root` does not resolve:
+        # discovery already resolved what could be resolved, and
+        # re-resolving a broken symlink here reports the missing
+        # *target* instead of the attachment sitting in the mailbox -
+        # the exact misnaming that admitting broken symlinks to
+        # discovery was meant to fix.
+        source_path=storage.relative_to_root(path),
+        sidecar_path=storage.relative_to_root(sidecar),
+        status=status,
+        timestamp=timestamps.now(),
+        error_message=result.error_message,
+        extractor=result.extractor or None,
+        used_ocr=result.used_ocr,
+        page_count=result.page_count,
+        # What this run heard, as `used_ocr` is what this run scanned;
+        # `stats` counts the archive's transcripts from the rows.
+        transcribed=heard and status == "converted",
+        heard_files=(
+            0
+            if status != "converted"
+            else (result.transcript is not None) + len(result.transcribed_members)
+        ),
+    )
+
+
+def _sidecar_row_for_success_or_skip(
+    path: Path,
+    sidecar: Path,
+    status: str,
+    result: ConversionResult,
+    digest: str,
+    previous: dict[Path, dict[str, SidecarRecord]],
+) -> SidecarRecord:
+    """The manifest row of a sidecar that was converted or found already there."""
+    # A skip ran no extractor, so `result.used_ocr` is the dataclass
+    # default and means "not measured" - writing it as False recorded a
+    # negative nothing had checked, and because a recorded value
+    # suppresses the marker scan downstream, it *hid* the evidence that
+    # said otherwise (bug 53). The sidecar's own markers are what the
+    # skip path has to go on, and they are exactly what it should use.
+    used_ocr = sidecar_shows_ocr(sidecar) if status == "skipped" else result.used_ocr
+    if status == "converted":
+        sha256, hand_edited = digest, False
+        transcript = result.transcript
+        provenance: dict[str, object] = {
+            "transcribed": transcript is not None,
+            "transcribed_members": result.transcribed_members,
+            **(transcript_fields(transcript) if transcript is not None else {}),
+        }
+    else:
+        # A skip wrote nothing, so a digest already recorded is still
+        # the one of convert's own text and is carried as it is.
+        # Taking the bytes found now would re-baseline a file edited
+        # since, and erase its protection. Only a row with no digest
+        # gets one: the legacy baseline (feature 41, decision 6).
+        old = _previous_row(previous, sidecar)
+        sha256 = (
+            old.sha256 if old is not None and old.sha256 else sidecar_digest(sidecar)
+        )
+        hand_edited = old.hand_edited if old is not None else False
+        # A skip heard nothing either, so what an earlier run recorded
+        # about the transcript is carried as it is. A failed row
+        # describes no file, so nothing is taken from one. An audio
+        # file's sidecar is a transcript whoever wrote its row.
+        carried = old if old is not None and old.status != STATUS_FAILED else None
+        provenance = {
+            "transcribed": (carried is not None and carried.transcribed)
+            or is_heard_name(path.name),
+        }
+        if carried is not None:
+            provenance.update(
+                transcript_fields(carried),
+                transcribed_members=carried.transcribed_members,
+                last_error=carried.last_error,
+            )
+    return SidecarRecord(
+        source_file=path.name,
+        extractor=result.extractor or "",
+        used_ocr=used_ocr,
+        generated_at=timestamps.now(),
+        status=status,
+        page_count=result.page_count,
+        sha256=sha256,
+        hand_edited=hand_edited,
+        **provenance,
+    )
+
+
+def _sidecar_row_for_failure(
+    path: Path,
+    intended: Path,
+    status: str,
+    result: ConversionResult,
+    previous: dict[Path, dict[str, SidecarRecord]],
+) -> SidecarRecord:
+    """The manifest row of a sidecar that this attempt meant to write and did not."""
+    # A failed re-extraction leaves the old sidecar on disk, so its
+    # digest still describes that file. Dropping it would let the
+    # next plain run baseline whatever the file holds by then.
+    old = _previous_row(previous, intended) if intended.is_file() else None
+    if old is not None and old.status != STATUS_FAILED:
+        # The sidecar of an earlier success is still there. A
+        # `failed` row over it would drop it from
+        # `written_sidecars`, and with it its provenance and its
+        # link to the attachment: a `--force` on a machine without
+        # the engine would orphan every transcript. So the row
+        # stays, and says why this attempt failed.
+        return replace(old, last_error=result.error_message or "failed")
+    return SidecarRecord(
+        source_file=path.name,
+        extractor=result.extractor or "",
+        generated_at=timestamps.now(),
+        status=status,
+        error_message=result.error_message or "",
+        page_count=result.page_count,
+        sha256=old.sha256 if old is not None else "",
+        hand_edited=old.hand_edited if old is not None else False,
+    )
+
+
+def _record_outcomes(
+    history: ConversionHistory,
+    all_files: list[Path],
+    outcomes: dict[Path, tuple[str, Path, ConversionResult | None, str]],
+    settings: PipelineSettings,
+    storage: ArchiveStorage,
+) -> tuple[dict[Path, dict[str, SidecarRecord]], list[str]]:
+    """Append each outcome to ``history``; return the manifest rows per folder and the suffixes of transcripts made by another engine."""
+    # Collected here and written once per directory below, rather than from
+    # inside `process`: the workers run concurrently and would race each other
+    # over one shared file per folder.
+    manifest_records: dict[Path, dict[str, SidecarRecord]] = {}
+    # Each folder's rows as they stood before this run's merge: what a skip
+    # carries forward, and what tells a legacy row (no digest) from one that
+    # has its baseline already.
+    previous: dict[Path, dict[str, SidecarRecord]] = {}
+
+    # Transcripts this run passed over that another engine or model made:
+    # the suffixes to name in the notice, and how many.
+    other_engine: list[str] = []
+
+    for path in all_files:
+        status, sidecar, result, digest = outcomes[path]
+        if result is None:
+            # Left untouched by a stop; nothing to record, and the next run
+            # picks it up exactly as it would have without this one.
+            continue
+        if status == "skipped":
+            old = _previous_row(previous, sidecar)
+            if (
+                old is not None
+                and old.status != STATUS_FAILED
+                and _made_otherwise(old, settings)
+            ):
+                other_engine.append(path.suffix.lower().lstrip("."))
+        history.records.append(
+            _conversion_record(storage, path, sidecar, status, result)
+        )
+
+        # Recorded for a skip as well as a conversion. A skip means "the
+        # sidecar is already there", which is the same fact - and recording it
+        # is what lets one `convert` over an archive written before this
+        # feature end up with a complete record, without re-extracting a
+        # single document.
+        if status in ("converted", "skipped") and sidecar.exists():
+            manifest_records.setdefault(sidecar.parent, {})[sidecar.name] = (
+                _sidecar_row_for_success_or_skip(
+                    path, sidecar, status, result, digest, previous
+                )
+            )
+        elif status == STATUS_KEPT_EDITED:
+            # Nothing recorded: the folder's row stays exactly as it was, and
+            # its digest is what keeps the file protected on the next run.
+            pass
+        elif status == "failed":
+            # Keyed by the sidecar this attempt *meant* to write, which is where
+            # the reason now lives: the archive-wide history that used to hold it
+            # is retired (bug 52). A failed row is not a claim that the name is
+            # ours - see `provenance.written_sidecars`, which every classifier
+            # goes through.
+            #
+            # Except when acquisition recorded that name as a document it
+            # brought in. Then the failure *is* the refusal to write over the
+            # user's file, and a row naming it is the false claim that once let
+            # `--force` drop their document as a superseded sidecar.
+            intended = ArchiveStorage.sidecar_path_for(path)
+            if intended.name not in ArchiveStorage.recorded_input_names(
+                intended.parent
+            ):
+                manifest_records.setdefault(intended.parent, {})[intended.name] = (
+                    _sidecar_row_for_failure(path, intended, status, result, previous)
+                )
+    return manifest_records, other_engine
+
+
+def _count_outcomes(history: ConversionHistory) -> None:
+    """Set the converted, skipped and failed counts from the records."""
+    # STATUS_KEPT_EDITED is in none of the counts; `kept_hand_edited` reads it
+    # back from the records.
+    history.converted = sum(r.status == "converted" for r in history.records)
+    history.skipped = sum(r.status == "skipped" for r in history.records)
+    history.failed = sum(r.status == "failed" for r in history.records)
+
+
+def _print_follow_up_notices(other_engine: list[str]) -> None:
+    """Name the audio files left untranscribed and the transcripts made by another engine."""
+    for reason, count in sorted(speech_state.not_transcribed().items()):
+        files = "audio file" if count == 1 else "audio files"
+        print(
+            f"\n🔇 {count:,} {files} not transcribed: {reason}. Once that is fixed,"
+            f" convert --retry-failed transcribes a file that has no sidecar yet;"
+            f" one inside a ZIP needs convert --force --only zip, and one whose"
+            f" earlier transcript was kept needs convert --force --only SUFFIX."
+        )
+    if other_engine:
+        only = ",".join(sorted(set(other_engine)))
+        made = "transcript was" if len(other_engine) == 1 else "transcripts were"
+        print(
+            f"\nℹ️ {len(other_engine):,} {made} made with another engine or model;"
+            f" convert --force --only {only} re-transcribes them."
+        )
+
+
 def run_extraction(
     settings: PipelineSettings,
     registry: ConverterRegistry | None = None,
@@ -105,9 +541,7 @@ def run_extraction(
     setting each human version aside; with ``force`` it re-extracts everything.
     """
     registry = registry or default_registry()
-    overwrite = settings.force
     verbose = settings.verbose
-    retry_failed_only = settings.retry_failed
 
     # What the last run in this process learned about the transcriber is
     # forgotten: the owner may have installed it since (the workshop converts
@@ -120,20 +554,7 @@ def run_extraction(
 
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
 
-    known_suffixes = registry.suffixes()
-    only_suffixes = _normalise_only(only)
-    if only_suffixes is not None:
-        unknown = only_suffixes - known_suffixes
-        if unknown:
-            print(
-                f"Warning: no extractor is registered for {', '.join(sorted(unknown))}"
-            )
-        known_suffixes = known_suffixes & only_suffixes
-        print(
-            f"Only processing {', '.join(sorted(known_suffixes))} - the summary below "
-            f"describes those formats alone. 'stats' reads the archive itself, so it "
-            f"still reports every format. Nothing on disk is removed."
-        )
+    known_suffixes = _restrict_to_only_suffixes(registry, only)
 
     selected_dirs: list[Path] | None = None
     if only_units:
@@ -146,338 +567,34 @@ def run_extraction(
     all_files = storage.find_convertible_attachments(
         known_suffixes, unit_dirs=selected_dirs
     )
-
-    if retry_failed_only:
-        targets = storage.get_unconverted_or_failed_attachments(
-            known_suffixes, unit_dirs=selected_dirs
-        )
-        print(
-            f"Retry Mode: Found {len(targets)} failed or unconverted attachment(s)"
-            " for reprocessing."
-        )
-    else:
-        targets = all_files
-
-    # This run, and nothing else. Nothing is loaded first and nothing is
-    # written afterwards: the durable record is each folder's `.sidecars.json`,
-    # and `stats` reconstructs the archive-wide view from those (bug 52).
-    history = ConversionHistory(
-        last_run=timestamps.now(),
-        total_found=len(all_files),
-        # Against the whole registry, not --only: a format nothing reads is the
-        # finding whichever formats this run converts (review RC8).
-        unreadable=[
-            storage.relative_to_root(p)
-            for p in storage.find_unreadable_attachments(
-                registry.suffixes(), unit_dirs=selected_dirs
-            )
-        ],
-        not_documents=[
-            storage.relative_to_root(p)
-            for p in storage.find_non_documents(
-                registry.suffixes(), unit_dirs=selected_dirs
-            )
-        ],
+    targets = _select_targets(
+        storage, known_suffixes, selected_dirs, all_files, settings.retry_failed
     )
+    history = _start_history(storage, registry, selected_dirs, all_files)
 
     if not targets:
         print("No attachments to process.")
         print_stats_summary(history, storage=storage, verbose=verbose)
         return history
 
-    target_set = set(targets)
-    converted, skipped, failed = 0, 0, 0
-    workers = max(1, settings.extraction.workers)
-
-    def process(path: Path) -> tuple[str, Path, ConversionResult, str]:
-        """One file's outcome, plus the digest of the sidecar it wrote ("" otherwise)."""
-        kept_transcript = keep_transcripts and _holds_transcript(path, storage)
-        if (path in target_set or overwrite) and not kept_transcript:
-            status, sidecar, result = convert_file(
-                path,
-                settings,
-                registry=registry,
-                overwrite=(overwrite or retry_failed_only),
-                discard_edits=discard_edits,
-                accept=_heard_members_guard(path, storage),
-            )
-            # Taken here, in the worker, straight after the write: read at the
-            # end of a long run instead, it could record an edit made meanwhile
-            # as convert's own text, and that file would never be protected.
-            digest = sidecar_digest(sidecar) if status == "converted" else ""
-            return status, sidecar, result, digest
-        existing = storage.existing_sidecar_for(path)
-        extractor = registry.for_path(path)
-        name = extractor.name if extractor is not None else "none"
-        if existing is not None:
-            # --retry-failed passes over every file that has a sidecar, so a
-            # hand-edited one is never overwritten here; it is still counted.
-            if edited_by_hand(existing):
-                return (
-                    STATUS_KEPT_EDITED,
-                    existing,
-                    ConversionResult.skipped(name, "Hand-edited sidecar kept"),
-                    "",
-                )
-            return (
-                "skipped",
-                existing,
-                ConversionResult.skipped(
-                    name,
-                    TRANSCRIPT_KEPT if kept_transcript else "Sidecar already exists",
-                ),
-                "",
-            )
-        return (
-            "failed",
-            ArchiveStorage.sidecar_path_for(path),
-            ConversionResult.failure(name, "No valid Markdown sidecar found"),
-            "",
-        )
-
-    stopped_early = False
-
-    def process_with_control(path):
-        """One file, unless the run has been paused or stopped meanwhile.
-
-        Checked inside the worker rather than before the pool, because
-        `pool.map` submits everything at once - a check outside would only ever
-        see the state at submission time. A stopped run returns each remaining
-        file untouched, which reads downstream as "not converted" rather than
-        as a failure.
-        """
-        nonlocal stopped_early
-        state = control.wait_while_paused(settings.output_dir)
-        if state.is_stopping:
-            stopped_early = True
-            return ("skipped", ArchiveStorage.sidecar_path_for(path), None, "")
-        return process(path)
-
-    if workers > 1:
-        print(f"Converting with {workers} workers.")
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            # Results are collected into a dict and read back below in
-            # `all_files` order, never in completion order. Two runs over the
-            # same mailbox must produce the same records in the same order, or
-            # the printed summary varies between runs for no reason - and a
-            # record read back against the wrong file would write a manifest
-            # row naming another folder's attachment.
-            outcomes = dict(zip(all_files, pool.map(process_with_control, all_files)))
-    else:
-        outcomes = {path: process_with_control(path) for path in all_files}
-
+    outcomes, stopped_early = _convert_all(
+        settings,
+        registry,
+        storage,
+        all_files,
+        set(targets),
+        keep_transcripts,
+        discard_edits,
+    )
     if stopped_early:
-        # Cleared here because the stop has now been honoured: leaving the file
-        # in place would make the next `convert` stop before converting
-        # anything, which reads as the stage having nothing left to do.
-        control.clear(settings.output_dir)
-        print(
-            "\n⏹  Stopped early. Files not yet converted are untouched; re-run the "
-            "same command to continue."
-        )
+        _acknowledge_stop(settings)
 
-    # Collected here and written once per directory below, rather than from
-    # inside `process`: the workers run concurrently and would race each other
-    # over one shared file per folder.
-    manifest_records: dict[Path, dict[str, SidecarRecord]] = {}
-    # Each folder's rows as they stood before this run's merge: what a skip
-    # carries forward, and what tells a legacy row (no digest) from one that
-    # has its baseline already.
-    previous: dict[Path, dict[str, SidecarRecord]] = {}
-
-    def previous_row(sidecar: Path) -> SidecarRecord | None:
-        if sidecar.parent not in previous:
-            previous[sidecar.parent] = read_manifest(sidecar.parent)
-        return previous[sidecar.parent].get(normalise_filename(sidecar.name))
-
-    # Transcripts this run passed over that another engine or model made:
-    # the suffixes to name in the notice, and how many.
-    other_engine: list[str] = []
-
-    for path in all_files:
-        status, sidecar, result, digest = outcomes[path]
-        if result is None:
-            # Left untouched by a stop; nothing to record, and the next run
-            # picks it up exactly as it would have without this one.
-            continue
-        heard = result.transcript is not None or bool(result.transcribed_members)
-        if status == "skipped":
-            old = previous_row(sidecar)
-            if (
-                old is not None
-                and old.status != STATUS_FAILED
-                and _made_otherwise(old, settings)
-            ):
-                other_engine.append(path.suffix.lower().lstrip("."))
-        history.records.append(
-            ConversionRecord(
-                # Named inside the archive, never as a location on this
-                # machine (bug 52). `relative_to_root` does not resolve:
-                # discovery already resolved what could be resolved, and
-                # re-resolving a broken symlink here reports the missing
-                # *target* instead of the attachment sitting in the mailbox -
-                # the exact misnaming that admitting broken symlinks to
-                # discovery was meant to fix.
-                source_path=storage.relative_to_root(path),
-                sidecar_path=storage.relative_to_root(sidecar),
-                status=status,
-                timestamp=timestamps.now(),
-                error_message=result.error_message,
-                extractor=result.extractor or None,
-                used_ocr=result.used_ocr,
-                page_count=result.page_count,
-                # What this run heard, as `used_ocr` is what this run scanned;
-                # `stats` counts the archive's transcripts from the rows.
-                transcribed=heard and status == "converted",
-                heard_files=(
-                    0
-                    if status != "converted"
-                    else (result.transcript is not None)
-                    + len(result.transcribed_members)
-                ),
-            )
-        )
-
-        # Recorded for a skip as well as a conversion. A skip means "the
-        # sidecar is already there", which is the same fact - and recording it
-        # is what lets one `convert` over an archive written before this
-        # feature end up with a complete record, without re-extracting a
-        # single document.
-        if status in ("converted", "skipped") and sidecar.exists():
-            # A skip ran no extractor, so `result.used_ocr` is the dataclass
-            # default and means "not measured" - writing it as False recorded a
-            # negative nothing had checked, and because a recorded value
-            # suppresses the marker scan downstream, it *hid* the evidence that
-            # said otherwise (bug 53). The sidecar's own markers are what the
-            # skip path has to go on, and they are exactly what it should use.
-            used_ocr = (
-                sidecar_shows_ocr(sidecar) if status == "skipped" else result.used_ocr
-            )
-            if status == "converted":
-                sha256, hand_edited = digest, False
-                transcript = result.transcript
-                provenance: dict[str, object] = {
-                    "transcribed": transcript is not None,
-                    "transcribed_members": result.transcribed_members,
-                    **(transcript_fields(transcript) if transcript is not None else {}),
-                }
-            else:
-                # A skip wrote nothing, so a digest already recorded is still
-                # the one of convert's own text and is carried as it is.
-                # Taking the bytes found now would re-baseline a file edited
-                # since, and erase its protection. Only a row with no digest
-                # gets one: the legacy baseline (feature 41, decision 6).
-                old = previous_row(sidecar)
-                sha256 = (
-                    old.sha256
-                    if old is not None and old.sha256
-                    else sidecar_digest(sidecar)
-                )
-                hand_edited = old.hand_edited if old is not None else False
-                # A skip heard nothing either, so what an earlier run recorded
-                # about the transcript is carried as it is. A failed row
-                # describes no file, so nothing is taken from one. An audio
-                # file's sidecar is a transcript whoever wrote its row.
-                carried = (
-                    old if old is not None and old.status != STATUS_FAILED else None
-                )
-                provenance = {
-                    "transcribed": (carried is not None and carried.transcribed)
-                    or is_heard_name(path.name),
-                }
-                if carried is not None:
-                    provenance.update(
-                        transcript_fields(carried),
-                        transcribed_members=carried.transcribed_members,
-                        last_error=carried.last_error,
-                    )
-            manifest_records.setdefault(sidecar.parent, {})[sidecar.name] = (
-                SidecarRecord(
-                    source_file=path.name,
-                    extractor=result.extractor or "",
-                    used_ocr=used_ocr,
-                    generated_at=timestamps.now(),
-                    status=status,
-                    page_count=result.page_count,
-                    sha256=sha256,
-                    hand_edited=hand_edited,
-                    **provenance,
-                )
-            )
-        elif status == STATUS_KEPT_EDITED:
-            # Nothing recorded: the folder's row stays exactly as it was, and
-            # its digest is what keeps the file protected on the next run.
-            pass
-        elif status == "failed":
-            # Keyed by the sidecar this attempt *meant* to write, which is where
-            # the reason now lives: the archive-wide history that used to hold it
-            # is retired (bug 52). A failed row is not a claim that the name is
-            # ours - see `provenance.written_sidecars`, which every classifier
-            # goes through.
-            #
-            # Except when acquisition recorded that name as a document it
-            # brought in. Then the failure *is* the refusal to write over the
-            # user's file, and a row naming it is the false claim that once let
-            # `--force` drop their document as a superseded sidecar.
-            intended = ArchiveStorage.sidecar_path_for(path)
-            if intended.name not in ArchiveStorage.recorded_input_names(
-                intended.parent
-            ):
-                # A failed re-extraction leaves the old sidecar on disk, so its
-                # digest still describes that file. Dropping it would let the
-                # next plain run baseline whatever the file holds by then.
-                old = previous_row(intended) if intended.is_file() else None
-                if old is not None and old.status != STATUS_FAILED:
-                    # The sidecar of an earlier success is still there. A
-                    # `failed` row over it would drop it from
-                    # `written_sidecars`, and with it its provenance and its
-                    # link to the attachment: a `--force` on a machine without
-                    # the engine would orphan every transcript. So the row
-                    # stays, and says why this attempt failed.
-                    row = replace(old, last_error=result.error_message or "failed")
-                else:
-                    row = SidecarRecord(
-                        source_file=path.name,
-                        extractor=result.extractor or "",
-                        generated_at=timestamps.now(),
-                        status=status,
-                        error_message=result.error_message or "",
-                        page_count=result.page_count,
-                        sha256=old.sha256 if old is not None else "",
-                        hand_edited=old.hand_edited if old is not None else False,
-                    )
-                manifest_records.setdefault(intended.parent, {})[intended.name] = row
-
-        if status == "converted":
-            converted += 1
-        elif status == "skipped":
-            skipped += 1
-        elif status == "failed":
-            failed += 1
-        # STATUS_KEPT_EDITED is in neither count; `kept_hand_edited` reads it
-        # back from the records.
-
+    manifest_records, other_engine = _record_outcomes(
+        history, all_files, outcomes, settings, storage
+    )
     _write_manifests(manifest_records, settings.output_dir)
-
-    history.converted = converted
-    history.skipped = skipped
-    history.failed = failed
-
-    for reason, count in sorted(speech_state.not_transcribed().items()):
-        files = "audio file" if count == 1 else "audio files"
-        print(
-            f"\n🔇 {count:,} {files} not transcribed: {reason}. Once that is fixed,"
-            f" convert --retry-failed transcribes a file that has no sidecar yet;"
-            f" one inside a ZIP needs convert --force --only zip, and one whose"
-            f" earlier transcript was kept needs convert --force --only SUFFIX."
-        )
-    if other_engine:
-        only = ",".join(sorted(set(other_engine)))
-        made = "transcript was" if len(other_engine) == 1 else "transcripts were"
-        print(
-            f"\nℹ️ {len(other_engine):,} {made} made with another engine or model;"
-            f" convert --force --only {only} re-transcribes them."
-        )
+    _count_outcomes(history)
+    _print_follow_up_notices(other_engine)
 
     print_stats_summary(history, storage=storage, verbose=verbose)
     return history
