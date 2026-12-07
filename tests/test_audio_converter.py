@@ -203,7 +203,7 @@ def test_the_sound_track_of_a_video_becomes_a_transcript(
     assert all("0:a:0" in call for call in engine.calls("ffmpeg"))
 
 
-def test_a_video_with_no_sound_track_fails_with_its_own_reason(
+def test_a_video_with_no_sound_track_is_no_text_found_with_its_own_reason(
     tmp_path, settings_for, engine
 ):
     """id: ADR-0006"""
@@ -217,7 +217,7 @@ def test_a_video_with_no_sound_track_fails_with_its_own_reason(
 
     history = run_extraction(settings_for(tmp_path / "archive", **engine.settings()))
 
-    assert history.failed == 1
+    assert (history.failed, history.nothing_found) == (0, 1)
     row = read_manifest(folder)["stumm.mp4.md"]
     assert row.status == "failed"
     assert row.error_message == "no sound track, so nothing to transcribe"
@@ -1074,6 +1074,23 @@ def test_redo_says_when_the_requested_re_transcription_failed(
         " What was there before is unchanged."
     )
     assert "morgen vorbei" in (folder / "note.ogg.md").read_text(encoding="utf-8")
+
+
+def test_redo_says_when_it_found_no_speech(tmp_path, settings_for, engine):
+    """id: ADR-0006"""
+    folder = unit(tmp_path)
+    audio(folder, "stumm.mp4")
+    engine.exits("ffmpeg", 234)
+    engine.ffmpeg_complains("Stream map '0:a:0' matches no streams.\n")
+    root = tmp_path / "archive"
+    settings = settings_for(root, **engine.settings())
+
+    body = redo(root, settings, retranscribe=True)
+
+    assert body["failed"] == 0
+    assert body["message"] == (
+        "No text found in stumm.mp4: no sound track, so nothing to transcribe."
+    )
 
 
 def test_an_unknown_engine_stops_process_before_anything_is_summarized(

@@ -29,7 +29,9 @@ from email_to_disk.convert.registry import ConverterRegistry, default_registry
 from email_to_disk.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
     STATUS_FAILED,
+    STATUS_NOTHING_FOUND,
     SidecarRecord,
+    found_nothing,
     merged_manifest,
     read_manifest,
     render_manifest,
@@ -108,11 +110,19 @@ def _select_targets(
     all_files: list[Path],
     retry_failed_only: bool,
 ) -> list[Path]:
-    """Return the attachments to process: all of them, or only failed ones on a retry."""
+    """Return the attachments to process: all of them, or only failed ones on a retry.
+
+    A retry leaves out a file whose recorded failure says it holds no text:
+    reading it again gives the same answer (ADR-0006).
+    """
     if retry_failed_only:
-        targets = storage.get_unconverted_or_failed_attachments(
-            known_suffixes, unit_dirs=selected_dirs
-        )
+        targets = [
+            path
+            for path in storage.get_unconverted_or_failed_attachments(
+                known_suffixes, unit_dirs=selected_dirs
+            )
+            if storage.recorded_nothing_found(path) is None
+        ]
         print(
             f"Retry Mode: Found {len(targets)} failed or unconverted attachment(s)"
             " for reprocessing."
@@ -165,6 +175,18 @@ def _extract_or_pass_over(
     overwrite = settings.force
     retry_failed_only = settings.retry_failed
     kept_transcript = keep_transcripts and _holds_transcript(path, storage)
+    nothing = None if overwrite else storage.recorded_nothing_found(path)
+    if nothing is not None:
+        # Read before, and it held no text: reading it again gives the
+        # same answer, so only --force does (ADR-0006).
+        return (
+            STATUS_NOTHING_FOUND,
+            ArchiveStorage.sidecar_path_for(path),
+            ConversionResult.failure(
+                nothing.extractor, nothing.error_message, used_ocr=nothing.used_ocr
+            ),
+            "",
+        )
     if (path in target_set or overwrite) and not kept_transcript:
         status, sidecar, result = convert_file(
             path,
@@ -406,6 +428,7 @@ def _sidecar_row_for_failure(
         extractor=result.extractor or "",
         generated_at=timestamps.now(),
         status=status,
+        used_ocr=result.used_ocr,
         error_message=result.error_message or "",
         page_count=result.page_count,
         sha256=old.sha256 if old is not None else "",
@@ -449,7 +472,9 @@ def _record_outcomes(
             ):
                 other_engine.append(path.suffix.lower().lstrip("."))
         history.records.append(
-            _conversion_record(storage, path, sidecar, status, result)
+            _conversion_record(
+                storage, path, sidecar, _counted_status(status, result), result
+            )
         )
 
         # Recorded for a skip as well as a conversion. A skip means "the
@@ -488,13 +513,26 @@ def _record_outcomes(
     return manifest_records, other_engine
 
 
+def _counted_status(status: str, result: ConversionResult) -> str:
+    """The status a record counts under: a failure that found no text is ``nothing_found``.
+
+    The manifest row of such a file stays ``failed``, like any failure.
+    """
+    if status == STATUS_FAILED and found_nothing(result.error_message):
+        return STATUS_NOTHING_FOUND
+    return status
+
+
 def _count_outcomes(history: ConversionHistory) -> None:
-    """Set the converted, skipped and failed counts from the records."""
+    """Set the converted, skipped, failed and no-text counts from the records."""
     # STATUS_KEPT_EDITED is in none of the counts; `kept_hand_edited` reads it
     # back from the records.
     history.converted = sum(r.status == "converted" for r in history.records)
     history.skipped = sum(r.status == "skipped" for r in history.records)
     history.failed = sum(r.status == "failed" for r in history.records)
+    history.nothing_found = sum(
+        r.status == STATUS_NOTHING_FOUND for r in history.records
+    )
 
 
 def _print_follow_up_notices(other_engine: list[str]) -> None:
@@ -864,7 +902,17 @@ def print_stats_summary(
     if kept:
         print(f" {'Kept (Hand-Edited)':<25}: {len(kept)}")
     print(f" Failed / Empty Output    : {history.failed}")
-    # Neither line is part of the total above: those were offered to an
+    # Part of the total: read, and no text or speech in it. Only --force reads
+    # such a file again (ADR-0006).
+    if history.nothing_found:
+        by_count = sorted(
+            history.nothing_found_by_suffix().items(),
+            key=lambda item: (-item[1], item[0]),
+        )
+        shown = ", ".join(f"{suffix} {count}" for suffix, count in by_count)
+        suffixes = f" ({shown})" if shown else ""
+        print(f" {'No Text Found':<25}: {history.nothing_found}{suffixes}")
+    # Neither line below is part of the total above: those were offered to an
     # extractor, these have none. Kept on disk and never guessed at (review
     # RC8). A signature or an icon is no document, so it is no gap either and
     # gets its own line, leaving the first to name what is missing.
@@ -889,9 +937,15 @@ def print_stats_summary(
                 if counts["transcribed"]
                 else ""
             )
+            empty = (
+                f", {counts[STATUS_NOTHING_FOUND]} no text"
+                if counts[STATUS_NOTHING_FOUND]
+                else ""
+            )
             print(
                 f"   {name:<10} {counts['converted']} converted,"
-                f" {counts['skipped']} skipped, {counts['failed']} failed{ocr}{heard}"
+                f" {counts['skipped']} skipped, {counts['failed']} failed"
+                f"{empty}{ocr}{heard}"
             )
     print("=" * 45)
 
@@ -904,6 +958,14 @@ def print_stats_summary(
                 print(f"  ❌ {_shown_record(rec.source_path, storage)}{err}")
         else:
             print("\n No failed or empty conversions recorded.")
+        nothing_found = [r for r in history.records if r.status == STATUS_NOTHING_FOUND]
+        if nothing_found:
+            print("\nNO TEXT FOUND (convert --force reads them again):")
+            for rec in nothing_found:
+                print(
+                    f"  ∅ {_shown_record(rec.source_path, storage)}"
+                    f"\n     Reason: {rec.error_message}"
+                )
         if kept:
             print(
                 "\nHAND-EDITED SIDECARS KEPT (convert --discard-edits replaces them):"

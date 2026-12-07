@@ -20,6 +20,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from email_to_disk.archive.provenance import NO_READABLE_TEXT
 from email_to_disk.archive.text_decoding import decode_text
 from email_to_disk.convert.base import Converter, ConversionResult
 from email_to_disk.convert.engine import markitdown_engine
@@ -55,9 +56,7 @@ class PlainTextConverter(Converter):
             return ConversionResult.failure(self.name, f"Text extraction failed: {e}")
 
         if not text.strip():
-            return ConversionResult.failure(
-                self.name, "File contained no readable text"
-            )
+            return ConversionResult.failure(self.name, NO_READABLE_TEXT)
         return ConversionResult.success(text, self.name, detail=detail)
 
     def _extract_csv(self, path: Path) -> str:

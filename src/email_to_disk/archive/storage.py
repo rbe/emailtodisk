@@ -15,12 +15,14 @@ from pathlib import Path
 
 from email_to_disk.archive import time_frame
 from email_to_disk.archive.display import shown_path
-from email_to_disk.archive.email_tools import EmailTools
+from email_to_disk.archive.email_tools import EmailTools, normalise_filename
 from email_to_disk.archive.provenance import (
     STATUS_CONVERTED,
     STATUS_FAILED,
+    STATUS_NOTHING_FOUND,
     STATUS_SKIPPED,
     SidecarRecord,
+    found_nothing,
     is_heard_name,
     read_manifest,
     written_sidecars,
@@ -867,6 +869,21 @@ class ArchiveStorage:
             if self.existing_sidecar_for(path) is None
         ]
 
+    def recorded_nothing_found(self, attachment_path: Path) -> SidecarRecord | None:
+        """The folder's failed row for this attachment when it says the file holds no text.
+
+        None when a sidecar exists, when no row is recorded, or when the
+        recorded reason is any other failure. A plain ``convert`` passes over
+        such a file instead of reading it again (ADR-0006).
+        """
+        if self.existing_sidecar_for(attachment_path) is not None:
+            return None
+        sidecar = self.sidecar_path_for(attachment_path)
+        row = read_manifest(sidecar.parent).get(normalise_filename(sidecar.name))
+        if row is None or row.status != STATUS_FAILED:
+            return None
+        return row if found_nothing(row.error_message) else None
+
     def get_unconverted_or_failed_pdfs(self) -> list[Path]:
         """Deprecated: use ``get_unconverted_or_failed_attachments``."""
         return self.get_unconverted_or_failed_attachments(suffixes={".pdf"})
@@ -985,7 +1002,12 @@ class ArchiveStorage:
         """
         attachments = self.find_convertible_attachments(suffixes)
         manifests: dict[Path, dict[str, SidecarRecord]] = {}
-        counts = {STATUS_CONVERTED: 0, STATUS_SKIPPED: 0, STATUS_FAILED: 0}
+        counts = {
+            STATUS_CONVERTED: 0,
+            STATUS_SKIPPED: 0,
+            STATUS_FAILED: 0,
+            STATUS_NOTHING_FOUND: 0,
+        }
         records: list[ConversionRecord] = []
 
         for path in attachments:
@@ -1003,6 +1025,7 @@ class ArchiveStorage:
             converted=counts[STATUS_CONVERTED],
             skipped=counts[STATUS_SKIPPED],
             failed=counts[STATUS_FAILED],
+            nothing_found=counts[STATUS_NOTHING_FOUND],
             records=records,
             unreadable=[
                 self.relative_to_root(p)
@@ -1033,11 +1056,13 @@ class ArchiveStorage:
         recorded = manifest.get(sidecar.name)
 
         if existing is None:
-            status = STATUS_FAILED
             error_message = (
                 recorded.error_message
                 if recorded is not None and recorded.error_message
                 else "No valid Markdown sidecar found"
+            )
+            status = (
+                STATUS_NOTHING_FOUND if found_nothing(error_message) else STATUS_FAILED
             )
         else:
             if recorded is not None and recorded.status == STATUS_FAILED:

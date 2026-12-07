@@ -18,13 +18,14 @@ from __future__ import annotations
 from pathlib import Path
 import wave
 
+from email_to_disk.archive.provenance import NO_SOUND_TRACK, NO_SPEECH
 from email_to_disk.convert.speech.base import Runner, SpeechError
 
 FFMPEG = "ffmpeg"
 NO_FFMPEG = "ffmpeg not found (brew install ffmpeg)"
 NOT_AUDIO = "ffmpeg could not decode this file as audio"
-NO_SOUND_TRACK = "no sound track, so nothing to transcribe"
-NOTHING_HEARD = "no speech detected"
+#: Like ``NO_SOUND_TRACK``, a reason `convert` counts as "No Text Found".
+NOTHING_HEARD = NO_SPEECH
 
 #: What ffmpeg writes to stderr when ``-map 0:a:0`` finds no sound track, as
 #: in a silent video or a screen recording ("Stream map '0:a:0' matches no

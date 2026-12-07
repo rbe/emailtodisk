@@ -43,6 +43,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from email_to_disk.archive.provenance import NO_TEXT_DETECTED
 from email_to_disk.convert.orientation import page_marker, read_page
 from email_to_disk.convert.base import (
     Converter,
@@ -538,7 +539,7 @@ class PdfConverter(Converter):
                 )
             return ConversionResult.failure(
                 self.name,
-                "OCR executed but no readable text was detected",
+                NO_TEXT_DETECTED,
                 used_ocr=True,
             )
         except Exception as ocr_err:

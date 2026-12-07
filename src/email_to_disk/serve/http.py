@@ -38,6 +38,7 @@ from email_to_disk.archive.annotations import (
     resolve_unit_dirs,
     set_outcome as set_annotation_outcome,
 )
+from email_to_disk.archive.provenance import STATUS_NOTHING_FOUND
 from email_to_disk.archive.refile import RefileError, refile_unit
 from email_to_disk.serve.corrections import correct as correct_record
 from email_to_disk.archive.storage import ArchiveStorage
@@ -820,6 +821,11 @@ def _handle_reanalyze_job(
                 f"Could not convert {name}{more}: {failed[0].error_message or 'failed'}."
                 f" What was there before is unchanged."
             )
+        empty = [r for r in history.records if r.status == STATUS_NOTHING_FOUND]
+        if empty:
+            name = empty[0].source_path.rsplit("/", 1)[-1]
+            more = f" (and {len(empty) - 1:,} more)" if len(empty) > 1 else ""
+            notes.append(f"No text found in {name}{more}: {empty[0].error_message}.")
         if kept:
             files = "file" if len(kept) == 1 else "files"
             notes.append(

@@ -10,6 +10,8 @@ is what stops a leftover from being offered to an extractor as an attachment.
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .provenance import STATUS_NOTHING_FOUND
+
 
 #: Read by ``is_pipeline_output`` only. Never written, never read as a record.
 HISTORY_FILENAME = "conversion_history.json"
@@ -36,7 +38,7 @@ class ConversionRecord:
 
     source_path: str
     sidecar_path: str
-    status: str  # 'converted', 'skipped', 'failed'
+    status: str  # 'converted', 'skipped', 'failed', 'nothing_found'
     timestamp: str
     error_message: str | None = None
     extractor: str | None = None
@@ -76,6 +78,10 @@ class ConversionHistory:
     converted: int = 0
     skipped: int = 0
     failed: int = 0
+    #: Attachments read whose recorded failure says they hold no text or no
+    #: speech (``provenance.found_nothing``). Part of ``total_found``, not of
+    #: ``failed``.
+    nothing_found: int = 0
     records: list[ConversionRecord] = field(default_factory=list)
     #: Attachments no extractor reads, named inside the archive (review RC8).
     #: Not in ``total_found``, which counts what conversion was offered.
@@ -92,16 +98,29 @@ class ConversionHistory:
         """``{".p7s": 10, ".ico": 6}`` for the summary line."""
         return _by_suffix(self.not_documents)
 
+    def nothing_found_by_suffix(self) -> dict[str, int]:
+        """``{".jpg": 600, ".ogg": 13}`` for the "No Text Found" line."""
+        return _by_suffix(
+            [r.source_path for r in self.records if r.status == STATUS_NOTHING_FOUND]
+        )
+
     def counts_by_extractor(self) -> dict[str, dict[str, int]]:
-        """Per-extractor tallies: ``{name: {converted, skipped, failed, ocr, transcribed}}``."""
+        """Per-extractor tallies: ``{name: {converted, skipped, failed, nothing_found, ocr, transcribed}}``."""
         totals: dict[str, dict[str, int]] = {}
         for rec in self.records:
             name = rec.extractor or "unknown"
             bucket = totals.setdefault(
                 name,
-                {"converted": 0, "skipped": 0, "failed": 0, "ocr": 0, "transcribed": 0},
+                {
+                    "converted": 0,
+                    "skipped": 0,
+                    "failed": 0,
+                    STATUS_NOTHING_FOUND: 0,
+                    "ocr": 0,
+                    "transcribed": 0,
+                },
             )
-            if rec.status in ("converted", "skipped", "failed"):
+            if rec.status in ("converted", "skipped", "failed", STATUS_NOTHING_FOUND):
                 bucket[rec.status] += 1
             if rec.used_ocr:
                 bucket["ocr"] += 1

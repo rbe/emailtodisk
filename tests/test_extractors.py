@@ -977,10 +977,10 @@ def test_run_extraction_converts_a_mixed_batch_and_continues_past_failures(
 
     assert history.total_found == 7
     assert history.converted == 5
-    assert history.failed == 2
+    assert (history.failed, history.nothing_found) == (1, 1)
     statuses = {Path(r.source_path).name: r.status for r in history.records}
     assert statuses["corrupt.pdf"] == "failed"
-    assert statuses["empty.txt"] == "failed"
+    assert statuses["empty.txt"] == "nothing_found"
     assert statuses["report.pdf"] == "converted"
     for name in ("report.pdf", "letter.docx", "sheet.xlsx", "notes.txt", "page.html"):
         sidecar = unit_dir / f"{name}.md"

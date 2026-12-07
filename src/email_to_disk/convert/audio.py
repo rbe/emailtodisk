@@ -31,7 +31,7 @@ from pathlib import Path
 import tempfile
 from typing import TYPE_CHECKING
 
-from email_to_disk.archive.provenance import HEARD_SUFFIXES
+from email_to_disk.archive.provenance import HEARD_SUFFIXES, ONLY_SILENCE_PHRASES
 from email_to_disk.convert import speech
 from email_to_disk.convert.base import ConversionResult, Converter, display_path, emit
 from email_to_disk.convert.speech import decode, phantoms, state
@@ -40,7 +40,7 @@ from email_to_disk.convert.speech.base import SpeechError, Transcriber, transcri
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from email_to_disk.settings import PipelineSettings
 
-ONLY_PHANTOMS = "no speech detected (only phrases Whisper produces on silence)"
+ONLY_PHANTOMS = ONLY_SILENCE_PHRASES
 
 _NO_VAD_NOTICE = (
     "ℹ️ No VAD model is set (extraction.asr_vad_model), so silence can be"

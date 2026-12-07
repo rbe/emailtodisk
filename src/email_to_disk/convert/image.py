@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from email_to_disk.archive.provenance import NO_TEXT_DETECTED
 from email_to_disk.convert.base import Converter, ConversionResult, announce_ocr
 from email_to_disk.convert.orientation import page_marker, read_page
 from PIL import Image
@@ -38,7 +39,7 @@ class ImageConverter(Converter):
         if not text.strip():
             return ConversionResult.failure(
                 self.name,
-                "OCR executed but no readable text was detected",
+                NO_TEXT_DETECTED,
                 used_ocr=True,
             )
         return ConversionResult.success(
