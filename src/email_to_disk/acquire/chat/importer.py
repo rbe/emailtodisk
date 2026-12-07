@@ -141,6 +141,7 @@ from email_to_disk.acquire.chat.messages import ChatMessage, ChatConversation
 from email_to_disk.acquire.chat.segmentation import Segment, adaptive_threshold, segment
 from email_to_disk.acquire.chat.state import (
     CHAT_STATE_FILENAME,  # noqa: F401 - re-exported: callers import it from here
+    Entry,
     conversation_entry,
     fill_backfilled,
     freeze_threshold,
@@ -1878,6 +1879,563 @@ def refuse_for_nest(
     raise RelocationRefused(message)
 
 
+@dataclass
+class _Pairing:
+    """The export's segments rendered and paired with the bursts already stored."""
+
+    by_id: dict[str, ChatMessage]
+    bodies: list[str]
+    bursts: list[StoredBurst]
+    matches: list[StoredBurst | None]
+    unclaimed: list[StoredBurst]
+    on_disk: set[str]
+    filing_new: int
+
+
+def _load_source_zone(
+    requested: str | None, default: str, source_root: Path
+) -> tzinfo | None:
+    """The zone the export's clock showed, or None after refusing an unknown name."""
+    try:
+        return time_frame.load_zone(requested or default)
+    except ValueError:
+        print(
+            f"Refusing {source_root}: --zone {requested!r} is not a time zone this machine "
+            f"knows. Use an IANA name such as 'Europe/Berlin' or 'America/New_York'."
+        )
+        print("  Nothing was written.")
+        return None
+
+
+def _read_importable_conversation(
+    source_root: Path,
+    date_order: str | None,
+    source_zone: tzinfo,
+    report: ImportReport,
+) -> ChatConversation | None:
+    """Read the export, or say why there is nothing to import and return None."""
+    try:
+        conversation = read_conversation(
+            source_root, date_order=date_order, zone=source_zone
+        )
+    except whatsapp.DateOrderError as refused:
+        # Refused whole, before anything is written, and the same way on a
+        # plain import, a --refresh and a dry run - all three read the file
+        # through here. Importing the lines that do parse would misdate or
+        # drop the rest without a word.
+        report.date_order_refused = True
+        print(f"Refusing {source_root}: {refused}")
+        print("  Nothing was written.")
+        return None
+    except SeveralExportsError as several:
+        # Which one was meant is not in the folder, and importing the first
+        # by name dropped the rest without a word (RC18).
+        report.several_exports = [path.name for path in several.candidates]
+        print(
+            f"Refusing {source_root}: it holds {len(several.candidates)} WhatsApp export "
+            f"files, and which one is meant is not guessed:"
+        )
+        for path in several.candidates:
+            print(f"  {path.name}")
+        print(
+            f"  Import one at a time by pointing --from at the file itself, e.g. "
+            f'corpus import-chat --from "{several.candidates[0]}".'
+        )
+        print(
+            f"  Imported that way, each is named after this folder ('{source_root.name}'). "
+            f"To give each conversation its own name, move each export into a folder "
+            f"named after it first."
+        )
+        print("  Nothing was written.")
+        return None
+    if conversation is None:
+        print(
+            f"Nothing to import: {source_root} is neither a WhatsApp _chat.txt nor a "
+            f"Telegram export directory."
+        )
+        return None
+    if not conversation.messages:
+        print(f"Nothing to import: {source_root} holds no readable messages.")
+        return None
+    return conversation
+
+
+def _read_named_bursts(
+    storage: ArchiveStorage, conversation_name: str
+) -> list[StoredBurst] | None:
+    """The bursts stored under the conversation's name, or None if one cannot be read."""
+    try:
+        return stored_bursts(storage, conversation_name)
+    except UnreadableBurst as unreadable:
+        print(
+            f"Not imported: {shown_path(unreadable.body_file, storage.archive_root)} "
+            f"cannot be read back ({unreadable.error}). Without it this import cannot "
+            f"tell which bursts of '{conversation_name}' the archive already holds, "
+            f"and could file a second copy. Restore or remove that unit, then import again."
+        )
+        return None
+
+
+def _resolve_threshold(
+    storage: ArchiveStorage,
+    conversation: ChatConversation,
+    named: list[StoredBurst],
+    compatible: list[StoredBurst],
+    fingerprint: str,
+    overlap: int,
+    reparse: bool,
+    report: ImportReport,
+) -> tuple[dict, Entry, timedelta]:
+    """The conversation's state, its entry, and the silence threshold to segment at."""
+    filing = storage.zone
+    platform = conversation.platform
+    state = load_chat_state(storage)
+    entry = conversation_entry(
+        state,
+        conversation.name,
+        fingerprint,
+        platform,
+        named,
+        compatible,
+        lambda frozen, stored: begins_any(
+            segment(conversation.messages, frozen, overlap_messages=overlap),
+            stored,
+            filing,
+        ),
+        vouched=reparse,
+    )
+    threshold = entry.threshold
+    report.threshold_was_frozen = threshold is not None
+    if threshold is None:
+        threshold = adaptive_threshold(conversation.messages)
+    return state, entry, threshold
+
+
+def _announce_segmentation(
+    storage: ArchiveStorage,
+    conversation: ChatConversation,
+    parts: list[Segment],
+    threshold: timedelta,
+    tree: str,
+    source_zone: tzinfo,
+    report: ImportReport,
+) -> None:
+    """Record the segmentation on the report and tell the operator where bursts go."""
+    filing = storage.zone
+    report.conversation = conversation.name
+    report.segments = len(parts)
+    report.threshold = threshold
+    report.format_states_replies = conversation.states_replies
+
+    hours = threshold.total_seconds() / 3600
+    origin = (
+        "frozen on an earlier import"
+        if report.threshold_was_frozen
+        else "derived from this conversation"
+    )
+    print(
+        f"'{conversation.name}': {len(conversation.messages)} message(s), "
+        f"{len(parts)} segment(s) at a {hours:.1f}h silence threshold ({origin})."
+    )
+    filed_under = shown_path(storage.base_path / tree, storage.archive_root)
+    print(f"  New bursts are filed under {filed_under}/.")
+    if time_frame.zone_name(source_zone) != time_frame.zone_name(filing):
+        print(
+            f"  Read on the export's clock ({time_frame.zone_name(source_zone)}) and written "
+            f"in the archive's ({time_frame.zone_name(filing)})."
+        )
+
+
+def _pair_segments(
+    conversation: ChatConversation,
+    parts: list[Segment],
+    compatible: list[StoredBurst],
+    fingerprint: str,
+    known: dict[str, str],
+    filing: tzinfo,
+    reparse: bool,
+    report: ImportReport,
+) -> _Pairing:
+    """Render each segment and pair it with the stored burst it continues."""
+    by_id = {m.message_id: m for m in conversation.messages if m.message_id}
+    bodies = [
+        render_segment(conversation.name, part, index, by_id, filing)
+        for index, part in enumerate(parts, 1)
+    ]
+    bursts = this_conversation(compatible, parts, fingerprint, filing, vouched=reparse)
+    matches, unclaimed = match_bursts(parts, bodies, bursts, filing)
+    on_disk = fingerprints_of_bursts(bursts)
+    filing_new = new_bursts(conversation.name, bodies, matches, known)
+
+    claimed_anchors = {match.anchor for match in matches if match is not None}
+    report.unmatched = len(unclaimed)
+    report.duplicates = sum(1 for burst in unclaimed if burst.anchor in claimed_anchors)
+    return _Pairing(by_id, bodies, bursts, matches, unclaimed, on_disk, filing_new)
+
+
+def _refresh_refused(
+    source_root: Path,
+    conversation: ChatConversation,
+    fingerprint: str,
+    in_state: str,
+    pairing: _Pairing,
+    named: list[StoredBurst],
+    filing: tzinfo,
+    dry_run: bool,
+    report: ImportReport,
+) -> bool:
+    """Refuse a --refresh whose stored bursts do not agree with this export."""
+    bursts = pairing.bursts
+    agreed, reconstructed_fp = (
+        refresh_agrees(bursts, fingerprint, in_state, filing) if bursts else (False, "")
+    )
+    if agreed:
+        return False
+    refused = bursts or named
+    report.refresh_refused = len(refused)
+    stored_shown = sorted(f for f in fingerprints_of_bursts(refused) | {in_state} if f)
+    if not stored_shown and reconstructed_fp:
+        stored_shown = [reconstructed_fp]
+    refuse_refresh(
+        source_root,
+        conversation.name,
+        len(refused),
+        stored_shown,
+        fingerprint,
+    )
+    if dry_run:
+        print("\nDry run: the import would be refused as above.")
+    return True
+
+
+def _print_dry_run_plan(
+    storage: ArchiveStorage,
+    conversation: ChatConversation,
+    parts: list[Segment],
+    pairing: _Pairing,
+    known: dict[str, str],
+    settlement: settling.Settlement,
+    filing: tzinfo,
+    report: ImportReport,
+) -> None:
+    """Say what a dry run would import or settle, and write nothing."""
+    for index, part in enumerate(parts, 1):
+        print(
+            f"  would import segment {index:>4}  {_wall(part.started_at, filing):%Y-%m-%d %H:%M}"
+            f" .. {_wall(part.ended_at, filing):%Y-%m-%d %H:%M}  {len(part.messages):>4} message(s)"
+        )
+    if preview_settlement(storage, conversation.name, settlement, report):
+        print(
+            "\nDry run: nothing was written, and this import would create no unit "
+            "until the above is settled."
+        )
+    else:
+        present = already_filed(
+            conversation.name, pairing.bodies, pairing.matches, known
+        )
+        print(
+            f"\nDry run: {pairing.filing_new} unit(s) would be created"
+            + (f", {present} segment(s) already in the archive" if present else "")
+            + ". Nothing was written."
+        )
+
+
+def _reparse_stops_import(
+    storage: ArchiveStorage,
+    source_root: Path,
+    conversation: ChatConversation,
+    parts: list[Segment],
+    pairing: _Pairing,
+    fingerprint: str,
+    in_state: str,
+    settlement: settling.Settlement,
+    dry_run: bool,
+    report: ImportReport,
+) -> bool:
+    """Check and show the --reparse plan; True when the import stops here."""
+    bursts = pairing.bursts
+    matches = pairing.matches
+    unclaimed = pairing.unclaimed
+    # The flag is the operator's statement that this export is the
+    # conversation already imported under its name; the plan is what makes
+    # it an informed one. What can be checked without guessing is checked:
+    # a re-parse corrects how one conversation was read, so somebody who
+    # spoke in it before must speak in it now.
+    before = {str(p) for b in bursts for p in (b.metadata.get("participants") or [])}
+    if before and not before & set(conversation.participants):
+        report.refresh_refused = len(bursts)
+        print(
+            f"\nRefusing --reparse for '{conversation.name}': nobody who speaks in the "
+            f"{len(bursts)} unit(s) imported under that name ({', '.join(sorted(before))}) "
+            f"speaks in {source_root}. A re-parse corrects how one conversation was "
+            f"read; this is another conversation under the same folder name."
+        )
+        print("  Nothing was written.")
+        return True
+    foreign = foreign_fingerprints(matches, unclaimed, fingerprint)
+    if foreign:
+        others = [b for b in unclaimed if b.fingerprint in foreign]
+        report.refresh_refused = len(bursts)
+        print(
+            f"\nRefusing --reparse for '{conversation.name}': {len(others)} unit(s) "
+            f"imported under that name carry fingerprint(s) "
+            f"{', '.join(f[:12] for f in foreign)}, and {source_root} begins none of "
+            f"their bursts while it does begin others. They are another conversation "
+            f"unpacked under the same folder name, and a re-parse would move them aside."
+        )
+        print(
+            "  Nothing was written. A plain import or --refresh of either export leaves "
+            "the other's units alone; a re-parse replaces what was imported under the "
+            "name, so it cannot."
+        )
+        return True
+    print_reparse_plan(
+        storage,
+        conversation,
+        parts,
+        pairing.bodies,
+        matches,
+        unclaimed,
+        sorted(f for f in pairing.on_disk | {in_state} if f),
+        fingerprint,
+    )
+    if dry_run:
+        preview_settlement(storage, conversation.name, settlement, report)
+        print("\nDry run: nothing was written.")
+        return True
+    return False
+
+
+def _import_segments(
+    storage: ArchiveStorage,
+    source_root: Path,
+    conversation: ChatConversation,
+    parts: list[Segment],
+    pairing: _Pairing,
+    settlement: settling.Settlement,
+    known: dict[str, str],
+    refresh: bool,
+    source_zone: tzinfo,
+    tree: str,
+    report: ImportReport,
+) -> None:
+    """Write each segment as a unit and count what became of it on the report."""
+    owners = owners_by_message_id(conversation.name, parts)
+    # Resolved, because it is recorded as ``source_path``: a relative --from
+    # names nothing once the import's working directory is gone, and nest
+    # looks for the export there only at an absolute path. As import-files.
+    root_for_media = (
+        source_root if source_root.is_dir() else source_root.parent
+    ).resolve()
+    for index, (part, match) in enumerate(zip(parts, pairing.matches), 1):
+        if settlement.refresh_first and match is None:
+            # Stopping for nest below: the refresh stamps what it pairs, and
+            # files nothing beside bursts still under chat/ or at the root.
+            continue
+        status, unit_dir = import_segment(
+            storage,
+            conversation,
+            part,
+            index,
+            len(parts),
+            root_for_media,
+            known,
+            report,
+            by_id=pairing.by_id,
+            owners=owners,
+            stored=match,
+            refresh=refresh,
+            source_zone=source_zone,
+            tree=tree,
+        )
+        if status == "imported":
+            report.imported += 1
+            if unit_dir is not None:
+                report.created.append(storage.relative_dir(unit_dir))
+        elif status == "refreshed":
+            report.refreshed += 1
+            if unit_dir is not None:
+                report.created.append(storage.relative_dir(unit_dir))
+        elif status == "metadata_refreshed":
+            report.metadata_refreshed += 1
+        elif status == "changed":
+            report.changed += 1
+        else:
+            report.already_present += 1
+
+
+def _move_aside_unclaimed(
+    storage: ArchiveStorage,
+    conversation_name: str,
+    fingerprint: str,
+    unclaimed: list[StoredBurst],
+    report: ImportReport,
+) -> None:
+    """Move aside the bursts a re-parse no longer has, and record which left."""
+    # Bursts this parse no longer has: a boundary moved, or they were made
+    # of lines the parser now reads as text. Moved aside with their
+    # analysis rather than deleted, as every superseded unit is.
+    leaving = [storage.relative_dir(burst.unit_dir) for burst in unclaimed]
+    storage.supersede_unit_dirs(
+        leaving,
+        label=f"reparse-{conversation_key(conversation_name)}-{fingerprint[:12]}",
+    )
+    # Only what actually left: a folder that could not be moved was warned
+    # about, and is still where it was.
+    report.moved_aside = [r for r in leaving if not (storage.base_path / r).exists()]
+
+
+def _record_conversation_state(
+    storage: ArchiveStorage,
+    state: dict,
+    entry: Entry,
+    conversation: ChatConversation,
+    threshold: timedelta,
+    fingerprint: str,
+    reparse: bool,
+    report: ImportReport,
+) -> None:
+    """Freeze the threshold, or store the fingerprint, in ``chat_state.json``."""
+    platform = conversation.platform
+    if not report.threshold_was_frozen:
+        freeze_threshold(
+            storage,
+            state,
+            entry,
+            conversation.name,
+            threshold,
+            len(conversation.messages),
+            fingerprint=fingerprint,
+            platform=platform,
+        )
+    elif reparse:
+        replace_fingerprint(
+            storage, state, entry, conversation.name, fingerprint, platform
+        )
+    else:
+        remember_fingerprint(
+            storage, state, entry, conversation.name, fingerprint, platform
+        )
+
+
+def _print_import_summary(
+    storage: ArchiveStorage,
+    conversation_name: str,
+    settlement: settling.Settlement,
+    refresh: bool,
+    reparse: bool,
+    report: ImportReport,
+) -> None:
+    """Print the Finished line and the notes on what the import left alone."""
+    print(
+        f"\nFinished. Imported {report.imported}, "
+        + (
+            f"refreshed {report.refreshed} body/bodies and "
+            f"{report.metadata_refreshed} metadata-only, "
+            if refresh
+            else ""
+        )
+        + f"skipped {report.already_present} already present, "
+        f"copied {report.media_copied} media file(s)."
+    )
+    if report.platform_recorded:
+        print(
+            f"  Recorded platform {settlement.platform} on {len(report.platform_recorded)} "
+            f"burst(s) imported before it was recorded: unit_metadata.json only, nothing "
+            f"to re-analyse."
+        )
+    if settlement.unproven:
+        # Judged on the archive this run leaves: a burst it filed is under the
+        # name too, and the backfill would read it.
+        note_remedies(storage, settlement, stored_bursts(storage, conversation_name))
+    for line in settling.unproven_lines(
+        settlement, conversation_name, storage, filed=report.imported
+    ):
+        print(line)
+    if report.changed:
+        print(
+            f"  {report.changed} burst(s) read differently from what was imported and were "
+            f"left as they are, with no second copy made. 'import-chat --refresh' rewrites "
+            f"them in place."
+        )
+    if report.unmatched and not reparse:
+        copies = (
+            f" ({report.duplicates} of them a second copy of one that does)"
+            if report.duplicates
+            else ""
+        )
+        print(
+            f"  {report.unmatched} unit(s) already under '{conversation_name}' match no "
+            f"burst of this export{copies}, and were left as they are. If this export "
+            f"holds the whole conversation, 'import-chat --refresh --reparse --dry-run' "
+            f"shows what a re-parse would move aside."
+        )
+    if report.moved_aside:
+        print(
+            f"  Moved aside {len(report.moved_aside)} unit(s) this parse no longer has, "
+            f"analysis included. They are hidden from every later stage but still on disk; "
+            f"run 'render' and 'index' to drop them from the timeline and the index."
+        )
+    if report.format_states_replies:
+        print(
+            f"  {report.reply_edges} stated reply edge(s), "
+            f"{report.reply_edges_across_segments} of them between segments."
+        )
+    else:
+        print(
+            "  No reply edges: this export format does not record which message "
+            "a reply answers, and one is never inferred."
+        )
+    if report.repeated_messages:
+        print(
+            f"  {report.repeated_messages} repeated line(s) from the same sender "
+            f"within {int(REPEAT_WINDOW.total_seconds())}s - reported, not removed."
+        )
+    if report.refreshed or report.metadata_refreshed:
+        print(
+            f"  Refreshed units keep their analysis. Only the {report.refreshed} whose "
+            f"body moved need 'summarize --redo-changed-sources'; the metadata-only "
+            f"ones cost nothing and exist so a reply's target can be resolved."
+        )
+
+
+def _print_media_notes(report: ImportReport) -> None:
+    """Print the notes on referenced files that were missing, refused, linked or renamed."""
+    if report.media_missing:
+        print(
+            f"  {len(report.media_missing)} referenced file(s) were not in the export "
+            f"and could not be copied."
+        )
+    if report.media_refused:
+        print(
+            f"  {len(report.media_refused)} referenced file(s) point outside the export "
+            f"(an absolute path, a '..' or a symlink) and were not copied."
+        )
+    if report.media_linked or report.media_unlinked:
+        print(
+            f"  Recorded the line that carried {report.media_linked} file(s) (media_lines)"
+            + (
+                f"; {report.media_unlinked} reference(s) stay unlinked: not in the export, "
+                f"refused, or named by two lines."
+                if report.media_unlinked
+                else "."
+            )
+        )
+    if report.media_carried:
+        print(
+            f"  Kept {report.media_carried} reconstructed link(s) (media_lines): the export no "
+            f"longer names the file, the unit still holds it, and its line still reads as a "
+            f"voice note at the same minute by the same speaker."
+        )
+    if report.media_suffixed:
+        print(
+            f"  {len(report.media_suffixed)} file(s) shared a name with another file of their "
+            f"burst and were copied under a name of their own, e.g. "
+            f"{report.media_suffixed[0]}. Nothing already there was renamed; a unit that "
+            f"gained a file is converted and analysed again for it."
+        )
+
+
 def run_chat_import(
     settings,
     source: str | Path,
@@ -1922,58 +2480,14 @@ def run_chat_import(
             "import-chat --from PATH --refresh --reparse (add --dry-run to see the plan)."
         )
         return report
-    try:
-        source_zone = time_frame.load_zone(zone or settings.time_zone)
-    except ValueError:
-        print(
-            f"Refusing {source_root}: --zone {zone!r} is not a time zone this machine "
-            f"knows. Use an IANA name such as 'Europe/Berlin' or 'America/New_York'."
-        )
-        print("  Nothing was written.")
+    source_zone = _load_source_zone(zone, settings.time_zone, source_root)
+    if source_zone is None:
         return report
     refuse_until_nested(settings)
-    try:
-        conversation = read_conversation(
-            source_root, date_order=date_order, zone=source_zone
-        )
-    except whatsapp.DateOrderError as refused:
-        # Refused whole, before anything is written, and the same way on a
-        # plain import, a --refresh and a dry run - all three read the file
-        # through here. Importing the lines that do parse would misdate or
-        # drop the rest without a word.
-        report.date_order_refused = True
-        print(f"Refusing {source_root}: {refused}")
-        print("  Nothing was written.")
-        return report
-    except SeveralExportsError as several:
-        # Which one was meant is not in the folder, and importing the first
-        # by name dropped the rest without a word (RC18).
-        report.several_exports = [path.name for path in several.candidates]
-        print(
-            f"Refusing {source_root}: it holds {len(several.candidates)} WhatsApp export "
-            f"files, and which one is meant is not guessed:"
-        )
-        for path in several.candidates:
-            print(f"  {path.name}")
-        print(
-            f"  Import one at a time by pointing --from at the file itself, e.g. "
-            f'corpus import-chat --from "{several.candidates[0]}".'
-        )
-        print(
-            f"  Imported that way, each is named after this folder ('{source_root.name}'). "
-            f"To give each conversation its own name, move each export into a folder "
-            f"named after it first."
-        )
-        print("  Nothing was written.")
-        return report
+    conversation = _read_importable_conversation(
+        source_root, date_order, source_zone, report
+    )
     if conversation is None:
-        print(
-            f"Nothing to import: {source_root} is neither a WhatsApp _chat.txt nor a "
-            f"Telegram export directory."
-        )
-        return report
-    if not conversation.messages:
-        print(f"Nothing to import: {source_root} holds no readable messages.")
         return report
 
     # Before anything is written: a conversation no parser named a platform
@@ -1986,77 +2500,24 @@ def run_chat_import(
     # from what the real run plans from. Read before the threshold, because
     # which frozen threshold is this conversation's is decided by them.
     known = existing_identities(storage)
-    try:
-        named = stored_bursts(storage, conversation.name)
-    except UnreadableBurst as unreadable:
-        print(
-            f"Not imported: {shown_path(unreadable.body_file, storage.archive_root)} "
-            f"cannot be read back ({unreadable.error}). Without it this import cannot "
-            f"tell which bursts of '{conversation.name}' the archive already holds, "
-            f"and could file a second copy. Restore or remove that unit, then import again."
-        )
+    named = _read_named_bursts(storage, conversation.name)
+    if named is None:
         return report
     fingerprint = conversation_fingerprint(conversation.messages, filing)
     platform = conversation.platform
     compatible = [b for b in named if not another_messenger(b, fingerprint, platform)]
-    state = load_chat_state(storage)
-    entry = conversation_entry(
-        state,
-        conversation.name,
-        fingerprint,
-        platform,
-        named,
-        compatible,
-        lambda frozen, stored: begins_any(
-            segment(conversation.messages, frozen, overlap_messages=overlap),
-            stored,
-            filing,
-        ),
-        vouched=reparse,
+    state, entry, threshold = _resolve_threshold(
+        storage, conversation, named, compatible, fingerprint, overlap, reparse, report
     )
-    threshold = entry.threshold
-    report.threshold_was_frozen = threshold is not None
-    if threshold is None:
-        threshold = adaptive_threshold(conversation.messages)
 
     parts = segment(conversation.messages, threshold, overlap_messages=overlap)
-    report.conversation = conversation.name
-    report.segments = len(parts)
-    report.threshold = threshold
-    report.format_states_replies = conversation.states_replies
-
-    hours = threshold.total_seconds() / 3600
-    origin = (
-        "frozen on an earlier import"
-        if report.threshold_was_frozen
-        else "derived from this conversation"
+    _announce_segmentation(
+        storage, conversation, parts, threshold, tree, source_zone, report
     )
-    print(
-        f"'{conversation.name}': {len(conversation.messages)} message(s), "
-        f"{len(parts)} segment(s) at a {hours:.1f}h silence threshold ({origin})."
+    pairing = _pair_segments(
+        conversation, parts, compatible, fingerprint, known, filing, reparse, report
     )
-    filed_under = shown_path(storage.base_path / tree, storage.archive_root)
-    print(f"  New bursts are filed under {filed_under}/.")
-    if time_frame.zone_name(source_zone) != time_frame.zone_name(filing):
-        print(
-            f"  Read on the export's clock ({time_frame.zone_name(source_zone)}) and written "
-            f"in the archive's ({time_frame.zone_name(filing)})."
-        )
-
-    by_id = {m.message_id: m for m in conversation.messages if m.message_id}
-    bodies = [
-        render_segment(conversation.name, part, index, by_id, filing)
-        for index, part in enumerate(parts, 1)
-    ]
-    bursts = this_conversation(compatible, parts, fingerprint, filing, vouched=reparse)
-    matches, unclaimed = match_bursts(parts, bodies, bursts, filing)
-    on_disk = fingerprints_of_bursts(bursts)
     in_state = entry.fingerprint
-    filing_new = new_bursts(conversation.name, bodies, matches, known)
-
-    claimed_anchors = {match.anchor for match in matches if match is not None}
-    report.unmatched = len(unclaimed)
-    report.duplicates = sum(1 for burst in unclaimed if burst.anchor in claimed_anchors)
 
     # The guard runs before the first write rather than per segment: a refusal
     # halfway through would leave the archive holding two conversations spliced
@@ -2065,30 +2526,23 @@ def run_chat_import(
     # none of whose bursts are here, under a name another conversation's are,
     # is refused as it always was: there is nothing of its own to refresh, and
     # the collision is what the operator has to hear about.
-    if refresh and named and not reparse:
-        agreed, reconstructed_fp = (
-            refresh_agrees(bursts, fingerprint, in_state, filing)
-            if bursts
-            else (False, "")
+    if (
+        refresh
+        and named
+        and not reparse
+        and _refresh_refused(
+            source_root,
+            conversation,
+            fingerprint,
+            in_state,
+            pairing,
+            named,
+            filing,
+            dry_run,
+            report,
         )
-        if not agreed:
-            refused = bursts or named
-            report.refresh_refused = len(refused)
-            stored_shown = sorted(
-                f for f in fingerprints_of_bursts(refused) | {in_state} if f
-            )
-            if not stored_shown and reconstructed_fp:
-                stored_shown = [reconstructed_fp]
-            refuse_refresh(
-                source_root,
-                conversation.name,
-                len(refused),
-                stored_shown,
-                fingerprint,
-            )
-            if dry_run:
-                print("\nDry run: the import would be refused as above.")
-            return report
+    ):
+        return report
 
     # Read only; written after the re-parse checks, so that a refused re-parse
     # still writes nothing. One plan for the dry run and the real run, so the
@@ -2099,272 +2553,66 @@ def run_chat_import(
         storage,
         conversation,
         tree,
-        bursts,
+        pairing.bursts,
         in_state,
         vouched=reparse,
-        paired=matches if refresh and not reparse else None,
-        filing=filing_new,
+        paired=pairing.matches if refresh and not reparse else None,
+        filing=pairing.filing_new,
         named=named,
     )
 
     if dry_run and not reparse:
-        for index, part in enumerate(parts, 1):
-            print(
-                f"  would import segment {index:>4}  {_wall(part.started_at, filing):%Y-%m-%d %H:%M}"
-                f" .. {_wall(part.ended_at, filing):%Y-%m-%d %H:%M}  {len(part.messages):>4} message(s)"
-            )
-        if preview_settlement(storage, conversation.name, settlement, report):
-            print(
-                "\nDry run: nothing was written, and this import would create no unit "
-                "until the above is settled."
-            )
-        else:
-            present = already_filed(conversation.name, bodies, matches, known)
-            print(
-                f"\nDry run: {filing_new} unit(s) would be created"
-                + (f", {present} segment(s) already in the archive" if present else "")
-                + ". Nothing was written."
-            )
+        _print_dry_run_plan(
+            storage, conversation, parts, pairing, known, settlement, filing, report
+        )
         return report
 
-    if reparse:
-        # The flag is the operator's statement that this export is the
-        # conversation already imported under its name; the plan is what makes
-        # it an informed one. What can be checked without guessing is checked:
-        # a re-parse corrects how one conversation was read, so somebody who
-        # spoke in it before must speak in it now.
-        before = {
-            str(p) for b in bursts for p in (b.metadata.get("participants") or [])
-        }
-        if before and not before & set(conversation.participants):
-            report.refresh_refused = len(bursts)
-            print(
-                f"\nRefusing --reparse for '{conversation.name}': nobody who speaks in the "
-                f"{len(bursts)} unit(s) imported under that name ({', '.join(sorted(before))}) "
-                f"speaks in {source_root}. A re-parse corrects how one conversation was "
-                f"read; this is another conversation under the same folder name."
-            )
-            print("  Nothing was written.")
-            return report
-        foreign = foreign_fingerprints(matches, unclaimed, fingerprint)
-        if foreign:
-            others = [b for b in unclaimed if b.fingerprint in foreign]
-            report.refresh_refused = len(bursts)
-            print(
-                f"\nRefusing --reparse for '{conversation.name}': {len(others)} unit(s) "
-                f"imported under that name carry fingerprint(s) "
-                f"{', '.join(f[:12] for f in foreign)}, and {source_root} begins none of "
-                f"their bursts while it does begin others. They are another conversation "
-                f"unpacked under the same folder name, and a re-parse would move them aside."
-            )
-            print(
-                "  Nothing was written. A plain import or --refresh of either export leaves "
-                "the other's units alone; a re-parse replaces what was imported under the "
-                "name, so it cannot."
-            )
-            return report
-        print_reparse_plan(
-            storage,
-            conversation,
-            parts,
-            bodies,
-            matches,
-            unclaimed,
-            sorted(f for f in on_disk | {in_state} if f),
-            fingerprint,
-        )
-        if dry_run:
-            preview_settlement(storage, conversation.name, settlement, report)
-            print("\nDry run: nothing was written.")
-            return report
+    if reparse and _reparse_stops_import(
+        storage,
+        source_root,
+        conversation,
+        parts,
+        pairing,
+        fingerprint,
+        in_state,
+        settlement,
+        dry_run,
+        report,
+    ):
+        return report
 
     if not settle_conversation(storage, conversation.name, settlement, report):
         return report
 
-    owners = owners_by_message_id(conversation.name, parts)
-    # Resolved, because it is recorded as ``source_path``: a relative --from
-    # names nothing once the import's working directory is gone, and nest
-    # looks for the export there only at an absolute path. As import-files.
-    root_for_media = (
-        source_root if source_root.is_dir() else source_root.parent
-    ).resolve()
-    for index, (part, match) in enumerate(zip(parts, matches), 1):
-        if settlement.refresh_first and match is None:
-            # Stopping for nest below: the refresh stamps what it pairs, and
-            # files nothing beside bursts still under chat/ or at the root.
-            continue
-        status, unit_dir = import_segment(
-            storage,
-            conversation,
-            part,
-            index,
-            len(parts),
-            root_for_media,
-            known,
-            report,
-            by_id=by_id,
-            owners=owners,
-            stored=match,
-            refresh=refresh,
-            source_zone=source_zone,
-            tree=tree,
-        )
-        if status == "imported":
-            report.imported += 1
-            if unit_dir is not None:
-                report.created.append(storage.relative_dir(unit_dir))
-        elif status == "refreshed":
-            report.refreshed += 1
-            if unit_dir is not None:
-                report.created.append(storage.relative_dir(unit_dir))
-        elif status == "metadata_refreshed":
-            report.metadata_refreshed += 1
-        elif status == "changed":
-            report.changed += 1
-        else:
-            report.already_present += 1
+    _import_segments(
+        storage,
+        source_root,
+        conversation,
+        parts,
+        pairing,
+        settlement,
+        known,
+        refresh,
+        source_zone,
+        tree,
+        report,
+    )
     if settlement.refresh_first:
         refuse_for_nest(storage, conversation.name, settlement, report)
 
-    if reparse and unclaimed:
-        # Bursts this parse no longer has: a boundary moved, or they were made
-        # of lines the parser now reads as text. Moved aside with their
-        # analysis rather than deleted, as every superseded unit is.
-        leaving = [storage.relative_dir(burst.unit_dir) for burst in unclaimed]
-        storage.supersede_unit_dirs(
-            leaving,
-            label=f"reparse-{conversation_key(conversation.name)}-{fingerprint[:12]}",
+    if reparse and pairing.unclaimed:
+        _move_aside_unclaimed(
+            storage, conversation.name, fingerprint, pairing.unclaimed, report
         )
-        # Only what actually left: a folder that could not be moved was warned
-        # about, and is still where it was.
-        report.moved_aside = [
-            r for r in leaving if not (storage.base_path / r).exists()
-        ]
     report.reparsed = reparse
 
-    if not report.threshold_was_frozen:
-        freeze_threshold(
-            storage,
-            state,
-            entry,
-            conversation.name,
-            threshold,
-            len(conversation.messages),
-            fingerprint=fingerprint,
-            platform=platform,
-        )
-    elif reparse:
-        replace_fingerprint(
-            storage, state, entry, conversation.name, fingerprint, platform
-        )
-    else:
-        remember_fingerprint(
-            storage, state, entry, conversation.name, fingerprint, platform
-        )
-
-    print(
-        f"\nFinished. Imported {report.imported}, "
-        + (
-            f"refreshed {report.refreshed} body/bodies and "
-            f"{report.metadata_refreshed} metadata-only, "
-            if refresh
-            else ""
-        )
-        + f"skipped {report.already_present} already present, "
-        f"copied {report.media_copied} media file(s)."
+    _record_conversation_state(
+        storage, state, entry, conversation, threshold, fingerprint, reparse, report
     )
-    if report.platform_recorded:
-        print(
-            f"  Recorded platform {settlement.platform} on {len(report.platform_recorded)} "
-            f"burst(s) imported before it was recorded: unit_metadata.json only, nothing "
-            f"to re-analyse."
-        )
-    if settlement.unproven:
-        # Judged on the archive this run leaves: a burst it filed is under the
-        # name too, and the backfill would read it.
-        note_remedies(storage, settlement, stored_bursts(storage, conversation.name))
-    for line in settling.unproven_lines(
-        settlement, conversation.name, storage, filed=report.imported
-    ):
-        print(line)
-    if report.changed:
-        print(
-            f"  {report.changed} burst(s) read differently from what was imported and were "
-            f"left as they are, with no second copy made. 'import-chat --refresh' rewrites "
-            f"them in place."
-        )
-    if report.unmatched and not reparse:
-        copies = (
-            f" ({report.duplicates} of them a second copy of one that does)"
-            if report.duplicates
-            else ""
-        )
-        print(
-            f"  {report.unmatched} unit(s) already under '{conversation.name}' match no "
-            f"burst of this export{copies}, and were left as they are. If this export "
-            f"holds the whole conversation, 'import-chat --refresh --reparse --dry-run' "
-            f"shows what a re-parse would move aside."
-        )
-    if report.moved_aside:
-        print(
-            f"  Moved aside {len(report.moved_aside)} unit(s) this parse no longer has, "
-            f"analysis included. They are hidden from every later stage but still on disk; "
-            f"run 'render' and 'index' to drop them from the timeline and the index."
-        )
-    if report.format_states_replies:
-        print(
-            f"  {report.reply_edges} stated reply edge(s), "
-            f"{report.reply_edges_across_segments} of them between segments."
-        )
-    else:
-        print(
-            "  No reply edges: this export format does not record which message "
-            "a reply answers, and one is never inferred."
-        )
-    if report.repeated_messages:
-        print(
-            f"  {report.repeated_messages} repeated line(s) from the same sender "
-            f"within {int(REPEAT_WINDOW.total_seconds())}s - reported, not removed."
-        )
-    if report.refreshed or report.metadata_refreshed:
-        print(
-            f"  Refreshed units keep their analysis. Only the {report.refreshed} whose "
-            f"body moved need 'summarize --redo-changed-sources'; the metadata-only "
-            f"ones cost nothing and exist so a reply's target can be resolved."
-        )
-    if report.media_missing:
-        print(
-            f"  {len(report.media_missing)} referenced file(s) were not in the export "
-            f"and could not be copied."
-        )
-    if report.media_refused:
-        print(
-            f"  {len(report.media_refused)} referenced file(s) point outside the export "
-            f"(an absolute path, a '..' or a symlink) and were not copied."
-        )
-    if report.media_linked or report.media_unlinked:
-        print(
-            f"  Recorded the line that carried {report.media_linked} file(s) (media_lines)"
-            + (
-                f"; {report.media_unlinked} reference(s) stay unlinked: not in the export, "
-                f"refused, or named by two lines."
-                if report.media_unlinked
-                else "."
-            )
-        )
-    if report.media_carried:
-        print(
-            f"  Kept {report.media_carried} reconstructed link(s) (media_lines): the export no "
-            f"longer names the file, the unit still holds it, and its line still reads as a "
-            f"voice note at the same minute by the same speaker."
-        )
-    if report.media_suffixed:
-        print(
-            f"  {len(report.media_suffixed)} file(s) shared a name with another file of their "
-            f"burst and were copied under a name of their own, e.g. "
-            f"{report.media_suffixed[0]}. Nothing already there was renamed; a unit that "
-            f"gained a file is converted and analysed again for it."
-        )
+    _print_import_summary(
+        storage, conversation.name, settlement, refresh, reparse, report
+    )
+    _print_media_notes(report)
     print(
         "Next: 'convert' then 'summarize' (walks the archive), "
         "or pass --process on this import for only these new units."
