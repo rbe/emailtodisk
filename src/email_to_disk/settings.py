@@ -39,7 +39,7 @@ environment value.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 import json
 import os
@@ -855,16 +855,16 @@ def default_config_document() -> dict[str, Any]:
 #: at the top of ``config.json``, outside any section.
 _TOP_LEVEL_CONFIG_KEYS = frozenset({"output_dir", "time_zone", "owner_addresses"})
 
-_LEGACY_FLAT_CONFIG_KEYS = frozenset(
-    {
-        "IMAP_SERVER",
-        "USERNAME",
-        "FOLDER",
-        "OUTPUT_DIR",
-        "TARGET_LANGUAGE",
-        "PASSWORD",
-    }
-)
+#: Flat keys of an older ``config.json`` and the layer key each sets. A flat key
+#: wins over the nested form. ``PASSWORD`` is known but never read: see ``secrets.py``.
+_LEGACY_FLAT_CONFIG: dict[str, str] = {
+    "IMAP_SERVER": "imap.server",
+    "USERNAME": "imap.username",
+    "FOLDER": "imap.folder",
+    "OUTPUT_DIR": "output_dir",
+    "TARGET_LANGUAGE": "translation.target_language",
+}
+_LEGACY_FLAT_CONFIG_KEYS = frozenset(_LEGACY_FLAT_CONFIG) | {"PASSWORD"}
 
 # One ``imap.accounts[]`` entry: ImapSettings fields plus ``password`` (secrets).
 _KNOWN_ACCOUNT_KEYS = frozenset(
@@ -937,42 +937,72 @@ def _warn_unknown_config_keys(data: dict[str, Any], path: Path) -> None:
 
 _ENV_PREFIX = "EMAIL_TO_DISK_"
 
-# Names ``_env_layer`` reads, plus ``IMAP_PASS`` (secrets) and
-# ``EMAIL_TO_DISK_LLM_API_KEY`` (omlx). A prefix match that is not in this set
-# is a typo, not a setting.
-_KNOWN_ENV_VARS = frozenset(
-    {
-        "IMAP_SERVER",
-        "IMAP_USER",
-        "IMAP_FOLDER",
-        "IMAP_OUTPUT_DIR",
-        "IMAP_PASS",
-        "TARGET_LANGUAGE",
-        "EMAIL_TO_DISK_IMAP_USE_SSL",
-        "EMAIL_TO_DISK_IMAP_PORT",
-        "EMAIL_TO_DISK_LLM_PROVIDER",
-        "EMAIL_TO_DISK_LLM_MODEL",
-        "EMAIL_TO_DISK_LLM_HOST",
-        "EMAIL_TO_DISK_LLM_NUM_CTX",
-        "EMAIL_TO_DISK_LLM_TIMEOUT",
-        "EMAIL_TO_DISK_LLM_MAX_RETRIES",
-        "EMAIL_TO_DISK_LLM_ALLOW_REMOTE",
-        "EMAIL_TO_DISK_LLM_TEMPERATURE",
-        "EMAIL_TO_DISK_LLM_TOP_P",
-        "EMAIL_TO_DISK_LLM_TOP_K",
-        "EMAIL_TO_DISK_LLM_NUM_PREDICT",
-        "EMAIL_TO_DISK_LLM_SEED",
-        "EMAIL_TO_DISK_LLM_API_KEY",
-        "EMAIL_TO_DISK_OCR_LANG",
-        "EMAIL_TO_DISK_SOURCE_LANGUAGE",
-        "EMAIL_TO_DISK_ANALYSIS_STRATEGY",
-        "EMAIL_TO_DISK_ANALYSIS_MIN_CONFIDENCE",
+_ENV_ALLOW_REMOTE = "EMAIL_TO_DISK_LLM_ALLOW_REMOTE"
+
+
+def _env_text(raw: str) -> str:
+    return raw
+
+
+def _env_bool_safe_true(raw: str) -> bool:
+    # Safe means True: an unrecognised value keeps the connection encrypted and
+    # the hallucination filter on.
+    return _parse_bool_env(raw, safe_default=True)
+
+
+#: Each environment variable ``_env_layer`` reads, the layer key it sets, and how
+#: its text is read. ``EMAIL_TO_DISK_LLM_NUM_CTX``, ``_NUM_PREDICT`` and
+#: ``_CHUNK_OVERLAP_TOKENS`` stay text: ``parse_token_count`` in
+#: ``_layer_to_settings`` accepts "32k". The unprefixed names are the old ones.
+_ENV_SETTINGS: tuple[tuple[str, str, Callable[[str], Any]], ...] = (
+    ("IMAP_SERVER", "imap.server", _env_text),
+    ("IMAP_USER", "imap.username", _env_text),
+    ("IMAP_FOLDER", "imap.folder", _env_text),
+    ("IMAP_OUTPUT_DIR", "output_dir", _env_text),
+    ("TARGET_LANGUAGE", "translation.target_language", _env_text),
+    ("EMAIL_TO_DISK_IMAP_USE_SSL", "imap.use_ssl", _env_bool_safe_true),
+    ("EMAIL_TO_DISK_IMAP_PORT", "imap.port", int),
+    ("EMAIL_TO_DISK_LLM_PROVIDER", "llm.provider", _env_text),
+    ("EMAIL_TO_DISK_LLM_MODEL", "llm.model", _env_text),
+    ("EMAIL_TO_DISK_LLM_HOST", "llm.host", _env_text),
+    ("EMAIL_TO_DISK_LLM_NUM_CTX", "llm.num_ctx", _env_text),
+    ("EMAIL_TO_DISK_LLM_TIMEOUT", "llm.timeout", int),
+    ("EMAIL_TO_DISK_LLM_MAX_RETRIES", "llm.max_retries", int),
+    ("EMAIL_TO_DISK_LLM_TEMPERATURE", "llm.temperature", float),
+    ("EMAIL_TO_DISK_LLM_TOP_P", "llm.top_p", float),
+    ("EMAIL_TO_DISK_LLM_TOP_K", "llm.top_k", int),
+    ("EMAIL_TO_DISK_LLM_NUM_PREDICT", "llm.num_predict", _env_text),
+    ("EMAIL_TO_DISK_LLM_SEED", "llm.seed", int),
+    ("EMAIL_TO_DISK_OCR_LANG", "extraction.ocr_lang", _env_text),
+    ("EMAIL_TO_DISK_SOURCE_LANGUAGE", "translation.source_language", _env_text),
+    ("EMAIL_TO_DISK_ANALYSIS_STRATEGY", "analysis.strategy", _env_text),
+    ("EMAIL_TO_DISK_ANALYSIS_MIN_CONFIDENCE", "analysis.min_confidence", float),
+    (
         "EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED",
+        "analysis.drop_unverified",
+        _env_bool_safe_true,
+    ),
+    (
         "EMAIL_TO_DISK_ANALYSIS_NEAR_MISS_THRESHOLD",
-        "EMAIL_TO_DISK_ANALYSIS_FUZZY_THRESHOLD",
+        "analysis.near_miss_threshold",
+        float,
+    ),
+    ("EMAIL_TO_DISK_ANALYSIS_FUZZY_THRESHOLD", "analysis.fuzzy_threshold", float),
+    (
         "EMAIL_TO_DISK_ANALYSIS_CHUNK_OVERLAP_TOKENS",
-    }
+        "analysis.chunk_overlap_tokens",
+        _env_text,
+    ),
 )
+
+# Names ``_env_layer`` reads, plus ``IMAP_PASS`` (secrets), ``EMAIL_TO_DISK_LLM_API_KEY``
+# (omlx) and the ignored ``EMAIL_TO_DISK_LLM_ALLOW_REMOTE``. A prefix match that is
+# not in this set is a typo, not a setting.
+_KNOWN_ENV_VARS = frozenset(name for name, _, _ in _ENV_SETTINGS) | {
+    "IMAP_PASS",
+    "EMAIL_TO_DISK_LLM_API_KEY",
+    _ENV_ALLOW_REMOTE,
+}
 
 
 def _warn_unknown_env_keys(env: Mapping[str, str]) -> None:
@@ -1017,135 +1047,38 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
         value = data.get(name)
         return value if isinstance(value, dict) else {}
 
-    imap_section = section("imap")
-    llm_section = section("llm")
-    extraction_section = section("extraction")
-    translation_section = section("translation")
-    analysis_section = section("analysis")
-    search_section = section("search")
-
-    # Nested form first, so legacy flat keys below can take precedence.
-    if "output_dir" in data:
-        layer["output_dir"] = data["output_dir"]
-    if "time_zone" in data:
-        layer["time_zone"] = data["time_zone"]
-    if "owner_addresses" in data:
-        layer["owner_addresses"] = data["owner_addresses"]
-    if "server" in imap_section:
-        layer["imap.server"] = imap_section["server"]
-    if "username" in imap_section:
-        layer["imap.username"] = imap_section["username"]
-    if "folder" in imap_section:
-        layer["imap.folder"] = imap_section["folder"]
-    if "use_ssl" in imap_section:
-        layer["imap.use_ssl"] = imap_section["use_ssl"]
-    if "port" in imap_section:
-        layer["imap.port"] = imap_section["port"]
-    if "folders" in imap_section:
-        layer["imap.folders"] = tuple(str(f) for f in imap_section["folders"] or ())
-    if "label" in imap_section:
-        layer["imap.label"] = imap_section["label"]
-    # Further accounts. A list under "imap.accounts", each entry the same shape
-    # as the "imap" section itself, so there is one thing to learn rather than
-    # two. Fields it omits fall back to the primary account's - a second mailbox
-    # on the same server needs only a username.
-    if isinstance(imap_section.get("accounts"), list):
-        layer["imap.accounts"] = tuple(
-            entry for entry in imap_section["accounts"] if isinstance(entry, dict)
-        )
-    if "folders" in imap_section:
-        layer["imap.folders"] = imap_section["folders"]
-    if "label" in imap_section:
-        layer["imap.label"] = imap_section["label"]
-    # Kept as the raw list: an account is a nested record, not a flat key, and
-    # flattening it would need one key per account per field.
-    if isinstance(imap_section.get("accounts"), list):
-        layer["imap.accounts"] = imap_section["accounts"]
-    if "provider" in llm_section:
-        layer["llm.provider"] = llm_section["provider"]
-    if "model" in llm_section:
-        layer["llm.model"] = llm_section["model"]
-    if "host" in llm_section:
-        layer["llm.host"] = llm_section["host"]
-    if "num_ctx" in llm_section:
-        layer["llm.num_ctx"] = llm_section["num_ctx"]
-    if "timeout" in llm_section:
-        layer["llm.timeout"] = llm_section["timeout"]
-    if "max_retries" in llm_section:
-        layer["llm.max_retries"] = llm_section["max_retries"]
-    if "allow_remote_providers" in llm_section:
+    if "allow_remote_providers" in section("llm"):
         print(
             "Warning: llm.allow_remote_providers in config.json is ignored. "
             "A sticky setting is how correspondence leaves the machine by accident. "
             "Pass --remote PROVIDER on the command that needs it."
         )
-    if "debug_payloads" in llm_section:
-        layer["llm.debug_payloads"] = llm_section["debug_payloads"]
-    if "enable_thinking" in llm_section:
-        layer["llm.enable_thinking"] = llm_section["enable_thinking"]
-    if "temperature" in llm_section:
-        layer["llm.temperature"] = llm_section["temperature"]
-    if "top_p" in llm_section:
-        layer["llm.top_p"] = llm_section["top_p"]
-    if "top_k" in llm_section:
-        layer["llm.top_k"] = llm_section["top_k"]
-    if "seed" in llm_section:
-        layer["llm.seed"] = llm_section["seed"]
-    if "num_predict" in llm_section:
-        layer["llm.num_predict"] = llm_section["num_predict"]
-    if "ocr_lang" in extraction_section:
-        layer["extraction.ocr_lang"] = extraction_section["ocr_lang"]
-    if "ocr_auto_rotate" in extraction_section:
-        layer["extraction.ocr_auto_rotate"] = bool(
-            extraction_section["ocr_auto_rotate"]
-        )
-    if "workers" in extraction_section:
-        layer["extraction.workers"] = extraction_section["workers"]
-    # Explicit per key, like everything above: a key missing here is written
-    # to config.json and silently never read back.
-    for key in (
-        "asr_engine",
-        "asr_model",
-        "asr_lang",
-        "asr_vad_model",
-        "asr_threads",
-        "asr_max_minutes",
-    ):
-        if key in extraction_section:
-            layer[f"extraction.{key}"] = extraction_section[key]
-    if "source_language" in translation_section:
-        layer["translation.source_language"] = translation_section["source_language"]
-    if "target_language" in translation_section:
-        layer["translation.target_language"] = translation_section["target_language"]
-    for key in (
-        "strategy",
-        "prompt_dir",
-        "min_confidence",
-        "drop_unverified",
-        "fuzzy_threshold",
-        "near_miss_threshold",
-        "prompt_overhead_tokens",
-        "response_reserve_tokens",
-        "chunk_overlap_tokens",
-    ):
-        if key in analysis_section:
-            layer[f"analysis.{key}"] = analysis_section[key]
-    if "word_list" in search_section:
-        layer["search.word_list"] = search_section["word_list"]
-    if "word_forms" in search_section:
-        layer["search.word_forms"] = search_section["word_forms"]
+
+    # Nested form first, so legacy flat keys below can take precedence. Every key
+    # of the default layer is read back, so a key that config.json is written with
+    # cannot be silently never read.
+    for key in _TOP_LEVEL_CONFIG_KEYS:
+        if key in data:
+            layer[key] = data[key]
+    for key in [*_default_layer(), "imap.folder"]:
+        if "." not in key:
+            continue
+        name, _, field_name = key.partition(".")
+        values = section(name)
+        if field_name in values:
+            layer[key] = values[field_name]
+    if "extraction.ocr_auto_rotate" in layer:
+        layer["extraction.ocr_auto_rotate"] = bool(layer["extraction.ocr_auto_rotate"])
+    # Further accounts: a list under "imap.accounts", each entry the same shape as
+    # the "imap" section itself. Kept as the raw list: an account is a nested
+    # record, not a flat key. Anything but a list is not read.
+    if not isinstance(layer.get("imap.accounts"), list):
+        layer.pop("imap.accounts", None)
 
     # Legacy flat keys win over the nested form above.
-    if data.get("IMAP_SERVER"):
-        layer["imap.server"] = data["IMAP_SERVER"]
-    if data.get("USERNAME"):
-        layer["imap.username"] = data["USERNAME"]
-    if data.get("FOLDER"):
-        layer["imap.folder"] = data["FOLDER"]
-    if data.get("OUTPUT_DIR"):
-        layer["output_dir"] = data["OUTPUT_DIR"]
-    if data.get("TARGET_LANGUAGE"):
-        layer["translation.target_language"] = data["TARGET_LANGUAGE"]
+    for flat, key in _LEGACY_FLAT_CONFIG.items():
+        if data.get(flat):
+            layer[key] = data[flat]
 
     # PASSWORD is intentionally never read here - see email_to_disk.secrets.
     return layer
@@ -1175,85 +1108,14 @@ def _parse_bool_env(raw: str, *, safe_default: bool) -> bool:
 
 def _env_layer(env: Mapping[str, str]) -> dict[str, Any]:
     _warn_unknown_env_keys(env)
-    layer: dict[str, Any] = {}
-
-    if env.get("IMAP_SERVER"):
-        layer["imap.server"] = env["IMAP_SERVER"]
-    if env.get("IMAP_USER"):
-        layer["imap.username"] = env["IMAP_USER"]
-    if env.get("IMAP_FOLDER"):
-        layer["imap.folder"] = env["IMAP_FOLDER"]
-    if env.get("IMAP_OUTPUT_DIR"):
-        layer["output_dir"] = env["IMAP_OUTPUT_DIR"]
-    if env.get("TARGET_LANGUAGE"):
-        layer["translation.target_language"] = env["TARGET_LANGUAGE"]
-    # IMAP_PASS is intentionally not read here - see email_to_disk.secrets.
-
-    # New fields, under a consistent EMAIL_TO_DISK_ prefix.
-    if env.get("EMAIL_TO_DISK_IMAP_USE_SSL"):
-        layer["imap.use_ssl"] = _parse_bool_env(
-            env["EMAIL_TO_DISK_IMAP_USE_SSL"], safe_default=True
-        )
-    if env.get("EMAIL_TO_DISK_IMAP_PORT"):
-        layer["imap.port"] = int(env["EMAIL_TO_DISK_IMAP_PORT"])
-    if env.get("EMAIL_TO_DISK_LLM_PROVIDER"):
-        layer["llm.provider"] = env["EMAIL_TO_DISK_LLM_PROVIDER"]
-    if env.get("EMAIL_TO_DISK_LLM_MODEL"):
-        layer["llm.model"] = env["EMAIL_TO_DISK_LLM_MODEL"]
-    if env.get("EMAIL_TO_DISK_LLM_HOST"):
-        layer["llm.host"] = env["EMAIL_TO_DISK_LLM_HOST"]
-    if env.get("EMAIL_TO_DISK_LLM_NUM_CTX"):
-        # Left as-is; parse_token_count in _layer_to_settings accepts "32k".
-        layer["llm.num_ctx"] = env["EMAIL_TO_DISK_LLM_NUM_CTX"]
-    if env.get("EMAIL_TO_DISK_LLM_TIMEOUT"):
-        layer["llm.timeout"] = int(env["EMAIL_TO_DISK_LLM_TIMEOUT"])
-    if env.get("EMAIL_TO_DISK_LLM_MAX_RETRIES"):
-        layer["llm.max_retries"] = int(env["EMAIL_TO_DISK_LLM_MAX_RETRIES"])
-    if env.get("EMAIL_TO_DISK_LLM_ALLOW_REMOTE"):
+    if env.get(_ENV_ALLOW_REMOTE):
         print(
-            "Warning: EMAIL_TO_DISK_LLM_ALLOW_REMOTE is ignored. "
+            f"Warning: {_ENV_ALLOW_REMOTE} is ignored. "
             "A sticky setting is how correspondence leaves the machine by accident. "
             "Pass --remote PROVIDER on the command that needs it."
         )
-    if env.get("EMAIL_TO_DISK_LLM_TEMPERATURE"):
-        layer["llm.temperature"] = float(env["EMAIL_TO_DISK_LLM_TEMPERATURE"])
-    if env.get("EMAIL_TO_DISK_LLM_TOP_P"):
-        layer["llm.top_p"] = float(env["EMAIL_TO_DISK_LLM_TOP_P"])
-    if env.get("EMAIL_TO_DISK_LLM_TOP_K"):
-        layer["llm.top_k"] = int(env["EMAIL_TO_DISK_LLM_TOP_K"])
-    if env.get("EMAIL_TO_DISK_LLM_NUM_PREDICT"):
-        layer["llm.num_predict"] = env["EMAIL_TO_DISK_LLM_NUM_PREDICT"]
-    if env.get("EMAIL_TO_DISK_LLM_SEED"):
-        layer["llm.seed"] = int(env["EMAIL_TO_DISK_LLM_SEED"])
-    if env.get("EMAIL_TO_DISK_OCR_LANG"):
-        layer["extraction.ocr_lang"] = env["EMAIL_TO_DISK_OCR_LANG"]
-    if env.get("EMAIL_TO_DISK_SOURCE_LANGUAGE"):
-        layer["translation.source_language"] = env["EMAIL_TO_DISK_SOURCE_LANGUAGE"]
-    if env.get("EMAIL_TO_DISK_ANALYSIS_STRATEGY"):
-        layer["analysis.strategy"] = env["EMAIL_TO_DISK_ANALYSIS_STRATEGY"]
-    if env.get("EMAIL_TO_DISK_ANALYSIS_MIN_CONFIDENCE"):
-        layer["analysis.min_confidence"] = float(
-            env["EMAIL_TO_DISK_ANALYSIS_MIN_CONFIDENCE"]
-        )
-    if env.get("EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED"):
-        # Safe means True: an unrecognised value keeps the hallucination filter on.
-        layer["analysis.drop_unverified"] = _parse_bool_env(
-            env["EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED"], safe_default=True
-        )
-    if env.get("EMAIL_TO_DISK_ANALYSIS_NEAR_MISS_THRESHOLD"):
-        layer["analysis.near_miss_threshold"] = float(
-            env["EMAIL_TO_DISK_ANALYSIS_NEAR_MISS_THRESHOLD"]
-        )
-    if env.get("EMAIL_TO_DISK_ANALYSIS_FUZZY_THRESHOLD"):
-        layer["analysis.fuzzy_threshold"] = float(
-            env["EMAIL_TO_DISK_ANALYSIS_FUZZY_THRESHOLD"]
-        )
-    if env.get("EMAIL_TO_DISK_ANALYSIS_CHUNK_OVERLAP_TOKENS"):
-        layer["analysis.chunk_overlap_tokens"] = env[
-            "EMAIL_TO_DISK_ANALYSIS_CHUNK_OVERLAP_TOKENS"
-        ]
-
-    return layer
+    # IMAP_PASS is intentionally not read here - see email_to_disk.secrets.
+    return {key: read(env[name]) for name, key, read in _ENV_SETTINGS if env.get(name)}
 
 
 def _llm_host_for_layer(layer: dict[str, Any]) -> str:
