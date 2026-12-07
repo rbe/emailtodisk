@@ -719,7 +719,7 @@ def test_the_text_output_of_a_run_with_the_flag_is_the_json_s_story(
     spec = QuerySpec(**kwargs)
 
     assert (
-        result.matched_passages_by_form
+        result.expansions["form"].matched
         == render_json(result, spec)["matched_passages_by_form"]
         == 3
     )
