@@ -29,8 +29,6 @@ from collections import defaultdict
 from dataclasses import dataclass, replace
 from email.parser import BytesHeaderParser
 import email
-import hashlib
-import json
 import re
 from pathlib import Path
 
@@ -41,8 +39,9 @@ from email_to_disk.acquire.mime import (
     parse_message_id,
 )
 from email_to_disk.archive.html_text import html_to_text
+from email_to_disk.archive.identity import digest_text
 from email_to_disk.settings import PipelineSettings
-from email_to_disk.archive.storage import BODY_FILENAME, ArchiveStorage
+from email_to_disk.archive.storage import BODY_FILENAME, EML_FILENAME, ArchiveStorage
 
 _TRAILING_UID = re.compile(r"_(\d+)$")
 
@@ -110,16 +109,12 @@ def _message_id(folder: Path) -> str:
     Compat32. A quoted ``<id@x>`` and a bare ``id@x`` then looked like two
     messages, so ``dedupe`` missed the pair it exists to find (audit ACQ-5).
     """
-    metadata = ArchiveStorage.unit_metadata_path(folder)
-    if metadata.is_file():
-        try:
-            stored = json.loads(metadata.read_text(encoding="utf-8")).get("message_id")
-            parsed = parse_message_id(None if stored is None else str(stored))
-            if parsed:
-                return parsed
-        except (OSError, json.JSONDecodeError):
-            pass
-    eml = folder / "email.eml"
+    metadata = ArchiveStorage.load_unit_metadata(folder) or {}
+    stored = metadata.get("message_id")
+    parsed = parse_message_id(None if stored is None else str(stored))
+    if parsed:
+        return parsed
+    eml = folder / EML_FILENAME
     if not eml.is_file():
         return ""
     try:
@@ -149,7 +144,7 @@ def _body_digest(folder: Path) -> str:
         except OSError:
             text = ""
     if not text.strip():
-        eml = folder / "email.eml"
+        eml = folder / EML_FILENAME
         if eml.is_file():
             try:
                 message = email.message_from_bytes(eml.read_bytes())
@@ -157,8 +152,7 @@ def _body_digest(folder: Path) -> str:
                 text = plain.strip() or html_to_text(html)
             except (OSError, UnicodeDecodeError):
                 text = ""
-    normalised = " ".join(text.split())
-    return hashlib.sha256(normalised.encode("utf-8")).hexdigest()
+    return digest_text(text)
 
 
 def _attachments_digest(folder: Path) -> str:
@@ -169,32 +163,23 @@ def _attachments_digest(folder: Path) -> str:
     and only for folders that share a Message-ID with another. Returns "" when
     neither source can be read, which the caller treats as disagreement.
     """
-    stored: dict = {}
-    metadata = ArchiveStorage.unit_metadata_path(folder)
-    if metadata.is_file():
-        try:
-            stored = json.loads(metadata.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            stored = {}
+    stored = ArchiveStorage.load_unit_metadata(folder) or {}
     return folder_attachments_digest(folder, stored)
 
 
 def scan(settings: PipelineSettings) -> tuple[list[DuplicateGroup], int, int]:
     """``(groups, scanned, without_message_id)``. Reads only; writes nothing."""
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
-    # Resolved on both sides: list_unit_dirs returns absolute paths while
-    # output_dir is whatever the user typed, so relative_to on the raw pair
-    # raises for any relative --dir. The relative form is what
-    # supersede_unit_dirs joins back onto base_path.
-    root = Path(settings.output_dir).resolve()
+    # The relative form is what supersede_unit_dirs joins back onto base_path.
+    root = storage.base_path
     by_id: dict[str, list[Export]] = defaultdict(list)
     scanned = without_id = 0
 
     for folder in storage.list_unit_dirs():
-        if not (folder / "email.eml").is_file():
+        if not (folder / EML_FILENAME).is_file():
             continue
         scanned += 1
-        relative = str(Path(folder).resolve().relative_to(root))
+        relative = storage.relative_dir(folder)
         message_id = _message_id(folder)
         if not message_id:
             without_id += 1

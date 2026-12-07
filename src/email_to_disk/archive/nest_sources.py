@@ -46,7 +46,7 @@ from email_to_disk.archive.nest_plan import (
 )
 from email_to_disk.archive.reorganize import _PERIOD_DIR
 from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.archive.units import UnitKind
+from email_to_disk.archive.units import EML_FILENAME, UnitKind
 
 __all__ = [
     "ARCHIVE_ROOT",
@@ -99,7 +99,7 @@ def classify_metadata(unit_dir: Path, metadata: dict) -> str:
         return "chat"
     if recorded == UnitKind.DOCUMENT.value:
         return "document"
-    if (unit_dir / "email.eml").is_file():
+    if (unit_dir / EML_FILENAME).is_file():
         return "mail"
     if recorded == UnitKind.MAIL.value:
         return "mail"

@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 from email_to_disk.archive.display import shown_path
-from email_to_disk.archive.storage import iter_unit_dirs
+from email_to_disk.archive.storage import ANALYSIS_FILENAME, iter_unit_dirs
 from email_to_disk.diag import backend_log, machine
 from email_to_disk.diag.redact import redact
 from email_to_disk.settings import PipelineSettings
@@ -47,7 +47,7 @@ def archive_facts(output_dir: Path) -> list[machine.Fact]:
     for unit in iter_unit_dirs(root):
         units += 1
         periods.add(unit.parent)
-        if (unit / "analysis.json").is_file():
+        if (unit / ANALYSIS_FILENAME).is_file():
             analyses += 1
         if units >= MAX_UNITS_SCANNED:
             break

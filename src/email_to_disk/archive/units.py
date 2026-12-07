@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from email.parser import BytesParser
 from enum import Enum
+import json
 import os
 from pathlib import Path
 import email.policy
@@ -30,6 +31,8 @@ from email_to_disk.archive.translation_record import parse_front_matter, read_pr
 # ---------------------------------------------------------------------------
 
 BODY_FILENAME = "message_body.txt"
+#: The raw message as the server sent it. Its presence makes a unit a mail.
+EML_FILENAME = "email.eml"
 
 #: What acquisition recorded about one unit. `export` is to IMAP what `import`
 #: is to a directory (feature 11),
@@ -101,7 +104,7 @@ ANALYSIS_OUTPUT_PREFIXES = ("summary_",)
 # extraction must never treat one as an input - see is_pipeline_output below.
 PIPELINE_OUTPUT_NAMES = frozenset(
     {
-        "email.eml",
+        EML_FILENAME,
         BODY_FILENAME,
         "message_body.html",
         UNIT_METADATA_FILENAME,
@@ -319,6 +322,28 @@ def atomic_write_text(path: Path, content: str) -> Path:
         tmp.unlink(missing_ok=True)
         raise
     return path
+
+
+def write_json_document(path: Path, document: object) -> Path:
+    """Write a file the operator may edit by hand: indented, UTF-8 as is, newline at the end."""
+    return atomic_write_text(
+        path, json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+    )
+
+
+def load_json_document(path: Path) -> dict | None:
+    """A JSON object file as a mapping: empty when missing, None when unusable.
+
+    Unusable is unreadable, not UTF-8, not JSON, or not an object. None lets
+    the caller refuse rather than overwrite a hand-edit it could not parse.
+    """
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):  # ValueError: not JSON, or not UTF-8
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def _split_address(value: str) -> tuple[str, str]:

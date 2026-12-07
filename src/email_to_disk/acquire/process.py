@@ -11,12 +11,6 @@ from email_to_disk.convert.driver import run_extraction
 from email_to_disk.settings import PipelineSettings
 
 
-def archive_relative(output_dir: Path, unit_dir: Path) -> str:
-    """Path as ``--unit`` accepts it: relative to the archive root, not a stream tree."""
-    # Path arithmetic only: no moment is filed, so no zone is needed.
-    return ArchiveStorage(output_dir, zone=None).relative_dir(unit_dir)
-
-
 def _tokens(
     settings: PipelineSettings, unit_dirs: Sequence[str | Path | None]
 ) -> tuple[str, ...]:

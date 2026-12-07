@@ -47,7 +47,7 @@ from email_to_disk.analysis.schema import (
     TOKENS_PER_PARTICIPANT,
 )
 from email_to_disk.analysis.context_block import split_context
-from email_to_disk.archive.storage import iter_unit_dirs
+from email_to_disk.archive.storage import ANALYSIS_FILENAME, iter_unit_dirs
 from email_to_disk.llm import compute_chunk_budget, create_provider, estimate_tokens
 from email_to_disk.llm.base import BaseLLMProvider
 from email_to_disk.llm.factory import PROVIDER_REGISTRY
@@ -104,7 +104,7 @@ def _analysis_paths(output_dir) -> "Iterator[str]":
     already reports as such.
     """
     for unit_dir in iter_unit_dirs(output_dir):
-        candidate = os.path.join(unit_dir, "analysis.json")
+        candidate = os.path.join(unit_dir, ANALYSIS_FILENAME)
         if os.path.isfile(candidate):
             yield candidate
 

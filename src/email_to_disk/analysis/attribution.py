@@ -93,6 +93,7 @@ from email_to_disk.archive.quoted_history import mail_spans
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.archive.units import (
     BODY_FILENAME,
+    EML_FILENAME,
     UnitKind,
     _header_addresses,
     _read_recorded_participants,
@@ -770,7 +771,7 @@ def mail_envelope(
     offset; a date the exporter synthesised because the mail stated none is not
     the mail's statement, and is left unknown.
     """
-    headers = _read_headers(unit_dir / "email.eml")
+    headers = _read_headers(unit_dir / EML_FILENAME)
     if headers is not None:
         authors = _header_parties(headers, "From")[:1]
         addressees = _distinct(

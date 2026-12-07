@@ -329,11 +329,6 @@ def mail_lives_at(root: Path, archive_root: Path | None = None) -> bool:
     return False
 
 
-def pending_relocations(settings: PipelineSettings) -> list[tuple[Path, Path]]:
-    """``(source, dest)`` pairs the mail plan would move. Excludes what it only names."""
-    return [(move.source, move.destination) for move in pending_nest(settings).moves]
-
-
 def pending_nest(settings: PipelineSettings) -> PendingNest:
     """What still lives outside the ``<account>/<folder>/`` tree its stream requires.
 

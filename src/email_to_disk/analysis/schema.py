@@ -173,6 +173,16 @@ def exclusive_after(value: str | None) -> str | None:
     return f"{year + 1:04d}"
 
 
+def _member_by_value(
+    cls: type[Enum], value: Any, *, dash_as_underscore: bool = False
+) -> Any:
+    """The member whose value is ``value`` stripped and lower-cased, or None. Each ``coerce`` uses it."""
+    text = str(value or "").strip().lower()
+    if dash_as_underscore:
+        text = text.replace("-", "_")
+    return next((member for member in cls if member.value == text), None)
+
+
 class EventKind(str, Enum):
     """Fixed, generic, domain-neutral event vocabulary."""
 
@@ -190,11 +200,7 @@ class EventKind(str, Enum):
         """Best-effort parse; anything unrecognised becomes OTHER rather than raising."""
         if isinstance(value, cls):
             return value
-        text = str(value or "").strip().lower()
-        for member in cls:
-            if member.value == text:
-                return member
-        return cls.OTHER
+        return _member_by_value(cls, value) or cls.OTHER
 
 
 # What each member means, in words the model actually receives (see
@@ -332,11 +338,7 @@ class VerificationGrade(str, Enum):
         """
         if isinstance(value, cls):
             return value
-        text = str(value or "").strip().lower().replace("-", "_")
-        for member in cls:
-            if member.value == text:
-                return member
-        return cls.VERIFIED
+        return _member_by_value(cls, value, dash_as_underscore=True) or cls.VERIFIED
 
 
 # The `verification_reason` verify.py stamps on a quote that matched only
@@ -432,11 +434,7 @@ class DatePrecision(str, Enum):
 
     @classmethod
     def coerce(cls, value: Any) -> str:
-        text = str(value or "").strip().lower()
-        for member in cls:
-            if member.value == text:
-                return member.value
-        return cls.UNKNOWN.value
+        return (_member_by_value(cls, value) or cls.UNKNOWN).value
 
 
 #: The answer on an outcome field when the text does not say - and the only
@@ -450,11 +448,8 @@ class _Outcome(str, Enum):
 
     @classmethod
     def coerce(cls, value: Any) -> str:
-        text = str(value or "").strip().lower()
-        for member in cls:
-            if member.value == text:
-                return member.value
-        return UNSTATED
+        member = _member_by_value(cls, value)
+        return member.value if member is not None else UNSTATED
 
 
 class PaymentDirection(_Outcome):
@@ -493,11 +488,7 @@ class ParticipantRole(str, Enum):
 
     @classmethod
     def coerce(cls, value: Any) -> str:
-        text = str(value or "").strip().lower()
-        for member in cls:
-            if member.value == text:
-                return member.value
-        return cls.MENTIONED.value
+        return (_member_by_value(cls, value) or cls.MENTIONED).value
 
 
 class ParticipantSource(str, Enum):
@@ -528,11 +519,7 @@ class ParticipantSource(str, Enum):
 
     @classmethod
     def coerce(cls, value: Any) -> str:
-        text = str(value or "").strip().lower()
-        for member in cls:
-            if member.value == text:
-                return member.value
-        return cls.UNRECORDED.value
+        return (_member_by_value(cls, value) or cls.UNRECORDED).value
 
 
 @dataclass(frozen=True)

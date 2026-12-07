@@ -28,9 +28,7 @@ from email_to_disk.analysis.schema import (
 )
 from email_to_disk.analysis.serde import analysis_from_dict, analysis_to_dict
 from email_to_disk.archive.display import shown_path
-from email_to_disk.archive.storage import atomic_write_text
-
-ANALYSIS_FILENAME = "analysis.json"
+from email_to_disk.archive.storage import ANALYSIS_FILENAME, atomic_write_text
 
 
 class AnalysisStoreError(Exception):

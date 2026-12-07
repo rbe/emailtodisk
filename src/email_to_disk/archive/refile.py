@@ -12,12 +12,12 @@ Feature 37.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from email_to_disk.archive.annotations import AnnotationError, find_unit_dir
-from email_to_disk.archive.storage import ArchiveStorage, atomic_write_text
+from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.archive.units import write_json_document
 from email_to_disk.archive.units import (
     REGISTER_KNOWLEDGE,
     REGISTERS,
@@ -60,7 +60,7 @@ def write_register(
     previous = unit_register(metadata)
     metadata["register"] = wanted
     path = ArchiveStorage.unit_metadata_path(unit_dir)
-    atomic_write_text(path, json.dumps(metadata, indent=2, ensure_ascii=False) + "\n")
+    write_json_document(path, metadata)
     return previous
 
 

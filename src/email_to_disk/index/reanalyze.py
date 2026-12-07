@@ -9,10 +9,9 @@ need ``--unit`` (or a later HTTP button) to touch only those folders.
 from __future__ import annotations
 
 from collections.abc import Mapping
-import json
 from pathlib import Path
 
-from email_to_disk.archive.storage import atomic_write_text
+from email_to_disk.archive.units import load_json_document, write_json_document
 
 
 REANALYZE_FILENAME = "reanalyze.json"
@@ -49,13 +48,8 @@ def load_document(path: Path) -> dict | None:
     Missing is empty. Unreadable JSON is None so the caller can refuse rather
     than overwrite a list it could not parse.
     """
-    if not path.exists():
-        return {"units": []}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):  # ValueError: not JSON, or not UTF-8
-        return None
-    if not isinstance(data, dict):
+    data = load_json_document(path)
+    if data is None:
         return None
     units = data.get("units")
     if units is None:
@@ -66,7 +60,7 @@ def load_document(path: Path) -> dict | None:
 
 
 def write_document(path: Path, document: dict) -> None:
-    atomic_write_text(path, json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+    write_json_document(path, document)
 
 
 def add_unit(document: dict, path: str, reason: str = "") -> dict:

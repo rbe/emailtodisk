@@ -45,7 +45,6 @@ from email_to_disk.index.freshness import index_freshness
 from email_to_disk.index.overview import archive_overview
 from email_to_disk.index.disputes import DISPUTES_FILENAME, load_disputes_document
 from email_to_disk.index.disputes import UNREADABLE as DISPUTES_UNREADABLE
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
 from email_to_disk.index.people_draft import (
     ignore_below,
     load_people_document,
@@ -102,11 +101,12 @@ from email_to_disk.serve.bind import host_header_is_loopback, origin_is_this_ser
 from email_to_disk.serve.importing import ImportRefused, run_workshop_import
 from email_to_disk.serve.lookups import workshop_lookups
 from email_to_disk.serve.groups import (
-    NO_PEOPLE_FILE,
     PEOPLE_UNREADABLE,
     change_disputes,
     change_groups,
     groups_answer,
+    load_people,
+    people_path,
 )
 from email_to_disk.serve.notes import notes_answer, set_note_outcome
 
@@ -359,17 +359,11 @@ def _read_json(request: ServeRequest) -> tuple[dict | None, ServeResponse | None
     return data, None
 
 
-def _people_path(root: Path) -> Path:
-    return root / MANUAL_PEOPLE_FILENAME
-
-
 def _load_people(root: Path) -> tuple[dict | None, ServeResponse | None]:
-    path = _people_path(root)
-    document = load_people_document(path)
-    if document is None:
-        return None, _json_error(409, PEOPLE_UNREADABLE)
-    if not path.exists():
-        return None, _json_error(404, NO_PEOPLE_FILE)
+    document, error = load_people(root)
+    if error is not None:
+        status, body = error
+        return None, _json_error(status, body["error"])
     return document, None
 
 
@@ -408,7 +402,7 @@ def _state_payload(root: Path, document: dict) -> dict:
 
 
 def _save(root: Path, document: dict) -> None:
-    write_people_document(_people_path(root), document)
+    write_people_document(people_path(root), document)
 
 
 def _payload_mailboxes(payload: dict) -> tuple[str, list[str]]:
@@ -1064,7 +1058,7 @@ def _handle_overview_get(root: Path) -> ServeResponse:
     conn = open_index(root, quiet=True)
     if conn is None:
         return _json_ok({"has_index": False, "built_at": ""})
-    document = load_people_document(_people_path(root))
+    document = load_people_document(people_path(root))
     disputes = load_disputes_document(root / DISPUTES_FILENAME)
     try:
         overview = archive_overview(conn, document, disputes)

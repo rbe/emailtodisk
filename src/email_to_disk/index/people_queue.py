@@ -21,6 +21,7 @@ from email_to_disk.index.people_draft import (
 
 # Explicit aliases: the server and the tests import these names from here.
 from email_to_disk.index.people_edit import (
+    _review_value,
     detach_alias as detach_alias,
     save_person as save_person,
     set_status as set_status,
@@ -164,12 +165,6 @@ def keep_name(
                 "aliases (usually addresses).",
             )
     return document, "That name is not in people.json."
-
-
-def _review_value(row: object) -> str:
-    if not isinstance(row, dict):
-        return ""
-    return str(row.get("value") or "").strip()
 
 
 def _string_list(document: dict, field: str) -> list[str]:

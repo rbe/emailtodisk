@@ -57,6 +57,7 @@ from email_to_disk.archive.provenance import hand_edited_sidecars, written_sidec
 from email_to_disk.archive.storage import (
     BODY_FILENAME,
     EMAIL_SUMMARY_FILENAME,
+    EML_FILENAME,
     LEGACY_UNIT_METADATA_FILENAME,
     UNIT_METADATA_FILENAME,
     ArchiveStorage,
@@ -610,7 +611,7 @@ def _file_kind(name: str, role: str) -> str:
         return "body"
     if name == "message_body.html":
         return "html"
-    if name == "email.eml":
+    if name == EML_FILENAME:
         return "eml"
     suffix = Path(name).suffix.lower()
     if suffix in _IMAGE_SUFFIXES:

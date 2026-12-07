@@ -28,7 +28,7 @@ from typing import Any
 
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.display import shown_path
-from email_to_disk.archive.units import CORRECTIONS_FILENAME, atomic_write_text
+from email_to_disk.archive.units import CORRECTIONS_FILENAME, write_json_document
 
 SCHEMA_VERSION = 1
 
@@ -108,9 +108,7 @@ def save(unit_dir: Path, corrections: Sequence[Correction]) -> Path:
         "schema_version": SCHEMA_VERSION,
         "corrections": [_to_dict(item) for item in corrections],
     }
-    return atomic_write_text(
-        path, json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
-    )
+    return write_json_document(path, payload)
 
 
 def add(unit_dir: Path, correction: Correction) -> tuple[Correction, int]:

@@ -17,12 +17,11 @@ Feature 17 / old decision 9.
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from pathlib import Path
 
 from email_to_disk.archive.display import shown_path
-from email_to_disk.archive.storage import atomic_write_text
+from email_to_disk.archive.units import load_json_document, write_json_document
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME, is_address, normalise
 from email_to_disk.index.query import (
     QuerySpec,
@@ -50,28 +49,8 @@ def _as_list(value: object) -> list:
     return list(value) if isinstance(value, list) else []
 
 
-def load_people_document(path: Path) -> dict | None:
-    """The existing file as a mapping, or None when it is unusable.
-
-    Missing is empty (a first draft). Unreadable JSON is None so the caller
-    can refuse rather than overwrite a hand-edit it could not parse.
-    """
-    if not path.exists():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    return data if isinstance(data, dict) else None
-
-
-def _ignore_keys(document: dict) -> set[str]:
-    keys: set[str] = set()
-    for item in _as_list(document.get("ignore")):
-        key = normalise(str(item))
-        if key:
-            keys.add(key)
-    return keys
+#: ``people.json`` as a mapping: empty when missing (a first draft), None when unusable.
+load_people_document = load_json_document
 
 
 def _topic_keys(document: dict) -> set[str]:
@@ -226,7 +205,7 @@ def is_unedited_stub(entry: dict) -> bool:
 
 
 def write_people_document(path: Path, document: dict) -> None:
-    atomic_write_text(path, json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+    write_json_document(path, document)
 
 
 def ignore_below(
@@ -388,9 +367,7 @@ def run_people(settings, args=None) -> None:
 
         document, moved = ignore_below(existing, counts, threshold=ignore_threshold)
         document = follow_people(existing, document)
-        atomic_write_text(
-            path, json.dumps(document, indent=2, ensure_ascii=False) + "\n"
-        )
+        write_people_document(path, document)
         print(
             f"Moved {moved} name(s) to ignore (mentions < {ignore_threshold}). "
             f"{len(document['people'])} people remain, "
@@ -446,7 +423,7 @@ def run_people(settings, args=None) -> None:
         print("  corpus index")
         print("  corpus people --draft")
         return
-    atomic_write_text(path, json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+    write_people_document(path, document)
     print(
         f"Wrote {len(document['people'])} people stub(s) to "
         f"{shown_path(path, storage.archive_root)} "

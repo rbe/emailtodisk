@@ -51,6 +51,7 @@ from email_to_disk.archive.units import (  # noqa: F401
     ANNOTATIONS_FILENAME,
     BODY_FILENAME,
     EMAIL_SUMMARY_FILENAME,
+    EML_FILENAME,
     EXPLAIN_FILENAME,
     EXPLAIN_RECORD_FILENAME,
     LEGACY_UNIT_METADATA_FILENAME,
@@ -596,7 +597,7 @@ class ArchiveStorage:
 
         folder_name = unit_dir.name
         uid, subject, sent_at, date_str = _identify_message(folder_name, metadata)
-        sender, recipients = _read_addresses(unit_dir / "email.eml", self.archive_root)
+        sender, recipients = _read_addresses(unit_dir / EML_FILENAME, self.archive_root)
         message_id, in_reply_to, references = _read_threading(metadata)
         kind = _read_unit_kind(metadata)
         recorded_participants = _read_recorded_participants(metadata)
