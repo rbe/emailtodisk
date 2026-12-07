@@ -1,0 +1,498 @@
+# Words and date forms of one language (German).
+# Read by archive/language_words.py; every language file has the same tables and keys.
+
+[month_names]
+# Month name or abbreviation, casefolded, to its number 1-12.
+[month_names.months]
+"januar" = 1
+"jänner" = 1
+"jaenner" = 1
+"jän" = 1
+"jan" = 1
+"februar" = 2
+"feber" = 2
+"feb" = 2
+"märz" = 3
+"maerz" = 3
+"mär" = 3
+"mrz" = 3
+"april" = 4
+"apr" = 4
+"mai" = 5
+"juni" = 6
+"jun" = 6
+"juli" = 7
+"jul" = 7
+"august" = 8
+"aug" = 8
+"september" = 9
+"sept" = 9
+"sep" = 9
+"oktober" = 10
+"okt" = 10
+"november" = 11
+"nov" = 11
+"dezember" = 12
+"dez" = 12
+
+[quote_dates]
+# Words that join two days into a range or a list.
+range_words = [
+    "bis zum",
+    "bis",
+    "und",
+    "oder",
+]
+
+[letter_cues]
+# Lowercase words a name or an organisation may hold between capitalised ones.
+particles = [
+    "am",
+    "an",
+    "auf",
+    "bei",
+    "da",
+    "das",
+    "de",
+    "del",
+    "della",
+    "dem",
+    "den",
+    "der",
+    "des",
+    "di",
+    "die",
+    "dos",
+    "du",
+    "et",
+    "fuer",
+    "für",
+    "im",
+    "in",
+    "la",
+    "le",
+    "les",
+    "oder",
+    "und",
+    "van",
+    "vom",
+    "von",
+    "y",
+    "zu",
+    "zum",
+    "zur",
+]
+
+# Honorifics and titles, compared without their dots.
+honorifics = [
+    "dipl",
+    "dr",
+    "dres",
+    "drs",
+    "familie",
+    "fr",
+    "frau",
+    "herr",
+    "herrn",
+    "hr",
+    "hrn",
+    "ing",
+    "prof",
+    "professor",
+    "professorin",
+]
+
+# Degrees that are also given names or words: titles only when written with a dot.
+dotted_titles = [
+    "ba",
+    "bsc",
+    "dent",
+    "eng",
+    "habil",
+    "jur",
+    "kffr",
+    "kfm",
+    "llm",
+    "ma",
+    "mag",
+    "mba",
+    "med",
+    "msc",
+    "nat",
+    "oec",
+    "phd",
+    "phil",
+    "pol",
+    "rer",
+    "vet",
+]
+
+# First words of a salutation that addresses a group or a role, not a person.
+generic_addressees = [
+    "abonnent",
+    "abonnentin",
+    "alle",
+    "allerseits",
+    "bewerber",
+    "bewerberin",
+    "damen",
+    "eigentümer",
+    "eigentümerin",
+    "eigentümerinnen",
+    "eltern",
+    "empfänger",
+    "euch",
+    "freunde",
+    "freundinnen",
+    "geschäftspartner",
+    "herren",
+    "ihr",
+    "interessent",
+    "interessenten",
+    "interessentin",
+    "kollege",
+    "kollegen",
+    "kollegin",
+    "kolleginnen",
+    "kunde",
+    "kunden",
+    "kundin",
+    "kundinnen",
+    "leser",
+    "leserin",
+    "leserinnen",
+    "leute",
+    "mieter",
+    "mieterin",
+    "mieterinnen",
+    "mitarbeitende",
+    "mitarbeiter",
+    "mitarbeiterin",
+    "mitarbeiterinnen",
+    "mitglied",
+    "mitglieder",
+    "moin",
+    "nachbar",
+    "nachbarin",
+    "nachbarn",
+    "nutzer",
+    "nutzerin",
+    "patient",
+    "patientin",
+    "team",
+    "teilnehmende",
+    "teilnehmer",
+    "teilnehmerin",
+    "vermieter",
+    "vermieterin",
+    "versicherte",
+    "versicherter",
+    "zusammen",
+]
+
+# First words of a line that labels something rather than naming someone.
+labels = [
+    "aktenzeichen",
+    "anlage",
+    "anlagen",
+    "anmerkung",
+    "az",
+    "bankverbindung",
+    "bcc",
+    "beilage",
+    "beilagen",
+    "betr",
+    "betreff",
+    "bic",
+    "blz",
+    "cc",
+    "datum",
+    "durchwahl",
+    "e-mail",
+    "email",
+    "fax",
+    "fon",
+    "geschäftszeiten",
+    "handelsregister",
+    "handy",
+    "hinweis",
+    "homepage",
+    "hra",
+    "hrb",
+    "iban",
+    "internet",
+    "konto",
+    "kontonummer",
+    "kopie",
+    "mail",
+    "mobil",
+    "nachricht",
+    "ort",
+    "p.s",
+    "postfach",
+    "pps",
+    "ps",
+    "raum",
+    "re",
+    "schreiben",
+    "seite",
+    "sitz",
+    "sprechzeiten",
+    "steuer-nr",
+    "steuernummer",
+    "swift",
+    "tel",
+    "telefax",
+    "telefon",
+    "url",
+    "ust",
+    "ust-id",
+    "ust-idnr",
+    "verteiler",
+    "web",
+    "wichtig",
+    "zeichen",
+    "zimmer",
+    "öffnungszeiten",
+]
+
+# What stands where a signature goes.
+placeholders = [
+    "firmenstempel",
+    "gezeichnet",
+    "nachname",
+    "name",
+    "siegel",
+    "signatur",
+    "stempel",
+    "unleserlich",
+    "unterschrift",
+    "unterschriften",
+    "unterzeichner",
+    "unterzeichnet",
+    "vorname",
+]
+
+# Whole lines that follow a closing without naming anyone.
+not_names = [
+    "alles gute",
+    "besten dank",
+    "bis bald",
+    "bis dann",
+    "danke",
+    "danke schön",
+    "dankeschön",
+    "herzlichen dank",
+    "vielen dank",
+]
+
+# Words that name a function or a department, not the organisation a signer writes for.
+roles = [
+    "abteilung",
+    "abteilungsleiter",
+    "abteilungsleiterin",
+    "assistent",
+    "assistentin",
+    "assistenz",
+    "berater",
+    "beraterin",
+    "bereich",
+    "buchhaltung",
+    "ceo",
+    "cfo",
+    "coo",
+    "cto",
+    "fachbereich",
+    "geschäftsführer",
+    "geschäftsführerin",
+    "geschäftsführung",
+    "kundenberater",
+    "kundenberaterin",
+    "kundenbetreuung",
+    "kundendienst",
+    "kundenservice",
+    "leiter",
+    "leiterin",
+    "leitung",
+    "mitarbeiter",
+    "mitarbeiterin",
+    "prokurist",
+    "prokuristin",
+    "referent",
+    "referentin",
+    "sachbearbeiter",
+    "sachbearbeiterin",
+    "sachbearbeitung",
+    "sekretariat",
+    "sekretärin",
+    "service",
+    "support",
+    "team",
+    "teamleiter",
+    "teamleiterin",
+    "vertrieb",
+    "vorsitzende",
+    "vorsitzender",
+    "vorstand",
+]
+
+# Lowercase parts of a title or a name, with their dots.
+title_parts = [
+    "dent.",
+    "dipl.",
+    "h.c.",
+    "habil.",
+    "ing.",
+    "jun.",
+    "jur.",
+    "med.",
+    "mult.",
+    "nat.",
+    "oec.",
+    "phil.",
+    "pol.",
+    "rer.",
+    "sen.",
+    "vet.",
+]
+
+# Words a place may hold besides capitalised ones.
+place_particles = [
+    "am",
+    "an",
+    "bei",
+    "das",
+    "de",
+    "del",
+    "den",
+    "der",
+    "di",
+    "die",
+    "du",
+    "im",
+    "in",
+    "la",
+    "le",
+    "ob",
+    "sur",
+    "vor",
+]
+
+# Capitalised possessives that open a salutation or closing line: 'Ihr Max'.
+possessives = [
+    "Ihr(e)",
+    "Ihre",
+    "Ihr",
+    "Deine",
+    "Dein",
+    "Eure",
+    "Euer",
+]
+
+# Abbreviations that precede a name signed by hand, without the dot.
+signed_marks = [
+    "gez",
+]
+
+# Words that label a date line.
+date_labels = [
+    "datum",
+]
+
+# Formal salutation openers; an inflection ending r or s may follow.
+greeting_formal = [
+    "sehr geehrte",
+    "sehr verehrte",
+    "hochverehrte",
+]
+
+# Salutation openers that take an ending e, r or s: 'liebe', 'lieber'.
+greeting_inflected = [
+    "liebe",
+]
+
+# Salutation openers that address a named person and take no ending.
+greeting_named = [
+]
+
+# Salutation openers that may stand alone or before a name.
+greeting_open = [
+    "hallo",
+    "moin",
+    "guten tag",
+    "guten morgen",
+    "guten abend",
+]
+
+[quoted_history]
+# Words an attribution line holds: 'Anna schrieb:', 'Anna wrote:'.
+attribution_words = [
+    "schrieb",
+    "geschrieben",
+    "zitat von",
+]
+
+# Words no author's name is made of: 'Wie ich Ihnen schrieb:'.
+not_a_name = [
+    "als",
+    "dass",
+    "dich",
+    "dir",
+    "du",
+    "er",
+    "es",
+    "euch",
+    "ich",
+    "ihnen",
+    "ihr",
+    "man",
+    "mich",
+    "mir",
+    "sie",
+    "uns",
+    "was",
+    "wie",
+    "wir",
+]
+
+# Phrases between dashes that open a forwarded block.
+forward_separators = [
+    "weitergeleitete nachricht",
+]
+
+# Phrase between six or more dashes that opens an Outlook-style forwarded block.
+forward_original_message = [
+]
+
+# Whole lines, ending in a colon, that open a forwarded block.
+forward_openers = [
+    "anfang der weitergeleiteten nachricht:",
+]
+
+# Phrases between dashes that open a quoted original message.
+quote_separators = [
+    "ursprüngliche nachricht",
+    "urspruengliche nachricht",
+    "original-nachricht",
+    "originalnachricht",
+]
+
+# Header key of a quoted block to the field it fills: from, to, cc, bcc, date, subject, other.
+[quoted_history.header_names]
+"von" = "from"
+"absender" = "from"
+"gesendet" = "date"
+"datum" = "date"
+"an" = "to"
+"empfänger" = "to"
+"empfaenger" = "to"
+"cc" = "cc"
+"kopie" = "cc"
+"bcc" = "bcc"
+"blindkopie" = "bcc"
+"betreff" = "subject"
+"antwort an" = "other"
+"wichtigkeit" = "other"
+"priorität" = "other"
+"anlagen" = "other"
+"anhang" = "other"

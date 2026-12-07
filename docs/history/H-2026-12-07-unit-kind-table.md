@@ -12,7 +12,7 @@ proposals: [P-11]
 
 ## Plan
 
-[P-11](../proposals/P-11.md) planned the row; the owner asked on 7 December 2026 to build W-54 to [W-58](../ROADMAP.md#w-58). Built on the branch of W-53.
+P-11 planned the row; the owner asked on 7 December 2026 to build W-54 to [W-58](../ROADMAP.md#w-58). Built on the branch of W-53.
 
 ## Develop
 

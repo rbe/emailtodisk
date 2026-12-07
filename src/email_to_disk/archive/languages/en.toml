@@ -1,0 +1,346 @@
+# Words and date forms of one language (English).
+# Read by archive/language_words.py; every language file has the same tables and keys.
+
+[month_names]
+# Month name or abbreviation, casefolded, to its number 1-12.
+[month_names.months]
+"january" = 1
+"jan" = 1
+"february" = 2
+"feb" = 2
+"march" = 3
+"mar" = 3
+"april" = 4
+"apr" = 4
+"may" = 5
+"june" = 6
+"jun" = 6
+"july" = 7
+"jul" = 7
+"august" = 8
+"aug" = 8
+"september" = 9
+"sept" = 9
+"sep" = 9
+"october" = 10
+"oct" = 10
+"november" = 11
+"nov" = 11
+"december" = 12
+"dec" = 12
+
+[quote_dates]
+# Words that join two days into a range or a list.
+range_words = [
+    "through",
+    "until",
+    "till",
+    "and",
+    "to",
+    "or",
+]
+
+[letter_cues]
+# Lowercase words a name or an organisation may hold between capitalised ones.
+particles = [
+    "and",
+    "for",
+    "in",
+    "of",
+    "on",
+    "or",
+    "the",
+    "upon",
+]
+
+# Honorifics and titles, compared without their dots.
+honorifics = [
+    "dame",
+    "dr",
+    "family",
+    "hon",
+    "jr",
+    "lady",
+    "lord",
+    "madam",
+    "madame",
+    "miss",
+    "mr",
+    "mrs",
+    "ms",
+    "mx",
+    "prof",
+    "professor",
+    "rev",
+    "sir",
+    "sr",
+]
+
+# Degrees that are also given names or words: titles only when written with a dot.
+dotted_titles = [
+    "ba",
+    "bsc",
+    "eng",
+    "llm",
+    "ma",
+    "mba",
+    "msc",
+    "phd",
+]
+
+# First words of a salutation that addresses a group or a role, not a person.
+generic_addressees = [
+    "all",
+    "applicant",
+    "applicants",
+    "client",
+    "clients",
+    "colleague",
+    "colleagues",
+    "customer",
+    "customers",
+    "everybody",
+    "everyone",
+    "folks",
+    "friend",
+    "friends",
+    "guys",
+    "homeowner",
+    "member",
+    "members",
+    "neighbor",
+    "neighbors",
+    "neighbour",
+    "neighbours",
+    "owner",
+    "owners",
+    "parents",
+    "partners",
+    "patients",
+    "people",
+    "reader",
+    "readers",
+    "resident",
+    "residents",
+    "sirs",
+    "subscriber",
+    "subscribers",
+    "supporters",
+    "team",
+    "tenant",
+    "tenants",
+    "there",
+    "user",
+    "users",
+    "valued",
+]
+
+# First words of a line that labels something rather than naming someone.
+labels = [
+    "attachment",
+    "attachments",
+    "bcc",
+    "bic",
+    "cc",
+    "cell",
+    "copy",
+    "date",
+    "e-mail",
+    "email",
+    "encl",
+    "enclosure",
+    "enclosures",
+    "fax",
+    "homepage",
+    "iban",
+    "important",
+    "internet",
+    "mail",
+    "mobile",
+    "note",
+    "p.s",
+    "page",
+    "phone",
+    "pps",
+    "ps",
+    "re",
+    "subject",
+    "swift",
+    "tel",
+    "telephone",
+    "url",
+    "vat",
+    "web",
+    "website",
+]
+
+# What stands where a signature goes.
+placeholders = [
+    "illegible",
+    "name",
+    "seal",
+    "signature",
+    "signed",
+    "stamp",
+]
+
+# Whole lines that follow a closing without naming anyone.
+not_names = [
+    "cheers",
+    "many thanks",
+    "see you",
+    "thank you",
+    "thank you very much",
+    "thanks",
+]
+
+# Words that name a function or a department, not the organisation a signer writes for.
+roles = [
+    "accountant",
+    "accounts",
+    "administration",
+    "administrator",
+    "adviser",
+    "advisor",
+    "assistant",
+    "associate",
+    "billing",
+    "ceo",
+    "cfo",
+    "chair",
+    "chairman",
+    "clerk",
+    "consultant",
+    "coo",
+    "coordinator",
+    "cto",
+    "department",
+    "dept",
+    "director",
+    "executive",
+    "head",
+    "manager",
+    "office",
+    "officer",
+    "president",
+    "representative",
+    "sales",
+    "secretary",
+    "service",
+    "specialist",
+    "support",
+    "team",
+]
+
+# Lowercase parts of a title or a name, with their dots.
+title_parts = [
+    "h.c.",
+    "jun.",
+    "sen.",
+]
+
+# Words a place may hold besides capitalised ones.
+place_particles = [
+    "in",
+    "near",
+    "on",
+    "upon",
+]
+
+# Capitalised possessives that open a salutation or closing line: 'Ihr Max'.
+possessives = [
+    "Your",
+]
+
+# Abbreviations that precede a name signed by hand, without the dot.
+signed_marks = [
+    "sgd",
+]
+
+# Words that label a date line.
+date_labels = [
+    "date",
+    "dated",
+]
+
+# Formal salutation openers; an inflection ending r or s may follow.
+greeting_formal = [
+]
+
+# Salutation openers that take an ending e, r or s: 'liebe', 'lieber'.
+greeting_inflected = [
+]
+
+# Salutation openers that address a named person and take no ending.
+greeting_named = [
+    "dear",
+    "dearest",
+]
+
+# Salutation openers that may stand alone or before a name.
+greeting_open = [
+    "hello",
+    "hi",
+    "hey",
+    "good morning",
+    "good afternoon",
+    "good evening",
+]
+
+[quoted_history]
+# Words an attribution line holds: 'Anna schrieb:', 'Anna wrote:'.
+attribution_words = [
+    "wrote",
+    "writes",
+]
+
+# Words no author's name is made of: 'Wie ich Ihnen schrieb:'.
+not_a_name = [
+    "as",
+    "he",
+    "him",
+    "i",
+    "me",
+    "she",
+    "them",
+    "they",
+    "us",
+    "we",
+    "what",
+    "which",
+    "you",
+]
+
+# Phrases between dashes that open a forwarded block.
+forward_separators = [
+    "forwarded message",
+]
+
+# Phrase between six or more dashes that opens an Outlook-style forwarded block.
+forward_original_message = [
+    "original message",
+]
+
+# Whole lines, ending in a colon, that open a forwarded block.
+forward_openers = [
+    "begin forwarded message:",
+]
+
+# Phrases between dashes that open a quoted original message.
+quote_separators = [
+    "original message",
+]
+
+# Header key of a quoted block to the field it fills: from, to, cc, bcc, date, subject, other.
+[quoted_history.header_names]
+"from" = "from"
+"sent" = "date"
+"date" = "date"
+"to" = "to"
+"cc" = "cc"
+"bcc" = "bcc"
+"subject" = "subject"
+"reply-to" = "other"
+"importance" = "other"
+"priority" = "other"
+"attachments" = "other"
