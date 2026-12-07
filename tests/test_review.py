@@ -1016,7 +1016,6 @@ def test_an_added_record_reaches_every_view_marked(tmp_path):
 READERS = {
     "analysis/pipeline.py": "both",  # writes raw; renders and builds the timeline reviewed
     "analysis/report.py": "reviewed",
-    "analysis/conversations.py": "reviewed",
     "analysis/correct.py": "raw",  # writes corrections against the model's records
     "archive/annotations.py": "raw",  # whether a model record cites a quote
     "index/build.py": "reviewed",

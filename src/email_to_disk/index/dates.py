@@ -23,6 +23,7 @@ from email_to_disk.analysis.schema import (
     DATE_CHECK_ABSENT,
     DATE_CHECK_CONFIRMED,
     DATE_CHECK_CONTRADICTED,
+    exclusive_after,
     parse_date,
 )
 
@@ -35,6 +36,27 @@ UNCHECKED = "unchecked"
 
 #: Why a record with a date is filed as undated.
 UNREADABLE = "unreadable"
+
+
+def period_over(date: str | None, today: tuple[int, int, int]) -> bool:
+    """True once the whole period ``date`` names has ended by ``today`` (bug 108).
+
+    A partial date names a period, not its first day: ``2024-07`` is due by the
+    end of July, so it is overdue from 1 August, and ``2024`` from 1 January
+    2025. Compared by day, because ``as_of`` is a day: a time on the date does
+    not make it overdue the same afternoon.
+    """
+    stamp = parse_date(date)
+    if stamp is None:
+        return False
+    year, month, day, _ = stamp
+    period = (
+        f"{year:04d}"
+        + (f"-{month:02d}" if month else "")
+        + (f"-{day:02d}" if day else "")
+    )
+    after = parse_date(exclusive_after(period))
+    return after is not None and after[:3] <= today
 
 
 def filed_date(date: str | None, date_check: str = "") -> str | None:
