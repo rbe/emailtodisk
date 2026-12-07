@@ -71,6 +71,7 @@ from email_to_disk.index.people_queue import (
 )
 from email_to_disk.index.people_undo import apply_undo, undo_snapshot
 from email_to_disk.index.query import (
+    LIST_FIELD_NAMES,
     combination_refusal,
     date_refusal,
     index_unavailable,
@@ -275,25 +276,9 @@ def preflight(request: ServeRequest) -> ServeResponse | None:
     return None
 
 
-#: Payload keys read as a list of text; a single string is one item.
-_LIST_KEYS = frozenset(
-    {
-        "person",
-        "sender",
-        "recipient",
-        "said_by",
-        "said_to",
-        "about",
-        "kinds",
-        "source_kinds",
-        "registers",
-        "date_checks",
-        "addresses",
-        "aliases",
-        "with",
-        "paths",
-    }
-)
+#: Payload keys read as a list of text; a single string is one item. The query
+#: filters come from ``QuerySpec``; the others are read by the people and import handlers.
+_LIST_KEYS = LIST_FIELD_NAMES | {"addresses", "aliases", "with", "paths"}
 #: Payload keys read as a whole number; empty means the handler's default.
 _NUMBER_KEYS = frozenset({"limit", "offset", "before", "after", "passages"})
 #: Payload keys read as an object, itself checked by these rules.

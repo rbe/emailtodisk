@@ -62,7 +62,7 @@ import json
 import re
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import Field, dataclass, field, fields, replace
 
 from email_to_disk.analysis.schema import (
     VerificationGrade,
@@ -109,68 +109,116 @@ from email_to_disk.index.relations import (
 from email_to_disk.index.schema import TRANSCRIBED_MIXED, index_zone, show_hidden
 from email_to_disk.index.stated import OWNER_SIDE_WORDS
 
+#: The part a ``QuerySpec`` field plays, in its ``metadata["part"]``.
+#: A question field asks something alone, and a saved question keeps it.
+QUESTION = "question"
+#: A qualifier field narrows or widens a question but asks none alone. A saved question keeps it.
+QUALIFIER = "qualifier"
+#: A setting field belongs to one invocation, like ``limit``. A saved question never keeps it.
+SETTING = "setting"
+
+
+def _spec_field(
+    default,
+    part: str,
+    *,
+    flag: str = "",
+    record_only: bool = False,
+    row: bool = False,
+    date: str = "",
+):
+    """A ``QuerySpec`` field with the facts that the lists below are computed from.
+
+    ``flag`` is the command-line option that the messages name. ``record_only``:
+    a passage hit does not satisfy the filter alone (feature 42 §5). ``row``: a
+    filter on a record's own roles or said-at time, which ``--text`` applies row
+    by row (decision 3a). ``date`` is "day" for a filter that takes a date, and
+    "time" for one that also takes a time of day (bug 128).
+    """
+    return field(
+        default=default,
+        metadata={
+            "part": part,
+            "flag": flag,
+            "record_only": record_only,
+            "row": row,
+            "date": date,
+        },
+    )
+
 
 @dataclass(frozen=True)
 class QuerySpec:
     """One question. Every field is a filter; empty means "do not filter"."""
 
-    person: tuple[str, ...] = ()
-    sender: tuple[str, ...] = ()
-    recipient: tuple[str, ...] = ()
+    person: tuple[str, ...] = _spec_field((), QUESTION)
+    sender: tuple[str, ...] = _spec_field((), QUESTION)
+    recipient: tuple[str, ...] = _spec_field((), QUESTION)
     #: Records, not units: whom a record's own roles name (`record_roles`).
     #: ``said_by`` reads the speaker and the signer.
-    said_by: tuple[str, ...] = ()
-    said_to: tuple[str, ...] = ()
-    about: tuple[str, ...] = ()
-    text: str = ""
-    kinds: tuple[str, ...] = ()
-    since: str = ""
-    until: str = ""
+    said_by: tuple[str, ...] = _spec_field((), QUESTION, row=True)
+    said_to: tuple[str, ...] = _spec_field((), QUESTION, row=True)
+    about: tuple[str, ...] = _spec_field((), QUESTION, row=True)
+    text: str = _spec_field("", QUESTION)
+    kinds: tuple[str, ...] = _spec_field((), QUESTION, flag="--kind", record_only=True)
+    since: str = _spec_field("", QUESTION, flag="--since", record_only=True, date="day")
+    until: str = _spec_field("", QUESTION, flag="--until", record_only=True, date="day")
     #: When a record was said (`statements.said_at`), not the date it is about.
-    said_since: str = ""
-    said_until: str = ""
-    source_kinds: tuple[str, ...] = ()
-    registers: tuple[str, ...] = ()
+    said_since: str = _spec_field(
+        "", QUESTION, flag="--said-since", row=True, date="time"
+    )
+    said_until: str = _spec_field(
+        "", QUESTION, flag="--said-until", row=True, date="time"
+    )
+    source_kinds: tuple[str, ...] = _spec_field((), QUESTION)
+    registers: tuple[str, ...] = _spec_field((), QUESTION)
     #: Records whose date check (bug 107) is one of these: confirmed |
     #: contradicted | absent | unchecked.
-    date_checks: tuple[str, ...] = ()
-    verified_only: bool = False
+    date_checks: tuple[str, ...] = _spec_field(
+        (), QUESTION, flag="--date-check", record_only=True
+    )
+    verified_only: bool = _spec_field(
+        False, QUALIFIER, flag="--verified-only", record_only=True
+    )
     #: Also list records read from quoted history whose original is in the
     #: archive (decision 2). Like ``verified_only``, it is not a question alone.
-    with_quoted_copies: bool = False
-    unanswered: bool = False
-    says_attached: bool = False
-    unresolved_people: bool = False
+    with_quoted_copies: bool = _spec_field(False, QUALIFIER)
+    unanswered: bool = _spec_field(
+        False, QUESTION, flag="--unanswered", record_only=True
+    )
+    says_attached: bool = _spec_field(False, QUESTION)
+    unresolved_people: bool = _spec_field(False, QUESTION)
     # Weakest grade an unanswered finding may rest on. Empty means verified —
     # the feature 19 default. Ignored unless `unanswered` is set.
-    grade: str = ""
-    as_of: str = ""
-    near_miss_threshold: float = 0.8
-    limit: int = 25
+    grade: str = _spec_field("", QUALIFIER)
+    as_of: str = _spec_field("", QUALIFIER, flag="--as-of", date="day")
+    near_miss_threshold: float = _spec_field(0.8, SETTING)
+    limit: int = _spec_field(25, SETTING)
     #: Skip this many matched units before filling ``limit``. Paging, not a
     #: filter: ``matched_units`` is still the full count. Empty means 0.
-    offset: int = 0
+    offset: int = _spec_field(0, SETTING)
     #: Also the records a human correction hid (feature 41). Like
     #: ``verified_only``, it widens or narrows a question and is not one alone.
-    include_hidden: bool = False
+    #: A saved question does not keep it.
+    include_hidden: bool = _spec_field(False, SETTING)
     #: How many matching passages to show under each unit, and whether units
     #: are ordered by their best passage. Invocation settings like ``limit``:
     #: never saved with the question (feature 42 §5).
-    passages: int = 3
-    by_relevance: bool = False
+    passages: int = _spec_field(3, SETTING)
+    by_relevance: bool = _spec_field(False, SETTING)
     #: Feature 43: the word list's path (``search.word_list``, set by the command
     #: from settings, never by a saved question or a request) and whether to list
     #: the passages that hold the word inside a longer one by letters only.
-    word_list: str = ""
-    letters_only: bool = False
+    word_list: str = _spec_field("", SETTING)
+    letters_only: bool = _spec_field(False, SETTING)
     #: Feature 43, module 4: also search the typed words' synonyms, read from the same list.
     #: Per run, like ``letters_only``: never saved with a question.
-    synonyms: bool = False
+    synonyms: bool = _spec_field(False, SETTING)
     #: Feature 43, module 5: the word forms file's path (``search.word_forms``, set by the command
     #: from settings, never by a saved question or a request) and whether to also search the
     #: other forms of the typed words. Per run: never saved with a question.
-    word_forms: str = ""
-    forms: bool = False
+    word_forms: str = _spec_field("", SETTING)
+    forms: bool = _spec_field(False, SETTING)
 
     @property
     def uses_mentions(self) -> bool:
@@ -213,26 +261,29 @@ class QuerySpec:
 
     @property
     def is_empty(self) -> bool:
-        return not (
-            self.person
-            or self.sender
-            or self.recipient
-            or self.said_by
-            or self.said_to
-            or self.about
-            or self.text
-            or self.kinds
-            or self.since
-            or self.until
-            or self.said_since
-            or self.said_until
-            or self.source_kinds
-            or self.registers
-            or self.date_checks
-            or self.unanswered
-            or self.says_attached
-            or self.unresolved_people
-        )
+        """Whether no question field is set: the spec asks nothing."""
+        return not any(getattr(self, f.name) for f in QUESTION_FIELDS)
+
+    @property
+    def holds_saved_field(self) -> bool:
+        """Whether a field that a saved question keeps is set: a question or a qualifier."""
+        return any(getattr(self, f.name) for f in SAVED_FIELDS)
+
+
+def _fields_where(test: Callable[[Field], bool]) -> tuple[Field, ...]:
+    return tuple(f for f in fields(QuerySpec) if test(f))
+
+
+#: The fields of ``QuerySpec`` that ask something alone.
+QUESTION_FIELDS = _fields_where(lambda f: f.metadata["part"] == QUESTION)
+#: The fields that a saved question keeps, in declaration order.
+SAVED_FIELDS = _fields_where(lambda f: f.metadata["part"] in (QUESTION, QUALIFIER))
+#: The saved fields that hold a list of text; a single string is one item.
+LIST_FIELD_NAMES = frozenset(
+    f.name for f in SAVED_FIELDS if isinstance(f.default, tuple)
+)
+#: Who said a record, to whom, about whom, and when: ``--text`` applies these row by row.
+_ROW_FIELDS = _fields_where(lambda f: f.metadata["row"])
 
 
 #: The `record_roles.role` values each record filter reads. A signer of an
@@ -908,13 +959,9 @@ def _has_record_roles(conn: sqlite3.Connection) -> bool:
 
 
 #: The record-only filters: a passage hit does not satisfy them alone (feature 42 §5).
-_RECORD_ONLY_FLAGS = (
-    ("kinds", "--kind"),
-    ("since", "--since"),
-    ("until", "--until"),
-    ("date_checks", "--date-check"),
-    ("verified_only", "--verified-only"),
-    ("unanswered", "--unanswered"),
+_RECORD_ONLY_FLAGS = tuple(
+    (f.name, f.metadata["flag"])
+    for f in _fields_where(lambda f: f.metadata["record_only"])
 )
 
 
@@ -940,16 +987,12 @@ def _records_alone(spec: QuerySpec) -> bool:
 
 def _without_row_filters(spec: QuerySpec) -> QuerySpec:
     """``spec`` with who said it and when left to the text rows, so no unit is asked twice."""
-    return replace(spec, said_by=(), said_to=(), about=(), said_since="", said_until="")
+    return replace(spec, **{f.name: f.default for f in _ROW_FIELDS})
 
 
 def _only_row_filters(spec: QuerySpec) -> QuerySpec:
     return QuerySpec(
-        said_by=spec.said_by,
-        said_to=spec.said_to,
-        about=spec.about,
-        said_since=spec.said_since,
-        said_until=spec.said_until,
+        **{f.name: getattr(spec, f.name) for f in _ROW_FIELDS},
         with_quoted_copies=spec.with_quoted_copies,
     )
 
@@ -3882,13 +3925,9 @@ _QUERY_DATE = re.compile(r"\d{4}(?:-\d{2}(?:-\d{2})?)?")
 _QUERY_TIME = re.compile(
     r"\d{4}(?:-\d{2}(?:-\d{2}(?:[T ]\d{2}(?::\d{2}(?::\d{2})?)?)?)?)?"
 )
-_TIME_FLAGS = ("said_since", "said_until")
-_DATE_FLAGS = (
-    ("since", "--since"),
-    ("until", "--until"),
-    ("said_since", "--said-since"),
-    ("said_until", "--said-until"),
-    ("as_of", "--as-of"),
+_TIME_FLAGS = tuple(f.name for f in fields(QuerySpec) if f.metadata["date"] == "time")
+_DATE_FLAGS = tuple(
+    (f.name, f.metadata["flag"]) for f in fields(QuerySpec) if f.metadata["date"]
 )
 
 
@@ -3928,32 +3967,8 @@ def date_refusal(spec: QuerySpec) -> str:
 
 
 def spec_from_args(args, *, near_miss_threshold: float = 0.8) -> QuerySpec:
-    def many(name: str) -> tuple[str, ...]:
-        return tuple(getattr(args, name, None) or ())
-
     return QuerySpec(
-        person=many("person"),
-        sender=many("sender"),
-        recipient=many("recipient"),
-        said_by=many("said_by"),
-        said_to=many("said_to"),
-        about=many("about"),
-        text=str(getattr(args, "text", "") or ""),
-        kinds=many("kinds"),
-        since=str(getattr(args, "since", "") or ""),
-        until=str(getattr(args, "until", "") or ""),
-        said_since=str(getattr(args, "said_since", "") or ""),
-        said_until=str(getattr(args, "said_until", "") or ""),
-        source_kinds=many("source_kinds"),
-        registers=many("registers"),
-        date_checks=many("date_checks"),
-        verified_only=bool(getattr(args, "verified_only", False)),
-        with_quoted_copies=bool(getattr(args, "with_quoted_copies", False)),
-        unanswered=bool(getattr(args, "unanswered", False)),
-        says_attached=bool(getattr(args, "says_attached", False)),
-        unresolved_people=bool(getattr(args, "unresolved_people", False)),
-        grade=str(getattr(args, "grade", "") or ""),
-        as_of=str(getattr(args, "as_of", "") or ""),
+        **{f.name: _arg_value(f, getattr(args, f.name, None)) for f in SAVED_FIELDS},
         near_miss_threshold=float(near_miss_threshold),
         limit=int(getattr(args, "limit", 25) or 25),
         offset=max(0, int(getattr(args, "offset", 0) or 0)),
@@ -3964,6 +3979,15 @@ def spec_from_args(args, *, near_miss_threshold: float = 0.8) -> QuerySpec:
         synonyms=bool(getattr(args, "synonyms", False)),
         forms=bool(getattr(args, "forms", False)),
     )
+
+
+def _arg_value(spec_field: Field, value):
+    """A saved field's value from a parsed command line, in the field's type: list, flag or text."""
+    if isinstance(spec_field.default, tuple):
+        return tuple(value or ())
+    if isinstance(spec_field.default, bool):
+        return bool(value)
+    return str(value or "")
 
 
 def _passages_shown(value) -> int:
@@ -4082,14 +4106,7 @@ def run_query(settings, args=None) -> None:
                 f"(got {load_name!r})."
             )
             return
-        extra = (
-            not flags.is_empty
-            or flags.verified_only
-            or flags.with_quoted_copies
-            or bool(flags.grade)
-            or bool(flags.as_of)
-        )
-        if extra:
+        if flags.holds_saved_field:
             print(
                 "A loaded query already is the question. Drop the other filters, "
                 "or --save a new name."

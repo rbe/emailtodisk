@@ -132,6 +132,11 @@ def _dests_read_by(fn, seen: set | None = None) -> set[str]:
                 dests.add(str(node.args[0].value))
         if isinstance(node, ast.Call) and _passes_args(node):
             name = _call_name(node)
+            if name == "spec_from_args":
+                # It reads each saved QuerySpec field by name, from the field list.
+                from email_to_disk.index.query import SAVED_FIELDS
+
+                dests |= {f.name for f in SAVED_FIELDS}
             if name and (name.startswith("run_") or name == "spec_from_args"):
                 module = inspect.getmodule(fn)
                 callee = getattr(module, name, None) if module else None
