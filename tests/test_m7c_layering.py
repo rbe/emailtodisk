@@ -128,3 +128,48 @@ def test_archive_storage_imports_no_package_above_archive():
         )
         == []
     )
+
+
+_CONVERTER_PROBE = (
+    "import sys\n"
+    "import email_to_disk.cli\n"
+    "heavy = ('markitdown', 'pytesseract', 'pdf2image', 'pandas', 'email_to_disk.convert.driver')\n"
+    "print(','.join(sorted(m for m in heavy if m in sys.modules)))\n"
+)
+
+
+def test_the_command_line_loads_no_converter_library_at_start(tmp_path):
+    """``corpus query`` or ``corpus serve`` do not pay for MarkItDown and Tesseract.
+
+    Importing them took about 0.46 s of the 0.74 s that ``email_to_disk.cli``
+    took to import. ``convert``, ``stats`` and the imports load them when they run.
+
+    id: ADR-0003
+    """
+    result = subprocess.run(
+        [sys.executable, "-c", _CONVERTER_PROBE],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "", (
+        f"email_to_disk.cli loaded {result.stdout.strip()}"
+    )
+
+
+def test_the_convert_package_still_offers_its_public_names():
+    """``from email_to_disk.convert import X`` works for each name in ``__all__``.
+
+    id: ADR-0003
+    """
+    import email_to_disk.convert as convert
+    from email_to_disk.convert import driver, registry
+
+    for name in convert.__all__:
+        assert getattr(convert, name) is not None
+    assert convert.run_extraction is driver.run_extraction
+    assert convert.default_registry is registry.default_registry
+    with pytest.raises(AttributeError):
+        convert.not_a_name  # noqa: B018

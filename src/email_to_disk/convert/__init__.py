@@ -23,36 +23,81 @@ Layout
 The readers behind ``doc`` are modules of their own: ``cfb`` (the compound
 file a ``.doc`` is stored in), ``word97`` and ``word97_paragraphs`` (its text
 and table rows), ``rtf``, and ``textflow`` (paragraphs and cells into Markdown).
+
+The package imports nothing at load time. Each public name is imported from
+its module on first use (PEP 562), because the converters pull in MarkItDown,
+pytesseract and pdf2image, and a ``corpus`` command that converts nothing
+should not pay for them at start.
 """
 
-from email_to_disk.convert.base import (
-    STATUS_EXTRACTED,
-    STATUS_FAILED,
-    STATUS_SKIPPED,
-    ConversionResult,
-    Converter,
-)
-from email_to_disk.convert.driver import (
-    LARGE_DOCUMENT_NOTICE_CHARS,
-    convert_file,
-    print_stats_summary,
-    run_extraction,
-)
-from email_to_disk.convert.doc import DocConverter
-from email_to_disk.convert.ics import CalendarConverter
-from email_to_disk.convert.image import ImageConverter
-from email_to_disk.convert.office import OfficeConverter
-from email_to_disk.convert.opendocument import OpenDocumentConverter
-from email_to_disk.convert.pdf import PdfConverter, ocr_pdf_to_text
-from email_to_disk.convert.plain import PlainTextConverter
-from email_to_disk.convert.registry import (
-    ConverterRegistry,
-    SkipConverter,
-    build_default_registry,
-    default_registry,
-    is_pipeline_output,
-)
-from email_to_disk.convert.zipped import ZipConverter
+from importlib import import_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from email_to_disk.convert.base import (
+        STATUS_EXTRACTED,
+        STATUS_FAILED,
+        STATUS_SKIPPED,
+        ConversionResult,
+        Converter,
+    )
+    from email_to_disk.convert.driver import (
+        LARGE_DOCUMENT_NOTICE_CHARS,
+        convert_file,
+        print_stats_summary,
+        run_extraction,
+    )
+    from email_to_disk.convert.doc import DocConverter
+    from email_to_disk.convert.ics import CalendarConverter
+    from email_to_disk.convert.image import ImageConverter
+    from email_to_disk.convert.office import OfficeConverter
+    from email_to_disk.convert.opendocument import OpenDocumentConverter
+    from email_to_disk.convert.pdf import PdfConverter, ocr_pdf_to_text
+    from email_to_disk.convert.plain import PlainTextConverter
+    from email_to_disk.convert.registry import (
+        ConverterRegistry,
+        SkipConverter,
+        build_default_registry,
+        default_registry,
+        is_pipeline_output,
+    )
+    from email_to_disk.convert.zipped import ZipConverter
+
+_PUBLIC_MODULES = {
+    "Converter": "base",
+    "ConversionResult": "base",
+    "STATUS_EXTRACTED": "base",
+    "STATUS_FAILED": "base",
+    "STATUS_SKIPPED": "base",
+    "ConverterRegistry": "registry",
+    "SkipConverter": "registry",
+    "build_default_registry": "registry",
+    "default_registry": "registry",
+    "is_pipeline_output": "registry",
+    "PdfConverter": "pdf",
+    "OfficeConverter": "office",
+    "PlainTextConverter": "plain",
+    "ImageConverter": "image",
+    "OpenDocumentConverter": "opendocument",
+    "DocConverter": "doc",
+    "CalendarConverter": "ics",
+    "ZipConverter": "zipped",
+    "ocr_pdf_to_text": "pdf",
+    "convert_file": "driver",
+    "run_extraction": "driver",
+    "print_stats_summary": "driver",
+    "LARGE_DOCUMENT_NOTICE_CHARS": "driver",
+}
+
+
+def __getattr__(name: str) -> Any:
+    module_name = _PUBLIC_MODULES.get(name)
+    if module_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(import_module(f"{__name__}.{module_name}"), name)
+    globals()[name] = value
+    return value
+
 
 __all__ = [
     "Converter",
