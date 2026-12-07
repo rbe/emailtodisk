@@ -76,6 +76,35 @@ STATUS_CONVERTED = "converted"
 STATUS_SKIPPED = "skipped"
 STATUS_FAILED = "failed"
 
+#: What a run or a reading of the archive counts for an attachment whose
+#: recorded failure says it holds no text. Never written into a manifest: the
+#: row stays ``failed``, so nothing reads it as a sidecar written.
+STATUS_NOTHING_FOUND = "nothing_found"
+
+#: The reasons a converter gives when it read the file and found no text or
+#: no speech in it. Each is a fact of the file, so reading it again gives the
+#: same answer, and only ``convert --force`` does. Every other reason, such as
+#: a file the decoder cannot read or a missing engine, stays a failure.
+NO_TEXT_DETECTED = "OCR executed but no readable text was detected"
+NO_READABLE_TEXT = "File contained no readable text"
+NO_SPEECH = "no speech detected"
+ONLY_SILENCE_PHRASES = "no speech detected (only phrases Whisper produces on silence)"
+NO_SOUND_TRACK = "no sound track, so nothing to transcribe"
+NOTHING_FOUND_REASONS = frozenset(
+    {
+        NO_TEXT_DETECTED,
+        NO_READABLE_TEXT,
+        NO_SPEECH,
+        ONLY_SILENCE_PHRASES,
+        NO_SOUND_TRACK,
+    }
+)
+
+
+def found_nothing(reason: str | None) -> bool:
+    """Whether a recorded failure says the file holds no text or no speech."""
+    return reason in NOTHING_FOUND_REASONS
+
 
 #: The marker the OCR fallback writes into a sidecar it produced, matching both
 #: the plain form and the one recording a corrected rotation ("(OCR, rotated

@@ -434,9 +434,11 @@ uv run corpus convert --force --only opus,ogg,m4a --asr-model ~/models/ggml-medi
 # What no extractor reads (.heic, .xls, winmail.dat, ...) is kept
 # and counted by suffix under "No Extractor For Format"; --verbose lists each file.
 # An S/MIME signature (.p7s), an icon (.ico) or a Telegram animated sticker (.tgs)
-# is no document and is counted on its own line, "Not A Document". A video with
-# no sound track fails with the reason "no sound track". Inside a ZIP, its sidecar
-# lists what was not read.
+# is no document and is counted on its own line, "Not A Document". A file that was
+# read and holds no text or speech (a photo, a blank scan, a silent recording, a
+# video with no sound track) is counted under "No Text Found". A plain convert and
+# --retry-failed do not read it again; --force (with --only SUFFIX) does.
+# Inside a ZIP, its sidecar lists what was not read.
 uv run corpus stats --verbose
 
 # ...then re-analyse only the messages whose extracted text actually changed,

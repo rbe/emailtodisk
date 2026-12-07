@@ -26,6 +26,7 @@ Each row is one term that the user and the agents use for one thing. `r-record` 
 | index | The derived SQLite database `.index.sqlite3` that `corpus index` builds by reading the archive. | `src/email_to_disk/index/build.py` |
 | knowledge | The register of a unit that holds reference text, which `summarize` keeps searchable without a model call. | `src/email_to_disk/analysis/knowledge.py` |
 | local model | The language model that runs on the machine of the operator, by default through Ollama on localhost. | `src/email_to_disk/llm/factory.py` |
+| No Text Found | The outcome of `convert` for an attachment that it read and that holds no text or no speech; only `convert --force` reads it again. | `src/email_to_disk/archive/provenance.py` |
 | people.json | The file in the archive root that holds the people, groups, and topics that the operator maintains. | `src/email_to_disk/index/people.py` |
 | person | One human being with names and addresses, an entry of the key `people` in `people.json`. | `src/email_to_disk/index/people_edit.py` |
 | proposal | The plan of one roadmap row, a file in `docs/proposals/` that is deleted when its slice closes. | `docs/proposals` |
