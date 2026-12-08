@@ -985,7 +985,7 @@ def test_the_workshop_cannot_be_asked_for_forms_and_a_request_names_no_file(
     assert "forms" not in body and "matched_passages_by_form" not in body
 
 
-def test_the_index_is_version_twenty_and_an_index_at_nineteen_is_asked_to_be_rebuilt(
+def test_the_index_is_version_twenty_one_and_an_index_at_nineteen_is_asked_to_be_rebuilt(
     tmp_path, capsys
 ):
     """id: ADR-0008"""
@@ -993,9 +993,9 @@ def test_the_index_is_version_twenty_and_an_index_at_nineteen_is_asked_to_be_reb
     from email_to_disk.index.schema import INDEX_VERSION, index_path
 
     corpus(tmp_path)
-    assert INDEX_VERSION == 20
+    assert INDEX_VERSION == 21
     conn = sqlite3.connect(index_path(tmp_path))
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 20
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 21
     conn.execute("PRAGMA user_version = 19")
     conn.commit()
     conn.close()
@@ -1004,7 +1004,7 @@ def test_the_index_is_version_twenty_and_an_index_at_nineteen_is_asked_to_be_reb
     out = capsys.readouterr().out
     assert (
         "index version 19" in out
-        and "this is version 20" in out
+        and "this is version 21" in out
         and "Rebuild it:  corpus index" in out
     )
 

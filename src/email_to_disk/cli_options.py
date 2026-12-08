@@ -8,7 +8,7 @@ from email_to_disk.analysis.correct import add_arguments as add_correct_argument
 from email_to_disk.analysis.explain import MAX_EXPLAIN
 from email_to_disk.archive.annotations import OUTCOMES as ANNOTATION_OUTCOMES
 from email_to_disk.archive.storage import BODY_FILENAME
-from email_to_disk.archive.units import REGISTERS
+from email_to_disk.archive.units import REGISTERS, UnitKind
 from email_to_disk.convert.driver import add_edit_options
 from email_to_disk.index import form_hits
 from email_to_disk.llm.factory import PROVIDER_REGISTRY
@@ -685,7 +685,7 @@ def _wire_query(parser: argparse.ArgumentParser) -> None:
         dest="source_kinds",
         nargs="+",
         default=None,
-        choices=["mail", "document", "chat"],
+        choices=[kind.value for kind in UnitKind],
         help="Only units acquired this way",
     )
     parser.add_argument(
@@ -1344,6 +1344,15 @@ def _wire_reorganize(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _wire_upgrade(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+        help="Print which units would be upgraded, and write nothing",
+    )
+
+
 def _wire_nest(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--dry-run",
@@ -1450,6 +1459,7 @@ _COMMAND_OPTIONS: dict[str, Callable[[argparse.ArgumentParser], None]] = {
     "dedupe": _wire_dedupe,
     "reorganize": _wire_reorganize,
     "nest": _wire_nest,
+    "upgrade": _wire_upgrade,
     "translate": _wire_translate,
     "config": _wire_config,
     "secrets": _wire_secrets,

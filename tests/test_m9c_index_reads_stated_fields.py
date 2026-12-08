@@ -137,9 +137,9 @@ def test_the_fields_are_read_by_kind_and_anything_else_is_unstated():
     )
 
 
-def test_the_index_is_version_twenty():
+def test_the_index_is_version_twenty_one():
     """id: ADR-0008"""
-    assert INDEX_VERSION == 20
+    assert INDEX_VERSION == 21
 
 
 # ---------------------------------------------------------------------------

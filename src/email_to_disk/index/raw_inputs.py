@@ -18,9 +18,9 @@ from email_to_disk.archive.html_text import html_to_text
 from email_to_disk.archive.provenance import written_sidecars
 from email_to_disk.archive.units import (
     BODY_FILENAME,
+    FILE_KINDS,
     REGISTER_KNOWLEDGE,
-    UnitKind,
-    _read_unit_kind,
+    read_unit_kind,
     unit_register,
 )
 
@@ -43,7 +43,7 @@ def raw_inputs(
     """
     data = dict(metadata) if metadata else None
     if (
-        _read_unit_kind(data) is not UnitKind.DOCUMENT
+        read_unit_kind(data) not in FILE_KINDS
         and unit_register(data) != REGISTER_KNOWLEDGE
     ):
         return {}

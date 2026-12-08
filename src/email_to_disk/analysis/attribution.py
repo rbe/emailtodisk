@@ -95,9 +95,10 @@ from email_to_disk.archive.units import (
     BODY_FILENAME,
     EML_FILENAME,
     UnitKind,
+    UnitMetadata,
     _header_addresses,
     _read_recorded_participants,
-    _read_unit_kind,
+    read_unit_kind,
     _split_address,
 )
 
@@ -498,7 +499,7 @@ def _cut_files(
     failed: list[str] | None = None,
 ) -> dict[str, SpanIndex]:
     """``names`` of ``sources``, each cut by its source's rules inside its own ``try``."""
-    kind = _read_unit_kind(dict(metadata) if metadata else None)
+    kind = read_unit_kind(dict(metadata) if metadata else None)
     own: Envelope | None = None
     body: tuple[Span, ...] | None = None
 
@@ -663,7 +664,7 @@ def _whole_file(
     """One span over a document or a page; none over an empty file."""
     if not text:
         return ()
-    url = _page_url(metadata) if kind is UnitKind.DOCUMENT else ""
+    url = _page_url(metadata) if kind is UnitKind.WEBPAGE else ""
     html = _page_html(unit_dir, name, text) if url else None
     if html is not None:
         envelope = page_envelope(html, url=url)
@@ -908,9 +909,10 @@ def conversation_members(storage: ArchiveStorage) -> dict[str, tuple[str, ...]]:
     members: dict[str, list[str]] = {}
     for unit_dir in storage.list_unit_dirs():
         metadata = _quiet_metadata(unit_dir)
-        if _read_unit_kind(metadata) is not UnitKind.CHAT:
+        unit = UnitMetadata.from_dict(metadata)
+        if unit.kind is not UnitKind.CHAT:
             continue
-        key = _scope_key(str(metadata.get("conversation") or ""))
+        key = _scope_key(unit.conversation)
         if not key:
             continue
         names = members.setdefault(key, [])
@@ -925,7 +927,7 @@ def members_for(
 ) -> tuple[str, ...]:
     """One chat unit's conversation members: the archive's, and the speakers it records itself."""
     data = dict(metadata) if metadata else None
-    key = _scope_key(str((data or {}).get("conversation") or ""))
+    key = _scope_key(UnitMetadata.from_dict(data).conversation)
     names = list((members or {}).get(key, ())) if key else []
     for name in _read_recorded_participants(data):
         if name not in names:

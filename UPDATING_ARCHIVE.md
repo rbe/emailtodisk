@@ -85,6 +85,16 @@ uv run corpus nest --exports /path/to/exports
 - If nothing settles the platform of a chat, name it: `--platform "NAME=whatsapp"`. If two conversations share a name, use `"NAME#<id>=telegram"`.
 - If the machine stops during `nest`, such as in a power cut, run `nest` again. It finishes the move from `.move-journal.json`. Never delete that file by hand.
 
+Then let `upgrade` give each web page from an older `import-url` the kind `webpage`. It changes only `unit_metadata.json`. Read the dry run first.
+
+```bash
+uv run corpus upgrade --dry-run
+```
+
+```bash
+uv run corpus upgrade
+```
+
 ## 3. Reverify, then count
 
 `reverify` checks each quote against its source again, and each date of an event against its quote.

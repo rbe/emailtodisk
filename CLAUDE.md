@@ -37,11 +37,11 @@ The general rules, the Agents section, and the communication contract stand once
   They reach IMAP or the network, copy real data into an archive, or spend inference on it.
   [ADR-0002](docs/adr/ADR-0002.md) holds the same list; skills point there rather than restating it.
 - **Free is not read-only.** No model call and no network: `render`, `report`, `reverify`, `threads`,
-  `index`, `query`, `people`, `annotate`, `correct`, `refile`, `diag`, `stats`, and the dry runs of
+  `index`, `query`, `people`, `annotate`, `correct`, `refile`, `upgrade`, `diag`, `stats`, and the dry runs of
   `dedupe`, `reorganize` and `nest`. Of those, only `report`, `threads` and `query` without `--save`
   write no file: `reverify` rewrites an `analysis.json` whose verification changed, `render` rewrites
   summaries and the timeline, `index` writes `.index.sqlite3`, `diag` writes under `.bench/diag/`,
-  and `people`, `annotate`, `correct` and `refile` write the file each one manages (`refile` to
+  and `people`, `annotate`, `correct`, `refile` and `upgrade` write the file each one manages (`refile` to
   knowledge also rewrites that unit's `analysis.json`). `budget` makes one short model call
   (`--no-measure` skips it).
 - Domain-neutral vocabulary: no "legal", "case", or "court" in names, docstrings, or defaults.

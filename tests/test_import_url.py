@@ -140,7 +140,7 @@ def test_one_page_and_its_documents_are_one_unit(tmp_path, settings_for):
     metadata = json.loads(
         (dirs[0] / UNIT_METADATA_FILENAME).read_text(encoding="utf-8")
     )
-    assert metadata["kind"] == "document"
+    assert metadata["kind"] == "webpage"
     assert metadata["register"] == REGISTER_KNOWLEDGE
     assert metadata["source_url"] == PAGE
     assert metadata["subject"] == "Building rules"

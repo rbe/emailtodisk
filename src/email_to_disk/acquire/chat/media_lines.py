@@ -56,7 +56,7 @@ from email_to_disk.archive.storage import (
     ArchiveStorage,
     UnitKind,
 )
-from email_to_disk.archive.units import atomic_write_text
+from email_to_disk.archive.units import atomic_write_text, read_unit_kind
 
 #: Where a link came from.
 HOW_EXPORT = "export"
@@ -785,7 +785,7 @@ def run_media_lines_backfill(
             )
             or {}
         )
-        if metadata.get("kind") != UnitKind.CHAT.value:
+        if read_unit_kind(metadata) is not UnitKind.CHAT:
             continue
         if MEDIA_LINES in metadata:
             report.already_had += 1

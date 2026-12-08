@@ -342,6 +342,7 @@ def test_an_imported_web_page_is_its_author_s_to_the_public(tmp_path, settings_f
             "hinweis.html": html,
             "hinweis.html.md": "Die Sprechstunde entfällt am Freitag.\n",
         },
+        kind="webpage",
         source_url="https://example.test/hinweis",
     )
     (unit / SIDECAR_MANIFEST_NAME).write_text(

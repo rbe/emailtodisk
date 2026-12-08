@@ -1399,15 +1399,10 @@ def stored_bursts(storage: ArchiveStorage, conversation: str) -> list[StoredBurs
     """
     found: list[StoredBurst] = []
     for unit_dir in sorted(storage.list_unit_dirs()):
-        metadata = (
-            ArchiveStorage.load_unit_metadata(
-                unit_dir, archive_root=storage.archive_root
-            )
-            or {}
-        )
-        if metadata.get("kind") != UnitKind.CHAT.value:
+        unit = ArchiveStorage.read_metadata(unit_dir, archive_root=storage.archive_root)
+        if unit is None or unit.kind is not UnitKind.CHAT:
             continue
-        if str(metadata.get("conversation") or "") != conversation:
+        if unit.conversation != conversation:
             continue
         body_file = unit_dir / BODY_FILENAME
         try:
@@ -1423,7 +1418,7 @@ def stored_bursts(storage: ArchiveStorage, conversation: str) -> list[StoredBurs
         found.append(
             StoredBurst(
                 unit_dir,
-                metadata,
+                unit.raw,
                 anchor,
                 message_lines(body),
                 len(own),
@@ -2645,16 +2640,11 @@ def _group_chat_units(
     groups: dict[str, dict[int, Path]] = {}
     counts: dict[str, int] = {}
     for unit_dir in storage.list_unit_dirs():
-        metadata = (
-            ArchiveStorage.load_unit_metadata(
-                unit_dir, archive_root=storage.archive_root
-            )
-            or {}
-        )
-        if metadata.get("kind") != UnitKind.CHAT.value:
+        unit = ArchiveStorage.read_metadata(unit_dir, archive_root=storage.archive_root)
+        if unit is None or unit.kind is not UnitKind.CHAT:
             continue
-        name = str(metadata.get("conversation") or "")
-        seg = metadata.get("segment")
+        name = unit.conversation
+        seg = unit.raw.get("segment")
         if not name or not isinstance(seg, int):
             continue
         counts[name] = counts.get(name, 0) + 1

@@ -34,7 +34,7 @@ from email_to_disk.archive.export_state import (
     as_int,
     as_optional_int,
 )
-from email_to_disk.archive.units import UnitKind, _read_unit_kind
+from email_to_disk.archive.units import UnitKind, read_unit_kind
 
 if TYPE_CHECKING:  # the real import is circular: storage re-exports this module
     from email_to_disk.archive.storage import ArchiveStorage
@@ -323,7 +323,7 @@ def state_from_tree(storage: "ArchiveStorage") -> ExportState:
         if identity:
             identities[identity] = relative
 
-        if _read_unit_kind(metadata) is not UnitKind.MAIL:
+        if read_unit_kind(metadata) is not UnitKind.MAIL:
             continue
         uid = as_optional_int(metadata.get("uid"))
         if uid is None:

@@ -122,6 +122,7 @@ serve         loopback people queue, list, query, import, redo and corrections (
 annotate      note an off-channel resolution against a quoted span (no LLM; writes annotations.json)
 correct       correct, hide or add a record; list or withdraw corrections (no LLM; writes corrections.json)
 refile        file an existing unit as knowledge or correspondence (no LLM; then index)
+upgrade       rewrite unit_metadata.json of older units to the current form (no LLM; then index)
 relate        ask the model whether a record answers an obligation   [expensive]
 stats         attachment extraction statistics
 budget        do the schema, context, token cap, timeout and machine agree?
@@ -200,7 +201,7 @@ The six marked `[expensive]` hit IMAP, the network, the filesystem or a model, a
 `all` chains three of them. `import-* --process` is expensive in the same way.
 The rest make **no LLM calls**, except `budget`, which makes one short call to measure the
 machine (`--no-measure` skips it). `render`,
-`report`, `reverify`, `threads`, `index`, `query`, `people`, `annotate`, `correct` and `refile` read what is
+`report`, `reverify`, `threads`, `index`, `query`, `people`, `annotate`, `correct`, `refile` and `upgrade` read what is
 already on disk. Of those, `render` rewrites summaries and the timeline, `index`
 writes a database of its own (never the mailbox), `people --draft` writes `people.json`
 stubs to revise, `serve` writes `people.json` / `queries.json` / `reanalyze.json`
@@ -209,7 +210,8 @@ File as knowledge rewrites `unit_metadata.json` and rebuilds the index; Correct,
 Restore write `corrections.json` and rebuild the index),
 `query --save` writes `queries.json`, `annotate` writes
 `annotations.json` into the unit, `correct` writes `corrections.json` into the unit, and
-`refile` writes `register` on that unit. `reorganize` and `nest` also make no LLM
+`refile` writes `register` on that unit, and `upgrade` writes `kind: webpage` on each
+page that an older `import-url` recorded as `document`. `reorganize` and `nest` also make no LLM
 calls, but they move unit folders and rebuild derived state — `--dry-run` first.
 Every import files its units under a tree of its own, `<source>/<stream>/<YYYY-MM-DD>/<unit>/`,
 so the path of a unit says where it came from:

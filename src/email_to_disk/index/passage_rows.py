@@ -25,7 +25,7 @@ from email_to_disk.analysis.verify import normalise_for_matching, occurs_normali
 from email_to_disk.archive.carrying_line import HOWS
 from email_to_disk.archive.envelope import Evidence, SpanKind
 from email_to_disk.archive.provenance import written_sidecars
-from email_to_disk.archive.units import BODY_FILENAME, UnitKind
+from email_to_disk.archive.units import BODY_FILENAME, FILE_KINDS, UnitKind
 from email_to_disk.index import passages as cutting
 from email_to_disk.index.record_roles import (
     envelope_roles,
@@ -106,7 +106,7 @@ def source_label(
         return SOURCE_TRANSCRIPT
     if span_kind == SpanKind.PAGE.value:
         return SOURCE_PAGE
-    if unit_kind is UnitKind.DOCUMENT:
+    if unit_kind in FILE_KINDS:
         return SOURCE_IMPORTED
     return SOURCE_BODY if name == BODY_FILENAME else SOURCE_ATTACHMENT
 

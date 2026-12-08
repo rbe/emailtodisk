@@ -385,6 +385,7 @@ function hitHeading(hit) {
     return "Chat";
   }
   if (kind === "document") return subject || "Document";
+  if (kind === "webpage") return subject || "Web page";
   return subject || "Message";
 }
 

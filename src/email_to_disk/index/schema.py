@@ -56,7 +56,8 @@ from email_to_disk.index import trigram
 #: itself. The forms of feature 43 (module 5) are read at query time and add nothing.
 #: 20: `documents.content_digest`, and a record read from an attachment that an
 #: earlier message carried with the same bytes is marked a copy (ADR-0008).
-INDEX_VERSION = 20
+#: 21: `units.source_kind` can be `webpage` (ADR-0005); the DDL did not change.
+INDEX_VERSION = 21
 
 #: ``documents.transcribed`` for a ZIP's sidecar that mixes machine-heard
 #: members with written text (1 = a transcript, 0 = not, NULL = no source). A

@@ -46,7 +46,12 @@ from email_to_disk.archive.nest_plan import (
 )
 from email_to_disk.archive.reorganize import _PERIOD_DIR
 from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.archive.units import EML_FILENAME, UnitKind
+from email_to_disk.archive.units import (
+    EML_FILENAME,
+    FILE_KINDS,
+    UnitKind,
+    UnitMetadata,
+)
 
 __all__ = [
     "ARCHIVE_ROOT",
@@ -89,21 +94,23 @@ def classify_unit(unit_dir: Path, archive_root: Path | None = None) -> str:
 def classify_metadata(unit_dir: Path, metadata: dict) -> str:
     """What a unit is by what it records, for a caller that has read its metadata.
 
-    A recorded ``kind`` of chat or document wins even if ``email.eml`` is
-    present: that file is how mail is recognised, not how what acquisition
-    wrote is overridden. Absent kind plus a UID (or an ``email.eml``) is
-    pre-kind mail. Anything else is left and reported, never guessed.
+    A recorded ``kind`` of chat, document or webpage wins even if
+    ``email.eml`` is present: that file is how mail is recognised, not how
+    what acquisition wrote is overridden. A web page goes where a document
+    goes: its ``source_url`` names its tree. Absent kind plus a UID (or an
+    ``email.eml``) is pre-kind mail. Anything else is left and reported,
+    never guessed.
     """
-    recorded = str(metadata.get("kind") or "").strip()
-    if recorded == UnitKind.CHAT.value:
+    unit = UnitMetadata.from_dict(metadata)
+    if unit.kind_recorded and unit.kind is UnitKind.CHAT:
         return "chat"
-    if recorded == UnitKind.DOCUMENT.value:
+    if unit.kind_recorded and unit.kind in FILE_KINDS:
         return "document"
     if (unit_dir / EML_FILENAME).is_file():
         return "mail"
-    if recorded == UnitKind.MAIL.value:
+    if unit.kind_recorded:
         return "mail"
-    if recorded == "" and "uid" in metadata:
+    if not str(metadata.get("kind") or "").strip() and "uid" in metadata:
         return "mail"
     return "not mail"
 

@@ -69,7 +69,7 @@ from email_to_disk.archive.nest_platform import (
 )
 from email_to_disk.archive.reorganize import _PERIOD_DIR
 from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.archive.units import UnitKind
+from email_to_disk.archive.units import UnitKind, UnitMetadata, read_unit_kind
 
 WHY_NO_CONVERSATION = (
     "Chat that records no conversation, so there is no conversation directory "
@@ -140,7 +140,7 @@ def plan_chats(
         metadata = (
             ArchiveStorage.load_unit_metadata(unit_dir, archive_root=archive) or {}
         )
-        if str(metadata.get("kind") or "").strip() == UnitKind.CHAT.value:
+        if read_unit_kind(metadata) is UnitKind.CHAT:
             in_chat.append((unit_dir, metadata))
     groups: list[ChatGroup] = []
     for group in _grouped(root_chats + in_chat):
@@ -461,8 +461,8 @@ def _filed_under(archive: Path, name: str) -> list[str]:
 def _grouped(units: list[tuple[Path, dict]]) -> list[ChatGroup]:
     groups: dict[tuple[str, str], ChatGroup] = {}
     for unit_dir, metadata in units:
-        conversation = str(metadata.get("conversation") or "")
-        fingerprint = str(metadata.get("conversation_fingerprint") or "")
+        unit = UnitMetadata.from_dict(metadata)
+        conversation, fingerprint = unit.conversation, unit.conversation_fingerprint
         group = groups.setdefault(
             (conversation, fingerprint),
             ChatGroup(conversation=conversation, fingerprint=fingerprint),
