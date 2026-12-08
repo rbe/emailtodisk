@@ -39,7 +39,8 @@ from email_to_disk.analysis.verify import normalise_for_matching, occurs_normali
 from email_to_disk.archive.envelope import UNKNOWN_ENVELOPE, Envelope, Span, SpanKind
 from email_to_disk.archive.quoted_history import mail_spans
 from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.archive.units import BODY_FILENAME, AnalysisUnit, UnitKind
+from email_to_disk.archive.unit_kinds import traits_of
+from email_to_disk.archive.units import BODY_FILENAME, AnalysisUnit
 
 
 def marker_free_readings(unit: AnalysisUnit | None) -> dict[str, tuple[str, ...]]:
@@ -53,7 +54,7 @@ def marker_free_readings(unit: AnalysisUnit | None) -> dict[str, tuple[str, ...]
     ``plain``, and so adds no reading. None (a unit that could not be read)
     has none.
     """
-    if unit is None or unit.kind is not UnitKind.MAIL:
+    if unit is None or not traits_of(unit.kind).quotes_history:
         return {}
     text = unit.source_documents().get(BODY_FILENAME)
     if not text:
@@ -181,7 +182,11 @@ def archived_quotes_as_context(
     body that already opens with a block - comes back as it was, the same
     object.
     """
-    if originals is None or unit.kind is not UnitKind.MAIL or not unit.body_text:
+    if (
+        originals is None
+        or not traits_of(unit.kind).quotes_history
+        or not unit.body_text
+    ):
         return unit
     text = unit.body_text
     if split_context(text)[1] != text:

@@ -25,7 +25,8 @@ from email_to_disk.analysis.verify import normalise_for_matching, occurs_normali
 from email_to_disk.archive.carrying_line import HOWS
 from email_to_disk.archive.envelope import Evidence, SpanKind
 from email_to_disk.archive.provenance import written_sidecars
-from email_to_disk.archive.units import BODY_FILENAME, FILE_KINDS, UnitKind
+from email_to_disk.archive.unit_kinds import traits_of
+from email_to_disk.archive.units import BODY_FILENAME, UnitKind
 from email_to_disk.index import passages as cutting
 from email_to_disk.index.record_roles import (
     envelope_roles,
@@ -106,7 +107,7 @@ def source_label(
         return SOURCE_TRANSCRIPT
     if span_kind == SpanKind.PAGE.value:
         return SOURCE_PAGE
-    if unit_kind in FILE_KINDS:
+    if traits_of(unit_kind).whole_files:
         return SOURCE_IMPORTED
     return SOURCE_BODY if name == BODY_FILENAME else SOURCE_ATTACHMENT
 
@@ -137,7 +138,7 @@ def write_unit(
         mark = marks.get(name) or _Marks(transcribed=_transcribed(unit_dir, name))
         for passage in cut.passages:
             span = passage.span
-            if unit_kind is UnitKind.CHAT and span.kind == SpanKind.VOICE.value:
+            if traits_of(unit_kind).speaks and span.kind == SpanKind.VOICE.value:
                 voice_notes[name] = span.voice_link or UNLINKED
             label = source_label(
                 name,
@@ -188,7 +189,10 @@ def write_unit(
             stats.from_ocr += mark.ocr
             stats.from_transcript += mark.transcribed
             stats.suspect += suspect
-            if unit_kind is UnitKind.MAIL and span.kind == SpanKind.QUOTED.value:
+            if (
+                traits_of(unit_kind).quotes_history
+                and span.kind == SpanKind.QUOTED.value
+            ):
                 candidates.append(
                     CopyCandidate(
                         passage_id,

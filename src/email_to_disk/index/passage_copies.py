@@ -21,7 +21,7 @@ from collections.abc import Sequence
 from email_to_disk.analysis.attribution import own_texts
 from email_to_disk.analysis.verify import occurs_normalised
 from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.archive.units import UnitKind
+from email_to_disk.archive.unit_kinds import traits_of
 from email_to_disk.index.passage_rows import CopyCandidate
 from email_to_disk.index.record_roles import thread_ancestors
 
@@ -68,7 +68,7 @@ def _own_text(
         row = conn.execute(
             "SELECT path, source_kind FROM units WHERE id = ?", (unit_id,)
         ).fetchone()
-        if row is not None and row[1] == UnitKind.MAIL.value:
+        if row is not None and traits_of(row[1]).quotes_history:
             try:
                 found = own_texts(storage.base_path / row[0], zone=storage.zone)
             except Exception:  # one unreadable original must not stop the index

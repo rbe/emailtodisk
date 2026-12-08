@@ -67,6 +67,7 @@ from email_to_disk.archive.envelope import (
     SpanKind,
 )
 from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.archive.unit_kinds import traits_of
 from email_to_disk.archive.units import BODY_FILENAME, UnitKind
 from email_to_disk.index.people import alias_entries, is_address, shared_name_keys
 
@@ -187,7 +188,7 @@ def rows_for(
     """
     rows = UnitRows()
     html_only = (
-        bool((metadata or {}).get("body_from_html")) and unit_kind is UnitKind.MAIL
+        bool((metadata or {}).get("body_from_html")) and traits_of(unit_kind).html_body
     )
     voice_notes: dict[str, str] = {}
     for record in records:
@@ -234,7 +235,7 @@ def rows_for(
                 )
         _count(rows.stats, record, unit_kind, html_only)
         if (
-            unit_kind is UnitKind.CHAT
+            traits_of(unit_kind).speaks
             and span is not None
             and span.kind == SpanKind.VOICE.value
         ):
@@ -654,7 +655,7 @@ def _source(record: Located, unit_kind: UnitKind) -> str:
             return SOURCE_VOICE
         if span.kind == SpanKind.DOCUMENT.value:
             return SOURCE_DOCUMENT
-    if record.file == BODY_FILENAME and unit_kind in (UnitKind.MAIL, UnitKind.CHAT):
+    if record.file == BODY_FILENAME and traits_of(unit_kind).body_is_own_source:
         return unit_kind.value
     return SOURCE_DOCUMENT
 
@@ -722,7 +723,7 @@ def _own_text(
         row = conn.execute(
             "SELECT path, source_kind FROM units WHERE id = ?", (unit_id,)
         ).fetchone()
-        if row is not None and row[1] == UnitKind.MAIL.value:
+        if row is not None and traits_of(row[1]).quotes_history:
             try:
                 found = own_texts(storage.base_path / row[0], zone=storage.zone)
             except Exception:  # one unreadable original must not stop the index
