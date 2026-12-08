@@ -106,7 +106,7 @@ all           import-imap -> convert -> summarize (translate excluded: it double
 import-imap   download mail via IMAP                              [expensive]
 import-files  take a directory of documents as units
 import-chat   take a WhatsApp or Telegram export as units
-import-url    copy one https:// page and its document links as one unit  [expensive]
+import-url    copy one https:// page, its images, documents and linked pages as one WARC unit  [expensive]
 convert       extract attachments to Markdown (PDF/Office/ODF/.doc/.ics/ZIP/images) [expensive]
 summarize     analyze units into analysis.json and build the timeline  [expensive]
 translate     translate Markdown exports                          [expensive]
@@ -155,8 +155,19 @@ fetches the address you typed as asked, a machine on your own network included, 
 that page or a redirect that leaves its host is followed only to a public address; the run names
 each link it refused. A `user:password@` in the URL is dropped, never sent or stored.
 
-`import-url` is an explicit GET (HTTPS only), never a crawl. For a page behind a login, give it
-one or more of:
+`import-url` is an explicit GET (HTTPS only), never a crawl. It stores the page and what it links
+as ONE uncompressed WARC file in the unit folder (`index.warc`), one record per fetched part, in
+this order: the page, its images (`<img src>` and `srcset`, any public host), its document links
+(any public host), and the HTML pages it links on the typed host, one level deep (links on those
+pages are not followed, and neither are their images). A URL that is not HTML is a WARC of one
+response. Two options bound a run: `--max-files N` (default 200, the page included) and
+`--max-bytes N` (a plain integer, default 524288000, the sum of all bodies). When a limit stops the
+run, it prints how many links of each group it did not fetch. `--max-attachments` is gone. The
+unit's `documents` lists the WARC, and `warc_parts` counts its pages, images and documents. `--dry-run`
+prints each part with its size and URL and writes nothing. Units imported before as separate files
+stay as they are.
+
+For a page behind a login, give it one or more of:
 
 - `--cookies FILE`: a `cookies.txt` your browser exported after you logged in. Works for form
   logins, single sign-on and two-factor logins; read, never written.

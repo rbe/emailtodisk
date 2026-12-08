@@ -35,6 +35,7 @@ from tests.test_import_url_hosts import (
     assert_nowhere_on_disk,
     html_page,
     metadata_of,
+    warc_names,
 )
 
 # The hermetic network and the module's certificate, found by pytest under these names.
@@ -227,7 +228,7 @@ def test_basic_authorization_goes_to_the_typed_origin_only(
     )
 
     assert_only_the_typed_origin_got(start, other, "Authorization", BASIC)
-    assert set(metadata_of(unit_dir)["documents"]) == {
+    assert set(warc_names(unit_dir)) == {
         "page.html",
         "own.pdf",
         "here.pdf",

@@ -212,13 +212,14 @@ def run_import_chat(
 def run_import_url(
     settings: PipelineSettings, args: argparse.Namespace | None = None
 ) -> None:
-    """Copy one https:// page (and its document links) into the archive as one unit.
+    """Copy one https:// page (its images, documents and same-origin linked pages) into the archive as one unit holding one WARC file.
 
     The fourth acquisition command beside `import-imap`, `import-files` and
     `import-chat`. Explicit GET: never a crawl, never a config default.
     """
     from email_to_disk.acquire.import_url import (
-        MAX_ATTACHMENTS,
+        MAX_FILES,
+        MAX_TOTAL_BYTES,
         UrlImportError,
         https_url,
         run_url_import,
@@ -250,9 +251,13 @@ def run_import_url(
             knowledge=bool(getattr(args, "knowledge", False))
             if args is not None
             else False,
-            max_attachments=int(
-                (getattr(args, "max_attachments", None) if args is not None else None)
-                or MAX_ATTACHMENTS
+            max_files=int(
+                (getattr(args, "max_files", None) if args is not None else None)
+                or MAX_FILES
+            ),
+            max_bytes=int(
+                (getattr(args, "max_bytes", None) if args is not None else None)
+                or MAX_TOTAL_BYTES
             ),
             login=login,
         )

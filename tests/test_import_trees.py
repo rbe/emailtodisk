@@ -518,6 +518,6 @@ class TestProcessFindsTheNewUnits:
         [unit] = units(settings)
         assert unit.startswith("web/www.example.org/")
         unit_dir = Path(settings.output_dir).resolve() / unit
-        assert any(p.name.endswith(".html.md") for p in unit_dir.iterdir())
+        assert any(p.name.endswith(".warc.md") for p in unit_dir.iterdir())
         analysis = store.load(unit_dir)
         assert analysis is not None and analysis.strategy == STRATEGY_KNOWLEDGE
