@@ -210,6 +210,32 @@ def _sources_for_additions(
     return unit.source_documents(), marker_free_readings(unit)
 
 
+@dataclass(frozen=True)
+class ReviewedAnalysis:
+    """One unit's analysis with the owner's corrections applied (feature 41)."""
+
+    analysis: EmailAnalysis | None
+    readable: bool
+    written: list[Correction]
+    outcomes: tuple[Outcome, ...]
+
+
+def reviewed_analysis(
+    storage: ArchiveStorage, unit_dir: Path, translation_languages: tuple[str, ...]
+) -> ReviewedAnalysis:
+    """The analysis everything in the index reads; the raw one never leaves here."""
+    analysis, readable = _load_read_only(unit_dir)
+    written = correction_file.load(unit_dir, archive_root=storage.archive_root)
+    outcomes: tuple[Outcome, ...] = ()
+    if analysis is not None and written:
+        sources, readings = _sources_for_additions(
+            storage, unit_dir, written, translation_languages
+        )
+        result = review.apply(analysis, written, sources=sources, readings=readings)
+        analysis, outcomes = result.analysis, result.outcomes
+    return ReviewedAnalysis(analysis, readable, written, outcomes)
+
+
 def _load_read_only(unit_dir: Path) -> tuple[EmailAnalysis | None, bool]:
     """``(analysis, readable)`` without upgrading anything on disk.
 
@@ -1029,19 +1055,9 @@ def build_index(
             metadata = ArchiveStorage.load_unit_metadata(
                 unit_dir, archive_root=storage.archive_root
             )
-            analysis, readable = _load_read_only(unit_dir)
-            # Everything below reads the reviewed analysis (feature 41); the
-            # raw one never leaves this block.
-            written = correction_file.load(unit_dir, archive_root=storage.archive_root)
-            outcomes: tuple[Outcome, ...] = ()
-            if analysis is not None and written:
-                sources, readings = _sources_for_additions(
-                    storage, unit_dir, written, translation_languages
-                )
-                result = review.apply(
-                    analysis, written, sources=sources, readings=readings
-                )
-                analysis, outcomes = result.analysis, result.outcomes
+            reviewed = reviewed_analysis(storage, unit_dir, translation_languages)
+            analysis, readable = reviewed.analysis, reviewed.readable
+            written, outcomes = reviewed.written, reviewed.outcomes
             if not readable:
                 state = STATE_UNREADABLE
                 stats.unreadable += 1
@@ -1494,6 +1510,55 @@ def build_index_for(
         owner_addresses=settings.archive_owner_addresses,
         actors_prompt=current_prompt_id(settings),
     )
+
+
+def refresh_unit_notes(
+    storage: ArchiveStorage,
+    unit_dir: Path,
+    *,
+    translation_languages: tuple[str, ...] = (),
+) -> bool:
+    """Rewrite one unit's rows of ``annotations`` from its ``annotations.json``, in place.
+
+    The one exception to the wholesale rebuild of `build_index`. A note is a
+    table of its own and nothing the build derives reads it: a note closes an
+    obligation through `relations.closed_by_note_sql`, at query time. So these
+    rows are all that a saved note changes, and `_insert_annotations` writes
+    them as a full build does. The workshop saved a note and then rebuilt the
+    whole index inside the request: 7.9 s on 2,250 units.
+
+    False, with nothing written, when there is no index of this version or it
+    holds no row for the unit; the caller then rebuilds.
+    """
+    destination = index_path(storage.base_path)
+    if not destination.exists():
+        return False
+    conn = sqlite3.connect(destination)
+    try:
+        version = conn.execute(
+            "SELECT value FROM meta WHERE key = 'index_version'"
+        ).fetchone()
+        unit = conn.execute(
+            "SELECT id FROM units WHERE path = ?", (storage.relative_dir(unit_dir),)
+        ).fetchone()
+        if version is None or version[0] != str(INDEX_VERSION) or unit is None:
+            return False
+        reviewed = reviewed_analysis(storage, unit_dir, translation_languages)
+        with conn:
+            conn.execute("DELETE FROM annotations WHERE unit_id = ?", (unit[0],))
+            _insert_annotations(
+                conn,
+                unit_dir,
+                unit[0],
+                reviewed.analysis,
+                IndexStats(),
+                storage.archive_root,
+            )
+        return True
+    except sqlite3.Error:
+        return False
+    finally:
+        conn.close()
 
 
 def run_index(

@@ -42,7 +42,11 @@ from email_to_disk.archive.provenance import STATUS_NOTHING_FOUND
 from email_to_disk.archive.refile import RefileError, refile_unit
 from email_to_disk.serve.corrections import correct as correct_record
 from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index, build_index_for
+from email_to_disk.index.build import (
+    build_index,
+    build_index_for,
+    refresh_unit_notes,
+)
 from email_to_disk.index.freshness import index_freshness
 from email_to_disk.index.overview import archive_overview
 from email_to_disk.index.disputes import DISPUTES_FILENAME, load_disputes_document
@@ -419,6 +423,15 @@ def _rebuild_index(root: Path, settings):
     if settings is None:
         return build_index(_archive(root, settings))
     return build_index_for(settings, _archive(root, settings))
+
+
+def _refresh_notes(root: Path, unit_dir: Path, settings) -> None:
+    """The index's rows for this unit's notes; a whole rebuild only when they cannot be rewritten."""
+    languages = (settings.translation.target_language,) if settings is not None else ()
+    if not refresh_unit_notes(
+        _archive(root, settings), unit_dir, translation_languages=languages
+    ):
+        _rebuild_index(root, settings)
 
 
 def _maybe_reindex(root: Path, payload: dict, settings=None) -> bool:
@@ -962,7 +975,7 @@ def _handle_annotate_post(root: Path, payload: dict, settings=None) -> ServeResp
         message = str(exc)
         status = 404 if message.startswith("No unit") else 400
         return _json_error(status, message)
-    _rebuild_index(root, settings)
+    _refresh_notes(root, unit_dir, settings)
     return _json_ok(
         {
             "path": token,
