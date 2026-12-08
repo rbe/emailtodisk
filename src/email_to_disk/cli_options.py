@@ -9,7 +9,7 @@ from email_to_disk.analysis.explain import MAX_EXPLAIN
 from email_to_disk.archive.annotations import OUTCOMES as ANNOTATION_OUTCOMES
 from email_to_disk.archive.storage import BODY_FILENAME
 from email_to_disk.archive.units import REGISTERS, UnitKind
-from email_to_disk.convert.driver import add_edit_options
+from email_to_disk.convert.edit_options import add_edit_options
 from email_to_disk.index import form_hits
 from email_to_disk.llm.factory import PROVIDER_REGISTRY
 from email_to_disk.settings import DEFAULT_CONFIG_FILE

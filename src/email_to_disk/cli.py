@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from getpass import getpass
 import json
 from pathlib import Path
+from collections.abc import Sequence
 from typing import Callable
 
 from email_to_disk.analysis.report import run_report
@@ -11,13 +12,6 @@ from email_to_disk.index.adjudicate import run_relate
 from email_to_disk.index.query_command import run_query
 from email_to_disk.index.people_draft import run_people
 from email_to_disk.serve import run_serve
-from email_to_disk.acquire.process import process_new_units
-from email_to_disk.convert import print_stats_summary, run_extraction
-from email_to_disk.convert.driver import (
-    edit_option_refusal,
-    mark_hand_edited,
-)
-from email_to_disk.convert.registry import default_registry
 from email_to_disk.secrets import (
     KeychainSecretProvider,
     SERVICE_NAME,
@@ -69,6 +63,31 @@ def export_emails(settings: PipelineSettings) -> None:
     from email_to_disk.acquire.mail_exporter import export_emails as run
 
     run(settings)
+
+
+# The convert stage loads MarkItDown, pytesseract and pdf2image. The commands
+# that need it import it when they run, so `corpus query` or `corpus serve`
+# start without it. Tests patch the two names below.
+
+
+def process_new_units(
+    settings: PipelineSettings, unit_dirs: Sequence[str | Path | None]
+) -> None:
+    from email_to_disk.acquire.process import process_new_units as run
+
+    run(settings, unit_dirs)
+
+
+def run_extraction(
+    settings: PipelineSettings,
+    *,
+    only: list[str] | None = None,
+    only_units: tuple[str, ...] = (),
+    discard_edits: bool = False,
+) -> None:
+    from email_to_disk.convert.driver import run_extraction as run
+
+    run(settings, only=only, only_units=only_units, discard_edits=discard_edits)
 
 
 def run_export(
@@ -313,6 +332,8 @@ def run_convert(
     mark_edited = (
         tuple(getattr(args, "mark_edited", None) or ()) if args is not None else ()
     )
+    from email_to_disk.convert.driver import edit_option_refusal, mark_hand_edited
+
     refusal = edit_option_refusal(
         settings,
         only=only,
@@ -601,6 +622,9 @@ def run_annotate(
 def run_stats(
     settings: PipelineSettings, args: argparse.Namespace | None = None
 ) -> None:
+    from email_to_disk.convert.driver import print_stats_summary
+    from email_to_disk.convert.registry import default_registry
+
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     history = storage.load_history(default_registry().suffixes())
     print_stats_summary(history, storage=storage, verbose=settings.verbose)
