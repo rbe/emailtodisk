@@ -158,3 +158,31 @@ test-model: ## Host: check what the local model extracts from the fact fixtures
 
 test-relations: ## Host: check whether the local model confirms a known relation
 	uv run pytest -q -m relation_facts --run-model
+
+# oMLX, the model server for Apple silicon, from the Homebrew tap of its
+# project. --with-grammar adds xgrammar. Without a working xgrammar, oMLX
+# accepts a JSON schema and does not apply it (docs/backends.md). The
+# formula repairs the xgrammar wheel in its post_install step. When oMLX
+# is installed already, the target installs nothing and only tests
+# xgrammar: the owner decided this on 8 December 2026.
+OMLX_TAP = jundot/omlx
+OMLX_TAP_URL = https://github.com/jundot/omlx
+OMLX_GRAMMAR_CHECK = import json; from xgrammar import Grammar; Grammar.from_json_schema(json.dumps({"type": "object"})); print("xgrammar: compiles a JSON-schema grammar")
+
+.PHONY: install-omlx
+
+install-omlx: ## Host: install oMLX with xgrammar through Homebrew when it is missing, then test xgrammar
+	@set -eu; \
+	if ! command -v brew > /dev/null 2>&1; then echo "install-omlx: Homebrew (brew) is not installed."; exit 1; fi; \
+	if brew list --formula omlx > /dev/null 2>&1; then \
+	  echo "install-omlx: oMLX is installed. Nothing is installed, xgrammar is tested."; \
+	else \
+	  brew tap $(OMLX_TAP) $(OMLX_TAP_URL); \
+	  brew install $(OMLX_TAP)/omlx --with-grammar; \
+	fi; \
+	omlx_python="$$(brew --prefix omlx)/libexec/bin/python"; \
+	if "$$omlx_python" -c '$(OMLX_GRAMMAR_CHECK)'; then exit 0; fi; \
+	echo "install-omlx: xgrammar does not load, so oMLX ignores the JSON schema."; \
+	echo "  Run: brew postinstall omlx"; \
+	echo "  If oMLX was installed without --with-grammar, run: brew reinstall $(OMLX_TAP)/omlx --with-grammar"; \
+	exit 1
