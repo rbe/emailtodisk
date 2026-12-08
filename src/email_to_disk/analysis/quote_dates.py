@@ -45,22 +45,12 @@ from email_to_disk.analysis.schema import (
     DATE_CHECK_CONTRADICTED,
     parse_date,
 )
+from email_to_disk.archive.language_words import alternation, words
 from email_to_disk.archive.month_names import MONTH_NAMES
 
 
 #: Words that join two days into a range or a list. Add a language's here.
-RANGE_WORDS: tuple[str, ...] = (
-    "bis zum",
-    "bis",
-    "und",
-    "oder",
-    "through",
-    "until",
-    "till",
-    "and",
-    "to",
-    "or",
-)
+RANGE_WORDS: frozenset[str] = words("quote_dates", "range_words")
 #: Marks that do the same: dashes of every width, a slash, an ampersand.
 RANGE_MARKS = "-‐‑‒–—―/&"
 
@@ -115,10 +105,7 @@ def _build_reader(names: Mapping[str, int]) -> re.Pattern[str]:
 
 _READER = _build_reader(MONTH_NAMES)
 
-_WORDS = "|".join(
-    re.escape(word).replace(r"\ ", r"\s+")
-    for word in sorted(RANGE_WORDS, key=len, reverse=True)
-)
+_WORDS = alternation(RANGE_WORDS, spaces="flexible")
 _MARKS = "[" + re.escape(RANGE_MARKS) + "]"
 # A number and a joining word or mark directly before the date. A comma counts
 # here - "3., 4. und 5. Juli" - and not after the date, which is followed by

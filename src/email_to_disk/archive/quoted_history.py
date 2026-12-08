@@ -92,6 +92,7 @@ from email_to_disk.archive.envelope import (
     SpanKind,
     partition_problem,
 )
+from email_to_disk.archive.language_words import alternation, mapping, words
 from email_to_disk.archive.month_names import MONTH_NAMES
 from email_to_disk.archive.units import BODY_FILENAME
 
@@ -119,35 +120,7 @@ _MAX_DATE = 200
 # Header blocks and separators
 # --------------------------------------------------------------------------
 
-_HEADER_NAMES = {
-    "from": "from",
-    "von": "from",
-    "absender": "from",
-    "sent": "date",
-    "gesendet": "date",
-    "date": "date",
-    "datum": "date",
-    "to": "to",
-    "an": "to",
-    "empfänger": "to",
-    "empfaenger": "to",
-    "cc": "cc",
-    "kopie": "cc",
-    "bcc": "bcc",
-    "blindkopie": "bcc",
-    "subject": "subject",
-    "betreff": "subject",
-    # Kept inside the block so it does not end early; no envelope field reads them.
-    "reply-to": "other",
-    "antwort an": "other",
-    "importance": "other",
-    "wichtigkeit": "other",
-    "priority": "other",
-    "priorität": "other",
-    "attachments": "other",
-    "anlagen": "other",
-    "anhang": "other",
-}
+_HEADER_NAMES = mapping("quoted_history", "header_names")
 _ADDRESS_FIELDS = ("from", "to", "cc", "bcc")
 
 # "*From:*" is how Gmail's text rendering of an HTML quote marks the bold key.
@@ -160,15 +133,20 @@ _HEADER_LINE = re.compile(
 #: What ``forwarded_text`` writes under its opening line, exactly.
 _EXPORTED_HEADER = re.compile(r"(From|To|Cc|Date|Subject): (.*)")
 
+
+def _phrases(key: str) -> str:
+    """The separator phrases of ``key`` in every language, as a regex alternation."""
+    return alternation(words("quoted_history", key))
+
+
 _FORWARD_SEPARATOR = re.compile(
-    r"\s*(?:-{2,}\s*(?:forwarded message|weitergeleitete nachricht)\s*-{2,}"
-    r"|-{6,}\s+original message\s+-{6,}"
-    r"|begin forwarded message:|anfang der weitergeleiteten nachricht:)\s*",
+    rf"\s*(?:-{{2,}}\s*(?:{_phrases('forward_separators')})\s*-{{2,}}"
+    rf"|-{{6,}}\s+(?:{_phrases('forward_original_message')})\s+-{{6,}}"
+    rf"|{_phrases('forward_openers')})\s*",
     re.IGNORECASE,
 )
 _QUOTE_SEPARATOR = re.compile(
-    r"\s*-{2,}\s*(?:original message|ursprüngliche nachricht|urspruengliche nachricht"
-    r"|original-nachricht|originalnachricht)\s*-{2,}\s*",
+    rf"\s*-{{2,}}\s*(?:{_phrases('quote_separators')})\s*-{{2,}}\s*",
     re.IGNORECASE,
 )
 #: Outlook's rule of underscores: a separator only when header lines follow it,
@@ -179,45 +157,10 @@ _RULE = re.compile(r"\s*_{8,}\s*")
 # Attribution lines
 # --------------------------------------------------------------------------
 
-_ATTRIBUTION_WORDS = ("schrieb", "wrote", "writes", "geschrieben", "zitat von")
+_ATTRIBUTION_WORDS = words("quoted_history", "attribution_words")
 #: Words no author's name is made of: "Wie ich Ihnen am 12.03. schrieb:" quotes
 #: the writer's own letter, and naming "ich Ihnen" as its author would be a guess.
-_NOT_A_NAME = frozenset(
-    {
-        "ich",
-        "du",
-        "er",
-        "es",
-        "wir",
-        "ihr",
-        "sie",
-        "ihnen",
-        "mir",
-        "dir",
-        "uns",
-        "euch",
-        "mich",
-        "dich",
-        "man",
-        "wie",
-        "als",
-        "dass",
-        "was",
-        "i",
-        "you",
-        "he",
-        "she",
-        "we",
-        "they",
-        "me",
-        "us",
-        "him",
-        "them",
-        "as",
-        "what",
-        "which",
-    }
-)
+_NOT_A_NAME = words("quoted_history", "not_a_name")
 _ANGLE_OPEN = re.compile(r"<\s+")
 _ANGLE_CLOSE = re.compile(r"\s+>")
 
