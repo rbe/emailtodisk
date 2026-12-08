@@ -24,6 +24,7 @@ from email_to_disk.convert import (
     OfficeConverter,
     PdfConverter,
     PlainTextConverter,
+    WarcConverter,
     ZipConverter,
     build_default_registry,
     convert_file,
@@ -310,6 +311,7 @@ def test_registry_suffixes_cover_every_registered_extractor():
         "opendocument",
         "pdf",
         "plain",
+        "warc",
         "zip",
     )
     for extractor in (
@@ -322,6 +324,7 @@ def test_registry_suffixes_cover_every_registered_extractor():
         CalendarConverter(),
         AudioConverter(),
         ZipConverter(registry),
+        WarcConverter(registry),
     ):
         assert set(extractor.suffixes) <= registry.suffixes()
 

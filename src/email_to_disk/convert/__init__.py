@@ -16,6 +16,7 @@ Layout
 ``doc``       .doc: Word 97-2003 and 6.0/95, or the RTF, HTML or .docx sent under that name
 ``ics``       .ics calendar invitations, replies and cancellations
 ``zipped``    .zip: each member through this registry, one sidecar for the archive
+``warc``      .warc: a stored web page, its linked pages and documents, one sidecar
 ``audio``     .opus / .ogg / .m4a / ...: a transcript, through ``speech`` (ffmpeg + a local engine)
 ``sidecar``   single-file sidecar write (``convert_file`` and guards)
 ``driver``    batch orchestration, worker pool, history, CLI (``run_extraction``)
@@ -61,6 +62,7 @@ if TYPE_CHECKING:
         default_registry,
         is_pipeline_output,
     )
+    from email_to_disk.convert.warc import WarcConverter
     from email_to_disk.convert.zipped import ZipConverter
 
 _PUBLIC_MODULES = {
@@ -82,6 +84,7 @@ _PUBLIC_MODULES = {
     "DocConverter": "doc",
     "CalendarConverter": "ics",
     "ZipConverter": "zipped",
+    "WarcConverter": "warc",
     "ocr_pdf_to_text": "pdf",
     "convert_file": "driver",
     "run_extraction": "driver",
@@ -118,6 +121,7 @@ __all__ = [
     "DocConverter",
     "CalendarConverter",
     "ZipConverter",
+    "WarcConverter",
     "ocr_pdf_to_text",
     "convert_file",
     "run_extraction",
