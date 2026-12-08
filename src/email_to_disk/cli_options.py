@@ -1204,6 +1204,15 @@ def _wire_import_url(parser: argparse.ArgumentParser) -> None:
         metavar="N",
         help="Fetch at most N bytes in all, as a plain integer (default 524288000, 500 MiB)",
     )
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        default=False,
+        help=(
+            "Store the page as the server sent it, even when Chromium through "
+            "Playwright is installed"
+        ),
+    )
     # Login, decided 13 and 17 November (the old decision list -> Next, module 7). No
     # option takes a secret: argv is visible to every process on the machine.
     parser.add_argument(

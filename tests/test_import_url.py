@@ -177,7 +177,12 @@ def test_a_pdf_url_is_a_one_file_unit(tmp_path, settings_for):
     assert metadata["register"] == REGISTER_CORRESPONDENCE
     assert len(metadata["documents"]) == 1
     assert metadata["documents"] == ["alone.warc"]
-    assert metadata["warc_parts"] == {"pages": 0, "images": 0, "documents": 0}
+    assert metadata["warc_parts"] == {
+        "pages": 0,
+        "images": 0,
+        "documents": 0,
+        "loaded": 0,
+    }
 
 
 def test_the_same_page_is_not_imported_twice(tmp_path, settings_for):

@@ -16,6 +16,11 @@ dependencies = [
     "warcio>=1.8.2",
 ]
 
+[project.optional-dependencies]
+# Renders a page after its scripts ran (`import-url`). Then run
+# `uv run playwright install chromium`. Optional: without it the page is stored as sent.
+browser = ["playwright>=1.65.3"]
+
 [project.scripts]
 # The one entry point. Every command is a `cli.COMMANDS` entry, not a script.
 corpus = "email_to_disk.cli:main"

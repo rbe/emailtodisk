@@ -260,6 +260,7 @@ def run_import_url(
                 or MAX_TOTAL_BYTES
             ),
             login=login,
+            render=not bool(getattr(args, "no_browser", False)),
         )
     except (UrlImportError, LoginRefused) as exc:
         print(f"import-url refused: {exc}")

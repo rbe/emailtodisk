@@ -167,6 +167,26 @@ unit's `documents` lists the WARC, and `warc_parts` counts its pages, images and
 prints each part with its size and URL and writes nothing. Units imported before as separate files
 stay as they are.
 
+A page that writes its text with scripts is empty in the server HTML. When Chromium through
+Playwright is installed, `import-url` also renders the page in a headless browser and stores the
+HTML after the scripts ran as a `resource` record right after the page's response; `convert` reads
+that text. What the browser loads on top is stored as further responses and counts in `--max-files`
+and `--max-bytes`. `unit_metadata.json` says `"rendered": true` or `false`, and `warc_parts.loaded`
+counts those responses. Playwright is optional. To render pages:
+
+```bash
+uv sync --extra browser
+uv run playwright install chromium
+```
+
+Without it, the run stores the server HTML and prints one line that says so. `--no-browser` skips
+the render even when it is installed, and `--dry-run` does not render. The browser resolves no host
+name itself (`--host-resolver-rules=MAP * ~NOTFOUND`) and has a closed port as its proxy, so every
+request of the page goes through the same host rules as a link: a request off the typed site is
+fetched only from a public address, a private or local address is refused, a request that is not
+`https://` is dropped, service workers are blocked and web sockets are closed. The run prints how
+many responses the browser loaded, how many were refused and how many failed.
+
 For a page behind a login, give it one or more of:
 
 - `--cookies FILE`: a `cookies.txt` your browser exported after you logged in. Works for form

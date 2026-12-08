@@ -12,7 +12,7 @@ proposals: [P-11]
 
 ## Plan
 
-P-11 planned the row. The owner decided on 7 December 2026: a fetched page is the kind `webpage` on disk, older pages are rewritten once, and the new command `corpus upgrade` does it. The owner asked the same day to build W-53 to [W-58](../ROADMAP.md#w-58).
+P-11 planned the row. The owner decided on 7 December 2026: a fetched page is the kind `webpage` on disk, older pages are rewritten once, and the new command `corpus upgrade` does it. The owner asked the same day to build W-53 to W-58.
 
 ## Develop
 

@@ -12,7 +12,7 @@ proposals: [P-11]
 
 ## Plan
 
-The owner planned this row in P-11 and asked on 7 December 2026 to build the rows W-53 to [W-58](../ROADMAP.md#w-58). `acquire/chat/importer.py` `main` built a second parser with both backfill flags, against [ADR-0010](../adr/ADR-0010.md). Only one test called it.
+The owner planned this row in P-11 and asked on 7 December 2026 to build the rows W-53 to W-58. `acquire/chat/importer.py` `main` built a second parser with both backfill flags, against [ADR-0010](../adr/ADR-0010.md). Only one test called it.
 
 ## Develop
 
