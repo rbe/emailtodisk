@@ -1356,6 +1356,33 @@ audio*). A preflight check confirms Ollama is reachable and
 the model is present before a batch starts, so a typo in the model name fails in the
 first second rather than on message 200.
 
+### Running the model on oMLX
+
+Optional, Apple silicon only. [oMLX](https://github.com/jundot/omlx) is a model server for MLX.
+The pipeline needs its xgrammar component: without it, oMLX accepts the JSON schema of a request
+and does not apply it ([docs/backends.md](docs/backends.md)).
+
+```bash
+make install-omlx
+```
+
+If oMLX is not installed through Homebrew, the target runs these two commands:
+
+```bash
+brew tap jundot/omlx https://github.com/jundot/omlx
+brew install jundot/omlx/omlx --with-grammar
+```
+
+If oMLX is installed already, the target installs nothing. In both cases it then tests that
+xgrammar compiles a grammar, and it fails when the test fails. The formula repairs two
+packaging defects of the xgrammar wheel in its `post_install` step. If the test fails, run
+`brew postinstall omlx`. If oMLX was installed without `--with-grammar`, run
+`brew reinstall jundot/omlx/omlx --with-grammar`.
+
+Start the server with `omlx serve` (port 8000), and set `"provider": "omlx"` and
+`"host": "http://localhost:8000/v1"` in the `llm` section of `config.json`. Keep
+`enable_thinking` off: on oMLX, thinking switches the grammar off ([docs/backends.md](docs/backends.md)).
+
 ### Transcribing audio
 
 Optional. Voice messages, other audio attachments, and the sound track of a video
@@ -1655,6 +1682,7 @@ make test-asr ASR_MODEL=~/models/ggml-large-v3-turbo.bin
                       # real whisper.cpp over speech synthesised here (say or espeak-ng)
 make test-model       # fact fixtures against a local model
 make test-relations   # known answer-relation fixture against a local model
+make install-omlx     # Host: install oMLX with xgrammar through Homebrew when missing, then test xgrammar
 ```
 
 Tests run against a deterministic, seeded synthetic mailbox generated in code
