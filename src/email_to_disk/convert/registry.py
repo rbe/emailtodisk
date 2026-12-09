@@ -38,6 +38,7 @@ from email_to_disk.convert.office import OfficeConverter
 from email_to_disk.convert.opendocument import OpenDocumentConverter
 from email_to_disk.convert.pdf import PdfConverter
 from email_to_disk.convert.plain import PlainTextConverter
+from email_to_disk.convert.warc import WarcConverter
 from email_to_disk.convert.zipped import ZipConverter
 from email_to_disk.archive.storage import (
     PIPELINE_OUTPUT_NAMES,
@@ -165,6 +166,7 @@ def build_default_registry() -> ConverterRegistry:
     # Reads each member through this same registry, so whatever is registered
     # here is also read when it arrives inside a ZIP.
     registry.register(ZipConverter(registry))
+    registry.register(WarcConverter(registry))
     return registry
 
 

@@ -1167,6 +1167,10 @@ Three more are read with the standard library alone, nothing to install
   unpacked into the message folder. A file inside that cannot be read is listed in the
   sidecar under "Not read" and named on the console; bounded against ZIP bombs. Its
   console line says how many files inside needed OCR: `Converted (OCR in 2 of 5 files)`.
+- **`.warc`**: a web page kept as one WARC file (needs the `warcio` package, installed with
+  the project). The page comes first, read as it looked after its scripts ran when the WARC
+  holds that copy, then the pages and documents it links, as **one** sidecar. Images stay
+  in the WARC and are counted, not read. A part that cannot be read is listed under "Not read".
 
 **A path on screen is a path from `--archive-dir`.** Every command names a file or a
 unit by where it sits in the archive, e.g.
