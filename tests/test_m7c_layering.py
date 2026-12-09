@@ -18,7 +18,7 @@ import pytest
 _PROBE = (
     "import importlib, sys\n"
     "importlib.import_module({module!r})\n"
-    "loaded = sorted(m for m in ('imaplib', 'email_to_disk.acquire.imap') if m in sys.modules)\n"
+    "loaded = sorted(m for m in ('imaplib', 'playwright', 'email_to_disk.acquire.imap') if m in sys.modules)\n"
     "print(','.join(loaded))\n"
 )
 

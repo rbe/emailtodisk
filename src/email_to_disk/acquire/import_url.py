@@ -13,7 +13,10 @@ level deep (links on those are not followed, nor are their images). All of
 it is stored as ONE uncompressed WARC file (``<page stem>.warc``), one
 ``response`` record per fetched part: the page first, then images,
 documents, linked pages. A PDF or office file at the URL is a WARC of one
-response. ``max_files`` and ``max_bytes`` bound a run.
+response. ``max_files`` and ``max_bytes`` bound a run. With the optional ``browser``
+extra the page is also rendered in headless Chromium, and the HTML after its
+scripts ran is stored as a ``resource`` record right after the page's
+``response``, followed by what the browser loaded (``acquire/page_render.py``).
 
 **Where it lands.** ``web/<the requested URL's host>/<day>/<unit>/``
 (``archive.layout``), beside mail and the other imports rather than among them.
@@ -52,6 +55,7 @@ from functools import partial
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import TYPE_CHECKING
 import hashlib
 import http.client
 import ipaddress
@@ -144,6 +148,12 @@ class Fetched:
 
 #: Given a URL without credentials. Redirect hops are the fetcher's to check.
 Fetcher = Callable[[str], Fetched]
+#: ``page_render.render_page``'s call: page URL, page, fetcher, policy, then keywords
+#: ``admit``, ``stored`` and ``on_failure``. ``None`` when the page cannot be rendered.
+Renderer = Callable[..., "Rendered | None"]
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from email_to_disk.acquire.page_render import Rendered
 
 
 def without_userinfo(url: str) -> str:
@@ -716,6 +726,7 @@ _PAGE = "page"
 _IMAGE = "image"
 _DOCUMENT = "document"
 _LINKED = "linked page"
+_LOADED = "loaded"
 #: What the run says of a link it skipped, by part kind.
 _SKIP_WORD = {_IMAGE: "image", _DOCUMENT: "attachment", _LINKED: "linked page"}
 #: Headers that describe the wire form, not the stored (decoded) body.
@@ -881,8 +892,30 @@ def _record_headers(item: Fetched) -> list[tuple[str, str]]:
     return kept
 
 
-def write_warc(path: Path, name: str, parts: list[_Part]) -> None:
+def _rendered_record(writer, part: _Part, page_record, html: str):
+    """The ``resource`` record of the rendered page, tied to the page's ``response``."""
+    from io import BytesIO
+
+    return writer.create_warc_record(
+        without_userinfo(part.fetched.url),
+        "resource",
+        payload=BytesIO(html.encode("utf-8")),
+        warc_content_type="text/html; charset=utf-8",
+        warc_headers_dict={
+            "WARC-Date": part.fetched_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "WARC-Concurrent-To": page_record.rec_headers.get_header("WARC-Record-ID"),
+        },
+    )
+
+
+def write_warc(
+    path: Path, name: str, parts: list[_Part], rendered_html: str | None = None
+) -> None:
     """One uncompressed WARC 1.1 file: a ``warcinfo`` record, then a ``response`` per part.
+
+    ``rendered_html`` (the page after its scripts ran) is written as a
+    ``resource`` record right after the page's ``response``: it names that
+    record in ``WARC-Concurrent-To``, which is how ``convert/warc.py`` finds it.
 
     Written under a temporary name beside ``path`` and renamed at the end, so
     a failure leaves no half file. ``warcio`` is imported here: the command
@@ -902,7 +935,7 @@ def write_warc(path: Path, name: str, parts: list[_Part]) -> None:
                 "format": "WARC File Format 1.1",
             }
             writer.write_record(writer.create_warcinfo_record(name, info))
-            for part in parts:
+            for position, part in enumerate(parts):
                 item = part.fetched
                 http = StatusAndHeaders(
                     f"{item.status} {item.reason}",
@@ -919,6 +952,10 @@ def write_warc(path: Path, name: str, parts: list[_Part]) -> None:
                     },
                 )
                 writer.write_record(record)
+                if position == 0 and rendered_html is not None:
+                    writer.write_record(
+                        _rendered_record(writer, part, record, rendered_html)
+                    )
         os.replace(temporary, path)
     except BaseException:
         temporary.unlink(missing_ok=True)
@@ -931,7 +968,83 @@ def _warc_parts(parts: list[_Part]) -> dict[str, int]:
         "pages": count[_LINKED],
         "images": count[_IMAGE],
         "documents": count[_DOCUMENT],
+        "loaded": count[_LOADED],
     }
+
+
+def _stored_by_url(parts: list[_Part]) -> dict[str, Fetched]:
+    """Every part of the run by the URL asked and the URL it ended on, fragment dropped."""
+    stored: dict[str, Fetched] = {}
+    for part in parts:
+        for url in (part.asked, part.fetched.url):
+            stored.setdefault(_without_fragment(without_userinfo(url)), part.fetched)
+    return stored
+
+
+def _render(
+    parts: list[_Part],
+    page: Fetched,
+    requested: str,
+    get: Fetcher,
+    policy: HostPolicy,
+    budget: _Budget,
+    renderer: Renderer | None,
+) -> tuple[str | None, list[_Part]]:
+    """The page's rendered HTML and the parts the browser loaded; ``(None, [])`` when it did not run.
+
+    Without an injected ``renderer``, Playwright is used when it is installed;
+    the run prints one line when it is not. A response the browser loads
+    counts as one file and its bytes in ``budget``, unless the run stored it
+    already.
+    """
+    from email_to_disk.acquire import page_render
+
+    if renderer is None:
+        missing = page_render.browser_available()
+        if missing:
+            print(
+                "Chromium through Playwright is not installed; the page is stored "
+                "as the server sent it. To render pages: uv sync --extra browser, "
+                "then uv run playwright install chromium."
+            )
+            return None, []
+        renderer = page_render.render_page
+    reasons: list[str] = []
+
+    def admit(item: Fetched) -> bool:
+        return not budget.full() and budget.admit(len(item.body))
+
+    rendered = renderer(
+        requested,
+        page,
+        get,
+        policy,
+        admit=admit,
+        stored=_stored_by_url(parts),
+        on_failure=reasons.append,
+    )
+    if rendered is None:
+        print(
+            "The browser could not render the page"
+            + (f" ({reasons[0]})" if reasons else "")
+            + "; it is stored as the server sent it."
+        )
+        return None, []
+    print(
+        f"Rendered the page in a browser: {len(rendered.loaded)} response(s) loaded, "
+        f"{rendered.refused} refused, {rendered.failed} failed."
+    )
+    loaded = [
+        _Part(
+            kind=_LOADED,
+            identity_name=_identity_name(item, html=False),
+            asked=item.url,
+            fetched=item,
+            fetched_at=_now(),
+        )
+        for item in rendered.loaded
+    ]
+    return rendered.html, loaded
 
 
 def run_url_import(
@@ -944,6 +1057,8 @@ def run_url_import(
     max_bytes: int = MAX_TOTAL_BYTES,
     fetcher: Fetcher | None = None,
     login: Login | None = None,
+    render: bool = True,
+    renderer: Renderer | None = None,
 ) -> Path | None:
     """``corpus import-url URL``. Writes one unit, or nothing on dry-run / duplicate.
 
@@ -959,6 +1074,17 @@ def run_url_import(
     separate files: linked pages and images do not enter it. The one
     exception is an image whose suffix convert reads: a page imported as
     separate files identified it among its documents, and keeps doing so.
+
+    ``render`` (``--no-browser`` turns it off): when the page is HTML and
+    Chromium through Playwright is installed, the page is also run in a
+    headless browser and its HTML after the scripts ran is stored as a
+    ``resource`` record beside the page's ``response`` (``page_render``); what
+    the browser loads on top is stored as further ``response`` records, counted
+    in ``max_files`` and ``max_bytes``. Without Playwright, or when it fails,
+    the unit holds the server HTML and the run says so. ``renderer`` replaces
+    ``page_render.render_page`` (tests). The browser fetches nothing itself:
+    each request goes through the run's own vetted fetch. The identity is not
+    changed by rendering.
 
     ``login`` (``url_login.login_from_options``) goes to the typed origin
     only; the run says what it sends and to where, never its value.
@@ -991,9 +1117,8 @@ def run_url_import(
             )
     page = get(requested)
     html = is_html(page)
-    parts = _fetch_parts(
-        page, requested, html, get, policy, _Budget(max_files, max_bytes)
-    )
+    budget = _Budget(max_files, max_bytes)
+    parts = _fetch_parts(page, requested, html, get, policy, budget)
     title = html_title(_decode_html(page)) if html else ""
     if not title:
         title = Path(parts[0].identity_name).stem or "page"
@@ -1014,6 +1139,11 @@ def run_url_import(
             )
         kind = "knowledge" if knowledge else "correspondence"
         filed_under = shown_path(storage.base_path / tree, storage.archive_root)
+        if html and render:
+            print(
+                "  the page would be rendered in a browser when Chromium "
+                "through Playwright is installed"
+            )
         print(
             f"\nDry run: 1 {kind} unit would be created under {filed_under}/. "
             f"Nothing was written."
@@ -1026,12 +1156,19 @@ def run_url_import(
         print(f"  Already imported: {title} ({held})")
         return None
 
+    rendered_html: str | None = None
+    if html and render:
+        rendered_html, loaded = _render(
+            parts, page, requested, get, policy, budget, renderer
+        )
+        parts = parts + loaded
+
     when = _when(page)
     unit_dir = _fresh_unit_dir(storage, when, title, identity, tree)
     warc_name = warc_name_for(page, html=html)
     warc_path = unit_dir / warc_name
     try:
-        write_warc(warc_path, warc_name, parts)
+        write_warc(warc_path, warc_name, parts, rendered_html)
     except BaseException:
         try:
             unit_dir.rmdir()
@@ -1055,6 +1192,7 @@ def run_url_import(
         "documents": [warc_name],
         "document_digests": {warc_name: _digest(warc_path.read_bytes())},
         "warc_parts": _warc_parts(parts),
+        "rendered": rendered_html is not None,
         "message_identity": identity,
         "content_digest": identity[7:] if identity.startswith("sha256:") else "",
     }
