@@ -1170,7 +1170,10 @@ def _wire_import_url(parser: argparse.ArgumentParser) -> None:
         "url",
         nargs="?",
         default="",
-        help="https:// page to copy in as one unit (document links on that page come with it)",
+        help=(
+            "https:// page to copy in as one unit: one WARC file holding the page, its "
+            "images, its document links and its same-origin linked pages"
+        ),
     )
     parser.add_argument(
         "--knowledge",
@@ -1188,11 +1191,18 @@ def _wire_import_url(parser: argparse.ArgumentParser) -> None:
         help="Fetch and print what would be copied, write nothing",
     )
     parser.add_argument(
-        "--max-attachments",
+        "--max-files",
         type=int,
         default=None,
         metavar="N",
-        help="Fetch at most N document links from the page (default 20)",
+        help="Fetch at most N files, the page included (default 200)",
+    )
+    parser.add_argument(
+        "--max-bytes",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Fetch at most N bytes in all, as a plain integer (default 524288000, 500 MiB)",
     )
     # Login, decided 13 and 17 November (the old decision list -> Next, module 7). No
     # option takes a secret: argv is visible to every process on the machine.

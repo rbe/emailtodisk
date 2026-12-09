@@ -76,12 +76,16 @@ def test_import_url_keeps_a_sidecar_shaped_document_apart(tmp_path, settings_for
     run_url_import(configured, page, fetcher=lambda url: served[url])
 
     unit_dir = unit_of(tmp_path / "archive")
-    assert metadata_of(unit_dir)["documents"] == [
-        "akte.html",
-        "brief.txt",
-        "imported_brief.txt.md",
+    # One WARC holds both documents: no file of the unit can meet a sidecar's name.
+    assert metadata_of(unit_dir)["documents"] == ["akte.warc"]
+    history = run_extraction(configured)
+    assert history.failed == 0, [
+        r.error_message for r in history.records if r.status == "failed"
     ]
-    assert_both_texts_reach_the_model(configured, unit_dir)
+    unit = ArchiveStorage(configured.output_dir).load_unit(unit_dir)
+    sidecar = unit.documents["akte.warc.md"]
+    assert LETTER in sidecar
+    assert NOTES in sidecar
 
 
 def test_a_mail_attachment_shaped_like_a_sidecar_is_kept_apart(tmp_path, settings_for):

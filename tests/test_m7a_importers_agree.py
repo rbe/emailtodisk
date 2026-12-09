@@ -14,6 +14,8 @@ byte for byte, so re-importing an existing archive forks nothing.
 from __future__ import annotations
 
 import email
+import hashlib
+from pathlib import Path
 import json
 
 import pytest
@@ -24,7 +26,6 @@ from email_to_disk.acquire.mail_exporter import extract_body_and_attachments
 from email_to_disk.archive.identity import digest_file, identity_for_documents
 from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 from tests.fixtures.mailbox import Attachment, build_eml
-from tests.fixtures.filesystem import folds_case
 
 PAGE = "https://example.org/akte/"
 
@@ -47,6 +48,20 @@ def only_unit(archive):
     return unit_dir, json.loads(
         (unit_dir / UNIT_METADATA_FILENAME).read_text(encoding="utf-8")
     )
+
+
+def warc_digests(unit_dir, name) -> dict[str, str]:
+    """URL -> SHA-256 of the body of each ``response`` record of the unit's WARC, in file order."""
+    from warcio.archiveiterator import ArchiveIterator
+
+    with (unit_dir / name).open("rb") as handle:
+        return {
+            record.rec_headers.get_header("WARC-Target-URI"): hashlib.sha256(
+                record.content_stream().read()
+            ).hexdigest()
+            for record in ArchiveIterator(handle)
+            if record.rec_type == "response"
+        }
 
 
 def akte_folder(root):
@@ -115,42 +130,34 @@ def test_import_url_keys_its_digests_as_import_files_does_and_keeps_the_identity
     """id: ADR-0005"""
     served = akte_site()
     configured = settings_for(tmp_path / "archive")
-    # On a volume that folds case (APFS) the second summary's copy meets the
-    # first's name and takes a suffix; its digest key, and the identity, do not.
-    lower_copy = (
-        "imported_unit_summary_2.md"
-        if folds_case(tmp_path)
-        else "imported_unit_summary.md"
-    )
-
     run_url_import(configured, PAGE, fetcher=lambda url: served[url])
 
     unit_dir, metadata = only_unit(tmp_path / "archive")
-    assert metadata["documents"] == [
-        "akte.html",
-        "bescheid.pdf",
-        "imported_Unit_Summary.md",
-        lower_copy,
-        "imported_brief.txt.md",
-    ]
+    # All of it is one WARC now; the name each document is identified by
+    # is the one it had as a file, and the identity is the one it always was.
+    assert metadata["documents"] == ["akte.warc"]
+    assert metadata["document_digests"] == {
+        "akte.warc": digest_file(unit_dir / "akte.warc")
+    }
     assert metadata["message_identity"] == URL_IDENTITY
+    assert list(warc_digests(unit_dir, "akte.warc").items()) == [
+        (PAGE, PAGE_HTML),
+        (PAGE + "bescheid.pdf", NOTICE),
+        (PAGE + "Unit_Summary.md", SUMMARY),
+        (PAGE + "sub/unit_summary.md", LOWER_SUMMARY),
+        (PAGE + "brief.txt.md", NOTES),
+    ]
     # Keyed by the name identity used, which for an exact reserved name was
     # already the `imported_` one; before, keyed by the copied name.
-    assert list(metadata["document_digests"].items()) == [
-        ("akte.html", PAGE_HTML),
-        ("bescheid.pdf", NOTICE),
-        ("Unit_Summary.md", SUMMARY),
-        ("imported_unit_summary.md", LOWER_SUMMARY),
-        ("brief.txt.md", NOTES),
-    ]
-    assert (
-        identity_for_documents(metadata["document_digests"])
-        == metadata["message_identity"]
+    assert URL_IDENTITY == identity_for_documents(
+        {
+            "akte.html": PAGE_HTML,
+            "bescheid.pdf": NOTICE,
+            "Unit_Summary.md": SUMMARY,
+            "imported_unit_summary.md": LOWER_SUMMARY,
+            "brief.txt.md": NOTES,
+        }
     )
-    for copied, digest in zip(
-        metadata["documents"], metadata["document_digests"].values()
-    ):
-        assert digest_file(unit_dir / copied) == digest
 
     capsys.readouterr()
     run_url_import(configured, PAGE, fetcher=lambda url: served[url])
@@ -187,16 +194,25 @@ def test_two_linked_files_of_one_name_each_have_a_digest(tmp_path, settings_for)
     )
 
     unit_dir, metadata = only_unit(tmp_path / "archive")
-    assert metadata["documents"] == ["bescheide.html", "bescheid.pdf", "bescheid_2.pdf"]
-    assert list(metadata["document_digests"]) == [
-        "bescheide.html",
+    assert metadata["documents"] == ["bescheide.warc"]
+    digests = warc_digests(unit_dir, "bescheide.warc")
+    assert list(digests) == [
+        TWO_NOTICES,
         TWO_NOTICES + "2023/bescheid.pdf",
         TWO_NOTICES + "2024/bescheid.pdf",
     ]
-    for copied, digest in zip(
-        metadata["documents"], metadata["document_digests"].values()
-    ):
-        assert digest_file(unit_dir / copied) == digest
+    # Each of the two files is in the identity under its own key, not one entry.
+    assert metadata["message_identity"] == identity_for_documents(
+        {
+            "bescheide.html": digests[TWO_NOTICES],
+            TWO_NOTICES + "2023/bescheid.pdf": digests[
+                TWO_NOTICES + "2023/bescheid.pdf"
+            ],
+            TWO_NOTICES + "2024/bescheid.pdf": digests[
+                TWO_NOTICES + "2024/bescheid.pdf"
+            ],
+        }
+    )
 
 
 def test_replacing_either_of_two_linked_files_of_one_name_is_a_new_unit(
@@ -254,6 +270,13 @@ def test_the_three_importers_store_one_name_alike(tmp_path, settings_for, name):
             url=asked, body=body, content_type="application/octet-stream"
         ),
     )
-    _, page = only_unit(tmp_path / "url-archive")
+    url_dir, page = only_unit(tmp_path / "url-archive")
 
-    assert mail == files["documents"] == page["documents"] == [f"imported_{name}"]
+    assert mail == files["documents"] == [f"imported_{name}"]
+    # The page's one file is a WARC named after it; the name the document is
+    # identified by is the same `imported_` one, as the identity shows.
+    assert page["documents"] == [Path(f"imported_{name}").with_suffix(".warc").name]
+    assert page["message_identity"] == files["message_identity"]
+    assert list(warc_digests(url_dir, page["documents"][0]).values()) == [
+        hashlib.sha256(body).hexdigest()
+    ]

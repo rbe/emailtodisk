@@ -6,10 +6,14 @@ The fetch is the operator's request for this run, never a crawl and never a
 config default. Correspondence still does not leave the machine; the bytes
 come in.
 
-**What one unit is.** The named URL, plus document-like links on that one
-HTML page (suffixes the convert registry already knows, except further HTML).
-A PDF or office file at the URL is a one-file unit. Linked HTML is not
-fetched: that would be a site, not a page.
+**What one unit is.** The named URL, plus what that one HTML page shows and
+links: its images, its document links (suffixes the convert registry already
+knows, except HTML), and the HTML pages it links on the typed origin, one
+level deep (links on those are not followed, nor are their images). All of
+it is stored as ONE uncompressed WARC file (``<page stem>.warc``), one
+``response`` record per fetched part: the page first, then images,
+documents, linked pages. A PDF or office file at the URL is a WARC of one
+response. ``max_files`` and ``max_bytes`` bound a run.
 
 **Where it lands.** ``web/<the requested URL's host>/<day>/<unit>/``
 (``archive.layout``), beside mail and the other imports rather than among them.
@@ -27,10 +31,12 @@ archive or the output.
 authorization, or one header, sent to the typed origin only and only on a
 request whose every hop stayed on it. Never stored, never printed.
 
-**Names.** A file is stored under ``attachments.clear_of_pipeline_names``'s
-rule, the one mail and ``import-files`` follow. It is identified by the name
-identity always used for it (``_identity_name``); ``document_digests`` is keyed
-by that name, as ``import-files`` keys its own.
+**Names.** The WARC is stored under ``attachments.clear_of_pipeline_names``'s
+rule, the one mail and ``import-files`` follow, with its suffix replaced.
+The unit's identity is computed from the page and its documents by the name
+identity always used for them (``_identity_name``), as when each was a
+separate file; images and linked pages do not enter it.
+``document_digests`` holds the WARC's digest.
 
 Feature 37.
 """
@@ -50,6 +56,7 @@ import hashlib
 import http.client
 import ipaddress
 import json
+import os
 import re
 import socket
 from urllib.error import HTTPError, URLError
@@ -87,8 +94,10 @@ from email_to_disk.archive import layout, time_frame, timestamps
 
 #: Per file. A page of knowledge is not an unbounded download.
 MAX_BYTES = 32 * 1024 * 1024
-#: Extra files besides the page itself. The page is one HTML document, not a site.
-MAX_ATTACHMENTS = 20
+#: Files one run fetches, the page included: a page and what it shows, not a site.
+MAX_FILES = 200
+#: The sum of all bodies one run fetches.
+MAX_TOTAL_BYTES = 500 * 1024 * 1024
 TIMEOUT_SECONDS = 30.0
 USER_AGENT = "corpus-import-url"
 
@@ -127,6 +136,10 @@ class Fetched:
     content_type: str = ""
     last_modified: str = ""
     filename: str = ""
+    status: int = 200
+    reason: str = "OK"
+    #: The response headers as received, before the body was decoded.
+    headers: tuple[tuple[str, str], ...] = ()
 
 
 #: Given a URL without credentials. Redirect hops are the fetcher's to check.
@@ -365,13 +378,29 @@ class _HrefParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.refs: list[str] = []
+        self.anchors: list[str] = []
+        self.images: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         found = dict(attrs)
         if tag == "a" and found.get("href"):
             self.refs.append(found["href"] or "")
-        elif tag == "img" and found.get("src"):
-            self.refs.append(found["src"] or "")
+            self.anchors.append(found["href"] or "")
+        elif tag == "img":
+            if found.get("src"):
+                self.refs.append(found["src"] or "")
+                self.images.append(found["src"] or "")
+            self.images.extend(_srcset_urls(found.get("srcset") or ""))
+
+
+def _srcset_urls(srcset: str) -> list[str]:
+    """The URL of each candidate of a ``srcset`` value (``a.png 1x, b.png 2x``)."""
+    urls = []
+    for candidate in re.split(r",\s+|,$", srcset.strip()):
+        pieces = candidate.split()
+        if pieces:
+            urls.append(pieces[0].rstrip(","))
+    return urls
 
 
 def https_url(url: str) -> str:
@@ -437,6 +466,9 @@ def fetch_https(
                 content_type=content_type,
                 last_modified=headers.get("Last-Modified") or "",
                 filename=filename,
+                status=int(getattr(response, "status", 200) or 200),
+                reason=str(getattr(response, "reason", "") or "OK"),
+                headers=tuple((name, value) for name, value in headers.items()),
             )
     except UrlImportError:
         raise
@@ -534,6 +566,63 @@ def attachment_urls(html: str, base_url: str, *, suffixes: frozenset[str]) -> li
     return found
 
 
+def _absolute_https(raw: str, base_url: str) -> str:
+    """``raw`` resolved against ``base_url`` as an ``https://`` URL without user info; ``""`` if it is none."""
+    href = (raw or "").strip()
+    if not href or href.startswith(("#", "javascript:", "mailto:", "data:")):
+        return ""
+    try:
+        absolute = without_userinfo(urljoin(without_userinfo(base_url), href))
+    except ValueError:
+        return ""
+    parsed = urlparse(absolute)
+    if parsed.scheme != "https" or not parsed.netloc:
+        return ""
+    return absolute
+
+
+def image_urls(html: str, base_url: str) -> list[str]:
+    """Every ``<img src>`` and ``srcset`` candidate, ``https://`` only, unique, in document order."""
+    parser = _HrefParser()
+    parser.feed(html)
+    parser.close()
+    seen = {_without_fragment(without_userinfo(base_url))}
+    found: list[str] = []
+    for raw in parser.images:
+        absolute = _absolute_https(raw, base_url)
+        if not absolute:
+            continue
+        absolute = _without_fragment(absolute)
+        if absolute not in seen:
+            seen.add(absolute)
+            found.append(absolute)
+    return found
+
+
+def linked_page_urls(html: str, base_url: str, policy: HostPolicy) -> list[str]:
+    """``<a href>`` links to HTML pages on the typed origin: no suffix, ``.html`` or ``.htm``.
+
+    A link with a fragment, the page itself and a repeat are dropped.
+    """
+    parser = _HrefParser()
+    parser.feed(html)
+    parser.close()
+    seen = {_without_fragment(without_userinfo(base_url))}
+    found: list[str] = []
+    for raw in parser.anchors:
+        absolute = _absolute_https(raw, base_url)
+        if not absolute or urlparse(absolute).fragment:
+            continue
+        if not policy.is_origin(absolute):
+            continue
+        suffix = Path(unquote(urlparse(absolute).path)).suffix.lower()
+        if (suffix and suffix not in _HTML_SUFFIXES) or absolute in seen:
+            continue
+        seen.add(absolute)
+        found.append(absolute)
+    return found
+
+
 def _without_fragment(url: str) -> str:
     parsed = urlparse(url)
     return urlunparse(parsed._replace(fragment=""))
@@ -623,17 +712,253 @@ def _fresh_unit_dir(
     return candidate
 
 
+_PAGE = "page"
+_IMAGE = "image"
+_DOCUMENT = "document"
+_LINKED = "linked page"
+#: What the run says of a link it skipped, by part kind.
+_SKIP_WORD = {_IMAGE: "image", _DOCUMENT: "attachment", _LINKED: "linked page"}
+#: Headers that describe the wire form, not the stored (decoded) body.
+_WIRE_HEADERS = frozenset({"transfer-encoding", "content-encoding", "content-length"})
+
+
+@dataclass(frozen=True)
+class _Part:
+    """One fetched file of a run: what goes into the WARC as one ``response`` record."""
+
+    kind: str
+    identity_name: str
+    asked: str
+    fetched: Fetched
+    fetched_at: datetime
+    #: Whether the unit's identity covers this part (see ``run_url_import``).
+    in_identity: bool = False
+
+
+class _Budget:
+    """``max_files`` and ``max_bytes`` of one run, the page counted in both."""
+
+    def __init__(self, max_files: int, max_bytes: int) -> None:
+        self.max_files = max_files
+        self.max_bytes = max_bytes
+        self.files = 0
+        self.bytes = 0
+        self.stopped = ""
+
+    def full(self) -> str:
+        """Why nothing more may be fetched, or ``""``."""
+        if not self.stopped:
+            if self.files >= self.max_files:
+                self.stopped = f"limit of {self.max_files} file(s)"
+            elif self.bytes >= self.max_bytes:
+                self.stopped = f"limit of {self.max_bytes} byte(s)"
+        return self.stopped
+
+    def admit(self, size: int) -> bool:
+        """Count one more file of ``size`` bytes; ``False`` when it would pass ``max_bytes``."""
+        if self.bytes + size > self.max_bytes:
+            self.stopped = f"limit of {self.max_bytes} byte(s)"
+            return False
+        self.files += 1
+        self.bytes += size
+        return True
+
+
+def _now() -> datetime:
+    return datetime.now(tz=timezone.utc).replace(microsecond=0)
+
+
+def _fetch_group(
+    kind: str,
+    links: list[str],
+    get: Fetcher,
+    policy: HostPolicy,
+    budget: _Budget,
+    identity_urls: frozenset[str] = frozenset(),
+) -> list[_Part]:
+    """Fetch ``links`` of one ``kind``: refused hosts counted and named, failures skipped, limits obeyed.
+
+    A part is in the identity when it is a document or its URL is in ``identity_urls``.
+    """
+    refused = 0
+    todo: list[str] = []
+    word = _SKIP_WORD[kind]
+    for link in links:
+        reason = policy.refusal(link)
+        if reason:
+            refused += 1
+            print(f"⚠️  Skipping {word} {link}: {reason}")
+        else:
+            todo.append(link)
+    parts: list[_Part] = []
+    not_fetched = 0
+    why = ""
+    for index, link in enumerate(todo):
+        why = budget.full()
+        if not why:
+            try:
+                item = get(link)
+            except UrlImportError as exc:
+                if isinstance(exc, RefusedHost):
+                    refused += 1
+                print(f"⚠️  Skipping {word} {link}: {exc}")
+                continue
+            if budget.admit(len(item.body)):
+                parts.append(
+                    _Part(
+                        kind=kind,
+                        identity_name=_identity_name(item, html=False),
+                        asked=link,
+                        fetched=item,
+                        fetched_at=_now(),
+                        in_identity=kind == _DOCUMENT or link in identity_urls,
+                    )
+                )
+                continue
+            why = budget.stopped
+        not_fetched = len(todo) - index
+        break
+    if not_fetched:
+        print(f"⚠️  {not_fetched} further {kind} link(s) not fetched ({why}).")
+    if refused:
+        print(
+            f"⚠️  {refused} {kind} link(s) refused: a link may leave "
+            f"{policy.origin} only for a public address."
+        )
+    return parts
+
+
+def _fetch_parts(
+    page: Fetched,
+    requested: str,
+    html: bool,
+    get: Fetcher,
+    policy: HostPolicy,
+    budget: _Budget,
+) -> list[_Part]:
+    """The page, then its images, its documents and its same-origin linked pages."""
+    first = _Part(
+        kind=_PAGE,
+        identity_name=_identity_name(page, html=html),
+        asked=requested,
+        fetched=page,
+        fetched_at=_now(),
+        in_identity=True,
+    )
+    budget.files, budget.bytes = 1, len(page.body)
+    if not html:
+        return [first]
+    text = _decode_html(page)
+    found = attachment_urls(text, page.url, suffixes=document_suffixes())
+    images = image_urls(text, page.url)
+    # An `<img>` is an image even when convert reads its suffix, but a page
+    # imported as separate files identified it among its documents: it keeps
+    # that place in the identity, so the same page is still "Already imported".
+    documents = [url for url in found if url not in set(images)]
+    taken = set(found) | set(images) | {_without_fragment(requested)}
+    linked = [
+        url
+        for url in linked_page_urls(text, page.url, policy)
+        if url not in taken and url != requested
+    ]
+    parts = [first]
+    for kind, links in ((_IMAGE, images), (_DOCUMENT, documents), (_LINKED, linked)):
+        parts.extend(_fetch_group(kind, links, get, policy, budget, frozenset(found)))
+    return parts
+
+
+def warc_name_for(page: Fetched, *, html: bool) -> str:
+    """``<stem>.warc``: the stored name of the page, with its suffix replaced."""
+    return str(Path(filename_for(page, html=html)).with_suffix(".warc"))
+
+
+def _record_headers(item: Fetched) -> list[tuple[str, str]]:
+    """The response headers as received, without those of the wire form, with the stored length."""
+    kept = [(n, v) for n, v in item.headers if n.lower() not in _WIRE_HEADERS]
+    if not item.headers and item.content_type:
+        kept.append(("Content-Type", item.content_type))
+    kept.append(("Content-Length", str(len(item.body))))
+    return kept
+
+
+def write_warc(path: Path, name: str, parts: list[_Part]) -> None:
+    """One uncompressed WARC 1.1 file: a ``warcinfo`` record, then a ``response`` per part.
+
+    Written under a temporary name beside ``path`` and renamed at the end, so
+    a failure leaves no half file. ``warcio`` is imported here: the command
+    line must load no converter library at start.
+    """
+    from io import BytesIO
+
+    from warcio.statusandheaders import StatusAndHeaders
+    from warcio.warcwriter import WARCWriter
+
+    temporary = path.with_name(f".{path.name}.part")
+    try:
+        with temporary.open("wb") as handle:
+            writer = WARCWriter(handle, gzip=False, warc_version="1.1")
+            info = {
+                "software": "corpus import-url",
+                "format": "WARC File Format 1.1",
+            }
+            writer.write_record(writer.create_warcinfo_record(name, info))
+            for part in parts:
+                item = part.fetched
+                http = StatusAndHeaders(
+                    f"{item.status} {item.reason}",
+                    _record_headers(item),
+                    protocol="HTTP/1.1",
+                )
+                record = writer.create_warc_record(
+                    without_userinfo(item.url),
+                    "response",
+                    payload=BytesIO(item.body),
+                    http_headers=http,
+                    warc_headers_dict={
+                        "WARC-Date": part.fetched_at.strftime("%Y-%m-%dT%H:%M:%SZ")
+                    },
+                )
+                writer.write_record(record)
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def _warc_parts(parts: list[_Part]) -> dict[str, int]:
+    count = Counter(part.kind for part in parts)
+    return {
+        "pages": count[_LINKED],
+        "images": count[_IMAGE],
+        "documents": count[_DOCUMENT],
+    }
+
+
 def run_url_import(
     settings,
     url: str,
     *,
     dry_run: bool = False,
     knowledge: bool = False,
-    max_attachments: int = MAX_ATTACHMENTS,
+    max_files: int = MAX_FILES,
+    max_bytes: int = MAX_TOTAL_BYTES,
     fetcher: Fetcher | None = None,
     login: Login | None = None,
 ) -> Path | None:
     """``corpus import-url URL``. Writes one unit, or nothing on dry-run / duplicate.
+
+    The unit holds one uncompressed WARC file (``<page stem>.warc``): the page,
+    then its images, its documents and its same-origin linked pages (one level
+    deep), each one ``response`` record. A URL that is not HTML is a WARC of
+    that one response. ``max_files`` counts every fetched file, the page
+    included; ``max_bytes`` is the sum of all bodies. When a limit stops the
+    run, it says how many links of each group it did not fetch.
+
+    The identity (``message_identity``, ``content_digest``) is computed from
+    the page and its documents only, by name, as when they were stored as
+    separate files: linked pages and images do not enter it. The one
+    exception is an image whose suffix convert reads: a page imported as
+    separate files identified it among its documents, and keeps doing so.
 
     ``login`` (``url_login.login_from_options``) goes to the typed origin
     only; the run says what it sends and to where, never its value.
@@ -647,9 +972,9 @@ def run_url_import(
     (``refuse_until_nested``): checked once the URL is known to be one this
     command would fetch, and before anything is fetched.
 
-    A document link is fetched only if ``HostPolicy`` allows its host; one
-    that is refused, or whose redirect is, is counted and named, and the unit
-    is written without it. Refused links do not use up ``max_attachments``.
+    A link is fetched only if ``HostPolicy`` allows its host; one that is
+    refused, or whose redirect is, is counted and named, and the unit is
+    written without it. Refused links do not use up ``max_files``.
     """
     typed = https_url(url)
     refuse_until_nested(settings)
@@ -666,82 +991,26 @@ def run_url_import(
             )
     page = get(requested)
     html = is_html(page)
-    #: (identity name, stored name, the URL asked for, what came back)
-    files: list[tuple[str, str, str, Fetched]] = []
-    title = ""
-    if html:
-        text = _decode_html(page)
-        title = html_title(text)
-        files.append(
-            (
-                _identity_name(page, html=True),
-                filename_for(page, html=True),
-                requested,
-                page,
-            )
-        )
-        suffixes = document_suffixes()
-        extras: list[str] = []
-        refused = 0
-        for link in attachment_urls(text, page.url, suffixes=suffixes):
-            reason = policy.refusal(link)
-            if reason:
-                refused += 1
-                print(f"⚠️  Skipping attachment {link}: {reason}")
-            else:
-                extras.append(link)
-        if len(extras) > max_attachments:
-            print(
-                f"⚠️  {len(extras) - max_attachments} further document link(s) not fetched "
-                f"(cap {max_attachments})."
-            )
-            extras = extras[:max_attachments]
-        for extra_url in extras:
-            try:
-                attached = get(extra_url)
-            except UrlImportError as exc:
-                if isinstance(exc, RefusedHost):
-                    refused += 1
-                print(f"⚠️  Skipping attachment {extra_url}: {exc}")
-                continue
-            files.append(
-                (
-                    _identity_name(attached, html=False),
-                    filename_for(attached, html=False),
-                    extra_url,
-                    attached,
-                )
-            )
-        if refused:
-            print(
-                f"⚠️  {refused} document link(s) refused: a link may leave "
-                f"{policy.origin} only for a public address."
-            )
-    else:
-        files.append(
-            (
-                _identity_name(page, html=False),
-                filename_for(page, html=False),
-                requested,
-                page,
-            )
-        )
-
+    parts = _fetch_parts(
+        page, requested, html, get, policy, _Budget(max_files, max_bytes)
+    )
+    title = html_title(_decode_html(page)) if html else ""
     if not title:
-        title = Path(files[0][0]).stem or "page"
+        title = Path(parts[0].identity_name).stem or "page"
 
-    keys = _identity_keys([entry[0] for entry in files], [entry[2] for entry in files])
-    # In the order of `files`, which is the order of `documents`: the n-th key
-    # is the n-th copied file's, as in `import-files`.
-    digests = {key: _digest(entry[3].body) for key, entry in zip(keys, files)}
+    named = [part for part in parts if part.in_identity]
+    keys = _identity_keys(
+        [part.identity_name for part in named], [part.asked for part in named]
+    )
+    digests = {key: _digest(part.fetched.body) for key, part in zip(keys, named)}
     identity = identity_for_documents(digests)
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     print(f"Importing {requested} into '{storage.base_path}'.")
     if dry_run:
-        for _key, name, _asked, item in files:
+        for part in parts:
             print(
-                f"  would copy {name}  ({len(item.body)} byte(s)) "
-                f"from {without_userinfo(item.url)}"
+                f"  would store {part.kind}  ({len(part.fetched.body)} byte(s)) "
+                f"{without_userinfo(part.fetched.url)}"
             )
         kind = "knowledge" if knowledge else "correspondence"
         filed_under = shown_path(storage.base_path / tree, storage.archive_root)
@@ -759,11 +1028,16 @@ def run_url_import(
 
     when = _when(page)
     unit_dir = _fresh_unit_dir(storage, when, title, identity, tree)
-    copied: list[str] = []
-    for _key, name, _asked, item in files:
-        destination = EmailTools.unique_path(unit_dir, name)
-        destination.write_bytes(item.body)
-        copied.append(destination.name)
+    warc_name = warc_name_for(page, html=html)
+    warc_path = unit_dir / warc_name
+    try:
+        write_warc(warc_path, warc_name, parts)
+    except BaseException:
+        try:
+            unit_dir.rmdir()
+        except OSError:
+            pass
+        raise
 
     metadata = {
         "kind": UnitKind.WEBPAGE.value,
@@ -778,8 +1052,9 @@ def run_url_import(
         "login": login.kinds() if login else [],
         "imported_at": timestamps.now(),
         "register": unit_register({"register": register}),
-        "documents": copied,
-        "document_digests": digests,
+        "documents": [warc_name],
+        "document_digests": {warc_name: _digest(warc_path.read_bytes())},
+        "warc_parts": _warc_parts(parts),
         "message_identity": identity,
         "content_digest": identity[7:] if identity.startswith("sha256:") else "",
     }
@@ -788,7 +1063,7 @@ def run_url_import(
     )
     print(
         f"  Imported {title} -> {shown_path(unit_dir, storage.archive_root)}  "
-        f"({len(copied)} file(s), {register})"
+        f"({len(parts)} part(s) in {warc_name}, {register})"
     )
     print(
         "Next: 'convert' then 'summarize' (walks the archive), "

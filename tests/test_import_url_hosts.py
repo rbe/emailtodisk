@@ -332,6 +332,30 @@ def metadata_of(unit_dir: Path) -> dict:
     return json.loads((unit_dir / UNIT_METADATA_FILENAME).read_text(encoding="utf-8"))
 
 
+def warc_uris(unit_dir: Path) -> list[str]:
+    """``WARC-Target-URI`` of each ``response`` record of the unit's one WARC, in file order."""
+    from warcio.archiveiterator import ArchiveIterator
+
+    [warc] = list(unit_dir.glob("*.warc"))
+    with warc.open("rb") as handle:
+        return [
+            record.rec_headers.get_header("WARC-Target-URI")
+            for record in ArchiveIterator(handle)
+            if record.rec_type == "response"
+        ]
+
+
+def warc_names(unit_dir: Path) -> list[str]:
+    """The file name each part of the unit's WARC would have had as a separate file."""
+    from email_to_disk.acquire.import_url import filename_for
+
+    names = []
+    for uri in warc_uris(unit_dir):
+        last = uri.rsplit("/", 1)[1]
+        names.append(filename_for(Fetched(url=uri, body=b""), html="." not in last))
+    return names
+
+
 def assert_nowhere_on_disk(root: Path, *needles: str) -> None:
     for path in root.rglob("*"):
         for needle in needles:
@@ -538,7 +562,7 @@ def test_links_off_the_typed_host_to_non_public_addresses_are_not_fetched_and_ar
         "⚠️  6 document link(s) refused: a link may leave https://127.0.0.1:8443 only for a public address."
         in out
     )
-    assert set(metadata_of(unit_dir)["documents"]) == {
+    assert set(warc_names(unit_dir)) == {
         "page.html",
         "own.pdf",
         "public.pdf",
@@ -581,7 +605,7 @@ def test_credentials_in_the_typed_url_are_never_written_or_printed(
         "https://example.com/rules",
         "https://example.com/rules",
     )
-    assert set(recorded["documents"]) == {"rules.html", "a.pdf", "b.pdf"}
+    assert set(warc_names(unit_dir)) == {"rules.html", "a.pdf", "b.pdf"}
 
 
 # ---------------------------------------------------------------------------
@@ -612,7 +636,7 @@ def test_over_the_wire_a_link_to_another_loopback_or_private_host_is_never_conne
 
     assert trap.requests == []
     assert set(network.connections) == {("127.0.0.1", port)}
-    assert set(metadata_of(unit_dir)["documents"]) == {"page.html", "own.pdf"}
+    assert set(warc_names(unit_dir)) == {"page.html", "own.pdf"}
     assert (
         f"⚠️  6 document link(s) refused: a link may leave {start.url} only for a public address."
         in capsys.readouterr().out
@@ -654,7 +678,7 @@ def test_a_link_that_redirects_to_another_non_public_host_is_refused_and_counted
     unit_dir = run_url_import(settings_for(tmp_path / "archive"), f"{start.url}/")
 
     assert other.requests == []
-    assert metadata_of(unit_dir)["documents"] == ["page.html"]
+    assert warc_names(unit_dir) == ["page.html"]
     out = capsys.readouterr().out
     assert (
         f"Skipping attachment {start.url}/files/moved.pdf: redirect to "
@@ -678,7 +702,7 @@ def test_a_link_and_a_redirect_on_the_typed_host_are_still_followed(
 
     unit_dir = run_url_import(settings_for(tmp_path / "archive"), f"{start.url}/")
 
-    assert set(metadata_of(unit_dir)["documents"]) == {"page.html", "b.pdf", "c.pdf"}
+    assert set(warc_names(unit_dir)) == {"page.html", "b.pdf", "c.pdf"}
     assert set(network.connections) == {("127.0.0.1", start.port)}
 
 
@@ -701,7 +725,7 @@ def test_credentials_in_the_typed_url_are_never_sent_or_written(
         f"https://user:{SECRET}@127.0.0.1:{start.port}/",
     )
 
-    assert set(metadata_of(unit_dir)["documents"]) == {
+    assert set(warc_names(unit_dir)) == {
         "page.html",
         "own.pdf",
         "public.pdf",

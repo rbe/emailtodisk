@@ -144,12 +144,20 @@ def test_one_page_and_its_documents_are_one_unit(tmp_path, settings_for):
     assert metadata["register"] == REGISTER_KNOWLEDGE
     assert metadata["source_url"] == PAGE
     assert metadata["subject"] == "Building rules"
-    names = set(metadata["documents"])
-    assert any(name.endswith(".html") for name in names)
-    assert "rules.pdf" in names
-    assert any(name.endswith(".png") for name in names)
-    html_name = next(name for name in names if name.endswith(".html"))
-    assert "Opening hours" in (dirs[0] / html_name).read_text(encoding="utf-8")
+    assert metadata["documents"] == ["rules.warc"]
+    from warcio.archiveiterator import ArchiveIterator
+
+    with (dirs[0] / "rules.warc").open("rb") as handle:
+        bodies = {
+            r.rec_headers.get_header("WARC-Target-URI"): r.content_stream().read()
+            for r in ArchiveIterator(handle)
+            if r.rec_type == "response"
+        }
+    uris = list(bodies)
+    assert uris[0] == PAGE
+    assert "https://example.com/files/rules.pdf" in uris
+    assert "https://example.com/files/plan.png" in uris
+    assert b"Opening hours" in bodies[PAGE]
 
 
 def test_a_pdf_url_is_a_one_file_unit(tmp_path, settings_for):
@@ -168,7 +176,8 @@ def test_a_pdf_url_is_a_one_file_unit(tmp_path, settings_for):
     )
     assert metadata["register"] == REGISTER_CORRESPONDENCE
     assert len(metadata["documents"]) == 1
-    assert metadata["documents"][0].endswith(".pdf")
+    assert metadata["documents"] == ["alone.warc"]
+    assert metadata["warc_parts"] == {"pages": 0, "images": 0, "documents": 0}
 
 
 def test_the_same_page_is_not_imported_twice(tmp_path, settings_for):
