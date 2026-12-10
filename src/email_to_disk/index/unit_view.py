@@ -369,6 +369,38 @@ def _attach_statements(
     return ROLES_STALE_NOTE
 
 
+def unit_file_target(
+    storage_or_root: ArchiveStorage | Path | str, path: str
+) -> tuple[Path, Path, dict]:
+    """The archive root and the file at ``path``, or a refusal (``error``, ``status``).
+
+    The path is archive-relative. ``..``, absolute paths, and files that are
+    not inside a unit folder are refused, after links are resolved.
+    """
+    root = (
+        storage_or_root.base_path
+        if isinstance(storage_or_root, ArchiveStorage)
+        else Path(storage_or_root)
+    ).resolve()
+    relative, err, status = _safe_relative(path)
+    if err:
+        return root, root, {"error": err, "status": status}
+    outside = {"error": "Unit path is outside the archive.", "status": 400}
+    try:
+        target = (root / relative).resolve()
+    except (OSError, ValueError):
+        return root, root, outside
+    try:
+        target.relative_to(root)
+    except ValueError:
+        return root, root, outside
+    if not target.is_file():
+        return root, root, {"error": f"No file at {relative!r}.", "status": 404}
+    if _unit_dir_for(root, target) is None:
+        return root, root, {"error": "File is not inside a unit.", "status": 404}
+    return root, target, {}
+
+
 def unit_file(
     storage_or_root: ArchiveStorage | Path | str,
     path: str,
@@ -386,27 +418,10 @@ def unit_file(
     handler must send with the bytes: the handler copies the keys it knows,
     so a header added here reaches the wire only if it copies this one too.
     """
-    root = (
-        storage_or_root.base_path
-        if isinstance(storage_or_root, ArchiveStorage)
-        else Path(storage_or_root)
-    ).resolve()
-    relative, err, status = _safe_relative(path)
-    if err:
-        return {"error": err, "status": status}
-
-    try:
-        target = (root / relative).resolve()
-    except (OSError, ValueError):
-        return {"error": "Unit path is outside the archive.", "status": 400}
-    try:
-        target.relative_to(root)
-    except ValueError:
-        return {"error": "Unit path is outside the archive.", "status": 400}
-    if not target.is_file():
-        return {"error": f"No file at {relative!r}.", "status": 404}
-    if _unit_dir_for(root, target) is None:
-        return {"error": "File is not inside a unit.", "status": 404}
+    root, target, refusal = unit_file_target(storage_or_root, path)
+    if refusal:
+        return refusal
+    relative = _safe_relative(path)[0]
     content_type = AUDIO_TYPES.get(target.suffix.lower())
     if content_type is None:
         guessed, _encoding = mimetypes.guess_type(target.name)

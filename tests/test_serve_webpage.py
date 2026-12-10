@@ -1,0 +1,191 @@
+"""`/api/webpage`: a page from a unit's WARC file, shown as it looked, offline.
+
+The WARC files are built with `warcio` in tmp_path. No network, no model.
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+from pathlib import Path
+from urllib.parse import quote
+
+from warcio.statusandheaders import StatusAndHeaders
+from warcio.warcwriter import WARCWriter
+
+from email_to_disk.index.unit_view import FILE_CSP
+from email_to_disk.index.webpage_view import webpage_file, webpage_href
+from email_to_disk.serve.http import dispatch, response_headers
+from tests.test_index_query import unit
+from tests.test_serve import _req
+
+UNIT = "2024-01-15_0930_page"
+WARC = f"{UNIT}/start.warc"
+PAGE = "https://example.org/start"
+PNG = b"\x89PNG\r\n\x1a\n-not-a-real-image"
+
+
+def _response(writer, url: str, body: bytes, content_type: str, status: str = "200 OK"):
+    headers = StatusAndHeaders(status, [("Content-Type", content_type)], protocol="HTTP/1.1")
+    record = writer.create_warc_record(
+        url, "response", payload=io.BytesIO(body), http_headers=headers
+    )
+    writer.write_record(record)
+    return record
+
+
+def _rendered(writer, page_record, html: str) -> None:
+    record = writer.create_warc_record(
+        PAGE,
+        "resource",
+        payload=io.BytesIO(html.encode("utf-8")),
+        warc_content_type="text/html; charset=utf-8",
+        warc_headers_dict={
+            "WARC-Concurrent-To": page_record.rec_headers.get_header("WARC-Record-ID")
+        },
+    )
+    writer.write_record(record)
+
+
+def _archive(tmp_path: Path, build) -> Path:
+    folder = unit(tmp_path, UNIT)
+    with (folder / "start.warc").open("wb") as handle:
+        build(WARCWriter(handle, gzip=False))
+    return tmp_path
+
+
+def _page(html: str, *, rendered: str | None = None, extra=()):
+    def build(writer):
+        record = _response(writer, PAGE, html.encode("utf-8"), "text/html; charset=utf-8")
+        if rendered is not None:
+            _rendered(writer, record, rendered)
+        for url, body, kind in extra:
+            _response(writer, url, body, kind)
+
+    return build
+
+
+def _html(root: Path, **query) -> str:
+    result = webpage_file(root, WARC, **query)
+    assert "error" not in result, result
+    assert result["content_type"] == "text/html; charset=utf-8"
+    return result["body"].decode("utf-8")
+
+
+def test_rendered_form_is_shown_and_sent_form_on_request(tmp_path):
+    """The rendered record wins; ``form=sent`` shows the response.
+
+    id: ADR-0009
+    """
+    root = _archive(
+        tmp_path,
+        _page("<p>Sent</p><noscript>Enable JS</noscript>", rendered="<p>Rendered</p><noscript>Enable JS</noscript>"),
+    )
+    assert "Rendered" in _html(root)
+    assert "Enable JS" not in _html(root)
+    sent = _html(root, form="sent")
+    assert "<p>Sent</p>" in sent
+    assert "Enable JS" in sent
+
+
+def test_stored_images_and_stylesheets_are_put_into_the_page(tmp_path):
+    """No load leaves the document: images become data URIs, sheets become style elements.
+
+    id: ADR-0009
+    """
+    html = (
+        '<link rel="stylesheet" href="/site.css">'
+        '<img src="logo.png" alt="Logo"><img src="https://tracker.test/pixel.gif" alt="Pixel">'
+        '<div style="background: url(\'logo.png\')"></div>'
+    )
+    root = _archive(
+        tmp_path,
+        _page(
+            html,
+            extra=[
+                ("https://example.org/logo.png", PNG, "image/png"),
+                ("https://example.org/site.css", b"body{background:url(bg.png)}</style><b>", "text/css"),
+            ],
+        ),
+    )
+    page = _html(root)
+    data = f"data:image/png;base64,{base64.b64encode(PNG).decode()}"
+    assert f'<img src="{data}" alt="Logo">' in page
+    assert '<img alt="Pixel">' in page
+    assert f"url(&quot;{data}&quot;)" in page
+    assert "<style>body{background:none}<\\/style><b></style>" in page
+    assert "<link" not in page
+    assert "tracker.test" not in page
+
+
+def test_scripts_handlers_base_and_refresh_are_removed(tmp_path):
+    """id: ADR-0009"""
+    html = (
+        '<base href="https://example.org/sub/"><meta http-equiv="refresh" content="0;url=https://x.test">'
+        '<script>alert(1)</script><p onclick="steal()">Text</p>'
+        '<form action="https://x.test/post"><button formaction="https://x.test">Go</button></form>'
+        '<iframe src="https://x.test/frame"></iframe>'
+    )
+    page = _html(_archive(tmp_path, _page(html, rendered=None)))
+    for gone in ("<base", "http-equiv", "alert(1)", "onclick", "x.test", "<script"):
+        assert gone not in page
+    assert "<p>Text</p>" in page
+
+
+def test_links_lead_to_stored_copies_and_nowhere_else(tmp_path):
+    """A link to a stored response opens it through /api/webpage; any other link loses its href.
+
+    id: ADR-0009
+    """
+    html = (
+        '<a href="/about">About</a> <a href="#top">Top</a> '
+        '<a href="https://elsewhere.test/x" target="_blank">Out</a>'
+    )
+    root = _archive(
+        tmp_path,
+        _page(html, extra=[("https://example.org/about", b"<p>About us</p>", "text/html")]),
+    )
+    page = _html(root)
+    about = webpage_href(WARC, "https://example.org/about")
+    assert f'<a href="{about.replace("&", "&amp;")}">About</a>' in page
+    assert '<a href="#top">Top</a>' in page
+    assert '<a title="Not archived: https://elsewhere.test/x">Out</a>' in page
+
+    linked = _html(root, url="https://example.org/about")
+    assert "About us" in linked
+
+
+def test_route_sends_the_file_policy(tmp_path):
+    """id: ADR-0009"""
+    root = _archive(tmp_path, _page("<p>Hello</p>"))
+    served = dispatch(root, _req("GET", f"/api/webpage?path={quote(WARC)}"))
+    assert served.status == 200
+    headers = dict(response_headers(served))
+    assert headers["Content-Security-Policy"] == FILE_CSP
+    assert headers["Content-Type"] == "text/html; charset=utf-8"
+    assert b"<p>Hello</p>" in served.body
+
+
+def test_a_stored_document_is_served_as_its_own_bytes(tmp_path):
+    """id: ADR-0009"""
+    root = _archive(
+        tmp_path,
+        _page("<p>x</p>", extra=[("https://example.org/a.pdf", b"%PDF-1.4", "application/pdf")]),
+    )
+    result = webpage_file(root, WARC, url="https://example.org/a.pdf")
+    assert result["body"] == b"%PDF-1.4"
+    assert result["content_type"] == "application/pdf"
+    assert result["csp"] == FILE_CSP
+
+
+def test_refusals(tmp_path):
+    """id: ADR-0009"""
+    root = _archive(tmp_path, _page("<p>x</p>"))
+    (root / UNIT / "notes.txt").write_text("x", encoding="utf-8")
+    assert webpage_file(root, f"{UNIT}/notes.txt")["status"] == 400
+    assert webpage_file(root, "../etc/passwd")["status"] == 400
+    assert webpage_file(root, WARC, url="https://example.org/missing")["status"] == 404
+    (root / UNIT / "broken.warc").write_bytes(b"not a warc")
+    assert webpage_file(root, f"{UNIT}/broken.warc")["status"] == 400
+    served = dispatch(root, _req("GET", "/api/webpage?path=nothing.warc"))
+    assert served.status == 404
