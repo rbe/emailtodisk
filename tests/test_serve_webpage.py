@@ -32,7 +32,9 @@ PNG = b"\x89PNG\r\n\x1a\n-not-a-real-image"
 
 
 def _response(writer, url: str, body: bytes, content_type: str, status: str = "200 OK"):
-    headers = StatusAndHeaders(status, [("Content-Type", content_type)], protocol="HTTP/1.1")
+    headers = StatusAndHeaders(
+        status, [("Content-Type", content_type)], protocol="HTTP/1.1"
+    )
     record = writer.create_warc_record(
         url, "response", payload=io.BytesIO(body), http_headers=headers
     )
@@ -62,7 +64,9 @@ def _archive(tmp_path: Path, build) -> Path:
 
 def _page(html: str, *, rendered: str | None = None, extra=()):
     def build(writer):
-        record = _response(writer, PAGE, html.encode("utf-8"), "text/html; charset=utf-8")
+        record = _response(
+            writer, PAGE, html.encode("utf-8"), "text/html; charset=utf-8"
+        )
         if rendered is not None:
             _rendered(writer, record, rendered)
         for url, body, kind in extra:
@@ -85,7 +89,10 @@ def test_rendered_form_is_shown_and_sent_form_on_request(tmp_path):
     """
     root = _archive(
         tmp_path,
-        _page("<p>Sent</p><noscript>Enable JS</noscript>", rendered="<p>Rendered</p><noscript>Enable JS</noscript>"),
+        _page(
+            "<p>Sent</p><noscript>Enable JS</noscript>",
+            rendered="<p>Rendered</p><noscript>Enable JS</noscript>",
+        ),
     )
     assert "Rendered" in _html(root)
     assert "Enable JS" not in _html(root)
@@ -102,7 +109,7 @@ def test_stored_images_and_stylesheets_are_put_into_the_page(tmp_path):
     html = (
         '<link rel="stylesheet" href="/site.css">'
         '<img src="logo.png" alt="Logo"><img src="https://tracker.test/pixel.gif" alt="Pixel">'
-        '<div style="background: url(\'logo.png\')"></div>'
+        "<div style=\"background: url('logo.png')\"></div>"
     )
     root = _archive(
         tmp_path,
@@ -110,7 +117,11 @@ def test_stored_images_and_stylesheets_are_put_into_the_page(tmp_path):
             html,
             extra=[
                 ("https://example.org/logo.png", PNG, "image/png"),
-                ("https://example.org/site.css", b"body{background:url(bg.png)}</style><b>", "text/css"),
+                (
+                    "https://example.org/site.css",
+                    b"body{background:url(bg.png)}</style><b>",
+                    "text/css",
+                ),
             ],
         ),
     )
@@ -150,7 +161,9 @@ def test_links_open_stored_copies_here_and_the_live_web_marked(tmp_path):
     )
     root = _archive(
         tmp_path,
-        _page(html, extra=[("https://example.org/about", b"<p>About us</p>", "text/html")]),
+        _page(
+            html, extra=[("https://example.org/about", b"<p>About us</p>", "text/html")]
+        ),
     )
     page = _html(root)
     about = webpage_href(WARC, "https://example.org/about")
@@ -188,7 +201,10 @@ def test_a_stored_document_is_served_as_its_own_bytes(tmp_path):
     """id: ADR-0009"""
     root = _archive(
         tmp_path,
-        _page("<p>x</p>", extra=[("https://example.org/a.pdf", b"%PDF-1.4", "application/pdf")]),
+        _page(
+            "<p>x</p>",
+            extra=[("https://example.org/a.pdf", b"%PDF-1.4", "application/pdf")],
+        ),
     )
     result = webpage_file(root, WARC, url="https://example.org/a.pdf")
     assert result["body"] == b"%PDF-1.4"

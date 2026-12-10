@@ -100,7 +100,9 @@ LIVE_LINK_MARK = (
 #: frames and remote images stay refused in the page itself.
 WEBPAGE_CSP = FILE_CSP + " allow-popups allow-popups-to-escape-sandbox"
 _CSS_URL = re.compile(r"""url\(\s*(['"]?)([^'")]*)\1\s*\)""", re.IGNORECASE)
-_META_CHARSET = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?([A-Za-z0-9_.:-]+)""", re.I)
+_META_CHARSET = re.compile(
+    rb"""<meta[^>]+charset\s*=\s*["']?([A-Za-z0-9_.:-]+)""", re.I
+)
 _STYLE_END = re.compile(r"</(style)", re.IGNORECASE)
 
 ROUTE = "/api/webpage"
@@ -173,7 +175,10 @@ def webpage_file(
     except Exception as e:
         return {"error": f"Not a readable WARC file: {e}", "status": 400}
     if body is None:
-        return {"error": "The stored response is over the limit of 32 MB.", "status": 413}
+        return {
+            "error": "The stored response is over the limit of 32 MB.",
+            "status": 413,
+        }
     name = PurePosixPath(unquote(urlsplit(entry.url).path)).name or "index.html"
     result = {
         "csp": FILE_CSP,
@@ -420,7 +425,8 @@ class _Rewriter(HTMLParser):
             if name.startswith("on") or name in _FETCH_ATTRIBUTES:
                 continue
             if tag in _LINK_TAGS and (
-                name in ("href", LIVE_LINK_ATTRIBUTE) or (live and name in ("rel", "title"))
+                name in ("href", LIVE_LINK_ATTRIBUTE)
+                or (live and name in ("rel", "title"))
             ):
                 continue
             if name == "src" and tag in _FRAME_AND_MEDIA_TAGS:
