@@ -58,7 +58,9 @@ TEST_CMD = $(DEV) -m pytest -q -p no:cacheprovider $(ARGS) && $(NODE_DEPS) && $(
 INTEGRATION_CMD = true
 FORMAT_CMD = $(RUFF) format --check $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- prettier --check .
 FORMAT_FIX_CMD = $(RUFF) format $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- prettier --write .
-LINT_CMD = $(RUFF) check $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- eslint . && $(NODE) npm exec -- tsc --noEmit
+# NODE_TYPECHECK of r-node runs tsc --noEmit in NODE_WORKDIR, ui/.
+TYPECHECK_PROJECTS = tsconfig.json
+LINT_CMD = $(RUFF) check $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- eslint . && $(NODE_TYPECHECK)
 # Vitest selects the tests of the React page from its module graph, so
 # the changed-tests map of the r-project-report skill holds Python only.
 TEST_CHANGED_CMD = $(DEV) .claude/skills/r-project-report/scripts/pytest_cover.py changed; \
