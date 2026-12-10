@@ -20,6 +20,11 @@ origin. A sandboxed ``<iframe>`` blocks script, not network loads, which is
 why the header is needed as well as the attribute. ``response_headers`` is
 the one list of headers that goes on the wire, so a test can read what a
 browser would receive rather than only what ``dispatch`` built.
+
+``/api/webpage`` serves a web page from a unit's WARC file as one document
+under the same policy, widened only so that a link marked "live web" can
+open a new tab: its stored images and stylesheets inside it, its links to
+stored pages leading to ``/api/webpage`` again (``index/webpage_view.py``).
 """
 
 from __future__ import annotations
@@ -94,6 +99,7 @@ from email_to_disk.index.reanalyze import (
 )
 from email_to_disk.index.timeline import timeline_window
 from email_to_disk.index.unit_view import FILE_CSP, unit_detail, unit_file
+from email_to_disk.index.webpage_view import ROUTE as WEBPAGE_ROUTE, webpage_file
 from email_to_disk.index.saved_queries import (
     SAVED_QUERIES_FILENAME,
     canonical_name,
@@ -1261,6 +1267,28 @@ def _file_get(call: _Call) -> ServeResponse:
     )
 
 
+def _webpage_get(call: _Call) -> ServeResponse:
+    payload = webpage_file(
+        call.root,
+        call.query_value("path"),
+        url=call.query_value("url"),
+        form=call.query_value("form"),
+    )
+    if payload.get("error"):
+        return _json_error(int(payload.get("status") or 404), str(payload["error"]))
+    headers = {
+        "Content-Disposition": str(payload.get("disposition") or "inline"),
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": str(payload.get("csp") or FILE_CSP),
+    }
+    return ServeResponse(
+        200,
+        payload["body"],
+        content_type=str(payload.get("content_type") or "application/octet-stream"),
+        extra_headers=headers,
+    )
+
+
 def _paths(*paths: str) -> frozenset[str]:
     return frozenset(paths)
 
@@ -1316,6 +1344,7 @@ _ROUTES: tuple[_Route, ...] = (
     _Route("GET", lambda call: _handle_query_get(call.root), _paths("/api/queries")),
     _Route("GET", _unit_get, _paths("/api/unit")),
     _Route("GET", _file_get, _paths("/api/file")),
+    _Route("GET", _webpage_get, _paths(WEBPAGE_ROUTE)),
     _Route(
         "POST", _query_post, _paths("/api/query", "/api/query/save"), reads_body=True
     ),

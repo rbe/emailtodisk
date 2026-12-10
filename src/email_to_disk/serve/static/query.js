@@ -10,6 +10,7 @@ import {
   formatWhen,
   kindLabel,
   fileHref,
+  webpageHref,
 } from "./util.js";
 import { isStated, roleCoverageLines, whoLine } from "./who.js";
 import {
@@ -772,6 +773,35 @@ function bindFullText(scope, loadFull) {
   });
 }
 
+// The stored page as it looked, from its WARC file. The server puts its stored images and
+// stylesheets into the page, so the frame loads nothing from the web. A link to a stored
+// copy opens it in the frame; a link marked "live web" opens the site in a new tab, which
+// is the one thing the sandbox admits. The caption opens the other form and the WARC file.
+function webpageFrame(row) {
+  const name = row.filename || row.path || "";
+  return `<iframe class="preview-frame" title="${escapeHtml(name)}" src="${escapeHtml(webpageHref(row.path))}" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>`
+    + `<p class="muted">Stored web page, as rendered where a browser rendered it. Links marked "live web" open the site itself in a new tab. `
+    + `<a href="${escapeHtml(webpageHref(row.path, "sent"))}" data-webpage-form>As the server sent it</a> · `
+    + `<a href="${escapeHtml(fileHref(row.path))}" download="${escapeHtml(name)}">WARC file</a></p>`;
+}
+
+// A plain click on the form link swaps the frame between the two forms; a modified click
+// (new tab, save) keeps the browser's meaning.
+function bindWebpageForm(stage, row) {
+  const link = stage.querySelector("[data-webpage-form]");
+  const frame = stage.querySelector("iframe");
+  if (!link || !frame) return;
+  link.addEventListener("click", (event) => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const sent = link.dataset.webpageForm !== "sent";
+    link.dataset.webpageForm = sent ? "sent" : "";
+    frame.src = webpageHref(row.path, sent ? "sent" : "");
+    link.href = webpageHref(row.path, sent ? "" : "sent");
+    link.textContent = sent ? "As rendered" : "As the server sent it";
+  });
+}
+
 function showFile(row) {
   const stage = $("viewer-stage");
   if (!stage || !row) return;
@@ -802,6 +832,11 @@ function showFile(row) {
       if (note) note.insertAdjacentText("afterbegin", "This browser cannot play this audio. ");
       player.remove();
     });
+    return;
+  }
+  if (kind === "webpage") {
+    stage.innerHTML = webpageFrame(row);
+    bindWebpageForm(stage, row);
     return;
   }
   if (kind === "html") {

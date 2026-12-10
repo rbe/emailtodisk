@@ -1015,8 +1015,14 @@ def test_the_html_preview_frames_stay_sandboxed(tmp_path):
     assert (
         sum('sandbox=""' in line for line in frames) >= 2
     )  # Message tab and Contents tab
+    # A stored web page may open a link to the live web in a new tab, as the owner
+    # decided on 10 December 2026, and nothing more: still no script, no same origin.
+    webpage = 'sandbox="allow-popups allow-popups-to-escape-sandbox"'
+    assert [line for line in frames if webpage in line and "webpageHref" in line]
     assert not [
-        line for line in frames if "sandbox=" in line and 'sandbox=""' not in line
+        line
+        for line in frames
+        if "sandbox=" in line and 'sandbox=""' not in line and webpage not in line
     ]
 
 

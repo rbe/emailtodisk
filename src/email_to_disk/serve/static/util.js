@@ -112,6 +112,13 @@ export function fileHref(path) {
   return `/api/file?path=${encodeURIComponent(path || "")}`;
 }
 
+// A web page from a unit's WARC file, rendered offline by the server. form "sent" asks
+// for the HTML as the server sent it instead of the page after its scripts ran.
+export function webpageHref(path, form = "") {
+  const base = `/api/webpage?path=${encodeURIComponent(path || "")}`;
+  return form ? `${base}&form=${encodeURIComponent(form)}` : base;
+}
+
 export function nav() {
   const path = location.pathname.replace(/^\/classic/, "");
   if (path === "/query") return "query";
