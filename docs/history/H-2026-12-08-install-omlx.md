@@ -20,7 +20,7 @@ The owner asked on 8 December 2026 to document the installation of oMLX and to a
 
 ## Review
 
-`make gates` passed: editorconfig, format, lint, test (6070 passed, 32 skipped), integration and coverage. The diff has no line with coverage data. `make links-check` passed. security: the recipe runs `brew` with fixed arguments and reads no input. privacy, ux-ui-design, api-design, performance: no part of the change. observability: each branch prints one line, and a failed xgrammar test exits non-zero. No test covers the recipe, because the image has no `brew` and ADR-0013 keeps host targets out of CI. No finding.
+`make gates` passed: editorconfig, format, lint, test (6070 passed, 32 skipped), integration and coverage. The diff has no line with coverage data. `make links-check` passed. security: the recipe runs `brew` with fixed arguments and reads no input. privacy, ux-ui-design, api-design, performance: no part of the change. observability: each branch prints one line, and a failed xgrammar test exits non-zero. No test covers the recipe, because the image has no `brew` and [ADR-0013](../adr/ADR-0013.md) keeps host targets out of CI. No finding.
 
 ## Release
 
