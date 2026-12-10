@@ -13,8 +13,14 @@ from urllib.parse import quote
 from warcio.statusandheaders import StatusAndHeaders
 from warcio.warcwriter import WARCWriter
 
-from email_to_disk.index.unit_view import FILE_CSP
-from email_to_disk.index.webpage_view import webpage_file, webpage_href
+from email_to_disk.index.unit_view import FILE_CSP, unit_detail
+from email_to_disk.index.webpage_view import (
+    LIVE_LINK_ATTRIBUTE,
+    LIVE_LINK_MARK,
+    WEBPAGE_CSP,
+    webpage_file,
+    webpage_href,
+)
 from email_to_disk.serve.http import dispatch, response_headers
 from tests.test_index_query import unit
 from tests.test_serve import _req
@@ -132,14 +138,15 @@ def test_scripts_handlers_base_and_refresh_are_removed(tmp_path):
     assert "<p>Text</p>" in page
 
 
-def test_links_lead_to_stored_copies_and_nowhere_else(tmp_path):
-    """A link to a stored response opens it through /api/webpage; any other link loses its href.
+def test_links_open_stored_copies_here_and_the_live_web_marked(tmp_path):
+    """A link to a stored response opens it through /api/webpage; another opens the live web, marked.
 
     id: ADR-0009
     """
     html = (
         '<a href="/about">About</a> <a href="#top">Top</a> '
-        '<a href="https://elsewhere.test/x" target="_blank">Out</a>'
+        '<a href="https://user:pw@elsewhere.test/x" target="_self" title="T" rel="opener">Out</a> '
+        '<a href="javascript:steal()">Bad</a>'
     )
     root = _archive(
         tmp_path,
@@ -149,7 +156,13 @@ def test_links_lead_to_stored_copies_and_nowhere_else(tmp_path):
     about = webpage_href(WARC, "https://example.org/about")
     assert f'<a href="{about.replace("&", "&amp;")}">About</a>' in page
     assert '<a href="#top">Top</a>' in page
-    assert '<a title="Not archived: https://elsewhere.test/x">Out</a>' in page
+    assert (
+        '<a href="https://elsewhere.test/x" target="_blank" rel="noopener noreferrer"'
+        ' title="Opens the live web, not archived: https://elsewhere.test/x"'
+        f' {LIVE_LINK_ATTRIBUTE}="">Out{LIVE_LINK_MARK}</a>'
+    ) in page
+    assert '<a title="Not archived: javascript:steal()">Bad</a>' in page
+    assert page.count(LIVE_LINK_MARK) == 1
 
     linked = _html(root, url="https://example.org/about")
     assert "About us" in linked
@@ -161,7 +174,12 @@ def test_route_sends_the_file_policy(tmp_path):
     served = dispatch(root, _req("GET", f"/api/webpage?path={quote(WARC)}"))
     assert served.status == 200
     headers = dict(response_headers(served))
-    assert headers["Content-Security-Policy"] == FILE_CSP
+    # The file policy, and only a new tab for a link to the live web on top of it.
+    assert headers["Content-Security-Policy"] == WEBPAGE_CSP
+    assert WEBPAGE_CSP == (
+        "default-src 'none'; img-src data:; style-src 'unsafe-inline'; "
+        "sandbox allow-popups allow-popups-to-escape-sandbox"
+    )
     assert headers["Content-Type"] == "text/html; charset=utf-8"
     assert b"<p>Hello</p>" in served.body
 
@@ -189,3 +207,13 @@ def test_refusals(tmp_path):
     assert webpage_file(root, f"{UNIT}/broken.warc")["status"] == 400
     served = dispatch(root, _req("GET", "/api/webpage?path=nothing.warc"))
     assert served.status == 404
+
+
+def test_unit_detail_names_a_warc_file_a_webpage(tmp_path):
+    """The Contents tab shows a WARC file through /api/webpage.
+
+    id: ADR-0009
+    """
+    root = _archive(tmp_path, _page("<p>x</p>"))
+    files = {row["filename"]: row for row in unit_detail(root, UNIT)["files"]}
+    assert files["start.warc"]["kind"] == "webpage"

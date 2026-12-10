@@ -10,6 +10,7 @@ import {
   formatWhen,
   kindLabel,
   fileHref,
+  webpageHref,
 } from "./util.js";
 import { isStated, roleCoverageLines, whoLine } from "./who.js";
 import {
@@ -772,6 +773,18 @@ function bindFullText(scope, loadFull) {
   });
 }
 
+// The stored page as it looked, from its WARC file. The server puts its stored images and
+// stylesheets into the page, so the frame loads nothing from the web. A link to a stored
+// copy opens it in the frame; a link marked "live web" opens the site in a new tab, which
+// is the one thing the sandbox admits. The caption opens the other form and the WARC file.
+function webpageFrame(row) {
+  const name = row.filename || row.path || "";
+  return `<iframe class="preview-frame" title="${escapeHtml(name)}" src="${escapeHtml(webpageHref(row.path))}" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>`
+    + `<p class="muted">Stored web page, as rendered where a browser rendered it. Links marked "live web" open the site itself in a new tab. `
+    + `<a href="${escapeHtml(webpageHref(row.path, "sent"))}" target="_blank" rel="noopener noreferrer">As the server sent it</a> · `
+    + `<a href="${escapeHtml(fileHref(row.path))}" download="${escapeHtml(name)}">WARC file</a></p>`;
+}
+
 function showFile(row) {
   const stage = $("viewer-stage");
   if (!stage || !row) return;
@@ -802,6 +815,10 @@ function showFile(row) {
       if (note) note.insertAdjacentText("afterbegin", "This browser cannot play this audio. ");
       player.remove();
     });
+    return;
+  }
+  if (kind === "webpage") {
+    stage.innerHTML = webpageFrame(row);
     return;
   }
   if (kind === "html") {

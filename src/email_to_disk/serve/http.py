@@ -22,9 +22,9 @@ the one list of headers that goes on the wire, so a test can read what a
 browser would receive rather than only what ``dispatch`` built.
 
 ``/api/webpage`` serves a web page from a unit's WARC file as one document
-under the same policy: its stored images and stylesheets inside it, its
-links to stored pages leading to ``/api/webpage`` again, and no other link
-(``index/webpage_view.py``).
+under the same policy, widened only so that a link marked "live web" can
+open a new tab: its stored images and stylesheets inside it, its links to
+stored pages leading to ``/api/webpage`` again (``index/webpage_view.py``).
 """
 
 from __future__ import annotations

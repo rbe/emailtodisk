@@ -12,19 +12,23 @@ dropped). The rendered form is shown when the WARC holds one for that response
 and ``form`` is not ``"sent"``; else the HTML as the server sent it. A stored
 response that is not HTML is served as its own bytes and type.
 
-**Nothing leaves the machine.** The document is served under ``FILE_CSP``,
-the policy of every archive file: no script, no fetch, no frame, images only
-as ``data:``. So a stored image or stylesheet is put into the document: an
+**Nothing loads from the network.** The document is served under the policy of
+every archive file (``FILE_CSP``, widened only for links, below): no script, no
+fetch, no frame, images only as ``data:``. So a stored image or stylesheet is put into the document: an
 image as a ``data:`` URI, a stylesheet as a ``<style>`` element. What the WARC
 does not hold stays out: a ``<script>``, a ``<link>``, a ``<base>`` and a
 ``<meta http-equiv>`` are removed, an image the WARC lacks loses its ``src``,
 and every ``on...`` attribute is removed. In the rendered form a
 ``<noscript>`` element is removed too, because its scripts did run.
 
-**Links.** A link to a response the WARC holds opens that stored copy through
-``/api/webpage``. A link that only names a place on the same page stays. Any
-other link loses its ``href`` and keeps its address in ``title``, so a click
-opens nothing on the live web.
+**Links** (decision of the owner, 10 December 2026). A link to a response the
+WARC holds opens that stored copy through ``/api/webpage``. A link that only
+names a place on the same page stays. A link to any other ``https``, ``http``
+or ``mailto`` address opens the live web in a new tab, without a referrer, and
+carries a visible mark "live web" after its text and an explaining ``title``,
+so the reader always knows which click leaves the archive. That is why an HTML
+page gets ``WEBPAGE_CSP``, which admits that one new tab, and not
+``FILE_CSP``. A link of any other scheme loses its ``href``.
 
 The bytes on disk are never touched; this is a rendering, not the evidence.
 `warcio` is imported inside the call: the command line must not load it at
@@ -78,6 +82,23 @@ _FRAME_AND_MEDIA_TAGS = frozenset(
     {"iframe", "frame", "embed", "audio", "video", "source", "track"}
 )
 _LINK_TAGS = frozenset({"a", "area"})
+#: A link to one of these opens outside serve; any other scheme loses its ``href``.
+_LIVE_SCHEMES = frozenset({"https", "http", "mailto"})
+#: Marks a link to the live web, for the page's reader and for a test.
+LIVE_LINK_ATTRIBUTE = "data-live-web"
+#: Shown inside each ``<a>`` to the live web, after its text. Styled inline, the
+#: only style ``WEBPAGE_CSP`` admits besides the page's own.
+LIVE_LINK_MARK = (
+    '<span data-live-web-mark="" style="all:initial;display:inline-block;'
+    "margin-left:.25em;padding:0 .3em;border:1px solid #b45309;border-radius:.3em;"
+    'color:#b45309;background:#fff7ed;font:600 11px/1.4 sans-serif;white-space:nowrap">'
+    "&#8599; live web</span>"
+)
+
+#: ``FILE_CSP`` with one difference: a click on a link to the live web may open
+#: a new tab that is not sandboxed, so the site there works. Script, fetches,
+#: frames and remote images stay refused in the page itself.
+WEBPAGE_CSP = FILE_CSP + " allow-popups allow-popups-to-escape-sandbox"
 _CSS_URL = re.compile(r"""url\(\s*(['"]?)([^'")]*)\1\s*\)""", re.IGNORECASE)
 _META_CHARSET = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?([A-Za-z0-9_.:-]+)""", re.I)
 _STYLE_END = re.compile(r"</(style)", re.IGNORECASE)
@@ -172,6 +193,7 @@ def webpage_file(
     )
     return {
         **result,
+        "csp": WEBPAGE_CSP,
         "body": rewriter.rewrite(html).encode("utf-8"),
         "content_type": "text/html; charset=utf-8",
     }
@@ -285,6 +307,8 @@ class _Rewriter(HTMLParser):
         self._out: list[str] = []
         self._inlined = 0
         self._images: dict[str, str] = {}
+        #: For each open ``<a>``: whether it leads to the live web.
+        self._anchors: list[bool] = []
 
     def rewrite(self, html: str) -> str:
         self.feed(html)
@@ -310,6 +334,8 @@ class _Rewriter(HTMLParser):
             self._in_style = False
         if tag in _DROPPED_TAGS:
             return
+        if tag == "a" and self._anchors and self._anchors.pop():
+            self._out.append(LIVE_LINK_MARK)
         self._out.append(f"</{tag}>")
 
     def handle_data(self, data: str) -> None:
@@ -367,7 +393,7 @@ class _Rewriter(HTMLParser):
             return
         if tag == "style" and not closed:
             self._in_style = True
-        kept = self._attributes(tag, attrs)
+        kept = self._attributes(tag, attrs, closed=closed)
         if kept == attrs:
             self._out.append(raw)
             return
@@ -378,12 +404,24 @@ class _Rewriter(HTMLParser):
         self._out.append(f"<{tag}{shown}{' /' if closed else ''}>")
 
     def _attributes(
-        self, tag: str, attrs: list[tuple[str, str | None]]
+        self, tag: str, attrs: list[tuple[str, str | None]], *, closed: bool
     ) -> list[tuple[str, str | None]]:
         image_attribute = _IMAGE_ATTRIBUTES.get(tag)
         kept: list[tuple[str, str | None]] = []
+        live = False
+        if tag in _LINK_TAGS:
+            href = _attr(attrs, "href")
+            if href is not None:
+                link, live = self._link(href)
+                kept.extend(link)
+            if tag == "a" and not closed:
+                self._anchors.append(live)
         for name, value in attrs:
             if name.startswith("on") or name in _FETCH_ATTRIBUTES:
+                continue
+            if tag in _LINK_TAGS and (
+                name in ("href", LIVE_LINK_ATTRIBUTE) or (live and name in ("rel", "title"))
+            ):
                 continue
             if name == "src" and tag in _FRAME_AND_MEDIA_TAGS:
                 continue
@@ -395,9 +433,6 @@ class _Rewriter(HTMLParser):
             if name == "style" and value:
                 kept.append((name, self._css(value, self._base)))
                 continue
-            if tag in _LINK_TAGS and name == "href":
-                kept.extend(self._link(value or "", attrs))
-                continue
             kept.append((name, value))
         if tag == "img" and not any(name == "src" for name, _value in kept):
             image = self._first_srcset_image(_attr(attrs, "srcset") or "")
@@ -405,18 +440,24 @@ class _Rewriter(HTMLParser):
                 kept.append(("src", image))
         return kept
 
-    def _link(
-        self, href: str, attrs: list[tuple[str, str | None]]
-    ) -> list[tuple[str, str | None]]:
+    def _link(self, href: str) -> tuple[list[tuple[str, str | None]], bool]:
+        """The attributes that replace ``href``, and whether the link leads to the live web."""
         raw = href.strip()
         if not raw or raw.startswith("#"):
-            return [("href", href)]
+            return [("href", href)], False
         absolute = urljoin(self._base, raw)
         if _key(absolute) in self._warc.responses:
-            return [("href", webpage_href(self._warc_path, absolute))]
-        if _attr(attrs, "title"):
-            return []
-        return [("title", f"Not archived: {_shown(absolute)}")]
+            return [("href", webpage_href(self._warc_path, absolute))], False
+        shown = _shown(absolute)
+        if urlsplit(absolute).scheme.lower() not in _LIVE_SCHEMES:
+            return [("title", f"Not archived: {shown}")], False
+        return [
+            ("href", shown),
+            ("target", "_blank"),
+            ("rel", "noopener noreferrer"),
+            ("title", f"Opens the live web, not archived: {shown}"),
+            (LIVE_LINK_ATTRIBUTE, ""),
+        ], True
 
     def _stylesheet(self, attrs: list[tuple[str, str | None]]) -> None:
         rel = (_attr(attrs, "rel") or "").lower().split()

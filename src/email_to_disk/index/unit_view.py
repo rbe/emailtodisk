@@ -636,6 +636,8 @@ def _file_kind(name: str, role: str) -> str:
         return "audio"
     if suffix == ".pdf":
         return "pdf"
+    if suffix == ".warc":
+        return "webpage"
     if role == "sidecar" or suffix == ".md":
         return "sidecar"
     if suffix in {".txt", ".csv", ".log"}:
