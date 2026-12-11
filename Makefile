@@ -56,7 +56,21 @@ PACK_DEPS = if [ -n "$$CI" ]; then mkdir -p build/deps build/summaries && tar -c
 NODE_DEPS = if [ ! -d ui/node_modules ]; then if [ -f $(NODE_MODULES_TAR) ]; then tar -xf $(NODE_MODULES_TAR) -C ui; else $(NODE) npm ci; fi; fi
 
 SETUP_CMD = $(NODE) npm ci && $(PACK_DEPS)
-BUILD_CMD = $(NODE_DEPS) && $(NODE) npm run build && $(THIS_MAKE) --no-print-directory image-ci
+# make build writes the tested output to build/dist: the wheel of the project
+# with the React page inside, and requirements.txt, the locked runtime
+# dependencies with their hashes. The build backend is the only package
+# outside uv.lock, so HATCHLING_VERSION pins it. The Containerfile compiles
+# nothing of the project (docs/pipeline-rules.md).
+HATCHLING_VERSION = 1.33.0
+BUILD_CMD = set -eu; \
+	$(NODE_DEPS); \
+	$(NODE) npm run build; \
+	rm -rf build/dist; \
+	mkdir -p build/dist; \
+	printf 'hatchling==%s\n' "$(HATCHLING_VERSION)" > build/hatchling-constraint.txt; \
+	$(PYTHON_RUN) uv build --wheel --out-dir build/dist --build-constraints build/hatchling-constraint.txt .; \
+	$(PYTHON_RUN) uv export --quiet --frozen --no-dev --no-emit-project --output-file build/dist/requirements.txt; \
+	$(THIS_MAKE) --no-print-directory image-ci
 TEST_CMD = $(DEV) -m pytest -q -p no:cacheprovider $(ARGS) && $(NODE_DEPS) && $(NODE) npm exec -- vitest run
 INTEGRATION_CMD = true
 FORMAT_CMD = $(RUFF) format --check $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- prettier --check .
@@ -101,7 +115,16 @@ HOST_PORT = 8765
 SMOKE_PATH = /api/overview
 SMOKE_NEEDLE = has_index
 SMOKE_PAGE_NEEDLE = id="root"
-IMAGE_BUILD_ARGS = --build-arg NODE_VERSION=$(NODE_VERSION)
+# The Containerfile compiles nothing. IMAGE_PREPARE copies it and build/dist
+# into the image context.
+CONTAINERFILE = build/image-context/Containerfile
+IMAGE_CONTEXT = build/image-context
+IMAGE_PREPARE = test -f build/dist/requirements.txt; \
+	rm -rf build/image-context; \
+	mkdir -p build/image-context; \
+	cp Containerfile build/image-context/; \
+	cp -R build/dist build/image-context/dist
+PUBLISH_PREPARE = $(THIS_MAKE) --no-print-directory image
 # The launcher mounts the archive at /archive: IMAP_OUTPUT_DIR as the CLI
 # reads it, else ./Organized_Mailbox of the folder where the launcher runs.
 # --init lets Ctrl-C and podman stop end serve, which runs as process 1.

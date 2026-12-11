@@ -1,17 +1,9 @@
-# One context serves two images. tools/Containerfile copies only
-# pyproject.toml and uv.lock. The Containerfile at the root copies the
-# files below as well. Everything else stays out: the board, the skills,
+# One context serves tools/Containerfile. It copies only pyproject.toml and
+# uv.lock. The root Containerfile builds from build/image-context, which
+# make image prepares. Everything else stays out: the board, the skills,
 # CLAUDE.md, the tests, and every archive the working copy may hold.
 *
 !pyproject.toml
 !uv.lock
-!README.md
-!src/
-!ui/
-# Build output and caches in the folders that came in. The page is built
-# inside the image from ui/, never copied from the working copy.
 **/__pycache__
 **/*.pyc
-src/email_to_disk/serve/static/app
-ui/node_modules
-ui/coverage
