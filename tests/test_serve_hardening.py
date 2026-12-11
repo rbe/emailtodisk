@@ -331,8 +331,9 @@ def test_head_on_the_wire_sends_no_body(tmp_path, settings_for):
 # -- a refused bind -----------------------------------------------------------------
 
 
-def test_a_refused_address_exits_non_zero(tmp_path, settings_for, capsys):
+def test_a_refused_address_exits_non_zero(tmp_path, settings_for, capsys, monkeypatch):
     """id: ADR-0009"""
+    monkeypatch.delenv("CORPUS_SERVE_CONTAINER", raising=False)
     with pytest.raises(SystemExit) as stopped:
         run_serve(
             settings_for(tmp_path), SimpleNamespace(bind_host="0.0.0.0", bind_port=8765)

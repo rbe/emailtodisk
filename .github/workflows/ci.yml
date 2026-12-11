@@ -50,11 +50,13 @@
 # test. Without the Release blocks no job has that name, so the name
 # never matches.
 
-# emailtodisk: the project ships with the merge. This file has no publish
-# job, no image, and no Docs, Gradle, Release, Image, or JAR block. The
-# Node and Deps blocks stay: make setup packs the test image and
-# ui/node_modules into build/deps/. No job calls the host targets of
-# ADR-0013 (Keychain, local model, whisper.cpp).
+# emailtodisk: the project ships the container image ghcr.io/rbe/emailtodisk
+# (corpus serve). publish-container is manual: a person starts it with
+# workflow_dispatch, and AUTO_PUBLISH stays unset. This file has no Docs,
+# Gradle, Release, or JAR block. The Node, Deps, and Image blocks stay: make
+# setup packs the test image and ui/node_modules into build/deps/, and make
+# build saves the image tar. No job calls the host targets of ADR-0013
+# (Keychain, local model, whisper.cpp).
 
 name: CI
 
@@ -73,6 +75,7 @@ on:
           - setup
           - build
           - test
+          - publish-container
           - report
           - skills-update
 
@@ -88,6 +91,7 @@ permissions:
 
 env:
   SDLC_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+  IMAGE: ghcr.io/rbe/emailtodisk
   # Node: keep for a Node project.
   NODE_VERSION: "24"
   # End of Node.
@@ -190,6 +194,15 @@ jobs:
       - run: make build
         env:
           DEPS_TOKEN: ${{ secrets.DEPS_TOKEN }}
+      # Image: keep when publish-container pushes the image tar of make build.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: build/image
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      # End of Image.
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -248,6 +261,47 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
+  publish-container:
+    needs: [build, test]
+    if: >-
+      (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && vars.AUTO_PUBLISH == 'true') ||
+      inputs.job == 'publish-container'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      # Image: keep with the Image block of the build job.
+      - uses: actions/download-artifact@v8
+        with:
+          name: image
+          path: build/image
+      # End of Image.
+      - run: make login
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+      - run: make publish-container
+        env:
+          DEPS_TOKEN: ${{ secrets.DEPS_TOKEN }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+      - run: make cleanup-container-versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: report-publish-container
+          path: |
+            build/logs
+            build/summaries
+          if-no-files-found: ignore
+          retention-days: 1
+
   # The nightly update of the skills. It needs no other job, and report
   # does not wait for it. make skills-update-ci reads the pull requests
   # and pushes a branch, so it needs the permissions below.
@@ -276,6 +330,7 @@ jobs:
       - setup
       - build
       - test
+      - publish-container
     if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.job != 'skills-update' }}
     runs-on: ubuntu-26.04
     steps:
@@ -291,6 +346,7 @@ jobs:
           JOB_RESULT_SETUP: ${{ needs.setup.result }}
           JOB_RESULT_BUILD: ${{ needs.build.result }}
           JOB_RESULT_TEST: ${{ needs.test.result }}
+          JOB_RESULT_PUBLISH_CONTAINER: ${{ needs.publish-container.result }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:

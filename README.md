@@ -1662,6 +1662,38 @@ What this was checked on: a synthetic voice and generated archives, on Linux. No
 steps on a real export or on a Mac, and the suggested model's accuracy on German voice messages is
 not measured. A transcript is a machine's hearing; read the ones that matter.
 
+## Container image
+
+The image `ghcr.io/rbe/emailtodisk` runs `corpus serve`: the browser page and the timeline over an
+archive. It holds the package and the built React page. It holds no Tesseract, no Poppler, no
+ffmpeg, and no model, so import, convert, and summarize on a listed unit stay host work
+([ADR-0013](docs/adr/ADR-0013.md)).
+
+```bash
+make image            # build localhost/emailtodisk:local from the Containerfile (Node builds the page inside it)
+make image-ci         # build, run the smoke check against an empty archive, save build/image/emailtodisk-image.tar
+make install          # write the launcher ~/.local/bin/emailtodisk (PREFIX=... changes the folder)
+emailtodisk           # run the image: serve at http://127.0.0.1:8765
+emailtodisk query --text WORD   # any other corpus command runs in the image the same way
+make uninstall        # remove the launcher
+```
+
+The launcher mounts the archive at `/archive`. The archive is `IMAP_OUTPUT_DIR` when that variable
+is set, else `Organized_Mailbox/` in the folder where you run the launcher. The launcher creates the
+folder when it is missing. The launcher runs `localhost/emailtodisk:local` when `make image` built it
+on this machine, else `ghcr.io/rbe/emailtodisk:latest`. `EMAILTODISK_IMAGE` names another image.
+
+`corpus serve` binds loopback only ([ADR-0009](docs/adr/ADR-0009.md)). The one exception is the
+image, which sets `CORPUS_SERVE_CONTAINER=1` and so lets serve listen on `0.0.0.0` inside the
+container ([ADR-0019](docs/adr/ADR-0019.md)). Every other address stays refused, with or without
+that variable. The launcher publishes the port only on `127.0.0.1:8765` of the host, so the page
+opens from this machine and from no other. The port is the same on both sides, because serve
+checks the Origin of a request against the port that it listens on. Rootless Podman is the
+supported way to run the launcher.
+
+Publishing is manual: a person starts the job `publish-container` of the workflow `CI` with
+`workflow_dispatch`.
+
 ## Development
 
 The Makefile is the interface. `make help` lists each target. A target runs in a Podman image
@@ -1671,6 +1703,7 @@ unless its help text starts with "Host:". A host target needs `uv` and a tool of
 ```bash
 make setup            # build the tool image localhost/emailtodisk-tools and install the packages of ui/
 make build            # build the React page of `corpus serve` from ui/ (run it after each git pull)
+make image            # build the product image of `corpus serve` ([Container image](#container-image))
 make host-setup       # Host: create the virtual environment for the host targets (uv sync)
 make testdata         # build a synthetic mailbox in .bench/mailbox/
 make quote-stall      # one nested-quote unit in .bench/quote-stall/ (not the testdata corpus)

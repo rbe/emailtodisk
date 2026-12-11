@@ -56,7 +56,7 @@ PACK_DEPS = if [ -n "$$CI" ]; then mkdir -p build/deps build/summaries && tar -c
 NODE_DEPS = if [ ! -d ui/node_modules ]; then if [ -f $(NODE_MODULES_TAR) ]; then tar -xf $(NODE_MODULES_TAR) -C ui; else $(NODE) npm ci; fi; fi
 
 SETUP_CMD = $(NODE) npm ci && $(PACK_DEPS)
-BUILD_CMD = $(NODE_DEPS) && $(NODE) npm run build
+BUILD_CMD = $(NODE_DEPS) && $(NODE) npm run build && $(THIS_MAKE) --no-print-directory image-ci
 TEST_CMD = $(DEV) -m pytest -q -p no:cacheprovider $(ARGS) && $(NODE_DEPS) && $(NODE) npm exec -- vitest run
 INTEGRATION_CMD = true
 FORMAT_CMD = $(RUFF) format --check $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- prettier --check .
@@ -81,9 +81,34 @@ COVERAGE_CMD = set -eu; \
 	mv build/coverage/diff.md build/coverage/diff-ui.md; \
 	cat build/coverage/diff-python.md build/coverage/diff-ui.md > build/coverage/diff.md
 
-# The pipeline jobs of .github/workflows/ci.yml. The project ships with the
-# merge, so there is no publish job and no docs job (docs/pipeline-rules.md).
-SDLC_JOBS = setup build test
+# The product image runs `corpus serve` (Containerfile, docs/adr/ADR-0014.md).
+# container.mk of r-github-pipeline supplies image, image-ci, publish-container,
+# install, and uninstall from the settings below. Publish is manual: CI
+# runs publish-container only on workflow_dispatch. There is no docs job
+# (docs/pipeline-rules.md).
+#
+# serve binds loopback only, except in the image (docs/adr/ADR-0019.md), and its Origin check compares the port that it
+# listens on, so the port of the host equals the port in the container. The
+# image keeps no run and stop: the host target run below runs any command of
+# corpus, and the launcher that make install writes runs the image.
+PUBLISH_IMAGE = 1
+IMAGE ?= ghcr.io/rbe/emailtodisk
+SDLC_JOBS = setup build test publish-container
+PORT = 8765
+HOST_PORT = 8765
+# An empty archive answers /api/overview with has_index false, and / is the
+# React page. The smoke check asks over http: SMOKE_CMD below.
+SMOKE_PATH = /api/overview
+SMOKE_NEEDLE = has_index
+SMOKE_PAGE_NEEDLE = id="root"
+IMAGE_BUILD_ARGS = --build-arg NODE_VERSION=$(NODE_VERSION)
+# The launcher mounts the archive at /archive: IMAP_OUTPUT_DIR as the CLI
+# reads it, else ./Organized_Mailbox of the folder where the launcher runs.
+# --init lets Ctrl-C and podman stop end serve, which runs as process 1.
+# It makes the folder first, and a relative path absolute, because Podman
+# reads a relative source of -v as the name of a volume.
+INSTALL_LAUNCHER = 1
+LAUNCH_ARGS = --init -v "$$(d=$${IMAP_OUTPUT_DIR:-Organized_Mailbox}; case $$d in /*) ;; *) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z"
 
 include .claude/skills/r-github-pipeline/sdlc.mk
 # The target python-tooling comes from python.mk of the r-python skill.
@@ -93,6 +118,11 @@ include .claude/skills/r-python/python.mk
 # $(NODE) change into ui/ of the project root.
 NODE_WORKDIR = /work/ui
 include .claude/skills/r-node/node.mk
+
+# serve speaks plain http, and the HTTP smoke check of container.mk asks
+# https. The check runs curl in the network of the smoke container, so the
+# address is loopback. This line sets the scheme and keeps the rest of the check.
+SMOKE_CMD = $(subst https://,http://,$(SMOKE_HTTP_CMD))
 
 # Project targets in Podman.
 

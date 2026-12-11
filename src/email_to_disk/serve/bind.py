@@ -11,12 +11,22 @@ Feature 17.
 from __future__ import annotations
 
 import errno
+import os
 
 from email_to_disk.llm.transport import is_loopback_host
 
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
+# The container image sets this to "1" (ADR-0019). It opens only the wildcard
+# address of the container's own network namespace, no other address.
+CONTAINER_BIND_VARIABLE = "CORPUS_SERVE_CONTAINER"
+CONTAINER_WILDCARD_HOST = "0.0.0.0"
+
+
+def container_bind_is_open() -> bool:
+    """True only when the container variable is exactly ``1``."""
+    return os.environ.get(CONTAINER_BIND_VARIABLE) == "1"
 
 
 class BindNotAllowed(ValueError):
@@ -35,11 +45,15 @@ def listen_address(host: str, port: int) -> tuple[str, int]:
             "serve needs a bind address. Pass --bind 127.0.0.1; localhost "
             "is not a convenience default, it is a requirement."
         )
-    if not is_loopback_host(name):
+    wildcard_for_container = (
+        name == CONTAINER_WILDCARD_HOST and container_bind_is_open()
+    )
+    if not is_loopback_host(name) and not wildcard_for_container:
         raise BindNotAllowed(
             f"Refusing to bind {name!r}. corpus serve listens on loopback "
             "only (127.0.0.1, ::1, localhost), so the archive is not reachable "
-            "from the network. There is no override."
+            "from the network. The only exception is the container image, which "
+            f"sets {CONTAINER_BIND_VARIABLE}=1 to bind {CONTAINER_WILDCARD_HOST}."
         )
     try:
         parsed = int(port)
