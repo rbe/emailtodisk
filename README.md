@@ -1670,7 +1670,7 @@ ffmpeg, and no model, so import, convert, and summarize on a listed unit stay ho
 ([ADR-0013](docs/adr/ADR-0013.md)).
 
 ```bash
-make image            # build localhost/emailtodisk:local from the Containerfile (Node builds the page inside it)
+make image            # build localhost/emailtodisk:local from the Containerfile and the tested build/dist output
 make image-ci         # build, run the smoke check against an empty archive, save build/image/emailtodisk-image.tar
 make install          # write the launcher ~/.local/bin/emailtodisk (PREFIX=... changes the folder)
 emailtodisk           # run the image: serve at http://127.0.0.1:8765
@@ -1702,8 +1702,8 @@ unless its help text starts with "Host:". A host target needs `uv` and a tool of
 
 ```bash
 make setup            # build the tool image localhost/emailtodisk-tools and install the packages of ui/
-make build            # build the React page of `corpus serve` from ui/ (run it after each git pull)
-make image            # build the product image of `corpus serve` ([Container image](#container-image))
+make build            # build the React page, the wheel and requirements.txt in build/dist, then the image (run it after each git pull)
+make image            # build the product image of `corpus serve` from build/dist ([Container image](#container-image))
 make host-setup       # Host: create the virtual environment for the host targets (uv sync)
 make testdata         # build a synthetic mailbox in .bench/mailbox/
 make quote-stall      # one nested-quote unit in .bench/quote-stall/ (not the testdata corpus)
