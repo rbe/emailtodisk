@@ -7,7 +7,7 @@ The rules of the pipeline stand once, in the skills `r-project-setup` (the Make 
 | | |
 | --- | --- |
 | Default branch | `main` |
-| Toolchain | The tests run in the image `localhost/emailtodisk-dev` (`DEV_IMAGE`), which `make setup` builds from the `Containerfile` ([ADR-0013](adr/ADR-0013.md)). Ruff runs in its own image. The tools of the React page in `ui/` run in the image `node` of `r-node` ([ADR-0014](adr/ADR-0014.md)). |
+| Toolchain | The tests run in the tool image `localhost/emailtodisk-tools:CHECKSUM` (`TOOL_IMAGE`), which `tool-image.mk` of `r-project-setup` builds from `tools/Containerfile` ([ADR-0013](adr/ADR-0013.md)). Ruff runs in its own image. The tools of the React page in `ui/` run in the image `node` of `r-node` ([ADR-0014](adr/ADR-0014.md)). |
 | Jobs | `setup`, `build`, `test`, `report`, and `skills-update` (nightly) |
 | Delivery | The merge only. The repository has no image, no package, and no release. |
 
@@ -21,4 +21,4 @@ Each entry names the shared rule, what differs, and why. A toolchain difference 
 
 - Rule: the job graph includes `publish-container` after `build` and `test`. Here: `ci.yml` has no `publish-container` job, `SDLC_JOBS` has none, and the Makefile sets no `IMAGE` and no `PUBLISH_IMAGE`. Why: the project ships with the merge only. It has no image to publish.
 - Rule: every Make target runs in a job or on a laptop in Podman. Here: nine targets run on the host (`run`, `diag`, `check-deps`, `probe`, `test-asr`, `test-model`, `test-relations`, `host-setup`, `install-omlx`), and no job calls them. Why: they need the Keychain, the local model, whisper.cpp, Homebrew, or the files of the machine of the owner ([ADR-0013](adr/ADR-0013.md)).
-- Rule: the jobs after `setup` download the dependencies from the artifact `deps`. Here: the artifact holds the image tar `dev-image.tar` and `node_modules.tar`, and `make setup` writes them only when the variable `CI` is set. Why: the tests run in an image that `make setup` builds, and a job on another machine does not have it. On a laptop the tar would only waste disk.
+- Rule: the jobs after `setup` download the dependencies from the artifact `deps`. Here: the artifact holds `node_modules.tar`, and `make setup` writes it only when the variable `CI` is set. Why: a job on another machine does not have the packages that `make setup` installs. On a laptop the tar would only waste disk. The tool image is no part of the artifact: CI caches it as `TOOL_IMAGE_TAR`.

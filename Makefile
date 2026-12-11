@@ -1,10 +1,13 @@
 # The Makefile of emailtodisk on project.mk, from the template of the
 # r-python skill. .coveragerc comes from the same skill.
 #
-# make setup builds the image DEV_IMAGE from the Containerfile. The
-# tests and the tools of this project run in that image through $(DEV),
-# which is $(PYTHON) of r-project-setup with DEV_IMAGE as PYTHON_IMAGE.
-# The RalfSkills scripts run in the same image, so make setup comes first.
+# make setup builds the tool image from tools/Containerfile, through the
+# ensure step of tool-image.mk of r-project-setup. $(TOOL_IMAGE) is that
+# image, localhost/emailtodisk-tools:CHECKSUM. The tests and the tools of
+# this project run in it through $(DEV), which is $(PYTHON) of
+# r-project-setup with $(TOOL_IMAGE) as PYTHON_IMAGE. The RalfSkills
+# scripts run in the same image, and every contract target builds or
+# loads it first. CI caches it as TOOL_IMAGE_TAR.
 # Ruff is the formatter and the linter. The tests are pytest functions,
 # so pytest_cover.py of the r-project-report skill runs them for coverage
 # and test-changed in place of the unittest scripts of that skill.
@@ -23,8 +26,11 @@
 # The targets after the include that are marked "host" need a tool of
 # the owner's machine. docs/adr/ADR-0013.md says which and why.
 
-DEV_IMAGE ?= localhost/emailtodisk-dev:latest
-PYTHON_IMAGE = $(DEV_IMAGE)
+PYTHON_IMAGE = $(TOOL_IMAGE)
+# tools/Containerfile copies pyproject.toml and uv.lock from the repository
+# root, so the root is the build context and both files count in the checksum.
+TOOL_IMAGE_CONTEXT = .
+TOOL_IMAGE_INPUTS = pyproject.toml uv.lock
 PYTHON_RUN_ARGS = -e HOME=/tmp
 DEV = $(PYTHON)
 # Host mode (TOOLS=host of r-project-setup): the tests run in the .venv
@@ -37,22 +43,19 @@ RUFF_EXCLUDES = --exclude .claude --exclude apm_modules --exclude build --exclud
 
 # CI hand-over, the Deps blocks of .github/workflows/ci.yml. The jobs after
 # setup run on other machines, so make setup packs what it built into
-# build/deps/ when the variable CI is set: the image DEV_IMAGE as a tar, and
-# the packages of ui/ as node_modules.tar. The target dev-image loads that
-# tar when the machine has no DEV_IMAGE, and builds the image when there is
-# no tar either. Each target that runs $(PYTHON) in CI needs it first, also
-# toon, which setup runs before SETUP_CMD. NODE_DEPS unpacks the packages
-# when ui/ has none. On a laptop there is no tar, so NODE_DEPS installs the
-# locked dev dependencies.
-DEV_IMAGE_TAR = build/deps/dev-image.tar
+# build/deps/ when the variable CI is set: the packages of ui/ as
+# node_modules.tar. The tool image does not travel in that directory: CI
+# caches it as TOOL_IMAGE_TAR. NODE_DEPS unpacks the packages when ui/ has
+# none. On a laptop there is no tar, so NODE_DEPS installs the locked dev
+# dependencies.
 NODE_MODULES_TAR = build/deps/node_modules.tar
-PACK_DEPS = if [ -n "$$CI" ]; then mkdir -p build/deps build/summaries && podman save -o $(DEV_IMAGE_TAR) $(DEV_IMAGE) && tar -cf $(NODE_MODULES_TAR) -C ui node_modules && printf '\# setup\n\nImage %s and ui/node_modules packed.\n' "$(DEV_IMAGE)" > build/summaries/setup.md; fi
+PACK_DEPS = if [ -n "$$CI" ]; then mkdir -p build/deps build/summaries && tar -cf $(NODE_MODULES_TAR) -C ui node_modules && printf '\# setup\n\nui/node_modules packed.\n' > build/summaries/setup.md; fi
 
 # A fresh checkout has no ui/node_modules. The Node tools run from the
 # locked dev dependencies, so each Node command installs or unpacks them first.
 NODE_DEPS = if [ ! -d ui/node_modules ]; then if [ -f $(NODE_MODULES_TAR) ]; then tar -xf $(NODE_MODULES_TAR) -C ui; else $(NODE) npm ci; fi; fi
 
-SETUP_CMD = podman build $(PODMAN_BUILD_ARGS) -t $(DEV_IMAGE) -f Containerfile . && $(NODE) npm ci && $(PACK_DEPS)
+SETUP_CMD = $(NODE) npm ci && $(PACK_DEPS)
 BUILD_CMD = $(NODE_DEPS) && $(NODE) npm run build
 TEST_CMD = $(DEV) -m pytest -q -p no:cacheprovider $(ARGS) && $(NODE_DEPS) && $(NODE) npm exec -- vitest run
 INTEGRATION_CMD = true
@@ -93,17 +96,12 @@ include .claude/skills/r-node/node.mk
 
 # Project targets in Podman.
 
-.PHONY: dev-image config testdata quote-stall test-ocr clean
+.PHONY: config testdata quote-stall test-ocr clean
 
-# DEV_IMAGE is PYTHON_IMAGE, so every $(PYTHON) of the skills needs it.
-# A CI job after setup loads it from the deps artifact. Host mode has no image.
-dev-image:
-	@set -eu; \
-	if [ "$(value TOOLS)" = host ] || podman image exists $(DEV_IMAGE); then exit 0; fi; \
-	if [ -f $(DEV_IMAGE_TAR) ]; then podman load -q -i $(DEV_IMAGE_TAR); \
-	else podman build $(PODMAN_BUILD_ARGS) -t $(DEV_IMAGE) -f Containerfile .; fi
-
-toon check-docs test test-changed coverage: dev-image
+# The tool image is PYTHON_IMAGE, so every $(PYTHON) of the skills needs it.
+# The contract targets build or load it themselves. toon and check-docs are
+# no contract targets, so they depend on tool-image. Host mode has no image.
+toon check-docs: tool-image
 
 # The CLI renders config.json from the settings defaults themselves. A
 # template written out here would be a second copy of those defaults.

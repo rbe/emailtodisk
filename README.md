@@ -1669,7 +1669,7 @@ unless its help text starts with "Host:". A host target needs `uv` and a tool of
 ([ADR-0013](docs/adr/ADR-0013.md)).
 
 ```bash
-make setup            # build the image localhost/emailtodisk-dev and install the packages of ui/
+make setup            # build the tool image localhost/emailtodisk-tools and install the packages of ui/
 make build            # build the React page of `corpus serve` from ui/ (run it after each git pull)
 make host-setup       # Host: create the virtual environment for the host targets (uv sync)
 make testdata         # build a synthetic mailbox in .bench/mailbox/
