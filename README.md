@@ -1683,12 +1683,13 @@ is set, else `Organized_Mailbox/` in the folder where you run the launcher. The 
 folder when it is missing. The launcher runs `localhost/emailtodisk:local` when `make image` built it
 on this machine, else `ghcr.io/rbe/emailtodisk:latest`. `EMAILTODISK_IMAGE` names another image.
 
-`corpus serve` binds loopback only, with no override ([ADR-0001](docs/adr/ADR-0001.md)). The image
-therefore listens on `127.0.0.1:8765` inside the container, and the launcher publishes that port
-on `127.0.0.1:8765` of the host. The port is the same on both sides, because serve checks the
-Origin of a request against the port that it listens on. Rootful Podman with the netavark network
-backend does not forward a published port to a listener on the container loopback, so the page
-does not open there. Rootless Podman is the supported way to run the launcher.
+`corpus serve` binds loopback only ([ADR-0009](docs/adr/ADR-0009.md)). The one exception is the
+image, which sets `CORPUS_SERVE_CONTAINER=1` and so lets serve listen on `0.0.0.0` inside the
+container ([ADR-0019](docs/adr/ADR-0019.md)). Every other address stays refused, with or without
+that variable. The launcher publishes the port only on `127.0.0.1:8765` of the host, so the page
+opens from this machine and from no other. The port is the same on both sides, because serve
+checks the Origin of a request against the port that it listens on. Rootless Podman is the
+supported way to run the launcher.
 
 Publishing is manual: a person starts the job `publish-container` of the workflow `CI` with
 `workflow_dispatch`.

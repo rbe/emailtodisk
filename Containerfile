@@ -16,9 +16,12 @@
 # and summarize on a listed unit need those tools and the local model of the
 # owner's machine (docs/adr/ADR-0013.md), so they stay host work.
 #
-# serve binds loopback only and has no override (serve/bind.py). The image
-# runs it on 127.0.0.1:8765 and the port stays the same on the host, because
-# the Origin check of serve compares the port that it listens on.
+# serve binds loopback only. The one exception is this image: it sets
+# CORPUS_SERVE_CONTAINER=1 and binds 0.0.0.0 inside the container
+# (docs/adr/ADR-0019.md). Podman publishes the port only on 127.0.0.1 of the
+# host, so the page is reachable from this machine only. The port is the same
+# on both sides, because the Origin check of serve compares the port that it
+# listens on.
 
 ARG NODE_VERSION=24
 ARG BASE_IMAGE=docker.io/library/python:3.13-slim
@@ -73,7 +76,8 @@ COPY --from=package /opt/venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    IMAP_OUTPUT_DIR=/archive
+    IMAP_OUTPUT_DIR=/archive \
+    CORPUS_SERVE_CONTAINER=1
 
 # /app is the working directory, where corpus looks for config.json.
 WORKDIR /app
@@ -81,4 +85,4 @@ VOLUME /archive
 EXPOSE 8765
 
 ENTRYPOINT ["corpus"]
-CMD ["serve", "--bind", "127.0.0.1", "--port", "8765"]
+CMD ["serve", "--bind", "0.0.0.0", "--port", "8765"]

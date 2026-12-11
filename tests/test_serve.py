@@ -58,8 +58,9 @@ def _archive(tmp_path):
     return tmp_path
 
 
-def test_non_loopback_bind_is_refused():
+def test_non_loopback_bind_is_refused(monkeypatch):
     """id: ADR-0009"""
+    monkeypatch.delenv("CORPUS_SERVE_CONTAINER", raising=False)
     try:
         listen_address("0.0.0.0", 8765)
     except BindNotAllowed as exc:
@@ -1080,3 +1081,68 @@ def test_message_tab_marks_the_cut_and_links_to_the_full_text(tmp_path):
     assert 'href="${escapeHtml(fileHref(path))}" data-full-text' in text
     assert "fullTextNote(PREVIEW_CHARS, text.length, row.path)" in text
     assert 'target="_blank"' not in text
+
+
+# -- the container exception of the bind gate ----------------------------------------
+
+
+def test_wildcard_bind_is_refused_when_the_container_variable_is_unset(monkeypatch):
+    """id: ADR-0019"""
+    monkeypatch.delenv("CORPUS_SERVE_CONTAINER", raising=False)
+    with pytest.raises(BindNotAllowed) as refused:
+        listen_address("0.0.0.0", 8765)
+    assert "CORPUS_SERVE_CONTAINER" in str(refused.value)
+    assert "no override" not in str(refused.value).lower()
+
+
+def test_wildcard_bind_is_accepted_when_the_container_variable_is_one(monkeypatch):
+    """id: ADR-0019"""
+    monkeypatch.setenv("CORPUS_SERVE_CONTAINER", "1")
+    assert listen_address("0.0.0.0", 8765) == ("0.0.0.0", 8765)
+    assert listen_address("127.0.0.1", 8765) == ("127.0.0.1", 8765)
+
+
+@pytest.mark.parametrize(
+    "host", ["192.168.1.5", "example.com", "::", "0.0.0.1", "[::]"]
+)
+def test_another_address_is_refused_even_with_the_container_variable(monkeypatch, host):
+    """id: ADR-0019"""
+    monkeypatch.setenv("CORPUS_SERVE_CONTAINER", "1")
+    with pytest.raises(BindNotAllowed):
+        listen_address(host, 8765)
+
+
+@pytest.mark.parametrize("value", ["true", "", "0", "yes", " 1", "11"])
+def test_a_container_variable_other_than_one_does_not_open_the_wildcard(
+    monkeypatch, value
+):
+    """id: ADR-0019"""
+    monkeypatch.setenv("CORPUS_SERVE_CONTAINER", value)
+    with pytest.raises(BindNotAllowed):
+        listen_address("0.0.0.0", 8765)
+
+
+def test_the_origin_of_the_host_browser_is_this_server_on_the_wildcard_bind():
+    """id: ADR-0019"""
+    from email_to_disk.serve.bind import origin_is_this_server
+
+    assert origin_is_this_server(
+        "http://127.0.0.1:8765", bind_host="0.0.0.0", bind_port=8765
+    )
+    assert not origin_is_this_server(
+        "http://192.168.1.5:8765", bind_host="0.0.0.0", bind_port=8765
+    )
+    assert not origin_is_this_server(
+        "http://127.0.0.1:9999", bind_host="0.0.0.0", bind_port=8765
+    )
+
+
+def test_a_non_loopback_host_header_is_refused_on_the_wildcard_bind(tmp_path):
+    """id: ADR-0019"""
+    request = ServeRequest(
+        "GET",
+        "/api/overview",
+        headers={"Host": "192.168.1.5:8765"},
+        bind_host="0.0.0.0",
+    )
+    assert dispatch(tmp_path, request).status == 403

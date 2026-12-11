@@ -87,7 +87,7 @@ COVERAGE_CMD = set -eu; \
 # runs publish-container only on workflow_dispatch. There is no docs job
 # (docs/pipeline-rules.md).
 #
-# serve binds loopback only, and its Origin check compares the port that it
+# serve binds loopback only, except in the image (docs/adr/ADR-0019.md), and its Origin check compares the port that it
 # listens on, so the port of the host equals the port in the container. The
 # image keeps no run and stop: the host target run below runs any command of
 # corpus, and the launcher that make install writes runs the image.

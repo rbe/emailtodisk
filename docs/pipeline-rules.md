@@ -10,7 +10,7 @@ The rules of the pipeline stand once, in the skills `r-project-setup` (the Make 
 | Toolchain | The tests run in the tool image `localhost/emailtodisk-tools:CHECKSUM` (`TOOL_IMAGE`), which `tool-image.mk` of `r-project-setup` builds from `tools/Containerfile` ([ADR-0013](adr/ADR-0013.md)). Ruff runs in its own image. The tools of the React page in `ui/` run in the image `node` of `r-node` ([ADR-0014](adr/ADR-0014.md)). |
 | Jobs | `setup`, `build`, `test`, `publish-container` (manual), `report`, and `skills-update` (nightly) |
 | Delivery | The container image `ghcr.io/rbe/emailtodisk` from the `Containerfile`, with a manual publish. The launcher that `make install` writes runs it. The repository has no package and no release. |
-| Image | `corpus serve` on `127.0.0.1:8765`, the archive at `/archive`. `make build` runs `make image-ci`: it builds the image, runs the smoke check, and saves the tar. |
+| Image | `corpus serve` on `0.0.0.0:8765` inside the container ([ADR-0019](adr/ADR-0019.md)), published on `127.0.0.1:8765` of the host, the archive at `/archive`. `make build` runs `make image-ci`: it builds the image, runs the smoke check, and saves the tar. |
 
 `setup` runs `make setup`. `build` runs `make build`, which writes the React page and then runs `make image-ci`. `publish-container` runs only when a person starts it with `workflow_dispatch`, because `AUTO_PUBLISH` stays unset. `test` runs `make editorconfig`, `make format`, `make lint`, `make test`, `make integration`, and `make coverage`. `make integration` is `true`, because the tests of the pipeline are pytest functions that `make test` runs. `report` is the last job.
 
