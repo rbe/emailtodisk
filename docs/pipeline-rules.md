@@ -8,10 +8,11 @@ The rules of the pipeline stand once, in the skills `r-project-setup` (the Make 
 | --- | --- |
 | Default branch | `main` |
 | Toolchain | The tests run in the tool image `localhost/emailtodisk-tools:CHECKSUM` (`TOOL_IMAGE`), which `tool-image.mk` of `r-project-setup` builds from `tools/Containerfile` ([ADR-0013](adr/ADR-0013.md)). Ruff runs in its own image. The tools of the React page in `ui/` run in the image `node` of `r-node` ([ADR-0014](adr/ADR-0014.md)). |
-| Jobs | `setup`, `build`, `test`, `report`, and `skills-update` (nightly) |
-| Delivery | The merge only. The repository has no image, no package, and no release. |
+| Jobs | `setup`, `build`, `test`, `publish-container` (manual), `report`, and `skills-update` (nightly) |
+| Delivery | The container image `ghcr.io/rbe/emailtodisk` from the `Containerfile`, with a manual publish. The launcher that `make install` writes runs it. The repository has no package and no release. |
+| Image | `corpus serve` on `127.0.0.1:8765`, the archive at `/archive`. `make build` runs `make image-ci`: it builds the image, runs the smoke check, and saves the tar. |
 
-`setup` runs `make setup`. `build` runs `make build`, which writes the React page. `test` runs `make editorconfig`, `make format`, `make lint`, `make test`, `make integration`, and `make coverage`. `make integration` is `true`, because the tests of the pipeline are pytest functions that `make test` runs. `report` is the last job.
+`setup` runs `make setup`. `build` runs `make build`, which writes the React page and then runs `make image-ci`. `publish-container` runs only when a person starts it with `workflow_dispatch`, because `AUTO_PUBLISH` stays unset. `test` runs `make editorconfig`, `make format`, `make lint`, `make test`, `make integration`, and `make coverage`. `make integration` is `true`, because the tests of the pipeline are pytest functions that `make test` runs. `report` is the last job.
 
 No job calls a target that reaches a mailbox, the network, or the local model. The tests are hermetic and offline ([ADR-0001](adr/ADR-0001.md)), and `make testdata` builds a synthetic mailbox only on request ([ADR-0002](adr/ADR-0002.md)).
 
@@ -19,6 +20,8 @@ No job calls a target that reaches a mailbox, the network, or the local model. T
 
 Each entry names the shared rule, what differs, and why. A toolchain difference belongs here.
 
-- Rule: the job graph includes `publish-container` after `build` and `test`. Here: `ci.yml` has no `publish-container` job, `SDLC_JOBS` has none, and the Makefile sets no `IMAGE` and no `PUBLISH_IMAGE`. Why: the project ships with the merge only. It has no image to publish.
+- Rule: the smoke check of `container.mk` asks `https://127.0.0.1:PORT`. Here: the Makefile sets `SMOKE_CMD` to the same check over `http`, with the path `/api/overview` and the needle `has_index`. Why: `corpus serve` speaks plain HTTP and binds loopback only ([ADR-0001](adr/ADR-0001.md)).
+- Rule: `make run` and `make stop` run the image when `RUN_IMAGE` is 1. Here: `RUN_IMAGE` is unset. Why: `make run` is the host target that runs any command of corpus ([ADR-0013](adr/ADR-0013.md)). The launcher of `make install` runs the image.
+- Rule: `PORT` and `HOST_PORT` may differ. Here: both are 8765. Why: serve compares the Origin of a request with the port that it listens on, so a different port on the host makes each write request fail.
 - Rule: every Make target runs in a job or on a laptop in Podman. Here: nine targets run on the host (`run`, `diag`, `check-deps`, `probe`, `test-asr`, `test-model`, `test-relations`, `host-setup`, `install-omlx`), and no job calls them. Why: they need the Keychain, the local model, whisper.cpp, Homebrew, or the files of the machine of the owner ([ADR-0013](adr/ADR-0013.md)).
 - Rule: the jobs after `setup` download the dependencies from the artifact `deps`. Here: the artifact holds `node_modules.tar`, and `make setup` writes it only when the variable `CI` is set. Why: a job on another machine does not have the packages that `make setup` installs. On a laptop the tar would only waste disk. The tool image is no part of the artifact: CI caches it as `TOOL_IMAGE_TAR`.
