@@ -52,7 +52,7 @@ ENV PATH=/opt/venv/bin:$PATH \
 # /app is the working directory, where corpus looks for config.json.
 WORKDIR /app
 VOLUME /archive
-EXPOSE 8765
+EXPOSE 8447
 
 ENTRYPOINT ["corpus"]
-CMD ["serve", "--bind", "0.0.0.0", "--port", "8765"]
+CMD ["serve", "--bind", "0.0.0.0", "--port", "8447"]

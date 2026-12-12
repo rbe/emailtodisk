@@ -108,8 +108,8 @@ COVERAGE_CMD = set -eu; \
 PUBLISH_IMAGE = 1
 IMAGE ?= ghcr.io/rbe/emailtodisk
 SDLC_JOBS = setup build test publish-container
-PORT = 8765
-HOST_PORT = 8765
+PORT = 8447
+HOST_PORT = 8447
 # An empty archive answers /api/overview with has_index false, and / is the
 # React page. The smoke check asks over http: SMOKE_CMD below.
 SMOKE_PATH = /api/overview
@@ -129,9 +129,11 @@ PUBLISH_PREPARE = $(THIS_MAKE) --no-print-directory image
 # reads it, else ./Organized_Mailbox of the folder where the launcher runs.
 # --init lets Ctrl-C and podman stop end serve, which runs as process 1.
 # It makes the folder first, and a relative path absolute, because Podman
-# reads a relative source of -v as the name of a volume.
+# reads a relative source of -v as the name of a volume. The case patterns
+# are written as (pattern): bash 3.2, the sh of macOS, reads the ) of
+# pattern) inside $( ) as its end.
 INSTALL_LAUNCHER = 1
-LAUNCH_ARGS = --init -v "$$(d=$${IMAP_OUTPUT_DIR:-Organized_Mailbox}; case $$d in /*) ;; *) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z"
+LAUNCH_ARGS = --init -v "$$(d=$${IMAP_OUTPUT_DIR:-Organized_Mailbox}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z"
 
 include .claude/skills/r-github-pipeline/sdlc.mk
 # The target python-tooling comes from python.mk of the r-python skill.
