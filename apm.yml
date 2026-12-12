@@ -13,7 +13,6 @@ dependencies:
         - r-release
         - r-record
         - r-onboard
-        - r-migrate-docs
         - r-project-report
         - r-project-setup
         - r-python
