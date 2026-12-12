@@ -1673,7 +1673,7 @@ ffmpeg, and no model, so import, convert, and summarize on a listed unit stay ho
 make image            # build localhost/emailtodisk:local from the Containerfile and the tested build/dist output
 make image-ci         # build, run the smoke check against an empty archive, save build/image/emailtodisk-image.tar
 make install          # write the launcher ~/.local/bin/emailtodisk (PREFIX=... changes the folder)
-emailtodisk           # run the image: serve at http://127.0.0.1:8765
+emailtodisk           # run the image: serve at http://127.0.0.1:8447
 emailtodisk query --text WORD   # any other corpus command runs in the image the same way
 make uninstall        # remove the launcher
 ```
@@ -1686,7 +1686,7 @@ on this machine, else `ghcr.io/rbe/emailtodisk:latest`. `EMAILTODISK_IMAGE` name
 `corpus serve` binds loopback only ([ADR-0009](docs/adr/ADR-0009.md)). The one exception is the
 image, which sets `CORPUS_SERVE_CONTAINER=1` and so lets serve listen on `0.0.0.0` inside the
 container ([ADR-0019](docs/adr/ADR-0019.md)). Every other address stays refused, with or without
-that variable. The launcher publishes the port only on `127.0.0.1:8765` of the host, so the page
+that variable. The launcher publishes the port only on `127.0.0.1:8447` of the host, so the page
 opens from this machine and from no other. The port is the same on both sides, because serve
 checks the Origin of a request against the port that it listens on. Rootless Podman is the
 supported way to run the launcher.
