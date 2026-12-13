@@ -1,0 +1,7 @@
+/* The page of corpus serve on its own: the body around .emailtodisk-ui. */
+/* Inside OrgMe the shell owns the body, so the UI package does not load this file. */
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+}

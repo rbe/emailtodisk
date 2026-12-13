@@ -125,10 +125,16 @@ async function errorMessage(response: Response): Promise<string> {
   return "";
 }
 
-async function request<T>(path: string, init: RequestInit): Promise<T> {
+// `apiBase` is the start of the URL of the API: empty on its own, a route of
+// the OrgMe server inside OrgMe (contract rule 9 of rbe/orgme-contract).
+async function request<T>(
+  apiBase: string,
+  path: string,
+  init: RequestInit,
+): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path, init);
+    response = await fetch(`${apiBase}${path}`, init);
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === "AbortError")
       throw cause;
@@ -140,22 +146,29 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-export function fetchOverview(signal?: AbortSignal): Promise<Overview> {
-  return request<Overview>("/api/overview", { signal });
+export function fetchOverview(
+  apiBase: string,
+  signal?: AbortSignal,
+): Promise<Overview> {
+  return request<Overview>(apiBase, "/api/overview", { signal });
 }
 
-export function fetchGroups(signal?: AbortSignal): Promise<Groups> {
-  return request<Groups>("/api/groups", { signal });
+export function fetchGroups(
+  apiBase: string,
+  signal?: AbortSignal,
+): Promise<Groups> {
+  return request<Groups>(apiBase, "/api/groups", { signal });
 }
 
 // One change of the groups or of the disputes. The server answers with the
 // groups and the disputes after the change.
 export function changeGroups(
+  apiBase: string,
   action: GroupAction | DisputeAction,
   body: Record<string, unknown>,
   target: ChangeTarget = "groups",
 ): Promise<Groups> {
-  return request<Groups>(`/api/${target}/${action}`, {
+  return request<Groups>(apiBase, `/api/${target}/${action}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -197,13 +210,20 @@ export interface Notes {
   notes: Note[];
 }
 
-export function fetchNotes(signal?: AbortSignal): Promise<Notes> {
-  return request<Notes>("/api/notes", { signal });
+export function fetchNotes(
+  apiBase: string,
+  signal?: AbortSignal,
+): Promise<Notes> {
+  return request<Notes>(apiBase, "/api/notes", { signal });
 }
 
 // Sets the outcome of one note. The server answers with the notes after the change.
-export function setNoteOutcome(note: Note, outcome: string): Promise<Notes> {
-  return request<Notes>("/api/notes/outcome", {
+export function setNoteOutcome(
+  apiBase: string,
+  note: Note,
+  outcome: string,
+): Promise<Notes> {
+  return request<Notes>(apiBase, "/api/notes/outcome", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -218,13 +238,13 @@ export function setNoteOutcome(note: Note, outcome: string): Promise<Notes> {
 }
 
 // Builds the index, as `corpus index` does.
-export function buildIndex(): Promise<unknown> {
-  return request<unknown>("/api/index", { method: "POST" });
+export function buildIndex(apiBase: string): Promise<unknown> {
+  return request<unknown>(apiBase, "/api/index", { method: "POST" });
 }
 
 // The file of a unit that holds the quote of a note.
-export function sourceFile(note: Note): string {
-  return `/api/file?path=${encodeURIComponent(`${note.path}/${note.source_file}`)}`;
+export function sourceFile(apiBase: string, note: Note): string {
+  return `${apiBase}/api/file?path=${encodeURIComponent(`${note.path}/${note.source_file}`)}`;
 }
 
 // A failure of a request as the pages show it.

@@ -1,0 +1,65 @@
+// The UI package of corpus serve (docs/adr/ADR-2026-12-13-r22.md, rule 9 of the
+// contract of rbe/orgme-contract). OrgMe imports "emailtodisk/ui". The
+// consumer provides react, react-dom, @rbe/orgme-contract, and @rbe/orgme-ui.
+// The package loads the colour variables of @rbe/orgme-ui. The fonts come
+// with "@rbe/orgme-ui/styles.css" of the consumer.
+import type {
+  SubsystemNavGroup,
+  SubsystemPageProps,
+  SubsystemRoute,
+  SubsystemUiPackage,
+} from "@rbe/orgme-contract";
+import { type ComponentType, useMemo } from "react";
+import "@rbe/orgme-ui/tokens.css";
+import { ApiBase } from "./apiBase";
+import { type Language, translator } from "./language";
+import { LanguageSwitch, useLanguage } from "./LanguageSwitch";
+import { GroupsPage } from "./groups/GroupsPage";
+import { NotesPage } from "./notes/NotesPage";
+import { OverviewPage } from "./overview/OverviewPage";
+import "./styles.css";
+
+// One page of the package: the API of the shell, the switch between German
+// and English, and the page. The shell owns the navigation and the body.
+function packagePage(
+  Page: ComponentType<{ language: Language }>,
+): ComponentType<SubsystemPageProps> {
+  function PackagePage({ apiBase }: SubsystemPageProps) {
+    const [language, choose] = useLanguage();
+    const t = useMemo(() => translator(language), [language]);
+    return (
+      <ApiBase.Provider value={apiBase}>
+        <div className="emailtodisk-ui" lang={language}>
+          <LanguageSwitch language={language} choose={choose} t={t} />
+          <Page language={language} />
+        </div>
+      </ApiBase.Provider>
+    );
+  }
+  return PackagePage;
+}
+
+export const OverviewPackagePage = packagePage(OverviewPage);
+export const GroupsPackagePage = packagePage(GroupsPage);
+export const NotesPackagePage = packagePage(NotesPage);
+
+/** The pages of corpus serve. Each path is relative to the mount place. */
+export const routes: SubsystemRoute[] = [
+  { path: "", Page: OverviewPackagePage },
+  { path: "groups", Page: GroupsPackagePage },
+  { path: "notes", Page: NotesPackagePage },
+];
+
+/** The group of corpus serve in the sidebar. Each href is relative to the mount place. */
+export const navGroup: SubsystemNavGroup = {
+  id: "emailtodisk",
+  title: "EmailToDisk",
+  items: [
+    { id: "emailtodisk-overview", label: "Übersicht", href: "" },
+    { id: "emailtodisk-groups", label: "Gruppen", href: "groups" },
+    { id: "emailtodisk-notes", label: "Notizen", href: "notes" },
+  ],
+};
+
+/** The whole package, for a shell that takes the exports as one value. */
+export const emailtodiskUi: SubsystemUiPackage = { navGroup, routes };

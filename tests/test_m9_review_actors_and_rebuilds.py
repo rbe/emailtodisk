@@ -112,5 +112,5 @@ def test_every_rebuilding_command_goes_through_build_index_for():
                 offenders.append(f"{path.relative_to(root)}:{number}: {line.strip()}")
     # The workshop's settings-less dispatch (a test calling `dispatch` directly) is the one exception.
     assert offenders == [
-        "serve/http.py:436: return build_index(_archive(root, settings))"
+        "serve/http.py:460: return build_index(_archive(root, settings))"
     ]

@@ -1,0 +1,924 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "corpus serve",
+    "version": "0.2.0",
+    "description": "The HTTP API of corpus serve, the OrgMe subsystem emailtodisk (docs/adr/ADR-2026-12-13-r22.md). It listens on loopback only. With ORGME_TOKEN_FILE set, every route needs the bearer token. Each answer of 400 or more has the body {\"error\"}. One lock holds each write request for its whole duration. A write with an Origin or a Referer of another site answers 403. The HTML pages at /, /groups, /notes, and /classic and their assets are not part of this file."
+  },
+  "servers": [{ "url": "http://127.0.0.1:8447" }],
+  "security": [{ "bearer": [] }],
+  "tags": [
+    { "name": "subsystem", "description": "The route of the OrgMe contract." },
+    { "name": "overview", "description": "Numbers of the archive, the lookups, and the state of the index." },
+    { "name": "groups", "description": "Groups in people.json and disputes in disputes.json." },
+    { "name": "notes", "description": "Notes of the owner on records." },
+    { "name": "people", "description": "Persons in people.json." },
+    { "name": "query", "description": "Queries of the index and saved queries in queries.json." },
+    { "name": "units", "description": "One unit of the archive, its files, and its stored web pages." },
+    { "name": "work", "description": "Import, index, reanalyze, and the timeline." },
+    { "name": "records", "description": "Annotations, corrections, and the register of a unit." }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": ["subsystem"],
+        "summary": "The name, the version, and the contract version. Reads no archive file.",
+        "responses": {
+          "200": {
+            "description": "The subsystem answers.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Health" } } }
+          },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/overview": {
+      "get": {
+        "tags": ["overview"],
+        "summary": "What the page Overview shows. An archive without an index answers has_index false.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/lookups": {
+      "get": {
+        "tags": ["overview"],
+        "summary": "The fixed lists that the pages offer, such as the kinds of records.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/index/state": {
+      "get": {
+        "tags": ["overview"],
+        "summary": "Whether the index exists, when it was built, and whether it is stale.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/groups": {
+      "get": {
+        "tags": ["groups"],
+        "summary": "The groups, the persons that can be members, the colours, and the disputes.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/groups/create": {
+      "post": {
+        "tags": ["groups"],
+        "summary": "Create a group. Body: name.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/groups/rename": {
+      "post": {
+        "tags": ["groups"],
+        "summary": "Rename a group. Body: name, new_name.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/groups/delete": {
+      "post": {
+        "tags": ["groups"],
+        "summary": "Delete a group. Body: name.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/groups/move": {
+      "post": {
+        "tags": ["groups"],
+        "summary": "Move a group up or down in the list. Body: name, direction.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/groups/dispute": {
+      "post": {
+        "tags": ["groups"],
+        "summary": "Give a group a side in a dispute. Body: name, dispute.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/groups/colour": {
+      "post": {
+        "tags": ["groups"],
+        "summary": "Set the colour of a group. Body: name, colour.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/groups/describe": {
+      "post": {
+        "tags": ["groups"],
+        "summary": "Set the description of a group. Body: name, description.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/groups/member": {
+      "post": {
+        "tags": ["groups"],
+        "summary": "Add a person to a group or remove the person. Body: group, person, member (true or false).",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/groups/undo": {
+      "post": {
+        "tags": ["groups"],
+        "summary": "Undo one change of the groups. Body: undo, as the change answered it.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/disputes/create": {
+      "post": {
+        "tags": ["groups"],
+        "summary": "Create a dispute. Body: name.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/disputes/rename": {
+      "post": {
+        "tags": ["groups"],
+        "summary": "Rename a dispute. Body: id, new_name.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/disputes/describe": {
+      "post": {
+        "tags": ["groups"],
+        "summary": "Set the description of a dispute. Body: id, description.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/disputes/delete": {
+      "post": {
+        "tags": ["groups"],
+        "summary": "Delete a dispute. Body: id.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/disputes/undo": {
+      "post": {
+        "tags": ["groups"],
+        "summary": "Undo one change of the disputes. Body: undo, as the change answered it.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/notes": {
+      "get": {
+        "tags": ["notes"],
+        "summary": "The notes of the owner and their outcomes.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/notes/outcome": {
+      "post": {
+        "tags": ["notes"],
+        "summary": "Set the outcome of a note.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/people": {
+      "get": {
+        "tags": ["people"],
+        "summary": "The persons of people.json and their counts. With the query name, the card of one person.",
+        "parameters": [{ "$ref": "#/components/parameters/Name" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/people/queue": {
+      "get": {
+        "tags": ["people"],
+        "summary": "The names that wait for a decision of the owner.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/people/card": {
+      "get": {
+        "tags": ["people"],
+        "summary": "The card of one person.",
+        "parameters": [{ "$ref": "#/components/parameters/Name" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/people/ignore": {
+      "post": {
+        "tags": ["people"],
+        "summary": "Ignore a name. Body: name.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/people/keep": {
+      "post": {
+        "tags": ["people"],
+        "summary": "Keep a name as a person. Body: name, display.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/people/merge": {
+      "post": {
+        "tags": ["people"],
+        "summary": "Merge one person into another. Body: source, target.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/people/attach": {
+      "post": {
+        "tags": ["people"],
+        "summary": "Attach an address or an alias to a person. Body: name, alias.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/people/detach": {
+      "post": {
+        "tags": ["people"],
+        "summary": "Detach an address or an alias from a person. Body: name, alias.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/people/distinct": {
+      "post": {
+        "tags": ["people"],
+        "summary": "Mark a name as a person who is not the same as a similar name. Body: name.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/people/restore": {
+      "post": {
+        "tags": ["people"],
+        "summary": "Put an ignored name back in the queue, or undo one change with the body undo. Body: name, or undo.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/people/save": {
+      "post": {
+        "tags": ["people"],
+        "summary": "Save the fields of a person. Body: name, aliases, address, notes, display.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/people/status": {
+      "post": {
+        "tags": ["people"],
+        "summary": "Set the status of a person. Body: name, status.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/people/ignore-below": {
+      "post": {
+        "tags": ["people"],
+        "summary": "Ignore each name with fewer mentions than a threshold. Body: threshold.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/queries": {
+      "get": {
+        "tags": ["query"],
+        "summary": "The saved queries of queries.json.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/query": {
+      "post": {
+        "tags": ["query"],
+        "summary": "Run a query on the index. The body is a query spec, or the name of a saved query. Writes no file.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/query/save": {
+      "post": {
+        "tags": ["query"],
+        "summary": "Save a query under a name in queries.json. Body: name, spec.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/unit": {
+      "get": {
+        "tags": ["units"],
+        "summary": "One unit: its summary, its records, and its files.",
+        "parameters": [{ "$ref": "#/components/parameters/UnitPath" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/file": {
+      "get": {
+        "tags": ["units"],
+        "summary": "One file of a unit, with the policy that stops script and remote loads. Accepts a Range header.",
+        "parameters": [{ "$ref": "#/components/parameters/UnitPath" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/File" },
+          "206": { "$ref": "#/components/responses/File" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "416": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/webpage": {
+      "get": {
+        "tags": ["units"],
+        "summary": "A web page from the WARC file of a unit, as one HTML document.",
+        "parameters": [
+          { "$ref": "#/components/parameters/UnitPath" },
+          { "name": "url", "in": "query", "required": false, "schema": { "type": "string" }, "description": "The stored URL to show." },
+          { "name": "form", "in": "query", "required": false, "schema": { "type": "string" }, "description": "The stored form answer to show." }
+        ],
+        "responses": {
+          "200": { "description": "The stored page.", "content": { "text/html": { "schema": { "type": "string" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/index": {
+      "post": {
+        "tags": ["work"],
+        "summary": "Build the index of the archive again. No body.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/import": {
+      "post": {
+        "tags": ["work"],
+        "summary": "Run one import inside this request. Body: kind (imap, files, chat, url), source, process, knowledge, refresh. W-66 asks whether this becomes a job.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/reanalyze": {
+      "get": {
+        "tags": ["work"],
+        "summary": "The units that failed or found nothing, and the units marked for a new analysis.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "tags": ["work"],
+        "summary": "Mark units for a new analysis. Body: path or paths, reason.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/reanalyze/convert": {
+      "post": {
+        "tags": ["work"],
+        "summary": "Convert one unit again inside this request. Body: path.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/reanalyze/summarize": {
+      "post": {
+        "tags": ["work"],
+        "summary": "Summarize one unit again with the local model inside this request. Body: path.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/reanalyze/remove": {
+      "post": {
+        "tags": ["work"],
+        "summary": "Remove the mark of one unit. Body: path.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/timeline": {
+      "post": {
+        "tags": ["work"],
+        "summary": "A window of the timeline of the index. Body: the filters, before, after, limit. Writes no file.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/annotate": {
+      "post": {
+        "tags": ["records"],
+        "summary": "Write a note of the owner on a record. Body: path and the note.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/correct": {
+      "post": {
+        "tags": ["records"],
+        "summary": "Correct, hide, or restore a record, or undo a correction. Body: path and the correction.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/refile": {
+      "post": {
+        "tags": ["records"],
+        "summary": "Move a unit to the register correspondence or knowledge, then build the index again. Body: path, register.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The token of the file that ORGME_TOKEN_FILE names. Without that variable, corpus serve asks for no token."
+      }
+    },
+    "parameters": {
+      "Name": { "name": "name", "in": "query", "required": false, "schema": { "type": "string" }, "description": "The name of a person in people.json." },
+      "UnitPath": { "name": "path", "in": "query", "required": true, "schema": { "type": "string" }, "description": "The path of a unit or a file, relative to the archive." }
+    },
+    "requestBodies": {
+      "Action": {
+        "required": true,
+        "description": "A JSON object. The summary of each route names its keys.",
+        "content": { "application/json": { "schema": { "type": "object" } } }
+      }
+    },
+    "responses": {
+      "Json": {
+        "description": "The answer of the route, a JSON object.",
+        "content": { "application/json": { "schema": { "type": "object" } } }
+      },
+      "File": {
+        "description": "The bytes of the file, with its own content type.",
+        "content": { "*/*": { "schema": { "type": "string", "format": "binary" } } }
+      },
+      "Error": {
+        "description": "The request failed. error is a text for a person.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      }
+    },
+    "schemas": {
+      "Health": {
+        "type": "object",
+        "required": ["name", "version", "contract"],
+        "properties": {
+          "name": { "type": "string", "const": "emailtodisk" },
+          "version": { "type": "string" },
+          "contract": { "type": "integer", "const": 4 }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": { "error": { "type": "string", "minLength": 1 } }
+      }
+    }
+  }
+}

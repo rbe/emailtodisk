@@ -30,6 +30,7 @@ stored pages leading to ``/api/webpage`` again (``index/webpage_view.py``).
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -117,6 +118,15 @@ from email_to_disk.index.saved_queries import (
 )
 from email_to_disk.serve.bind import host_header_is_loopback, origin_is_this_server
 from email_to_disk.serve.importing import ImportRefused, run_workshop_import
+from email_to_disk.serve.subsystem import (
+    SUBSYSTEM_DIR_ENV,
+    SUBSYSTEM_TLS_DIR,
+    TOKEN_FILE_ENV,
+    TokenFileRefused,
+    bearer_accepted,
+    health_body,
+    subsystem_settings,
+)
 from email_to_disk.serve.lookups import workshop_lookups
 from email_to_disk.serve.groups import (
     PEOPLE_UNREADABLE,
@@ -161,6 +171,8 @@ _STATIC_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
+    # The fonts Inter and JetBrains Mono of @rbe/orgme-ui, built into /app/assets/.
+    ".woff2": "font/woff2",
 }
 
 
@@ -172,6 +184,8 @@ class ServeRequest:
     headers: dict[str, str] = field(default_factory=dict)
     bind_host: str = "127.0.0.1"
     bind_port: int = 8447
+    #: The token of ``ORGME_TOKEN_FILE``; empty when serve runs without one (ADR-2026-12-13-r22).
+    required_token: str = ""
 
 
 @dataclass(frozen=True)
@@ -234,6 +248,12 @@ def _answer(answer: tuple[int, dict]) -> ServeResponse:
     return _json_ok(body, status)
 
 
+def _token_missing() -> ServeResponse:
+    """401 of contract rule 5: the error body, and no word about the token."""
+    refused = _json_error(401, "This request needs the bearer token of corpus serve.")
+    return replace(refused, extra_headers={"WWW-Authenticate": "Bearer"})
+
+
 def _gate(request: ServeRequest) -> ServeResponse | None:
     host = _header(request, "Host")
     if not host_header_is_loopback(host):
@@ -242,6 +262,10 @@ def _gate(request: ServeRequest) -> ServeResponse | None:
             "Host header must name loopback. corpus serve is not reachable "
             "as another hostname.",
         )
+    if request.required_token and not bearer_accepted(
+        _header(request, "Authorization"), request.required_token
+    ):
+        return _token_missing()
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         # A write carrying neither Origin nor Referer is accepted, on purpose:
         # the owner calls this API from scripts, and the server listens on
@@ -1320,6 +1344,7 @@ def _paths(*paths: str) -> frozenset[str]:
 #: Every route of the workshop, in the order they are tried. A prefix route
 #: answers every path under it, so an exact route of the same method comes first.
 _ROUTES: tuple[_Route, ...] = (
+    _Route("GET", lambda call: _json_ok(health_body()), _paths("/health")),
     _Route("GET", lambda call: _app_page(), paths=APP_PAGES),
     _Route(
         "GET", lambda call: _answer(groups_answer(call.root)), _paths("/api/groups")
@@ -1416,13 +1441,14 @@ _ROUTES: tuple[_Route, ...] = (
 )
 
 
-def make_server(settings, host: str, port: int, tls_context):
+def make_server(settings, host: str, port: int, tls_context, token: str = ""):
     """The listening HTTPS server for an address ``listen_address`` already passed.
 
     Split from ``run_serve`` so a test can run the real handler on port 0.
     ``tls_context`` is ``serve.tls.server_context``; there is no plain HTTP
     (ADR-0020). The TLS handshake runs in the thread of the request, so a
-    slow client does not hold the accept loop.
+    slow client does not hold the accept loop. With ``token``, every request
+    needs it as a bearer token (ADR-2026-12-13-r22).
     """
     import http.server
     import socket
@@ -1444,6 +1470,7 @@ def make_server(settings, host: str, port: int, tls_context):
                 headers={str(k): str(v) for k, v in self.headers.items()},
                 bind_host=host,
                 bind_port=int(self.server.server_address[1]),
+                required_token=token,
             )
             # The gate and the size cap first; the body is read only after both.
             refused = preflight(request)
@@ -1504,16 +1531,14 @@ def make_server(settings, host: str, port: int, tls_context):
     return server
 
 
-def _tls_context(raw_dir):
-    """The TLS context from ``--tls-dir``, or exit 1 with the reason (ADR-0020)."""
+def _tls_context(folder: Path):
+    """The TLS context of ``folder``, or exit 1 with the reason (ADR-0020)."""
     from email_to_disk.serve.tls import (
         CertificateNotReady,
         certificate_files,
-        default_tls_dir,
         server_context,
     )
 
-    folder = Path(raw_dir) if raw_dir else default_tls_dir()
     try:
         cert, key = certificate_files(folder)
         context = server_context(cert, key)
@@ -1522,6 +1547,15 @@ def _tls_context(raw_dir):
         raise SystemExit(1) from None
     print(f"corpus serve: certificate {cert}")
     return context
+
+
+def _tls_dir(raw_dir: str | None, subsystem_dir: Path | None) -> Path:
+    """``tls/`` of ``ORGME_SUBSYSTEM_DIR`` (ADR-2026-12-13-r22), else ``--tls-dir`` or the default."""
+    from email_to_disk.serve.tls import default_tls_dir
+
+    if subsystem_dir is not None:
+        return subsystem_dir / SUBSYSTEM_TLS_DIR
+    return Path(raw_dir) if raw_dir else default_tls_dir()
 
 
 def run_serve(settings, args=None) -> None:
@@ -1540,15 +1574,25 @@ def run_serve(settings, args=None) -> None:
     # A server that did not start is a failed command (bug 135): exit 1, so a
     # script that starts the workshop does not go on as if it were listening.
     try:
+        subsystem = subsystem_settings(dict(os.environ))
+    except TokenFileRefused as exc:
+        print(str(exc))
+        raise SystemExit(1) from None
+    if subsystem.archive_dir is not None:
+        settings = replace(settings, output_dir=subsystem.archive_dir)
+        raw_host, port = subsystem.listen_address
+        print(f"corpus serve: the archive is {SUBSYSTEM_DIR_ENV}, HTTPS only.")
+    try:
         host, port = listen_address(raw_host, port)
     except BindNotAllowed as exc:
         print(str(exc))
         raise SystemExit(1) from None
-    tls_context = _tls_context(
-        getattr(args, "tls_dir", None) if args is not None else None
-    )
+    raw_tls_dir = getattr(args, "tls_dir", None) if args is not None else None
+    tls_context = _tls_context(_tls_dir(raw_tls_dir, subsystem.archive_dir))
+    if subsystem.token:
+        print(f"corpus serve: each request needs the bearer token of {TOKEN_FILE_ENV}.")
     try:
-        httpd = make_server(settings, host, port, tls_context)
+        httpd = make_server(settings, host, port, tls_context, token=subsystem.token)
     except OSError as exc:
         print(bind_failure(host, port, exc))
         raise SystemExit(1) from None

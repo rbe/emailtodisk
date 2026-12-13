@@ -1,0 +1,79 @@
+// id: ADR-2026-12-13-r22
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Overview } from "./api";
+import { emailtodiskUi, navGroup, routes } from "./package";
+
+const API_BASE = "/api/subsystems/emailtodisk";
+
+const OVERVIEW: Overview = {
+  has_index: true,
+  built_at: "2026-11-26T10:00:00",
+  time_span: { first: "2023-11-30", last: "2024-03-02" },
+  units: 2,
+  records: 3,
+  records_by_kind: [{ kind: "request", records: 3 }],
+  people: [
+    {
+      key: "anna@example.test",
+      name: "Anna Beispiel",
+      address: "anna@example.test",
+      conversation: "",
+      records: 3,
+    },
+  ],
+};
+
+function serverAnswers(body: unknown) {
+  const fetchMock = vi.fn<typeof fetch>(
+    async () => new Response(JSON.stringify(body)),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.localStorage.clear();
+});
+
+describe("the UI package emailtodisk/ui", () => {
+  it("names one route for each item of its group in the sidebar", () => {
+    expect(navGroup.id).toBe("emailtodisk");
+    expect(navGroup.items.map((item) => item.href)).toEqual(
+      routes.map((route) => route.path),
+    );
+    expect(emailtodiskUi).toEqual({ navGroup, routes });
+  });
+
+  it("asks the API under apiBase and links to no page of the classic UI", async () => {
+    window.localStorage.setItem("corpus.language", "en");
+    const fetchMock = serverAnswers(OVERVIEW);
+    const Overview = routes[0]!.Page;
+
+    render(<Overview apiBase={API_BASE} />);
+
+    expect(await screen.findByText("Anna Beispiel")).toBeVisible();
+    expect(String(fetchMock.mock.calls[0]![0])).toBe(
+      `${API_BASE}/api/overview`,
+    );
+    expect(
+      screen.queryByRole("link", { name: /Anna Beispiel/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("switches the page to German without the language of the shell", async () => {
+    window.localStorage.setItem("corpus.language", "en");
+    document.documentElement.lang = "xx";
+    serverAnswers({ has_index: false, built_at: "" });
+    const Overview = routes[0]!.Page;
+
+    const { container } = render(<Overview apiBase={API_BASE} />);
+    await userEvent.click(screen.getByRole("button", { name: "Deutsch" }));
+
+    expect(container.firstElementChild).toHaveAttribute("lang", "de");
+    expect(container.firstElementChild).toHaveClass("emailtodisk-ui");
+    expect(document.documentElement.lang).toBe("xx");
+  });
+});
