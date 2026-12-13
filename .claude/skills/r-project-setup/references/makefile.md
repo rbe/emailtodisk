@@ -37,7 +37,6 @@ Make reads `RENDER_DOCS` and `PUBLISH_IMAGE` while it parses `project.mk`. Set t
 | `coverage` | Always | Writes the diff-cover report of the lines that this change touched |
 | `test-changed` | Always | Runs the tests that cover the files in the diff |
 | `check-docs` | Always | Fails when a skill text names a path under `skills/r-*/` or `.claude/skills/r-*/` that does not exist, or a `make` target that no makefile defines. `test` runs it first |
-| `old-board` | Always | Prints each path of the old board that exists, and a `docs/ROADMAP.md` in the old line form. Fails when one of these nine checks finds something |
 | `skills-install` | Always | Installs the skills that `apm.yml` names. `DRY_RUN=1` prints the plan and changes nothing |
 | `skills-update` | Always | Updates the skills to the version that `apm.yml` allows. `DRY_RUN=1` prints the plan and changes nothing |
 | `skills-bump` | Always | Moves the `ref` of `rbe/ralfskills` in `apm.yml` to the newest `vMAJOR.MINOR.PATCH` tag, found with `git ls-remote --tags --refs` on `SKILLS_REPO_URL`, and runs `apm install --force`. `SKILLS_TAG` names a tag in place of the newest. Prints the old and the new tag. If the pin is current, it changes nothing |
@@ -89,6 +88,7 @@ Make reads `RENDER_DOCS` and `PUBLISH_IMAGE` while it parses `project.mk`. Set t
 | `PODMAN_SOCKET`, `PODMAN_SOCKET_ARGS` | `tools.mk`: the Podman socket of this user, and the arguments `-v SOCKET:/run/podman/podman.sock -e CONTAINER_HOST=... -e DOCKER_HOST=...` that give a container the socket. Any runner adds them through `NODE_RUN_ARGS`, `PYTHON_RUN_ARGS`, `GO_RUN_ARGS`, `GRADLE_RUN_ARGS`, or `TOOL_RUN_ARGS`, after `make podman-socket`. Host mode: `PODMAN_SOCKET_ARGS` is empty |
 | `TOOLS` | Where Make runs a tool. `podman`, the default, runs it in its image. `host` runs it from `PATH`, with `build/host-tools/bin` first, for a machine without Podman, such as a cloud session. The image targets still need Podman. `podman-python.mk` defines it after the project lines, so a project line before the includes tests `ifeq ($(value TOOLS),host)`. `$(value ...)` reads the variable without the warning of `--warn-undefined-variables` |
 | `CONTAINER_GATES` | The gates that start containers, such as `integration` when its tests start their own containers. With `TOOLS=host`, `make gates` skips them and lists them in `build/gates.skipped`. CI runs them. Default empty |
+| `LOG_QUIET`, `LOG_TAIL` | `setup`, `build`, `test`, `editorconfig`, `format`, `format-fix`, `lint`, `integration`, `coverage`, and `test-changed` write all output to `build/logs/<target>.log`. With `LOG_QUIET=1`, the default when `CI` is unset, the terminal shows one line when the target passes, and the last `LOG_TAIL` lines (default 40) when it fails. Read more with `grep` or `cat` on the log. With `LOG_QUIET=0`, the default in CI, the output goes to the terminal and to the log. The real recipe is the internal target `_contract-<target>`, and `$(call LOG_RUN,name,goal)` of `contract.mk` runs it |
 | `HOST_TOOLS_DIR` | Where `host-tools` installs. Default `build/host-tools` |
 | `RUFF` | Runs ruff, the formatter and linter of Python. A Python project uses it in `FORMAT_CMD` and `LINT_CMD` |
 | `COVERAGE_PYTHON` | Runs a Python script with the package coverage. A Python project uses it in `COVERAGE_CMD` |
@@ -107,7 +107,6 @@ The language skill names the tool of `FORMAT_CMD`, `LINT_CMD`, `COVERAGE_CMD`, a
 | `doctor.mk` | `doctor` |
 | `deps-token.mk` | `DEPS_TOKEN` for private git dependencies: `DEPS_REPOS`, `DEPS_TOKEN_ENV`, `DEPS_GIT_AUTH`, `DEPS_TOKEN_BUILD_ARGS`, and the setup step `deps-token` |
 | `skills.mk` | `skills-install`, `skills-update`, `skills-bump`, `apm` |
-| `old-board.mk` | `old-board` |
 | `test-changed.mk` | `test-changed` |
 | `check-docs.mk` | `check-docs` |
 | `podman-python.mk` | `$(PYTHON)` and `py` |
@@ -140,7 +139,7 @@ RUN --mount=type=secret,id=deps_token \
   npm ci
 ```
 
-The `sdlc.mk` of `r-github-pipeline` includes the same `contract.mk`, `doctor.mk`, `skills.mk`, `old-board.mk`, `test-changed.mk`, and `check-docs.mk`. The targets stay when a project changes from `project.mk` to `sdlc.mk`. A repository on `sdlc.mk` defines its own project targets.
+The `sdlc.mk` of `r-github-pipeline` includes the same `contract.mk`, `doctor.mk`, `skills.mk`, `test-changed.mk`, and `check-docs.mk`. The targets stay when a project changes from `project.mk` to `sdlc.mk`. A repository on `sdlc.mk` defines its own project targets.
 
 `project.mk` marks each standard target `.PHONY`. Without that mark, a `build/` directory satisfies `build`.
 
