@@ -39,7 +39,7 @@ Each row is one term that the user and the agents use for one thing. `r-record` 
 | remote provider | A hosted model that a run may use only when the operator passes `--remote PROVIDER` for that run. | `src/email_to_disk/llm/factory.py` |
 | render | The pipeline stage that writes unit summaries and the timeline from stored records, with no model call. | `src/email_to_disk/analysis/render.py` |
 | reverify | The command that checks each record quote again against its source file and rewrites `analysis.json` if the result changed. | `src/email_to_disk/analysis/verify.py` |
-| roadmap | The table in `docs/ROADMAP.md` with one row for each open feature, defect, or question. | `docs/ROADMAP.md` |
+| roadmap | The files in `docs/roadmap/`, one for each open feature, defect, or question. | `docs/roadmap/` |
 | schema version | The number in `analysis.json` that names the layout of its records. | `src/email_to_disk/analysis/schema.py` |
 | side | A group that names a dispute with its key `dispute`. It is no stored item of its own. | `src/email_to_disk/index/people_groups.py` |
 | sidecar | The Markdown file `<attachment>.<ext>.md` that holds the text that `convert` extracted from one attachment. | `src/email_to_disk/convert/sidecar.py` |
