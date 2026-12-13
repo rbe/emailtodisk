@@ -1,10 +1,6 @@
-import { classicUnitQuery } from "../api";
-import { useClassicLinks } from "../apiBase";
+import { unitHref } from "../api";
 
-// The name of a hit. Where the classic UI exists, it opens the unit there.
-// Elsewhere the name is a text, and the path of the unit stays below it.
+// The name of a hit. It opens the page of the unit.
 export function UnitName({ path, text }: { path: string; text: string }) {
-  const classic = useClassicLinks();
-  if (!classic) return <>{text}</>;
-  return <a href={classicUnitQuery(path)}>{text}</a>;
+  return <a href={unitHref(path)}>{text}</a>;
 }

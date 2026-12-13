@@ -146,6 +146,52 @@ describe("the frame of the page", () => {
     window.history.pushState({}, "", "/");
   });
 
+  // id: ADR-0014
+  it("shows the page Unit at /unit with no nav link of its own and no page marked as current", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) =>
+        String(input).startsWith("/api/unit")
+          ? new Response(
+              JSON.stringify({
+                path: "2024-03-04_0900_a_2001",
+                date: "",
+                date_shown: "",
+                subject: "The key",
+                source_kind: "mail",
+                register: "correspondence",
+                gist: "",
+                events: [],
+                action_items: [],
+                corrections: [],
+                participants: [],
+                body: "Please send the key.",
+                summary: "",
+                excerpt_truncated: false,
+                excerpt_chars: 20,
+                excerpt_cap: 8000,
+                excerpt_path: "",
+                thread_mates: [],
+                files: [],
+                roles_note: "",
+              }),
+            )
+          : new Response(JSON.stringify({ event_kinds: [] })),
+      ),
+    );
+    window.history.pushState({}, "", "/unit?path=2024-03-04_0900_a_2001");
+
+    render(<App />);
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "The key" }),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "Overview" })).not.toHaveAttribute(
+      "aria-current",
+    );
+    window.history.pushState({}, "", "/");
+  });
+
   // id: ADR-0009
   it("shows the page Notes at /notes and marks it as the current page", async () => {
     vi.stubGlobal(

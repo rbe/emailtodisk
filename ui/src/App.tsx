@@ -6,18 +6,21 @@ import { NotesPage } from "./notes/NotesPage";
 import { OverviewPage } from "./overview/OverviewPage";
 import { QueryPage } from "./query/QueryPage";
 import { TimelinePage } from "./timeline/TimelinePage";
+import { UnitPage } from "./unit/UnitPage";
 
 // The server serves this page at each of these paths (ADR-0009, ADR-0016).
 const GROUPS_PATH = "/groups";
 const NOTES_PATH = "/notes";
 const TIMELINE_PATH = "/timeline";
 const QUERY_PATH = "/query";
+const UNIT_PATH = "/unit";
 
 function Page({ path, language }: { path: string; language: Language }) {
   if (path === GROUPS_PATH) return <GroupsPage language={language} />;
   if (path === NOTES_PATH) return <NotesPage language={language} />;
   if (path === TIMELINE_PATH) return <TimelinePage language={language} />;
   if (path === QUERY_PATH) return <QueryPage language={language} />;
+  if (path === UNIT_PATH) return <UnitPage language={language} />;
   return <OverviewPage language={language} />;
 }
 
@@ -31,6 +34,7 @@ export function App() {
   const onNotes = path === NOTES_PATH;
   const onTimeline = path === TIMELINE_PATH;
   const onQuery = path === QUERY_PATH;
+  const onUnit = path === UNIT_PATH;
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -47,7 +51,9 @@ export function App() {
           <a
             href="/"
             aria-current={
-              onGroups || onNotes || onTimeline || onQuery ? undefined : "page"
+              onGroups || onNotes || onTimeline || onQuery || onUnit
+                ? undefined
+                : "page"
             }
           >
             {t("overview")}

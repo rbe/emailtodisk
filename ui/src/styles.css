@@ -693,4 +693,137 @@
     border-radius: 999px;
     text-decoration: none;
   }
+
+  /* The unit. A tab, a pressed file, and a hidden record each have a text or */
+  /* a border besides colour. */
+  .unit-header .kind,
+  .unit-header .stamp {
+    margin: 0.25rem 0;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 1rem 0 0.75rem;
+  }
+
+  .tabs [role="tab"][aria-selected="true"] {
+    color: var(--accent-ink);
+    background: var(--accent);
+    border-color: var(--accent);
+    font-weight: 600;
+    text-decoration: underline;
+  }
+
+  [role="tabpanel"]:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+
+  .file-pick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .file-pick button.edited {
+    border: 2px solid var(--ink);
+  }
+
+  .viewer-stage {
+    margin-top: 0.75rem;
+  }
+
+  .preview-frame {
+    width: 100%;
+    min-height: 32rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: #fff;
+  }
+
+  .preview-image {
+    max-width: 100%;
+    height: auto;
+  }
+
+  .preview-audio {
+    width: 100%;
+  }
+
+  pre.excerpt {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .truncation-note {
+    margin: 0.5rem 0 0;
+  }
+
+  .review-card {
+    margin: 0.5rem 0;
+    padding: 0.6rem 0.9rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  .review-card.is-hidden {
+    border-style: dashed;
+  }
+
+  .review-card p {
+    margin: 0.25rem 0;
+  }
+
+  .review-actions {
+    margin-top: 0.5rem;
+  }
+
+  .review-hidden-group {
+    margin: 0.5rem 0;
+  }
+
+  .review-heading {
+    margin: 1rem 0 0.25rem;
+    font-size: 1rem;
+  }
+
+  .review-entries {
+    margin: 0;
+    padding-left: 1.5rem;
+  }
+
+  .review-entry {
+    margin: 0.5rem 0;
+  }
+
+  .review-entry.state-withdrawn {
+    color: var(--muted);
+  }
+
+  .review-entry.state-dangling,
+  .review-entry.state-ambiguous,
+  .review-entry.state-changed {
+    padding-left: 0.6rem;
+    border-left: 3px solid var(--ink);
+  }
+
+  .review-entry p {
+    margin: 0.2rem 0;
+  }
+
+  .mates {
+    margin: 0 0 0.75rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .path {
+    overflow-wrap: anywhere;
+  }
 }

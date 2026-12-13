@@ -335,7 +335,7 @@ describe("the query page: the first answer", () => {
 });
 
 describe("the query page: links to the unit", () => {
-  it("links each hit to the unit in the classic UI where it exists", async () => {
+  it("links each hit to the page of the unit with a relative href", async () => {
     server({});
 
     renderPage();
@@ -343,18 +343,21 @@ describe("the query page: links to the unit", () => {
     const link = await screen.findByRole("link", { name: "The key" });
     expect(link).toHaveAttribute(
       "href",
-      `/classic/query?unit=${encodeURIComponent(MAIL.path)}`,
+      `unit?path=${encodeURIComponent(MAIL.path)}`,
     );
     expect(screen.getByRole("link", { name: "Family" })).toBeVisible();
   });
 
-  it("shows the path as a text and no link inside OrgMe", async () => {
+  it("links the same relative href inside OrgMe and keeps the path as a text", async () => {
     const api = server({}, "/orgme/api/emailtodisk");
 
     renderPage("/orgme/api/emailtodisk");
 
-    await screen.findByRole("heading", { name: "The key" });
-    expect(screen.queryByRole("link")).toBeNull();
+    const link = await screen.findByRole("link", { name: "The key" });
+    expect(link).toHaveAttribute(
+      "href",
+      `unit?path=${encodeURIComponent(MAIL.path)}`,
+    );
     expect(screen.getByText(MAIL.path)).toBeVisible();
     expect(api.calls.every((call) => call.path.startsWith("/api/"))).toBe(true);
   });
