@@ -34,7 +34,7 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from email_to_disk.archive import timestamps
@@ -353,7 +353,7 @@ def is_dangling(
 def resolve_unit_dirs(storage: ArchiveStorage, tokens: Sequence[str]) -> list[Path]:
     """Resolve each token to a unit directory. The first missing token raises.
 
-    One walk per token, through ``find_unit_dir``. Callers that already know a
+    Each token goes through ``find_unit_dir``. Callers that already know a
     folder is absent should not fall through to converting or summarising the
     rest of the archive.
     """
@@ -377,22 +377,56 @@ def find_unit_dir(storage: ArchiveStorage, token: str) -> Path:
             "annotate needs a unit folder name or an archive-relative path."
         )
     needle = needle.replace("\\", "/")
-    units = list(storage.list_unit_dirs())
-    relatives = [(storage.relative_dir(d).replace("\\", "/"), d) for d in units]
-
-    exact = [d for rel, d in relatives if rel == needle]
-    if len(exact) == 1:
-        return exact[0]
-    if len(exact) > 1:
-        listed = ", ".join(rel for rel, _ in relatives if rel == needle)
-        raise AnnotationError(
-            f"{needle!r} names {len(exact)} units ({listed}). "
-            "Pass the archive-relative path to pick one."
-        )
+    direct = _unit_at(storage.base_path, needle)
+    if direct is not None:
+        return direct
     if "/" in needle:
         raise AnnotationError(f"No unit at {needle!r} in this archive.")
+    indexed = _indexed_unit_named(storage.base_path, needle)
+    if indexed is not None:
+        return indexed
+    return _listed_unit_named(storage, needle)
 
-    named = [d for d in units if d.name == needle]
+
+def _unit_at(base_path: Path, relative: str) -> Path | None:
+    """The unit folder at ``relative`` below ``base_path``, found without a walk.
+
+    The rule is the one ``iter_unit_dirs`` walks by: no part is hidden, only
+    the last part carries ``_``, and it is a folder.
+    """
+    parts = PurePosixPath(relative).parts
+    if not parts or PurePosixPath(relative).is_absolute():
+        return None
+    if any(part.startswith(".") for part in parts):
+        return None
+    if "_" not in parts[-1] or any("_" in part for part in parts[:-1]):
+        return None
+    path = base_path.joinpath(*parts)
+    return path if path.is_dir() else None
+
+
+def _indexed_unit_named(base_path: Path, name: str) -> Path | None:
+    """The one unit folder named ``name`` that the index lists and that still exists.
+
+    None when the index is missing, lists no such unit, or lists more than
+    one: the caller then lists the folders, which also finds a unit written
+    after the index was built and names every unit of an ambiguous name.
+    """
+    from email_to_disk.index.unit_paths import indexed_unit_paths
+
+    found = [
+        path
+        for path in (
+            _unit_at(base_path, rel) for rel in indexed_unit_paths(base_path, name)
+        )
+        if path is not None
+    ]
+    return found[0] if len(found) == 1 else None
+
+
+def _listed_unit_named(storage: ArchiveStorage, needle: str) -> Path:
+    """The one unit folder named ``needle``, found by listing every unit folder."""
+    named = [d for d in storage.list_unit_dirs() if d.name == needle]
     if len(named) == 1:
         return named[0]
     if len(named) > 1:

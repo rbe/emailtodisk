@@ -7,6 +7,7 @@ unit, never mixed into ``analysis.json`` or the event stream.
 from __future__ import annotations
 
 import json
+import sqlite3
 
 import pytest
 
@@ -287,6 +288,69 @@ def test_find_unit_dir_ambiguous_and_missing(tmp_path):
         find_unit_dir(storage, "does_not_exist")
     with pytest.raises(AnnotationError, match="No unit at"):
         find_unit_dir(storage, "2024-01/missing_unit_y")
+
+
+def _index_listing(root, *paths):
+    """An index file whose ``units`` table lists ``paths``, as ``corpus index`` writes them."""
+    conn = sqlite3.connect(index_path(root))
+    conn.execute(
+        "CREATE TABLE units (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE)"
+    )
+    conn.executemany("INSERT INTO units (path) VALUES (?)", [(p,) for p in paths])
+    conn.execute(f"PRAGMA user_version = {INDEX_VERSION}")
+    conn.commit()
+    conn.close()
+
+
+def _no_walk(*_args, **_kwargs):
+    raise AssertionError("find_unit_dir listed every unit folder")
+
+
+def test_find_unit_dir_by_relative_path_lists_no_folders(tmp_path, monkeypatch):
+    """id: ADR-0007"""
+    nested = tmp_path / "acct" / "2024-01" / "2024-01-15_0930_a_1001"
+    nested.mkdir(parents=True)
+    storage = ArchiveStorage(tmp_path)
+    monkeypatch.setattr(storage, "list_unit_dirs", _no_walk)
+
+    assert find_unit_dir(storage, "acct/2024-01/2024-01-15_0930_a_1001") == nested
+    with pytest.raises(AnnotationError, match="No unit at"):
+        find_unit_dir(storage, "acct/2024-01/../2024-01/2024-01-15_0930_a_1001")
+    with pytest.raises(AnnotationError, match="No unit at"):
+        find_unit_dir(storage, "acct/2024-01/2024-01-15_0930_a_1001/attachments")
+
+
+def test_find_unit_dir_by_name_reads_the_index_and_lists_no_folders(
+    tmp_path, monkeypatch
+):
+    """id: ADR-0007"""
+    nested = tmp_path / "2024-01" / "2024-01-15_0930_a_1001"
+    nested.mkdir(parents=True)
+    (tmp_path / "2024-01" / "2024-01-15_0930_a_1002").mkdir()
+    _index_listing(
+        tmp_path, "2024-01/2024-01-15_0930_a_1001", "2024-01/2024-01-15_0930_a_1002"
+    )
+    storage = ArchiveStorage(tmp_path)
+    monkeypatch.setattr(storage, "list_unit_dirs", _no_walk)
+
+    assert find_unit_dir(storage, "2024-01-15_0930_a_1001") == nested
+
+
+def test_find_unit_dir_lists_folders_when_the_index_is_behind(tmp_path):
+    """id: ADR-0007"""
+    moved = tmp_path / "2024-02" / "2024-01-15_0930_a_1001"
+    moved.mkdir(parents=True)
+    added = tmp_path / "2024-03" / "2024-03-01_1200_b_2001"
+    added.mkdir(parents=True)
+    (tmp_path / "2024-04" / "shared_name_x").mkdir(parents=True)
+    (tmp_path / "2024-05" / "shared_name_x").mkdir(parents=True)
+    _index_listing(tmp_path, "2024-01/2024-01-15_0930_a_1001", "2024-04/shared_name_x")
+    storage = ArchiveStorage(tmp_path)
+
+    assert find_unit_dir(storage, "2024-01-15_0930_a_1001") == moved
+    assert find_unit_dir(storage, "2024-03-01_1200_b_2001") == added
+    with pytest.raises(AnnotationError, match="No unit named"):
+        find_unit_dir(storage, "shared%name_x")
 
 
 # ---------------------------------------------------------------------------
