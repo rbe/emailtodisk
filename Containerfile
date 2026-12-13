@@ -56,5 +56,8 @@ WORKDIR /app
 VOLUME /archive
 EXPOSE 8447
 
+# Arguments to the launcher replace CMD. serve therefore takes 0.0.0.0 from
+# CORPUS_SERVE_CONTAINER and 8447 from its own default, not from CMD, so
+# "serve --archive-dir /archive" listens where "serve" listens.
 ENTRYPOINT ["corpus"]
-CMD ["serve", "--bind", "0.0.0.0", "--port", "8447"]
+CMD ["serve"]
