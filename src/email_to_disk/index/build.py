@@ -361,7 +361,9 @@ def _insert_unit(
     analysis: EmailAnalysis | None,
     state: str,
     zone,
+    unit_id: int | None = None,
 ) -> int:
+    """The unit's row; ``unit_id`` gives it the id it had before a refresh, None a new one."""
     data = metadata or {}
     kind = read_unit_kind(metadata)
     source_kind, source_id = _source_of(metadata, kind)
@@ -373,14 +375,15 @@ def _insert_unit(
     cursor = conn.execute(
         """
         INSERT INTO units (
-            path, source_kind, source_id, register, conversation, subject, date,
+            id, path, source_kind, source_id, register, conversation, subject, date,
             date_original, instant,
             date_synthesised, identity, message_id, language, gist,
             analysis_state, model, prompt_hash, strategy, generated_at,
             inference_local, attachment_count, claims_attachment, attachment_claim
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
+            unit_id,
             relative,
             source_kind,
             source_id,
@@ -958,6 +961,165 @@ def _index_text(
     return 1
 
 
+@dataclass
+class UnitBuild:
+    """What `index_unit` reads for every unit, and what it collects for `derive_across_units`.
+
+    ``actor_about`` and ``copies`` are the rows the archive-wide steps write
+    after the walk; ``failed`` the units whose records could not be attributed.
+    """
+
+    storage: ArchiveStorage
+    stats: IndexStats
+    translation_languages: tuple[str, ...]
+    members: dict[str, tuple[str, ...]]
+    actors_prompt: str | None = None
+    trigram_mode: str | None = None
+    failed: set[int] = field(default_factory=set)
+    actor_about: list[tuple] = field(default_factory=list)
+    copies: list[passage_rows.CopyCandidate] = field(default_factory=list)
+
+
+def index_unit(
+    conn: sqlite3.Connection,
+    build: UnitBuild,
+    unit_dir: Path,
+    metadata: dict | None,
+    *,
+    unit_id: int | None = None,
+    kept_passages: Mapping[tuple[str, int], tuple[int, tuple]] | None = None,
+) -> tuple[str, int]:
+    """Write every row of one unit; returns its archive-relative path and its id.
+
+    ``unit_id`` keeps the id a unit already had, for `refresh.refresh_unit_records`;
+    so does ``kept_passages`` for its passages (`passage_rows.write_unit`).
+    """
+    storage, stats = build.storage, build.stats
+    reviewed = reviewed_analysis(storage, unit_dir, build.translation_languages)
+    analysis, readable = reviewed.analysis, reviewed.readable
+    written, outcomes = reviewed.written, reviewed.outcomes
+    if not readable:
+        state = STATE_UNREADABLE
+        stats.unreadable += 1
+    elif analysis is None:
+        state = STATE_NONE
+        stats.unanalysed += 1
+    else:
+        state = STATE_ANALYSED
+
+    relative = storage.relative_dir(unit_dir)
+    unit_id = _insert_unit(
+        conn,
+        unit_dir=unit_dir,
+        relative=relative,
+        metadata=metadata,
+        analysis=analysis,
+        state=state,
+        zone=storage.zone,
+        unit_id=unit_id,
+    )
+    stats.units += 1
+    unit_kind = read_unit_kind(metadata)
+    stats.by_source[unit_kind.value] = stats.by_source.get(unit_kind.value, 0) + 1
+
+    document_ids = _insert_documents(
+        conn, unit_dir, unit_id, metadata, build.translation_languages
+    )
+    stats.documents += len(document_ids)
+    cut = _cut_unit(
+        storage,
+        unit_dir,
+        metadata=metadata,
+        analysis=analysis,
+        inputs=_input_names(conn, unit_id),
+        translation_languages=build.translation_languages,
+        members=build.members,
+    )
+    if cut is None:
+        stats.passages.not_cut += 1
+    else:
+        build.copies += passage_rows.write_unit(
+            conn,
+            unit_id=unit_id,
+            unit_dir=unit_dir,
+            unit_kind=unit_kind,
+            texts=cut.texts,
+            spans=cut.spans,
+            failed=cut.failed,
+            zone=storage.zone,
+            fts=stats.fts_available,
+            stats=stats.passages,
+            trigram_mode=build.trigram_mode,
+            kept=kept_passages,
+        )
+    record_ids: dict[tuple[str, int], int] = {}
+    if analysis is not None:
+        spans = cut.cited(analysis) if cut is not None else None
+        if cut is None or _cites_any(analysis, cut.failed):
+            build.failed.add(unit_id)
+        record_ids = _insert_analysis(
+            conn,
+            unit_id,
+            analysis,
+            document_ids,
+            stats,
+            stats.fts_available,
+            kind=unit_kind,
+            metadata=metadata,
+            spans=spans or {},
+            zone=storage.zone,
+            failed=build.failed,
+            actor_about=build.actor_about,
+            actors_prompt=build.actors_prompt,
+        )
+    else:
+        _insert_participants(
+            conn, unit_id, recorded_header_participants(metadata), stats
+        )
+    _insert_annotations(conn, unit_dir, unit_id, analysis, stats, storage.archive_root)
+    if written:
+        _insert_corrections(
+            conn, unit_id, relative, written, outcomes, record_ids, stats
+        )
+    return relative, unit_id
+
+
+def derive_across_units(
+    conn: sqlite3.Connection,
+    build: UnitBuild,
+    *,
+    owner_addresses: tuple[str, ...] = (),
+) -> str:
+    """The steps that read the whole index: people, roles, copies, relations.
+
+    Run once every unit's rows and the threads are written. Returns the
+    digest of ``people.json`` that the people were read from.
+    """
+    storage, stats = build.storage, build.stats
+    # Digest before the read: an edit landing between the two then reads
+    # as stale (one rebuild too many), never as fresh (bug 125).
+    people_file = people_digest(storage.base_path)
+    stats.people = resolve_people(conn, read_manual_people(storage.base_path))
+    # Feature 40's second half needs the people and the reply graph: about
+    # whom each quote is, every role resolved by the rule mentions are, and
+    # each record read from quoted history tied to its original.
+    record_roles.add_quote_about(conn)
+    record_roles.add_actor_about(conn, build.actor_about)
+    resolve_record_roles(conn)
+    resolve_record_roles(conn, table="passage_roles")
+    record_roles.link_quoted_copies(conn, storage, stats.attribution)
+    stats.attribution.attachment_copies = link_attachment_copies(
+        conn, storage.base_path
+    )
+    stats.passages.copies_hidden = mark_copies(conn, storage, build.copies)
+    record_roles.finish(conn, stats.attribution)
+    stats.attribution.failed_units = len(build.failed)
+    stats.relations = derive_relations(
+        conn, read_verdicts(storage.base_path), owner_addresses=owner_addresses
+    )
+    return people_file
+
+
 def _insert_threads(
     conn: sqlite3.Connection,
     storage: ArchiveStorage,
@@ -1031,8 +1193,10 @@ def build_index(
     Built into a temporary file and moved into place with ``os.replace`` at the
     end, so an interrupted build cannot leave a half-populated database behind
     the name everything queries. Wholesale rather than incremental on purpose:
-    the archive is the source of truth and a full rebuild is seconds, so there
-    is no stale-row problem to solve and no second code path to get wrong.
+    the archive is the source of truth, so there is no stale-row problem to
+    solve. The two exceptions are the writes of `corpus serve`, which waits
+    for them inside a request: `refresh_unit_notes` below and `index.refresh`.
+    Both reuse the steps of this build and fall back to it.
 
     ``owner_addresses`` is `PipelineSettings.archive_owner_addresses`, passed
     as `translation_languages` is: the archive owner, whom tier 2 does not
@@ -1060,125 +1224,23 @@ def build_index(
         }
         # Everyone in each chat conversation, from every burst, before the
         # loop, because a burst does not hold them all.
-        members = conversation_members(storage, metadata_of)
-        failed: set[int] = set()
-        actor_about: list[tuple] = []
-        copies: list[passage_rows.CopyCandidate] = []
-
+        unit_build = UnitBuild(
+            storage=storage,
+            stats=stats,
+            translation_languages=translation_languages,
+            members=conversation_members(storage, metadata_of),
+            actors_prompt=actors_prompt,
+            trigram_mode=trigram_mode,
+        )
         for unit_dir, metadata in metadata_of.items():
-            reviewed = reviewed_analysis(storage, unit_dir, translation_languages)
-            analysis, readable = reviewed.analysis, reviewed.readable
-            written, outcomes = reviewed.written, reviewed.outcomes
-            if not readable:
-                state = STATE_UNREADABLE
-                stats.unreadable += 1
-            elif analysis is None:
-                state = STATE_NONE
-                stats.unanalysed += 1
-            else:
-                state = STATE_ANALYSED
-
-            relative = storage.relative_dir(unit_dir)
-            unit_id = _insert_unit(
-                conn,
-                unit_dir=unit_dir,
-                relative=relative,
-                metadata=metadata,
-                analysis=analysis,
-                state=state,
-                zone=storage.zone,
-            )
+            relative, unit_id = index_unit(conn, unit_build, unit_dir, metadata)
             unit_ids[relative] = unit_id
-            stats.units += 1
-            unit_kind = read_unit_kind(metadata)
-            stats.by_source[unit_kind.value] = (
-                stats.by_source.get(unit_kind.value, 0) + 1
-            )
-
-            document_ids = _insert_documents(
-                conn, unit_dir, unit_id, metadata, translation_languages
-            )
-            stats.documents += len(document_ids)
-            cut = _cut_unit(
-                storage,
-                unit_dir,
-                metadata=metadata,
-                analysis=analysis,
-                inputs=_input_names(conn, unit_id),
-                translation_languages=translation_languages,
-                members=members,
-            )
-            if cut is None:
-                stats.passages.not_cut += 1
-            else:
-                copies += passage_rows.write_unit(
-                    conn,
-                    unit_id=unit_id,
-                    unit_dir=unit_dir,
-                    unit_kind=unit_kind,
-                    texts=cut.texts,
-                    spans=cut.spans,
-                    failed=cut.failed,
-                    zone=storage.zone,
-                    fts=stats.fts_available,
-                    stats=stats.passages,
-                    trigram_mode=trigram_mode,
-                )
-            record_ids: dict[tuple[str, int], int] = {}
-            if analysis is not None:
-                spans = cut.cited(analysis) if cut is not None else None
-                if cut is None or _cites_any(analysis, cut.failed):
-                    failed.add(unit_id)
-                record_ids = _insert_analysis(
-                    conn,
-                    unit_id,
-                    analysis,
-                    document_ids,
-                    stats,
-                    stats.fts_available,
-                    kind=unit_kind,
-                    metadata=metadata,
-                    spans=spans or {},
-                    zone=storage.zone,
-                    failed=failed,
-                    actor_about=actor_about,
-                    actors_prompt=actors_prompt,
-                )
-            else:
-                _insert_participants(
-                    conn, unit_id, recorded_header_participants(metadata), stats
-                )
-            _insert_annotations(
-                conn, unit_dir, unit_id, analysis, stats, storage.archive_root
-            )
-            if written:
-                _insert_corrections(
-                    conn, unit_id, relative, written, outcomes, record_ids, stats
-                )
 
         stats.thread_rows, stats.reply_edges, stats.dangling_edges = _insert_threads(
             conn, storage, unit_ids, metadata_of
         )
-        # Digest before the read: an edit landing between the two then reads
-        # as stale (one rebuild too many), never as fresh (bug 125).
-        people_file = people_digest(storage.base_path)
-        stats.people = resolve_people(conn, read_manual_people(storage.base_path))
-        # Feature 40's second half needs the people and the reply graph: about
-        # whom each quote is, every role resolved by the rule mentions are, and
-        # each record read from quoted history tied to its original.
-        record_roles.add_quote_about(conn)
-        record_roles.add_actor_about(conn, actor_about)
-        resolve_record_roles(conn)
-        resolve_record_roles(conn, table="passage_roles")
-        record_roles.link_quoted_copies(conn, storage, stats.attribution)
-        stats.attribution.attachment_copies = link_attachment_copies(
-            conn, storage.base_path
-        )
-        stats.passages.copies_hidden = mark_copies(conn, storage, copies)
-        record_roles.finish(conn, stats.attribution)
-        stats.attribution.failed_units = len(failed)
-        stats.relations = derive_relations(
-            conn, read_verdicts(storage.base_path), owner_addresses=owner_addresses
+        people_file = derive_across_units(
+            conn, unit_build, owner_addresses=owner_addresses
         )
 
         conn.executemany(
@@ -1531,7 +1593,7 @@ def refresh_unit_notes(
 ) -> bool:
     """Rewrite one unit's rows of ``annotations`` from its ``annotations.json``, in place.
 
-    The one exception to the wholesale rebuild of `build_index`. A note is a
+    An exception to the wholesale rebuild of `build_index`. A note is a
     table of its own and nothing the build derives reads it: a note closes an
     obligation through `relations.closed_by_note_sql`, at query time. So these
     rows are all that a saved note changes, and `_insert_annotations` writes

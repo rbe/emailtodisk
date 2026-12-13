@@ -53,6 +53,12 @@ from email_to_disk.index.build import (
     refresh_unit_notes,
 )
 from email_to_disk.index.freshness import index_freshness
+from email_to_disk.index.refresh import (
+    refresh_people,
+    refresh_people_for,
+    refresh_unit_records,
+    refresh_unit_records_for,
+)
 from email_to_disk.index.overview import archive_overview
 from email_to_disk.index.disputes import DISPUTES_FILENAME, load_disputes_document
 from email_to_disk.index.disputes import UNREADABLE as DISPUTES_UNREADABLE
@@ -440,10 +446,28 @@ def _refresh_notes(root: Path, unit_dir: Path, settings) -> None:
         _rebuild_index(root, settings)
 
 
+def _refresh_records(root: Path, unit_dir: Path, settings) -> None:
+    """The index after a correction: one unit rewritten (W-62); a whole rebuild only when that cannot be done."""
+    storage = _archive(root, settings)
+    if settings is None:
+        refreshed = refresh_unit_records(storage, unit_dir)
+    else:
+        refreshed = refresh_unit_records_for(settings, storage, unit_dir)
+    if not refreshed:
+        _rebuild_index(root, settings)
+
+
 def _maybe_reindex(root: Path, payload: dict, settings=None) -> bool:
+    """The index after a people change, when asked: the people derived again (W-62), else a whole rebuild."""
     if not payload.get("reindex"):
         return False
-    _rebuild_index(root, settings)
+    storage = _archive(root, settings)
+    if settings is None:
+        refreshed = refresh_people(storage)
+    else:
+        refreshed = refresh_people_for(settings, storage)
+    if not refreshed:
+        _rebuild_index(root, settings)
     return True
 
 
@@ -1020,13 +1044,13 @@ def _handle_refile_post(root: Path, payload: dict, settings) -> ServeResponse:
 
 
 def _handle_correct_post(root: Path, payload: dict, settings=None) -> ServeResponse:
-    """Correct, Hide, Restore or Undo one record (feature 41); rebuilds the index, as annotate does."""
+    """Correct, Hide, Restore or Undo one record (feature 41); then the index is brought up to date."""
     status, body = correct_record(_archive(root, settings), payload)
     if status != 200:
         return _json_error(
             status, str(body.get("error") or "Could not correct the record.")
         )
-    _rebuild_index(root, settings)
+    _refresh_records(root, Path(root) / str(body["path"]), settings)
     return _json_ok(body)
 
 
