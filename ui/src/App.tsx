@@ -4,14 +4,17 @@ import { LanguageSwitch, useLanguage } from "./LanguageSwitch";
 import { GroupsPage } from "./groups/GroupsPage";
 import { NotesPage } from "./notes/NotesPage";
 import { OverviewPage } from "./overview/OverviewPage";
+import { TimelinePage } from "./timeline/TimelinePage";
 
 // The server serves this page at each of these paths (ADR-0009, ADR-0016).
 const GROUPS_PATH = "/groups";
 const NOTES_PATH = "/notes";
+const TIMELINE_PATH = "/timeline";
 
 function Page({ path, language }: { path: string; language: Language }) {
   if (path === GROUPS_PATH) return <GroupsPage language={language} />;
   if (path === NOTES_PATH) return <NotesPage language={language} />;
+  if (path === TIMELINE_PATH) return <TimelinePage language={language} />;
   return <OverviewPage language={language} />;
 }
 
@@ -23,6 +26,7 @@ export function App() {
   const path = window.location.pathname;
   const onGroups = path === GROUPS_PATH;
   const onNotes = path === NOTES_PATH;
+  const onTimeline = path === TIMELINE_PATH;
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -36,7 +40,12 @@ export function App() {
       <header className="top">
         <p className="mark">{t("appName")}</p>
         <nav aria-label={t("navigation")}>
-          <a href="/" aria-current={onGroups || onNotes ? undefined : "page"}>
+          <a
+            href="/"
+            aria-current={
+              onGroups || onNotes || onTimeline ? undefined : "page"
+            }
+          >
             {t("overview")}
           </a>
           <a href={GROUPS_PATH} aria-current={onGroups ? "page" : undefined}>
@@ -44,6 +53,12 @@ export function App() {
           </a>
           <a href={NOTES_PATH} aria-current={onNotes ? "page" : undefined}>
             {t("notes")}
+          </a>
+          <a
+            href={TIMELINE_PATH}
+            aria-current={onTimeline ? "page" : undefined}
+          >
+            {t("timeline")}
           </a>
           <a href="/classic">{t("classicUi")}</a>
         </nav>

@@ -17,6 +17,7 @@ import { LanguageSwitch, useLanguage } from "./LanguageSwitch";
 import { GroupsPage } from "./groups/GroupsPage";
 import { NotesPage } from "./notes/NotesPage";
 import { OverviewPage } from "./overview/OverviewPage";
+import { TimelinePage } from "./timeline/TimelinePage";
 import "./styles.css";
 
 // One page of the package: the API of the shell, the switch between German
@@ -42,12 +43,14 @@ function packagePage(
 export const OverviewPackagePage = packagePage(OverviewPage);
 export const GroupsPackagePage = packagePage(GroupsPage);
 export const NotesPackagePage = packagePage(NotesPage);
+export const TimelinePackagePage = packagePage(TimelinePage);
 
 /** The pages of corpus serve. Each path is relative to the mount place. */
 export const routes: SubsystemRoute[] = [
   { path: "", Page: OverviewPackagePage },
   { path: "groups", Page: GroupsPackagePage },
   { path: "notes", Page: NotesPackagePage },
+  { path: "timeline", Page: TimelinePackagePage },
 ];
 
 /** The group of corpus serve in the sidebar. Each href is relative to the mount place. */
@@ -58,6 +61,7 @@ export const navGroup: SubsystemNavGroup = {
     { id: "emailtodisk-overview", label: "Übersicht", href: "" },
     { id: "emailtodisk-groups", label: "Gruppen", href: "groups" },
     { id: "emailtodisk-notes", label: "Notizen", href: "notes" },
+    { id: "emailtodisk-timeline", label: "Zeitleiste", href: "timeline" },
   ],
 };
 

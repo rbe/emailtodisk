@@ -75,6 +75,8 @@ describe("the frame of the page", () => {
     await userEvent.tab();
     expect(screen.getByRole("link", { name: "Notes" })).toHaveFocus();
     await userEvent.tab();
+    expect(screen.getByRole("link", { name: "Timeline" })).toHaveFocus();
+    await userEvent.tab();
     expect(screen.getByRole("link", { name: "Classic UI" })).toHaveFocus();
     await userEvent.tab();
     expect(screen.getByRole("button", { name: "Deutsch" })).toHaveFocus();

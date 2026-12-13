@@ -12,7 +12,7 @@ import {
 } from "./util.js";
 import { loadLookups, renderLookups } from "./lookups.js";
 import { bindPeople, loadPeople, loadList, peopleKeys } from "./people.js";
-import { bindQuery, bindViewer, loadSaved, renderPersonPicker, runQuery } from "./query.js";
+import { bindQuery, bindViewer, loadSaved, openUnit, renderPersonPicker, runQuery } from "./query.js";
 import { bindImport } from "./import.js";
 import { bindRedo, loadRedo } from "./redo.js";
 import { bindTimeline, loadTimeline } from "./timeline.js";
@@ -85,6 +85,9 @@ async function boot() {
       }
       renderPersonPicker();
       await runQuery();
+      // The React timeline links here to open one unit (ADR-0014).
+      const unit = new URLSearchParams(location.search).get("unit") || "";
+      if (unit) await openUnit(unit);
     } else if (state.view === "list") {
       showView("list");
       await loadList();
