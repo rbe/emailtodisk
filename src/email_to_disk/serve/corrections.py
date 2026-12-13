@@ -8,7 +8,7 @@ named by its position in the unit's analysis, which is what the page holds;
 told apart without the page knowing they exist.
 
 Restore and Undo are both a withdrawal: the entry stays in the file, stamped.
-``analysis.json`` is never written. The caller rebuilds the index; the
+``analysis.json`` is never written. The caller updates the index; the
 Markdown summaries change on the next ``render``, and the reply says so.
 """
 
@@ -28,7 +28,7 @@ from email_to_disk.archive.corrections import (
 )
 from email_to_disk.archive.storage import ArchiveStorage
 
-RENDER_NOTE = "The index is rebuilt. unit_summary.md and the timeline files change on the next `corpus render`."
+RENDER_NOTE = "The index is updated. unit_summary.md and the timeline files change on the next `corpus render`."
 
 
 def correct(storage: ArchiveStorage, payload: dict) -> tuple[int, dict]:
