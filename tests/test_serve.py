@@ -178,7 +178,7 @@ def test_same_origin_post_is_allowed(tmp_path):
             "POST",
             "/api/people/ignore",
             {"name": "Menu 1"},
-            headers={"Origin": "http://127.0.0.1:8765"},
+            headers={"Origin": "https://127.0.0.1:8765"},
         ),
     )
     assert response.status == 200
@@ -1127,13 +1127,28 @@ def test_the_origin_of_the_host_browser_is_this_server_on_the_wildcard_bind():
     from email_to_disk.serve.bind import origin_is_this_server
 
     assert origin_is_this_server(
-        "http://127.0.0.1:8765", bind_host="0.0.0.0", bind_port=8765
+        "https://127.0.0.1:8765", bind_host="0.0.0.0", bind_port=8765
     )
     assert not origin_is_this_server(
-        "http://192.168.1.5:8765", bind_host="0.0.0.0", bind_port=8765
+        "https://192.168.1.5:8765", bind_host="0.0.0.0", bind_port=8765
     )
     assert not origin_is_this_server(
-        "http://127.0.0.1:9999", bind_host="0.0.0.0", bind_port=8765
+        "https://127.0.0.1:9999", bind_host="0.0.0.0", bind_port=8765
+    )
+
+
+def test_an_http_origin_is_not_this_server():
+    """serve speaks HTTPS only, so a page on http:// of the same port is foreign.
+
+    id: ADR-0020
+    """
+    from email_to_disk.serve.bind import origin_is_this_server
+
+    assert not origin_is_this_server(
+        "http://127.0.0.1:8765", bind_host="127.0.0.1", bind_port=8765
+    )
+    assert origin_is_this_server(
+        "https://localhost:8765", bind_host="127.0.0.1", bind_port=8765
     )
 
 
