@@ -30,16 +30,16 @@ FROM ${BASE_IMAGE}
 # serve names the type of a file that it sends (tools/Containerfile). openssl
 # writes the self-signed certificate of serve, which speaks HTTPS only
 # (docs/adr/ADR-0020.md).
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends media-types openssl \
+RUN apt-get update -qq > /dev/null \
+    && apt-get install -y -qq --no-install-recommends media-types openssl > /dev/null \
     && rm -rf /var/lib/apt/lists/*
 
 COPY dist/ /tmp/dist/
 
 RUN python -m venv /opt/venv \
-    && /opt/venv/bin/pip install --no-cache-dir --disable-pip-version-check \
+    && /opt/venv/bin/pip install -q --no-cache-dir --disable-pip-version-check \
     --require-hashes -r /tmp/dist/requirements.txt \
-    && /opt/venv/bin/pip install --no-cache-dir --disable-pip-version-check --no-deps /tmp/dist/*.whl \
+    && /opt/venv/bin/pip install -q --no-cache-dir --disable-pip-version-check --no-deps /tmp/dist/*.whl \
     && rm -rf /tmp/dist
 
 # The user is root in the container. Under rootless Podman that is the user
