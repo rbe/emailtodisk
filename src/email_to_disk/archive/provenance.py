@@ -51,6 +51,9 @@ that needs it.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 import hashlib
 import json
@@ -58,6 +61,9 @@ import re
 from pathlib import Path
 
 from .email_tools import normalise_filename
+
+#: The manifests parsed inside ``manifests_read_once``, by directory.
+_READ_MANIFESTS: ContextVar[dict | None] = ContextVar("read_manifests", default=None)
 
 #: Hidden on purpose. `storage.is_pipeline_output` already refuses every
 #: dotfile, so the manifest cannot be mistaken for an attachment by the stage
@@ -392,7 +398,36 @@ def read_manifest(directory: Path) -> dict[str, SidecarRecord]:
     holds, so a caller comparing against a ``path.name`` from ``iterdir`` is
     comparing the same form. Two keys that differ only in normalisation are one
     directory entry, so the later row wins rather than both being kept.
+
+    Inside ``manifests_read_once`` each directory's file is parsed once, and
+    every call gets its own copy of that reading.
     """
+    parsed = _READ_MANIFESTS.get()
+    if parsed is None:
+        return _parse_manifest(directory)
+    key = Path(directory)
+    if key not in parsed:
+        parsed[key] = _parse_manifest(key)
+    return dict(parsed[key])
+
+
+@contextmanager
+def manifests_read_once() -> Iterator[None]:
+    """Parse each directory's manifest once inside the block (W-63).
+
+    For a reader that writes no manifest, such as one index build, whose
+    readers asked for each unit's manifest about five times. A manifest
+    written inside the block is not seen by a later read in it.
+    """
+    token = _READ_MANIFESTS.set({})
+    try:
+        yield
+    finally:
+        _READ_MANIFESTS.reset(token)
+
+
+def _parse_manifest(directory: Path) -> dict[str, SidecarRecord]:
+    """The manifest file of ``directory``, read as ``read_manifest`` describes."""
     path = Path(directory) / SIDECAR_MANIFEST_NAME
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))

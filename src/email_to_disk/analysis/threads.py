@@ -28,6 +28,7 @@ built.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from email.parser import BytesParser
@@ -189,7 +190,9 @@ def _read_threading_from_metadata(metadata: dict | None) -> tuple[str, tuple, tu
     return message_id, in_reply_to, references
 
 
-def load_thread_messages(storage: ArchiveStorage) -> list[ThreadMessage]:
+def load_thread_messages(
+    storage: ArchiveStorage, metadata_of: Mapping[Path, dict | None] | None = None
+) -> list[ThreadMessage]:
     """Every exported message, with whatever threading data it has.
 
     ``export_metadata.json`` is authoritative where it exists; the stored
@@ -202,12 +205,19 @@ def load_thread_messages(storage: ArchiveStorage) -> list[ThreadMessage]:
     backfilled identifier is byte-identical to a captured one. Two spellings of
     the same id would not compare equal, and comparing equal is this data's only
     job.
+
+    A caller that has read every unit's metadata already passes it as
+    ``metadata_of``, so the archive is not walked and read a second time.
     """
+    if metadata_of is None:
+        metadata_of = {
+            unit_dir: storage.load_unit_metadata(
+                unit_dir, archive_root=storage.archive_root
+            )
+            for unit_dir in storage.list_unit_dirs()
+        }
     messages = []
-    for unit_dir in storage.list_unit_dirs():
-        metadata = storage.load_unit_metadata(
-            unit_dir, archive_root=storage.archive_root
-        )
+    for unit_dir, metadata in metadata_of.items():
         message_id, in_reply_to, references = _read_threading_from_metadata(metadata)
         subject = str((metadata or {}).get("subject") or "")
         sent_at = str((metadata or {}).get("date") or "")
