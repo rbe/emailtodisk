@@ -934,6 +934,17 @@ def _wire_serve(parser: argparse.ArgumentParser) -> None:
         metavar="N",
         help="Listen port (default 8765)",
     )
+    parser.add_argument(
+        "--tls-dir",
+        dest="tls_dir",
+        default=None,
+        metavar="DIR",
+        help=(
+            "Folder of cert.pem and key.pem; serve speaks HTTPS only and writes a "
+            "self-signed pair when both are missing (default CORPUS_SERVE_TLS_DIR, "
+            "else $XDG_STATE_HOME/emailtodisk/tls or ~/.local/state/emailtodisk/tls)"
+        ),
+    )
 
 
 def _wire_refile(parser: argparse.ArgumentParser) -> None:

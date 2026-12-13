@@ -88,16 +88,17 @@ def host_header_is_loopback(value: str) -> bool:
 
 
 def origin_is_this_server(origin: str, *, bind_host: str, bind_port: int) -> bool:
-    """True when Origin is this listen address (browser same-origin)."""
+    """True when Origin is this listen address (browser same-origin).
+
+    serve speaks HTTPS only (ADR-0020), so an ``http://`` origin is foreign.
+    """
     raw = (origin or "").strip()
     if not raw or raw == "null":
         return False
     expected = {
-        f"http://{bind_host}:{bind_port}",
-        f"http://127.0.0.1:{bind_port}",
-        f"http://localhost:{bind_port}",
-        f"http://[::1]:{bind_port}",
+        f"https://{bind_host}:{bind_port}",
+        f"https://127.0.0.1:{bind_port}",
+        f"https://localhost:{bind_port}",
+        f"https://[::1]:{bind_port}",
     }
-    if bind_host == "::1":
-        expected.add(f"http://[::1]:{bind_port}")
     return raw.rstrip("/") in expected
