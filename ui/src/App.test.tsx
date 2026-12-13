@@ -79,6 +79,10 @@ describe("the frame of the page", () => {
     await userEvent.tab();
     expect(screen.getByRole("link", { name: "Query" })).toHaveFocus();
     await userEvent.tab();
+    expect(screen.getByRole("link", { name: "Redo" })).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByRole("link", { name: "Import" })).toHaveFocus();
+    await userEvent.tab();
     expect(screen.getByRole("link", { name: "Classic UI" })).toHaveFocus();
     await userEvent.tab();
     expect(screen.getByRole("button", { name: "Deutsch" })).toHaveFocus();
@@ -227,4 +231,38 @@ describe("the frame of the page", () => {
     );
     window.history.pushState({}, "", "/");
   });
+});
+
+describe("the pages Redo and Import of corpus serve", () => {
+  // id: ADR-0014
+  it.each([
+    ["/redo", "Redo", "The Redo list is empty."],
+    ["/import", "Import", "Nothing imported this session."],
+  ])(
+    "shows %s with a nav link that is the current page",
+    async (path, name, text) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>(
+          async () => new Response(JSON.stringify({ units: [] })),
+        ),
+      );
+      window.history.pushState({}, "", path);
+
+      render(<App />);
+
+      expect(
+        await screen.findByRole("heading", { level: 1, name }),
+      ).toBeVisible();
+      expect(await screen.findByText(new RegExp(text))).toBeVisible();
+      expect(screen.getByRole("link", { name })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      expect(
+        screen.getByRole("link", { name: "Overview" }),
+      ).not.toHaveAttribute("aria-current");
+      window.history.pushState({}, "", "/");
+    },
+  );
 });
