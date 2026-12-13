@@ -125,9 +125,17 @@ def write_unit(
     fts: bool,
     stats: PassageStats,
     trigram_mode: str | None = None,
+    kept: Mapping[tuple[str, int], tuple[int, tuple]] | None = None,
 ) -> list[CopyCandidate]:
-    """Every passage of one unit, written; returns the quoted ones the copy test reads later."""
+    """Every passage of one unit, written; returns the quoted ones the copy test reads later.
+
+    ``kept`` is the unit's passages as the index holds them, by ``(file,
+    ordinal)``: ``(id, kept_values)``. Then no passage and no full-text row is
+    written; each passage keeps its row and only its roles are written. A
+    passage that is not kept as it is now cut raises `PassagesChanged`.
+    """
     stats.not_cut += len(failed)
+    placed = 0
     marks = _marks(conn, unit_id, unit_dir)
     candidates: list[CopyCandidate] = []
     voice_notes: dict[str, str] = {}
@@ -147,8 +155,13 @@ def write_unit(
                 transcribed=mark.transcribed,
             )
             suspect = mark.transcribed and _holds_any(passage.text, mark.suspect)
-            passage_id = _insert(conn, unit_id, passage, label, mark, suspect, zone)
-            if fts:
+            values = _passage_values(passage, label, mark, suspect, zone)
+            placed += 1
+            if kept is not None:
+                passage_id = _kept_id(kept, passage, values)
+            else:
+                passage_id = _insert(conn, unit_id, values)
+            if fts and kept is None:
                 conn.execute(
                     "INSERT INTO passages_fts (rowid, text) VALUES (?, ?)",
                     (passage_id, search_fold(passage.indexed)),
@@ -201,54 +214,89 @@ def write_unit(
                     )
                 )
     stats.voice_notes.update(voice_notes.values())
+    if kept is not None and placed != len(kept):
+        raise PassagesChanged(f"{len(kept)} passages kept, {placed} cut now")
     return candidates
 
 
-def _insert(
-    conn: sqlite3.Connection,
-    unit_id: int,
+class PassagesChanged(Exception):
+    """A unit's passages, cut again, differ from the rows the index keeps for it."""
+
+
+#: The ``passages`` columns `_passage_values` gives, in its order.
+KEPT_COLUMNS = (
+    "file, source, ordinal, start_offset, end_offset, text, span_kind, depth, "
+    "said_at, said_at_instant, said_at_original, said_at_precision, said_at_evidence, "
+    "passed_on_at, voice_link, from_ocr, from_transcript, from_edited_text, suspect"
+)
+
+
+def kept_passages(
+    conn: sqlite3.Connection, unit_id: int
+) -> dict[tuple[str, int], tuple[int, tuple]]:
+    """The unit's passages as the index holds them, in the shape ``write_unit`` takes as ``kept``."""
+    return {
+        (row[1], row[3]): (row[0], tuple(row[1:]))
+        for row in conn.execute(
+            f"SELECT id, {KEPT_COLUMNS} FROM passages WHERE unit_id = ?", (unit_id,)
+        )
+    }
+
+
+def _kept_id(
+    kept: Mapping[tuple[str, int], tuple[int, tuple]],
+    passage: cutting.Passage,
+    values: tuple,
+) -> int:
+    """The id of the kept row that holds ``values``; `PassagesChanged` when none does."""
+    row = kept.get((passage.file, passage.ordinal))
+    if row is None or row[1] != values:
+        raise PassagesChanged(f"{passage.file} passage {passage.ordinal} changed")
+    return row[0]
+
+
+def _insert(conn: sqlite3.Connection, unit_id: int, values: tuple) -> int:
+    cursor = conn.execute(
+        f"INSERT INTO passages (unit_id, {KEPT_COLUMNS}) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (unit_id, *values),
+    )
+    return int(cursor.lastrowid)
+
+
+def _passage_values(
     passage: cutting.Passage,
     label: str,
     mark: _Marks,
     suspect: bool,
     zone: tzinfo | str,
-) -> int:
+) -> tuple:
+    """One passage's columns, in the order of `KEPT_COLUMNS`."""
     span = passage.span
     said_at, instant, as_stated, precision, how = moment_columns(
         span.envelope.said_at, zone
     )
-    cursor = conn.execute(
-        """
-        INSERT INTO passages (
-            unit_id, file, source, ordinal, start_offset, end_offset, text, span_kind, depth,
-            said_at, said_at_instant, said_at_original, said_at_precision, said_at_evidence,
-            passed_on_at, voice_link, from_ocr, from_transcript, from_edited_text, suspect
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            unit_id,
-            passage.file,
-            label,
-            passage.ordinal,
-            passage.start,
-            passage.end,
-            passage.text,
-            span.kind,
-            span.depth,
-            said_at,
-            instant,
-            as_stated,
-            precision,
-            how,
-            moment_columns(span.envelope.passed_on_at, zone)[0],
-            span.voice_link if span.kind == SpanKind.VOICE.value else "",
-            int(mark.ocr),
-            int(mark.transcribed),
-            int(mark.edited),
-            int(suspect),
-        ),
+    return (
+        passage.file,
+        label,
+        passage.ordinal,
+        passage.start,
+        passage.end,
+        passage.text,
+        span.kind,
+        span.depth,
+        said_at,
+        instant,
+        as_stated,
+        precision,
+        how,
+        moment_columns(span.envelope.passed_on_at, zone)[0],
+        span.voice_link if span.kind == SpanKind.VOICE.value else "",
+        int(mark.ocr),
+        int(mark.transcribed),
+        int(mark.edited),
+        int(suspect),
     )
-    return int(cursor.lastrowid)
 
 
 def _marks(conn: sqlite3.Connection, unit_id: int, unit_dir: Path) -> dict[str, _Marks]:
