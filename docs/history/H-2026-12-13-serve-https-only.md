@@ -1,7 +1,7 @@
 ---
 id: H-2026-12-13-serve-https-only
 title: corpus serve speaks HTTPS only
-status: open
+status: closed
 adrs: [ADR-0020]
 skills: [r-develop, r-python, r-security, r-record]
 roadmap: []
