@@ -11,6 +11,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import json
 import socket
+import ssl
 import threading
 from types import SimpleNamespace
 
@@ -30,6 +31,7 @@ from email_to_disk.serve.http import (
     response_headers,
     run_serve,
 )
+from email_to_disk.serve.tls import certificate_files, server_context
 from tests.test_index_query import event, unit
 from tests.test_serve import _archive, _req
 
@@ -48,7 +50,8 @@ PAGES = (
 
 @contextmanager
 def _live(root, settings_for):
-    server = make_server(settings_for(root), "127.0.0.1", 0)
+    cert, key = certificate_files(root / "tls")
+    server = make_server(settings_for(root), "127.0.0.1", 0, server_context(cert, key))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -58,10 +61,16 @@ def _live(root, settings_for):
         server.server_close()
 
 
-def _exchange(port: int, raw: bytes, *, wait: float = 3.0) -> bytes:
-    """Send ``raw`` and read until the server closes or ``wait`` passes."""
+def _client_context(root) -> ssl.SSLContext:
+    """A client that trusts only the certificate that ``_live`` wrote."""
+    return ssl.create_default_context(cafile=str(root / "tls" / "cert.pem"))
+
+
+def _exchange(port: int, raw: bytes, *, root, wait: float = 3.0) -> bytes:
+    """Send ``raw`` over TLS and read until the server closes or ``wait`` passes."""
     received = []
-    with socket.create_connection(("127.0.0.1", port), timeout=wait) as conn:
+    plain = socket.create_connection(("127.0.0.1", port), timeout=wait)
+    with _client_context(root).wrap_socket(plain, server_hostname="127.0.0.1") as conn:
         conn.sendall(raw)
         try:
             while True:
@@ -102,6 +111,7 @@ def test_a_foreign_origin_is_refused_before_its_body_is_read(tmp_path, settings_
                 "Origin: http://elsewhere.example\r\nContent-Type: application/json\r\n"
                 "Content-Length: 900000\r\n\r\n"
             ).encode("ascii"),
+            root=tmp_path,
         )
     status, _headers, body = _split(reply)
     assert " 403 " in status, reply[:200]
@@ -118,6 +128,7 @@ def test_an_oversized_body_is_refused_before_it_is_read(tmp_path, settings_for):
                 f"POST /api/query HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
                 "Content-Type: application/json\r\nContent-Length: 2000000\r\n\r\n"
             ).encode("ascii"),
+            root=tmp_path,
         )
     status, _headers, body = _split(reply)
     assert " 413 " in status, reply[:200]
@@ -136,6 +147,7 @@ def test_a_body_within_the_cap_is_still_read(tmp_path, settings_for):
                 f"Content-Type: application/json\r\nContent-Length: {len(payload)}\r\n\r\n"
             ).encode("ascii")
             + payload,
+            root=tmp_path,
         )
     status, _headers, body = _split(reply)
     assert " 200 " in status, reply[:300]
@@ -310,10 +322,14 @@ def test_head_on_the_wire_sends_no_body(tmp_path, settings_for):
     """id: ADR-0009"""
     with _live(tmp_path, settings_for) as port:
         got = _exchange(
-            port, f"GET / HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode()
+            port,
+            f"GET / HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode(),
+            root=tmp_path,
         )
         head = _exchange(
-            port, f"HEAD / HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode()
+            port,
+            f"HEAD / HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode(),
+            root=tmp_path,
         )
     got_status, got_headers, got_body = _split(got)
     head_status, head_headers, head_body = _split(head)
@@ -352,7 +368,11 @@ def test_a_port_in_use_exits_non_zero_with_a_message(tmp_path, settings_for, cap
         with pytest.raises(SystemExit) as stopped:
             run_serve(
                 settings_for(tmp_path),
-                SimpleNamespace(bind_host="127.0.0.1", bind_port=port),
+                SimpleNamespace(
+                    bind_host="127.0.0.1",
+                    bind_port=port,
+                    tls_dir=str(tmp_path / "tls"),
+                ),
             )
     finally:
         taken.close()
