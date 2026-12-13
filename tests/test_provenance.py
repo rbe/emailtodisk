@@ -18,6 +18,7 @@ from email_to_disk.archive.provenance import (
     GENERATOR,
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,
+    manifests_read_once,
     merged_manifest,
     read_manifest,
     recorded_sidecar,
@@ -335,3 +336,22 @@ class TestOnlyAWrittenFileIsAClaim:
         write_manifest(tmp_path, {"report.pdf.md": record()})
 
         assert set(written_sidecars(tmp_path)) == {"report.pdf.md"}
+
+
+class TestReadOnce:
+    def test_inside_the_block_a_directory_is_parsed_once(self, tmp_path):
+        """id: ADR-0012"""
+        write_manifest(tmp_path, {"report.pdf.md": record()})
+        with manifests_read_once():
+            first = read_manifest(tmp_path)
+            write_manifest(tmp_path, {"other.pdf.md": record()})
+            assert read_manifest(tmp_path) == first
+
+        assert list(read_manifest(tmp_path)) == ["other.pdf.md"]
+
+    def test_a_caller_that_changes_its_reading_changes_no_other(self, tmp_path):
+        """id: ADR-0012"""
+        write_manifest(tmp_path, {"report.pdf.md": record()})
+        with manifests_read_once():
+            read_manifest(tmp_path).clear()
+            assert list(read_manifest(tmp_path)) == ["report.pdf.md"]

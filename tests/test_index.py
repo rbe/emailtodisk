@@ -617,3 +617,32 @@ def test_annotations_are_inserted_as_rows(tmp_path):
         ("a span nobody cited", 1, "", "Dangles."),
         ("the quoted span", 0, "phone", "Resolved by telephone."),
     ]
+
+
+def test_a_build_walks_the_archive_and_reads_each_unit_metadata_once(
+    tmp_path, monkeypatch
+):
+    """id: ADR-0008"""
+    for name in ("2024-01-15_0930_a_1001", "2024-01-16_0930_b_1002"):
+        metadata(unit(tmp_path, name))
+    walks: list[int] = []
+    reads: list[Path] = []
+    walk, read = ArchiveStorage.list_unit_dirs, ArchiveStorage.load_unit_metadata
+
+    def counted_walk(self):
+        walks.append(1)
+        return walk(self)
+
+    def counted_read(unit_dir, **kwargs):
+        reads.append(unit_dir)
+        return read(unit_dir, **kwargs)
+
+    monkeypatch.setattr(ArchiveStorage, "list_unit_dirs", counted_walk)
+    monkeypatch.setattr(
+        ArchiveStorage, "load_unit_metadata", staticmethod(counted_read)
+    )
+    conn = indexed(tmp_path)
+
+    assert conn.execute("SELECT count(*) FROM units").fetchone()[0] == 2
+    assert len(walks) == 1
+    assert len(reads) == len(set(reads)) == 2

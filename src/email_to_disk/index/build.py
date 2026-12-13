@@ -20,6 +20,7 @@ import json
 import os
 import sqlite3
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import tzinfo
 from pathlib import Path
@@ -76,6 +77,7 @@ from email_to_disk.index.schema import (
 from email_to_disk.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
     hand_edited_sidecars,
+    manifests_read_once,
     written_sidecars,
 )
 from email_to_disk.settings import PipelineSettings
@@ -957,7 +959,10 @@ def _index_text(
 
 
 def _insert_threads(
-    conn: sqlite3.Connection, storage: ArchiveStorage, unit_ids: dict[str, int]
+    conn: sqlite3.Connection,
+    storage: ArchiveStorage,
+    unit_ids: dict[str, int],
+    metadata_of: Mapping[Path, dict | None],
 ) -> tuple[int, int, int]:
     """Materialise feature 18's reply graph, recomputed from the same headers.
 
@@ -966,7 +971,7 @@ def _insert_threads(
     to keep in step. The index is where the edges become joinable, not where
     they are decided.
     """
-    graph = build_thread_graph(load_thread_messages(storage))
+    graph = build_thread_graph(load_thread_messages(storage, metadata_of))
     thread_of = {key: thread for thread in graph.threads for key in thread.message_keys}
     rows = edges = dangling = 0
     for key, link in graph.parents.items():
@@ -1008,6 +1013,7 @@ def _insert_threads(
     return rows, edges, dangling
 
 
+@manifests_read_once()
 def build_index(
     storage: ArchiveStorage,
     *,
@@ -1044,17 +1050,22 @@ def build_index(
         stats.fts_available = create_schema(conn)
         trigram_mode = trigram.mode(conn)
         unit_ids: dict[str, int] = {}
-        # Everyone in each chat conversation, from every burst: one pass over
-        # the metadata before the walk, because a burst does not hold them all.
-        members = conversation_members(storage)
+        # One walk and one reading of each unit_metadata.json for the whole
+        # build (W-63): the members, the main loop and the threads share it.
+        metadata_of = {
+            unit_dir: ArchiveStorage.load_unit_metadata(
+                unit_dir, archive_root=storage.archive_root
+            )
+            for unit_dir in storage.list_unit_dirs()
+        }
+        # Everyone in each chat conversation, from every burst, before the
+        # loop, because a burst does not hold them all.
+        members = conversation_members(storage, metadata_of)
         failed: set[int] = set()
         actor_about: list[tuple] = []
         copies: list[passage_rows.CopyCandidate] = []
 
-        for unit_dir in storage.list_unit_dirs():
-            metadata = ArchiveStorage.load_unit_metadata(
-                unit_dir, archive_root=storage.archive_root
-            )
+        for unit_dir, metadata in metadata_of.items():
             reviewed = reviewed_analysis(storage, unit_dir, translation_languages)
             analysis, readable = reviewed.analysis, reviewed.readable
             written, outcomes = reviewed.written, reviewed.outcomes
@@ -1146,7 +1157,7 @@ def build_index(
                 )
 
         stats.thread_rows, stats.reply_edges, stats.dangling_edges = _insert_threads(
-            conn, storage, unit_ids
+            conn, storage, unit_ids, metadata_of
         )
         # Digest before the read: an edit landing between the two then reads
         # as stale (one rebuild too many), never as fresh (bug 125).

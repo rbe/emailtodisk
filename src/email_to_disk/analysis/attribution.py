@@ -896,7 +896,9 @@ def own_texts(unit_dir: Path, *, zone: tzinfo | str) -> tuple[str, ...]:
     )
 
 
-def conversation_members(storage: ArchiveStorage) -> dict[str, tuple[str, ...]]:
+def conversation_members(
+    storage: ArchiveStorage, metadata_of: Mapping[Path, dict | None] | None = None
+) -> dict[str, tuple[str, ...]]:
     """Everyone who spoke in each chat conversation of the archive, in the order first seen.
 
     A chat message that names no reply target is addressed to everyone else in
@@ -904,11 +906,13 @@ def conversation_members(storage: ArchiveStorage) -> dict[str, tuple[str, ...]]:
     index and ``render`` compute this once per run and hand it to `unit_spans`.
     Keyed by the conversation as the person model scopes it: casefolded,
     whitespace collapsed. Reads only ``unit_metadata.json``, quietly - a broken
-    one is reported by whatever reads the unit for itself.
+    one is reported by whatever reads the unit for itself. A caller that has
+    read every unit's metadata already passes it as ``metadata_of``.
     """
+    if metadata_of is None:
+        metadata_of = {d: _quiet_metadata(d) for d in storage.list_unit_dirs()}
     members: dict[str, list[str]] = {}
-    for unit_dir in storage.list_unit_dirs():
-        metadata = _quiet_metadata(unit_dir)
+    for metadata in metadata_of.values():
         unit = UnitMetadata.from_dict(metadata)
         if unit.kind is not UnitKind.CHAT:
             continue
