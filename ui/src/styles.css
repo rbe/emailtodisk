@@ -582,6 +582,109 @@
     gap: 0.5rem;
   }
 
+  /* The query. A hit has a border and text labels, so colour is never the */
+  /* only mark. The refused obligations stand apart from the list. */
+  .query-form {
+    display: grid;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+  }
+
+  .query-form label {
+    display: grid;
+    gap: 0.2rem;
+  }
+
+  .query-form .row label,
+  .query-form .choices label {
+    display: inline-flex;
+    gap: 0.25rem;
+  }
+
+  .query-form input[aria-invalid="true"] {
+    border: 2px solid var(--ink);
+  }
+
+  .picker .directory {
+    margin: 0.25rem 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .picker .directory button[aria-pressed="true"] {
+    border: 2px solid var(--ink);
+  }
+
+  .badge {
+    padding: 0 0.4rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font-size: 0.8rem;
+  }
+
+  .more-filters {
+    padding: 0.25rem 0;
+  }
+
+  .results {
+    display: grid;
+    gap: 0.75rem;
+    margin-top: 0.75rem;
+  }
+
+  .coverage {
+    margin: 0.25rem 0;
+    padding-left: 1.2rem;
+  }
+
+  .hit {
+    padding: 0.75rem 1rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  .hit.refused {
+    border: 2px solid var(--ink);
+  }
+
+  .hit h3 {
+    margin: 0.25rem 0;
+    font-size: 1.05rem;
+  }
+
+  .hit p {
+    margin: 0.25rem 0;
+  }
+
+  .hit .kind,
+  .hit .stamp,
+  .hit .path {
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+
+  .hit .path {
+    overflow-wrap: anywhere;
+  }
+
+  .hit-records,
+  .obligation-lines {
+    margin: 0.25rem 0;
+    padding-left: 1.2rem;
+  }
+
+  .refused-section {
+    display: grid;
+    gap: 0.75rem;
+    margin-top: 1rem;
+  }
+
+  .refused-heading {
+    margin: 0;
+    font-size: 1rem;
+  }
+
   a.button {
     display: inline-block;
     padding: 0.3rem 0.8rem;

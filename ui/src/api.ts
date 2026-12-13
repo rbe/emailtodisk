@@ -295,8 +295,23 @@ export interface TimelineEdge {
   date?: string;
 }
 
+// What the index states about who said a record or a passage: its roles, when
+// it was said, and where its quote comes from. A timeline record, a hit of the
+// query, and a passage carry these fields.
+export interface Stated {
+  roles?: Record<string, Party[]>;
+  said_at_shown?: string;
+  said_at_original?: string;
+  said_at_evidence?: string;
+  passed_on_at?: string;
+  location?: string;
+  span_kind?: string;
+  quoted_from?: string;
+  copy_of?: string;
+}
+
 // One record of the timeline. The server owns each field.
-export interface TimelineRecord {
+export interface TimelineRecord extends Stated {
   path: string;
   ordinal: number;
   date: string;
@@ -317,15 +332,6 @@ export interface TimelineRecord {
   from_edited_text?: boolean;
   from_transcript?: boolean;
   may_be_transcript?: boolean;
-  roles?: Record<string, Party[]>;
-  said_at_shown?: string;
-  said_at_original?: string;
-  said_at_evidence?: string;
-  passed_on_at?: string;
-  location?: string;
-  span_kind?: string;
-  quoted_from?: string;
-  copy_of?: string;
 }
 
 export interface TimelineMonth {
@@ -375,8 +381,15 @@ export function fetchTimeline(
 }
 
 // The fixed lists of the server. The page keeps no list of kinds (ADR-0009).
+export interface LookupOption {
+  value: string;
+  label: string;
+}
+
 export interface Lookups {
-  event_kinds: { value: string; label: string }[];
+  event_kinds: LookupOption[];
+  source_kinds?: LookupOption[];
+  registers?: LookupOption[];
 }
 
 export function fetchLookups(
@@ -442,4 +455,213 @@ export function correct(
 // The query of the classic UI. It has no deep link to one unit yet.
 export function classicUnitQuery(path: string): string {
   return `/classic/query?unit=${encodeURIComponent(path)}`;
+}
+
+// One entry of the directory of `people.json`. The query form offers these
+// names. `kind` is "person", "topic", or another kind that the form skips.
+export interface PersonEntry {
+  kind: string;
+  status: string;
+  name: string;
+  aliases: string[];
+  address: string;
+}
+
+export interface PeopleDirectory {
+  directory: PersonEntry[];
+}
+
+export function fetchPeople(
+  apiBase: string,
+  signal?: AbortSignal,
+): Promise<PeopleDirectory> {
+  return request<PeopleDirectory>(apiBase, "/api/people", { signal });
+}
+
+// The question that the page sends to POST /api/query and POST /api/query/save.
+// An empty filter is left out. The server owns the meaning of each field.
+export interface QueryPayload {
+  text?: string;
+  person?: string;
+  sender?: string;
+  recipient?: string;
+  since?: string;
+  until?: string;
+  said_since?: string;
+  said_until?: string;
+  said_by?: string[];
+  said_to?: string[];
+  about?: string[];
+  with_quoted_copies?: true;
+  kinds?: string[];
+  unresolved_people?: true;
+  unanswered?: true;
+  grade?: string;
+  as_of?: string;
+  says_attached?: true;
+  verified_only?: true;
+  source_kinds?: string[];
+  registers?: string[];
+  limit: number;
+  offset: number;
+}
+
+// A saved question as GET /api/queries returns it. A field is a text, a flag,
+// or a list of texts; a single text stands for a list of one.
+export type SavedQuery = Record<string, unknown>;
+
+export interface SavedQueries {
+  names: string[];
+  queries: Record<string, SavedQuery>;
+}
+
+export function fetchSavedQueries(
+  apiBase: string,
+  signal?: AbortSignal,
+): Promise<SavedQueries> {
+  return request<SavedQueries>(apiBase, "/api/queries", { signal });
+}
+
+export function saveQuery(
+  apiBase: string,
+  name: string,
+  payload: QueryPayload,
+): Promise<{ name: string }> {
+  return postJson<{ name: string }>(apiBase, "/api/query/save", {
+    name,
+    ...payload,
+  });
+}
+
+// A reference to a record, as a candidate answer or a refusal names it.
+export interface RecordRef {
+  record?: string;
+  path?: string;
+  ordinal?: number;
+  kind?: string;
+  subtype?: string;
+  description?: string;
+  date?: string;
+  detail?: string;
+}
+
+// A note of the owner on an obligation, or the note that closed one.
+export interface QueryNote {
+  note?: string;
+  on?: string;
+  medium?: string;
+  outcome?: string;
+}
+
+// What closed an obligation. A refusal in a reply or by `relate` carries a
+// record reference. A refusal off the channel carries a note.
+export interface ClosedBy extends RecordRef {
+  source?: string;
+  outcome?: string;
+  derivation?: string;
+  note?: QueryNote;
+}
+
+// One record that a question matched, under its unit. The fields from
+// `candidates` on are in the answer only when the question asks for
+// obligations that went unanswered.
+export interface QueryRecord extends Stated {
+  date?: string;
+  kind: string;
+  subtype?: string;
+  description?: string;
+  verified?: boolean;
+  quote?: string;
+  ordinal?: number;
+  review?: string;
+  review_was?: Record<string, unknown>;
+  from_hand_corrected_text?: boolean;
+  from_transcript?: boolean;
+  may_be_transcript?: boolean;
+  uncertain_because?: string;
+  overdue?: boolean;
+  possibly_answered?: boolean;
+  candidates?: RecordRef[];
+  notes?: QueryNote[];
+  owner_side?: string;
+  closed_by?: ClosedBy | null;
+}
+
+// A passage of a unit that the text of the question matched.
+export interface QueryPassage extends Stated {
+  file?: string;
+  snippet?: string;
+  inside_a_longer_word?: boolean;
+  from_hand_corrected_text?: boolean;
+  from_transcript?: boolean;
+  may_be_transcript?: boolean;
+  suspect?: boolean;
+}
+
+export interface QueryUnit {
+  path: string;
+  date?: string;
+  date_shown?: string;
+  subject?: string;
+  source_kind?: string;
+  gist?: string;
+  conversation?: string;
+  participants?: { name?: string; address?: string; role?: string }[];
+  records?: QueryRecord[];
+  passages?: QueryPassage[];
+}
+
+export interface RoleCoverage {
+  records: number;
+  resolved: number;
+  unknown: number;
+  unresolved: number;
+  ambiguous: number;
+  shared: number;
+}
+
+export interface RefusedObligation {
+  path: string;
+  date?: string;
+  source_kind?: string;
+  record: QueryRecord;
+}
+
+// The answer of POST /api/query. The server counts; the page shows.
+export interface QueryAnswer {
+  matched_units: number;
+  shown_units?: number;
+  matched_records?: number;
+  offset?: number;
+  limit?: number;
+  uncertain?: number;
+  overdue?: { as_of?: string; total?: number };
+  uses_mentions?: boolean;
+  people_coverage?: {
+    mentions?: number;
+    resolved?: number;
+    ambiguous?: number;
+    shared?: number;
+    unresolved?: number;
+  };
+  notes?: string[];
+  units?: QueryUnit[];
+  quoted_copies_hidden?: number;
+  role_coverage?: Record<string, RoleCoverage>;
+  said_at_unknown?: number;
+  minimum_grade?: string;
+  refused?: { total?: number; obligations?: RefusedObligation[] };
+  says_attached?: {
+    units_with_a_recorded_list?: number;
+    findings?: number;
+    unknown?: number;
+  };
+}
+
+export function runQuery(
+  apiBase: string,
+  payload: QueryPayload,
+  signal?: AbortSignal,
+): Promise<QueryAnswer> {
+  return postJson<QueryAnswer>(apiBase, "/api/query", payload, signal);
 }

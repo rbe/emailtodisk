@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from "react";
-import { type Party, type TimelineRecord, classicUnitQuery } from "../api";
+import { type Party, type Stated, classicUnitQuery } from "../api";
 import { useClassicLinks } from "../apiBase";
 import type { Translate } from "../language";
 import { formatWhen } from "./when";
@@ -10,14 +10,14 @@ const MOST = 4;
 
 const UNIT_MARK = "\u0000";
 
-function partiesIn(record: TimelineRecord, role: string): Party[] {
+function partiesIn(record: Stated, role: string): Party[] {
   const list = record.roles?.[role];
   return Array.isArray(list) ? list : [];
 }
 
 // Whether the index says anything about the record. An index built before
 // records had roles says nothing, and the record then shows no line.
-function isStated(record: TimelineRecord): boolean {
+export function isStated(record: Stated): boolean {
   if (record.location) return true;
   return Object.values(record.roles ?? {}).some(
     (list) => Array.isArray(list) && list.length > 0,
@@ -121,11 +121,7 @@ function unitOf(record: string): string {
 }
 
 // Why nobody is named, by where the quote of the record was found.
-function unknownText(
-  record: TimelineRecord,
-  speaker: boolean,
-  t: Translate,
-): string {
+function unknownText(record: Stated, speaker: boolean, t: Translate): string {
   const why =
     record.location === "ambiguous"
       ? t("whyAmbiguous")
@@ -144,7 +140,7 @@ function Who({
   template,
   t,
 }: {
-  record: TimelineRecord;
+  record: Stated;
   role: string;
   template: "whoBy" | "whoTo";
   t: Translate;
@@ -190,7 +186,7 @@ function Around({
   );
 }
 
-function When({ record, t }: { record: TimelineRecord; t: Translate }) {
+function When({ record, t }: { record: Stated; t: Translate }) {
   if (record.said_at_shown) {
     const [before = "", after = ""] = t("whoOn", { when: UNIT_MARK }).split(
       UNIT_MARK,
@@ -226,7 +222,7 @@ function Source({
   classic,
   t,
 }: {
-  record: TimelineRecord;
+  record: Stated;
   classic: boolean;
   t: Translate;
 }) {
@@ -262,10 +258,10 @@ export function WhoLine({
   record,
   t,
 }: {
-  record: TimelineRecord;
+  record: Stated & { center?: boolean };
   t: Translate;
 }) {
-  const classic = useClassicLinks() && record.center;
+  const classic = useClassicLinks() && Boolean(record.center);
   if (!isStated(record)) return null;
   const segments: ReactNode[] = [];
   const signers = partiesIn(record, "signer");

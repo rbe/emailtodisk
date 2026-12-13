@@ -4,17 +4,20 @@ import { LanguageSwitch, useLanguage } from "./LanguageSwitch";
 import { GroupsPage } from "./groups/GroupsPage";
 import { NotesPage } from "./notes/NotesPage";
 import { OverviewPage } from "./overview/OverviewPage";
+import { QueryPage } from "./query/QueryPage";
 import { TimelinePage } from "./timeline/TimelinePage";
 
 // The server serves this page at each of these paths (ADR-0009, ADR-0016).
 const GROUPS_PATH = "/groups";
 const NOTES_PATH = "/notes";
 const TIMELINE_PATH = "/timeline";
+const QUERY_PATH = "/query";
 
 function Page({ path, language }: { path: string; language: Language }) {
   if (path === GROUPS_PATH) return <GroupsPage language={language} />;
   if (path === NOTES_PATH) return <NotesPage language={language} />;
   if (path === TIMELINE_PATH) return <TimelinePage language={language} />;
+  if (path === QUERY_PATH) return <QueryPage language={language} />;
   return <OverviewPage language={language} />;
 }
 
@@ -27,6 +30,7 @@ export function App() {
   const onGroups = path === GROUPS_PATH;
   const onNotes = path === NOTES_PATH;
   const onTimeline = path === TIMELINE_PATH;
+  const onQuery = path === QUERY_PATH;
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -43,7 +47,7 @@ export function App() {
           <a
             href="/"
             aria-current={
-              onGroups || onNotes || onTimeline ? undefined : "page"
+              onGroups || onNotes || onTimeline || onQuery ? undefined : "page"
             }
           >
             {t("overview")}
@@ -59,6 +63,9 @@ export function App() {
             aria-current={onTimeline ? "page" : undefined}
           >
             {t("timeline")}
+          </a>
+          <a href={QUERY_PATH} aria-current={onQuery ? "page" : undefined}>
+            {t("query")}
           </a>
           <a href="/classic">{t("classicUi")}</a>
         </nav>
