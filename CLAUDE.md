@@ -18,7 +18,7 @@ The general rules, the Agents section, and the communication contract stand once
 
 ## Project
 
-- The board is under `docs/`: start at [docs/README.md](docs/README.md). The work is [docs/ROADMAP.md](docs/ROADMAP.md), the rules are the ADRs in `docs/adr/`, and the plans are in `docs/proposals/`.
+- The board is under `docs/`: start at [docs/README.md](docs/README.md). The work is one file for each row in [docs/roadmap/](docs/roadmap/), the rules are the ADRs in `docs/adr/`, and the plans are in `docs/proposals/`.
 - Pipeline: `acquire → convert → summarize → render` (translate opt-in). Usage is [README.md](README.md). What an agent needs beyond it is the [pipeline reference](.claude/skills/corpus-pipeline/reference.md).
 - APM installs the guard hooks of RalfSkills to `.claude/hooks/ralfskills/` and adds them to `.claude/settings.json`. The hooks refuse `git add` without a path and an inline Python script that writes a file of the project outside `build/`.
 - The browser page of `corpus serve` is a React page in `ui/`. `make build` builds it, and Git does not hold the build. The UI without a build step is at `/classic`. [ADR-0014](docs/adr/ADR-0014.md) has the rules.
