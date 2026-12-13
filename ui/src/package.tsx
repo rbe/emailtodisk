@@ -1,4 +1,4 @@
-// The UI package of corpus serve (docs/adr/ADR-0020.md, rule 9 of the
+// The UI package of corpus serve (docs/adr/ADR-2026-12-13-r22.md, rule 9 of the
 // contract of rbe/orgme-contract). OrgMe imports "emailtodisk/ui". The
 // consumer provides react, react-dom, @rbe/orgme-contract, and @rbe/orgme-ui.
 // The package loads the colour variables of @rbe/orgme-ui. The fonts come

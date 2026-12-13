@@ -1,4 +1,4 @@
-"""``shared/openapi.json`` names each route of ``corpus serve`` under ``/api`` (ADR-0020).
+"""``shared/openapi.json`` names each route of ``corpus serve`` under ``/api`` (ADR-2026-12-13-r22).
 
 The routes are Python and the contract file is JSON. These tests read both
 and fail when one names a route that the other does not.
@@ -41,19 +41,19 @@ def _answered(method: str, path: str) -> bool:
 
 
 def test_the_contract_file_names_each_api_path_of_the_code():
-    """id: ADR-0020"""
+    """id: ADR-2026-12-13-r22"""
     described = {path for _, path in _operations() if path.startswith("/api")}
     assert described == _api_paths_in_the_code()
 
 
 def test_the_server_answers_each_operation_of_the_contract_file():
-    """id: ADR-0020"""
+    """id: ADR-2026-12-13-r22"""
     missing = sorted(op for op in _operations() if not _answered(*op))
     assert missing == []
 
 
 def test_each_exact_api_route_is_in_the_contract_file():
-    """id: ADR-0020"""
+    """id: ADR-2026-12-13-r22"""
     operations = _operations()
     exact = {
         (route.method, path)

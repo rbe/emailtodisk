@@ -1,7 +1,7 @@
 {
   "name": "emailtodisk",
   "version": "0.2.0",
-  "description": "The UI package of corpus serve for OrgMe (docs/adr/ADR-0020.md). The tools of the page are in ui/package.json.",
+  "description": "The UI package of corpus serve for OrgMe (docs/adr/ADR-2026-12-13-r22.md). The tools of the page are in ui/package.json.",
   "private": true,
   "type": "module",
   "license": "UNLICENSED",

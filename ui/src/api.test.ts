@@ -33,7 +33,7 @@ describe("the request for the overview", () => {
   });
 
   it("asks the API under apiBase, which is a route of OrgMe inside OrgMe", async () => {
-    // id: ADR-0020
+    // id: ADR-2026-12-13-r22
     const requested: string[] = [];
     vi.stubGlobal(
       "fetch",

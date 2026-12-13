@@ -17,7 +17,9 @@ from email_to_disk.llm.transport import is_loopback_host
 
 
 DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 8765
+# The port of emailtodisk on the host and in the image (ADR-0019), so serve
+# listens on the same port with or without --port.
+DEFAULT_PORT = 8447
 # The container image sets this to "1" (ADR-0019). It opens only the wildcard
 # address of the container's own network namespace, no other address.
 CONTAINER_BIND_VARIABLE = "CORPUS_SERVE_CONTAINER"
@@ -27,6 +29,11 @@ CONTAINER_WILDCARD_HOST = "0.0.0.0"
 def container_bind_is_open() -> bool:
     """True only when the container variable is exactly ``1``."""
     return os.environ.get(CONTAINER_BIND_VARIABLE) == "1"
+
+
+def default_bind_host() -> str:
+    """The address serve binds without ``--bind``: the wildcard in the image only."""
+    return CONTAINER_WILDCARD_HOST if container_bind_is_open() else DEFAULT_HOST
 
 
 class BindNotAllowed(ValueError):
@@ -88,16 +95,17 @@ def host_header_is_loopback(value: str) -> bool:
 
 
 def origin_is_this_server(origin: str, *, bind_host: str, bind_port: int) -> bool:
-    """True when Origin is this listen address (browser same-origin)."""
+    """True when Origin is this listen address (browser same-origin).
+
+    serve speaks HTTPS only (ADR-0020), so an ``http://`` origin is foreign.
+    """
     raw = (origin or "").strip()
     if not raw or raw == "null":
         return False
     expected = {
-        f"http://{bind_host}:{bind_port}",
-        f"http://127.0.0.1:{bind_port}",
-        f"http://localhost:{bind_port}",
-        f"http://[::1]:{bind_port}",
+        f"https://{bind_host}:{bind_port}",
+        f"https://127.0.0.1:{bind_port}",
+        f"https://localhost:{bind_port}",
+        f"https://[::1]:{bind_port}",
     }
-    if bind_host == "::1":
-        expected.add(f"http://[::1]:{bind_port}")
     return raw.rstrip("/") in expected

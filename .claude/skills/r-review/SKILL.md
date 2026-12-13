@@ -6,7 +6,7 @@ description: Checks a change after implementation and before it ships. Runs the 
 The general rules in `CLAUDE.md` apply.
 
 <purpose>
-`r-review` is the stage between `r-develop` and `r-release`. It finds each rule that the change breaks and records each break as a finding. It then pushes the branch and opens the pull request, so the owner can test the change.
+`r-review` is the stage between `r-develop` and `r-release`. It finds each rule that the change breaks and records each break as a finding. It then pushes the branch and opens the pull request with the closed task, so the owner can test the change and merge it.
 </purpose>
 
 <steps>
@@ -15,17 +15,18 @@ The general rules in `CLAUDE.md` apply.
 3. Run `make gates` once. It runs `make editorconfig`, `make format`, `make lint`, `make test`, `make integration`, and `make coverage`, and writes the stamp `build/gates.ok` only when all six pass. With `TOOLS=host`, it skips a gate of `CONTAINER_GATES` and lists it in `build/gates.skipped`. Write the result of each gate into the Review section, and a skipped gate as not run, with CI as its check.
 4. Check each test of the change against the test-id rule in `r-record`. If a test has an id in a path, stop.
 5. Check the change against each rule under "Gates" in the general rules, and compare the code with the pattern that `r-plan` named. A break of a rule is a finding. Code that ignores the pattern is a finding. Write the method rule, the name rule, and the pattern as one check.
-6. Run `make project-report` as steps 1 and 2 of `r-project-report` say. Stop also if a person edited `build/project-report.md`.
-7. Read the list of ids with no test in `build/project-report.md`. If an ADR or a requirement row in force states behaviour of the code and has no test, write a finding. If the ADR or the row is a rule about how to work, write it under what was left alone.
+6. Run `make project-report` as steps 1 and 2 of `r-project-report` say. Stop also if a person edited `build/project-report.md` or `build/project-gaps.md`.
+7. Read the list of ids with no test in `build/project-gaps.md`. If an ADR or a requirement row in force states behaviour of the code and has no test, write a finding. If the ADR or the row is a rule about how to work, write it under what was left alone.
 8. Run `make links-check`. An id in a document that is not a link is a finding. `make links` fixes it.
 9. Read `build/coverage/diff.md`. A repository-wide percentage that the change gives as its result is a finding.
 10. If the repository has a CI workflow, read each workflow step. A `run:` step that is not `make <target>` is a finding. A step that runs `make test-changed` is a finding, because `test-changed` is not a CI target.
 11. A finding that is fixed stays in this change. Ask `r-record` for a roadmap row of the kind `defect` for each finding that waits.
 12. Ask `r-record` to write the Review section. The section holds the line for each check row, each finding, each gate that did not run, and what this change deliberately left alone.
 13. Commit the change and the history file on the one branch of the slice, with the staging rule of `r-release`. If `origin` exists, push the branch.
-14. If `.github/workflows` exists and `make help` lists `pull-request`, run `make pull-request`, then `make ci-status WAIT=1` for the pushed commit. If CI fails, the failure is a finding of this change, and the slice goes back to `r-develop`.
-15. If the task changes more than one repository, write the block `Merge order` into the body of each pull request of the task, as `references/merge-order.md` says. If the pull request pins a commit of a pull request that is not merged, make it a draft.
-16. Tell the owner that the pull request is ready for the test. Tell the owner to merge only after `r-release` has closed the task on this branch.
+14. If `make help` lists `pull-request`, run `make pull-request`. It closes the task on the branch, as close mode of `r-record` says, commits the close, pushes it, and opens the pull request. If it stops, fix the history file and run it again. If no target `pull-request` exists, run `make history-close`, commit each path of `build/history-closed.txt`, and push.
+15. If `.github/workflows` exists, run `make ci-status WAIT=1` for the pushed commit. If CI fails, the failure is a finding of this change, and the slice goes back to `r-develop`.
+16. If the task changes more than one repository, write the block `Merge order` into the body of each pull request of the task, as `references/merge-order.md` says. If the pull request pins a commit of a pull request that is not merged, make it a draft.
+17. Tell the owner that the pull request is ready for the test, and that the task is closed on this branch. The owner may merge after the test.
 </steps>
 
 <mode name="incident">

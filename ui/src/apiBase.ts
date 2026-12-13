@@ -10,7 +10,7 @@ export function useApiBase(): string {
 }
 
 // The classic UI at /classic exists only on the origin of corpus serve. Its
-// scripts call /api of that origin, so OrgMe cannot show it (ADR-0020).
+// scripts call /api of that origin, so OrgMe cannot show it (ADR-2026-12-13-r22).
 export function useClassicLinks(): boolean {
   return useApiBase() === "";
 }

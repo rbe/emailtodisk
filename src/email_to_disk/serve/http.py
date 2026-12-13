@@ -33,7 +33,6 @@ import json
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
 from pathlib import Path
 import threading
 from urllib.parse import parse_qs, urlparse
@@ -55,6 +54,12 @@ from email_to_disk.index.build import (
     refresh_unit_notes,
 )
 from email_to_disk.index.freshness import index_freshness
+from email_to_disk.index.refresh import (
+    refresh_people,
+    refresh_people_for,
+    refresh_unit_records,
+    refresh_unit_records_for,
+)
 from email_to_disk.index.overview import archive_overview
 from email_to_disk.index.disputes import DISPUTES_FILENAME, load_disputes_document
 from email_to_disk.index.disputes import UNREADABLE as DISPUTES_UNREADABLE
@@ -115,14 +120,12 @@ from email_to_disk.serve.bind import host_header_is_loopback, origin_is_this_ser
 from email_to_disk.serve.importing import ImportRefused, run_workshop_import
 from email_to_disk.serve.subsystem import (
     SUBSYSTEM_DIR_ENV,
+    SUBSYSTEM_TLS_DIR,
     TOKEN_FILE_ENV,
-    CertificateRefused,
     TokenFileRefused,
     bearer_accepted,
     health_body,
-    server_tls_context,
     subsystem_settings,
-    tls_files,
 )
 from email_to_disk.serve.lookups import workshop_lookups
 from email_to_disk.serve.groups import (
@@ -180,8 +183,8 @@ class ServeRequest:
     body: bytes = b""
     headers: dict[str, str] = field(default_factory=dict)
     bind_host: str = "127.0.0.1"
-    bind_port: int = 8765
-    #: The token of ``ORGME_TOKEN_FILE``; empty when serve runs without one (ADR-0020).
+    bind_port: int = 8447
+    #: The token of ``ORGME_TOKEN_FILE``; empty when serve runs without one (ADR-2026-12-13-r22).
     required_token: str = ""
 
 
@@ -467,10 +470,28 @@ def _refresh_notes(root: Path, unit_dir: Path, settings) -> None:
         _rebuild_index(root, settings)
 
 
+def _refresh_records(root: Path, unit_dir: Path, settings) -> None:
+    """The index after a correction: one unit rewritten (W-62); a whole rebuild only when that cannot be done."""
+    storage = _archive(root, settings)
+    if settings is None:
+        refreshed = refresh_unit_records(storage, unit_dir)
+    else:
+        refreshed = refresh_unit_records_for(settings, storage, unit_dir)
+    if not refreshed:
+        _rebuild_index(root, settings)
+
+
 def _maybe_reindex(root: Path, payload: dict, settings=None) -> bool:
+    """The index after a people change, when asked: the people derived again (W-62), else a whole rebuild."""
     if not payload.get("reindex"):
         return False
-    _rebuild_index(root, settings)
+    storage = _archive(root, settings)
+    if settings is None:
+        refreshed = refresh_people(storage)
+    else:
+        refreshed = refresh_people_for(settings, storage)
+    if not refreshed:
+        _rebuild_index(root, settings)
     return True
 
 
@@ -1047,13 +1068,13 @@ def _handle_refile_post(root: Path, payload: dict, settings) -> ServeResponse:
 
 
 def _handle_correct_post(root: Path, payload: dict, settings=None) -> ServeResponse:
-    """Correct, Hide, Restore or Undo one record (feature 41); rebuilds the index, as annotate does."""
+    """Correct, Hide, Restore or Undo one record (feature 41); then the index is brought up to date."""
     status, body = correct_record(_archive(root, settings), payload)
     if status != 200:
         return _json_error(
             status, str(body.get("error") or "Could not correct the record.")
         )
-    _rebuild_index(root, settings)
+    _refresh_records(root, Path(root) / str(body["path"]), settings)
     return _json_ok(body)
 
 
@@ -1420,17 +1441,20 @@ _ROUTES: tuple[_Route, ...] = (
 )
 
 
-def make_server(settings, host: str, port: int, token: str = "", tls=None):
-    """The listening server for an address ``listen_address`` already passed.
+def make_server(settings, host: str, port: int, tls_context, token: str = ""):
+    """The listening HTTPS server for an address ``listen_address`` already passed.
 
     Split from ``run_serve`` so a test can run the real handler on port 0.
-    With ``tls``, an ``ssl.SSLContext``, the server speaks HTTPS only. The
-    handshake runs in the thread of the request, so a slow client does not
-    hold the accept loop.
+    ``tls_context`` is ``serve.tls.server_context``; there is no plain HTTP
+    (ADR-0020). The TLS handshake runs in the thread of the request, so a
+    slow client does not hold the accept loop. With ``token``, every request
+    needs it as a bearer token (ADR-2026-12-13-r22).
     """
     import http.server
     import socket
     import socketserver
+    import ssl
+    import sys
 
     root = Path(settings.output_dir)
     threshold = float(settings.analysis.near_miss_threshold)
@@ -1490,42 +1514,68 @@ def make_server(settings, host: str, port: int, token: str = "", tls=None):
         allow_reuse_address = True
         address_family = socket.AF_INET6 if ":" in host else socket.AF_INET
 
+        def handle_error(self, request, client_address):
+            # A client that speaks plain http, or does not trust the
+            # certificate, ends in a failed handshake: one line, no traceback.
+            error = sys.exc_info()[1]
+            if isinstance(error, (ssl.SSLError, ConnectionError)):
+                print(f"corpus serve: a TLS connection failed: {error}")
+                return
+            super().handle_error(request, client_address)
+
     # 127.0.0.1 is the default; ::1 is requested explicitly via --bind.
     server = Server((host, port), Handler)
-    if tls is not None:
-        server.socket = tls.wrap_socket(
-            server.socket, server_side=True, do_handshake_on_connect=False
-        )
+    server.socket = tls_context.wrap_socket(
+        server.socket, server_side=True, do_handshake_on_connect=False
+    )
     return server
+
+
+def _tls_context(folder: Path):
+    """The TLS context of ``folder``, or exit 1 with the reason (ADR-0020)."""
+    from email_to_disk.serve.tls import (
+        CertificateNotReady,
+        certificate_files,
+        server_context,
+    )
+
+    try:
+        cert, key = certificate_files(folder)
+        context = server_context(cert, key)
+    except CertificateNotReady as exc:
+        print(str(exc))
+        raise SystemExit(1) from None
+    print(f"corpus serve: certificate {cert}")
+    return context
+
+
+def _tls_dir(raw_dir: str | None, subsystem_dir: Path | None) -> Path:
+    """``tls/`` of ``ORGME_SUBSYSTEM_DIR`` (ADR-2026-12-13-r22), else ``--tls-dir`` or the default."""
+    from email_to_disk.serve.tls import default_tls_dir
+
+    if subsystem_dir is not None:
+        return subsystem_dir / SUBSYSTEM_TLS_DIR
+    return Path(raw_dir) if raw_dir else default_tls_dir()
 
 
 def run_serve(settings, args=None) -> None:
     """``corpus serve``. Loopback HTTP; writes people.json / queries.json / reanalyze.json / unit_metadata.json / annotations.json / corrections.json; import writes units."""
     from email_to_disk.serve.bind import (
         BindNotAllowed,
-        DEFAULT_HOST,
         DEFAULT_PORT,
         bind_failure,
+        default_bind_host,
         listen_address,
     )
 
-    raw_host = (
-        str(getattr(args, "bind_host", None) or DEFAULT_HOST)
-        if args is not None
-        else DEFAULT_HOST
-    )
+    raw_host = str(getattr(args, "bind_host", None) or default_bind_host())
     raw_port = getattr(args, "bind_port", None) if args is not None else None
     port = DEFAULT_PORT if raw_port is None else int(raw_port)
     # A server that did not start is a failed command (bug 135): exit 1, so a
     # script that starts the workshop does not go on as if it were listening.
-    tls = None
     try:
         subsystem = subsystem_settings(dict(os.environ))
-        if subsystem.archive_dir is not None:
-            tls = server_tls_context(
-                tls_files(subsystem.archive_dir, datetime.now(timezone.utc))
-            )
-    except (TokenFileRefused, CertificateRefused) as exc:
+    except TokenFileRefused as exc:
         print(str(exc))
         raise SystemExit(1) from None
     if subsystem.archive_dir is not None:
@@ -1537,16 +1587,17 @@ def run_serve(settings, args=None) -> None:
     except BindNotAllowed as exc:
         print(str(exc))
         raise SystemExit(1) from None
+    raw_tls_dir = getattr(args, "tls_dir", None) if args is not None else None
+    tls_context = _tls_context(_tls_dir(raw_tls_dir, subsystem.archive_dir))
     if subsystem.token:
         print(f"corpus serve: each request needs the bearer token of {TOKEN_FILE_ENV}.")
     try:
-        httpd = make_server(settings, host, port, token=subsystem.token, tls=tls)
+        httpd = make_server(settings, host, port, tls_context, token=subsystem.token)
     except OSError as exc:
         print(bind_failure(host, port, exc))
         raise SystemExit(1) from None
     display = f"[{host}]" if ":" in host and not host.startswith("[") else host
-    scheme = "https" if tls is not None else "http"
-    print(f"corpus serve: {scheme}://{display}:{port}")
+    print(f"corpus serve: https://{display}:{port}")
     print(
         "Loopback only. Queue at / — list at /list — query at /query — redo at /redo. "
         "Ctrl-C to stop."

@@ -52,7 +52,7 @@ NODE_MODULES_TAR = build/deps/node_modules.tar
 PACK_DEPS = if [ -n "$$CI" ]; then mkdir -p build/deps build/summaries && tar -cf $(NODE_MODULES_TAR) -C ui node_modules && printf '\# setup\n\nui/node_modules packed.\n' > build/summaries/setup.md; fi
 
 # The private git dependencies of ui/package-lock.json, @rbe/orgme-contract
-# and @rbe/orgme-ui (docs/adr/ADR-0020.md). deps-token.mk of r-project-setup
+# and @rbe/orgme-ui (docs/adr/ADR-2026-12-13-r22.md). deps-token.mk of r-project-setup
 # reads them with DEPS_TOKEN. npm fetches them with git, so the Node container
 # runs as root, gets git and ca-certificates, and DEPS_GIT_AUTH sends the token.
 DEPS_REPOS = rbe/orgme-contract rbe/orgme-ui
@@ -86,7 +86,7 @@ BUILD_CMD = set -eu; \
 	$(PYTHON_RUN) uv build --wheel --out-dir build/dist --build-constraints build/hatchling-constraint.txt .; \
 	$(PYTHON_RUN) uv export --quiet --frozen --no-dev --no-emit-project --output-file build/dist/requirements.txt; \
 	$(THIS_MAKE) --no-print-directory image-ci
-# The check of @rbe/orgme-contract reads shared/openapi.json (docs/adr/ADR-0020.md).
+# The check of @rbe/orgme-contract reads shared/openapi.json (docs/adr/ADR-2026-12-13-r22.md).
 CONTRACT_CHECK_CMD = $(NODE) npm exec -- orgme-contract-check ../shared/openapi.json
 TEST_CMD = $(DEV) -m pytest -q -p no:cacheprovider $(ARGS) && $(NODE_DEPS) && $(NODE) npm exec -- vitest run && $(CONTRACT_CHECK_CMD)
 INTEGRATION_CMD = true
@@ -128,7 +128,8 @@ SDLC_JOBS = setup build test publish-container
 PORT = 8447
 HOST_PORT = 8447
 # An empty archive answers /api/overview with has_index false, and / is the
-# React page. The smoke check asks over http: SMOKE_CMD below.
+# React page. serve speaks https only (docs/adr/ADR-0020.md), as the HTTP
+# smoke check of container.mk asks.
 SMOKE_PATH = /api/overview
 SMOKE_NEEDLE = has_index
 SMOKE_PAGE_NEEDLE = id="root"
@@ -142,15 +143,20 @@ IMAGE_PREPARE = test -f build/dist/requirements.txt; \
 	cp Containerfile build/image-context/; \
 	cp -R build/dist build/image-context/dist
 PUBLISH_PREPARE = $(THIS_MAKE) --no-print-directory image
-# The launcher mounts the archive at /archive: IMAP_OUTPUT_DIR as the CLI
-# reads it, else ./Organized_Mailbox of the folder where the launcher runs.
+# The launcher mounts the archive at /archive: the folder of --archive-dir
+# (or its alias --dir) when an argument names one, else IMAP_OUTPUT_DIR as
+# the CLI reads it, else ./Organized_Mailbox of the folder where the launcher
+# runs. LAUNCH_PREPARE takes the folder out of the arguments and passes
+# --archive-dir /archive in its place, because the path of the host does not
+# exist in the container.
 # --init lets Ctrl-C and podman stop end serve, which runs as process 1.
 # It makes the folder first, and a relative path absolute, because Podman
 # reads a relative source of -v as the name of a volume. The case patterns
 # are written as (pattern): bash 3.2, the sh of macOS, reads the ) of
 # pattern) inside $( ) as its end.
 INSTALL_LAUNCHER = 1
-LAUNCH_ARGS = --init -v "$$(d=$${IMAP_OUTPUT_DIR:-Organized_Mailbox}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z"
+LAUNCH_PREPARE = archive=; n=$$\#; while [ "$$n" -gt 0 ]; do a=$$1; shift; n=$$((n - 1)); case $$a in (--archive-dir|--dir) if [ "$$n" -gt 0 ]; then archive=$$1; shift; n=$$((n - 1)); set -- "$$@" "$$a" /archive; else set -- "$$@" "$$a"; fi ;; (--archive-dir=*|--dir=*) archive=$${a\#*=}; set -- "$$@" "$${a%%=*}=/archive" ;; (*) set -- "$$@" "$$a" ;; esac; done
+LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z"
 
 include .claude/skills/r-github-pipeline/sdlc.mk
 # The target python-tooling comes from python.mk of the r-python skill.
@@ -160,11 +166,6 @@ include .claude/skills/r-python/python.mk
 # $(NODE) change into ui/ of the project root.
 NODE_WORKDIR = /work/ui
 include .claude/skills/r-node/node.mk
-
-# serve speaks plain http, and the HTTP smoke check of container.mk asks
-# https. The check runs curl in the network of the smoke container, so the
-# address is loopback. This line sets the scheme and keeps the rest of the check.
-SMOKE_CMD = $(subst https://,http://,$(SMOKE_HTTP_CMD))
 
 # Project targets in Podman.
 
@@ -201,7 +202,7 @@ clean: ## Remove build artifacts, caches, and the host virtual environment
 
 .PHONY: contract-check
 
-# make test runs the same check (docs/adr/ADR-0020.md).
+# make test runs the same check (docs/adr/ADR-2026-12-13-r22.md).
 contract-check: ## Check shared/openapi.json against the OrgMe subsystem contract
 	@set -eu; $(NODE_DEPS); $(CONTRACT_CHECK_CMD)
 

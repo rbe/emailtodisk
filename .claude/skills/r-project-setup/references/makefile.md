@@ -37,13 +37,12 @@ Make reads `RENDER_DOCS` and `PUBLISH_IMAGE` while it parses `project.mk`. Set t
 | `coverage` | Always | Writes the diff-cover report of the lines that this change touched |
 | `test-changed` | Always | Runs the tests that cover the files in the diff |
 | `check-docs` | Always | Fails when a skill text names a path under `skills/r-*/` or `.claude/skills/r-*/` that does not exist, or a `make` target that no makefile defines. `test` runs it first |
-| `old-board` | Always | Prints each path of the old board that exists, and a `docs/ROADMAP.md` in the old line form. Fails when one of these nine checks finds something |
 | `skills-install` | Always | Installs the skills that `apm.yml` names. `DRY_RUN=1` prints the plan and changes nothing |
 | `skills-update` | Always | Updates the skills to the version that `apm.yml` allows. `DRY_RUN=1` prints the plan and changes nothing |
 | `skills-bump` | Always | Moves the `ref` of `rbe/ralfskills` in `apm.yml` to the newest `vMAJOR.MINOR.PATCH` tag, found with `git ls-remote --tags --refs` on `SKILLS_REPO_URL`, and runs `apm install --force`. `SKILLS_TAG` names a tag in place of the newest. Prints the old and the new tag. If the pin is current, it changes nothing |
 | `apm` | Always | Runs any other APM command: `make apm ARGS='...'` |
 | `py` | Always | Runs Python in Podman: `make py ARGS='...'` |
-| `project-report` | When that skill is installed | Writes `build/project-report.md` |
+| `project-report` | When that skill is installed | Writes `build/project-report.md`, and `build/project-gaps.md` with only the gap lists |
 | `docs` | Only when the repository renders docs | Runs `DOCS_CMD`. The default writes one HTML file for each Markdown file under `docs/`, an `index.html`, and `build/summaries/docs.md` |
 | `login` | Only when an image is published | Reads `REGISTRY_USER` and `REGISTRY_TOKEN` and runs `podman login` on `REGISTRY` |
 
@@ -88,12 +87,13 @@ Make reads `RENDER_DOCS` and `PUBLISH_IMAGE` while it parses `project.mk`. Set t
 | `TOOL_CONTAINERFILE`, `TOOL_IMAGE_CONTEXT`, `TOOL_IMAGE_INPUTS`, `TOOL_IMAGE_BUILD_ARGS`, `TOOL_IMAGE_TAR`, `TOOL_IMAGE`, `TOOL_IMAGE_ENSURE` | `tool-image.mk`: the tool image of any language. A project with `tools/Containerfile` (or `TOOL_CONTAINERFILE`) gets `localhost/NAME-tools:CHECKSUM`, with NAME in lower case (`IMAGE_NAME` of `tools.mk`). The checksum covers the Containerfile, the files of `TOOL_IMAGE_INPUTS`, and `TOOL_IMAGE_BUILD_ARGS`. The build context is `TOOL_IMAGE_CONTEXT`, by default the directory of the Containerfile; set it to `.` when the Containerfile copies files of the repository, and name those files in `TOOL_IMAGE_INPUTS`. `make tool-image-sum` prints the checksum, and CI keys its cache with it. `setup`, `build`, `test`, `format`, `format-fix`, `lint`, `integration`, `coverage`, and `test-changed` run `$(TOOL_IMAGE_ENSURE)` first. It loads the image from `TOOL_IMAGE_TAR` when that file exists, else builds it and saves the tar when `TOOL_IMAGE_TAR` is set. A language runner uses `$(TOOL_IMAGE)` as its image. Without a Containerfile, and in host mode, `TOOL_IMAGE_ENSURE` is `true`. `make tool-image` runs the step by hand |
 | `PODMAN_SOCKET`, `PODMAN_SOCKET_ARGS` | `tools.mk`: the Podman socket of this user, and the arguments `-v SOCKET:/run/podman/podman.sock -e CONTAINER_HOST=... -e DOCKER_HOST=...` that give a container the socket. Any runner adds them through `NODE_RUN_ARGS`, `PYTHON_RUN_ARGS`, `GO_RUN_ARGS`, `GRADLE_RUN_ARGS`, or `TOOL_RUN_ARGS`, after `make podman-socket`. Host mode: `PODMAN_SOCKET_ARGS` is empty |
 | `TOOLS` | Where Make runs a tool. `podman`, the default, runs it in its image. `host` runs it from `PATH`, with `build/host-tools/bin` first, for a machine without Podman, such as a cloud session. The image targets still need Podman. `podman-python.mk` defines it after the project lines, so a project line before the includes tests `ifeq ($(value TOOLS),host)`. `$(value ...)` reads the variable without the warning of `--warn-undefined-variables` |
-| `CONTAINER_GATES` | The gates that start containers, such as `integration` when its tests start their own containers. With `TOOLS=host`, `make gates` skips them and lists them in `build/gates.skipped`. CI runs them. Default empty |
+| `CONTAINER_GATES` | The gates that start containers, such as `integration` when its tests start their own containers. `POD_TEST_CMD` of `r-github-pipeline` adds `integration`. With `TOOLS=host`, `make gates` skips them and lists them in `build/gates.skipped`. CI runs them. Default empty |
+| `LOG_QUIET`, `LOG_TAIL` | `setup`, `build`, `test`, `editorconfig`, `format`, `format-fix`, `lint`, `integration`, `coverage`, and `test-changed` write all output to `build/logs/<target>.log`. With `LOG_QUIET=1`, the default when `CI` is unset, the terminal shows one line when the target passes, and the last `LOG_TAIL` lines (default 40) when it fails. Read more with `grep` or `cat` on the log. With `LOG_QUIET=0`, the default in CI, the output goes to the terminal and to the log. The real recipe is the internal target `_contract-<target>`, and `$(call LOG_RUN,name,goal)` of `contract.mk` runs it |
 | `HOST_TOOLS_DIR` | Where `host-tools` installs. Default `build/host-tools` |
 | `RUFF` | Runs ruff, the formatter and linter of Python. A Python project uses it in `FORMAT_CMD` and `LINT_CMD` |
 | `COVERAGE_PYTHON` | Runs a Python script with the package coverage. A Python project uses it in `COVERAGE_CMD` |
 | `TOOL_RUN`, `TOOL_RUN_ARGS` | `$(TOOL_RUN) IMAGE COMMAND` runs the image of a tool that no language skill covers, such as PHP, with the project at `/work`. `TOOL_RUN_ARGS` adds `podman` arguments before the image, such as `--network none` or `$(PODMAN_NET_ARGS)`. A project uses it and does not copy a `podman run` line. Host mode does not change it |
-| `BOARD_FILES` | The files that the close of a task changes. The pre-push hook accepts a commit that differs from `build/gates.ok` only in these files. Default `docs/history/ docs/ROADMAP.md docs/proposals/` |
+| `BOARD_FILES` | The files that the close of a task changes. The pre-push hook accepts a commit that differs from `build/gates.ok` only in these files. Default `docs/history/ docs/roadmap/ docs/ROADMAP.md docs/proposals/` |
 
 The language skill names the tool of `FORMAT_CMD`, `LINT_CMD`, `COVERAGE_CMD`, and `TEST_CHANGED_RUNNER`. `r-project-report` ships the test selection, and `test-changed.mk` passes it to that runner.
 
@@ -107,7 +107,6 @@ The language skill names the tool of `FORMAT_CMD`, `LINT_CMD`, `COVERAGE_CMD`, a
 | `doctor.mk` | `doctor` |
 | `deps-token.mk` | `DEPS_TOKEN` for private git dependencies: `DEPS_REPOS`, `DEPS_TOKEN_ENV`, `DEPS_GIT_AUTH`, `DEPS_TOKEN_BUILD_ARGS`, and the setup step `deps-token` |
 | `skills.mk` | `skills-install`, `skills-update`, `skills-bump`, `apm` |
-| `old-board.mk` | `old-board` |
 | `test-changed.mk` | `test-changed` |
 | `check-docs.mk` | `check-docs` |
 | `podman-python.mk` | `$(PYTHON)` and `py` |
@@ -140,7 +139,7 @@ RUN --mount=type=secret,id=deps_token \
   npm ci
 ```
 
-The `sdlc.mk` of `r-github-pipeline` includes the same `contract.mk`, `doctor.mk`, `skills.mk`, `old-board.mk`, `test-changed.mk`, and `check-docs.mk`. The targets stay when a project changes from `project.mk` to `sdlc.mk`. A repository on `sdlc.mk` defines its own project targets.
+The `sdlc.mk` of `r-github-pipeline` includes the same `contract.mk`, `doctor.mk`, `skills.mk`, `test-changed.mk`, and `check-docs.mk`. The targets stay when a project changes from `project.mk` to `sdlc.mk`. A repository on `sdlc.mk` defines its own project targets.
 
 `project.mk` marks each standard target `.PHONY`. Without that mark, a `build/` directory satisfies `build`.
 

@@ -14,8 +14,6 @@ dependencies = [
     "pdf2image>=1.17.0",
     "pillow>=13.0.0",
     "warcio>=1.8.2",
-    # The self-signed certificate of corpus serve in the OrgMe pod (ADR-0020).
-    "cryptography>=50.0.0",
 ]
 
 [project.optional-dependencies]

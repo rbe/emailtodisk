@@ -12,6 +12,7 @@ from email_to_disk.archive.units import REGISTERS, UnitKind
 from email_to_disk.convert.edit_options import add_edit_options
 from email_to_disk.index import form_hits
 from email_to_disk.llm.factory import PROVIDER_REGISTRY
+from email_to_disk.serve.bind import DEFAULT_PORT
 from email_to_disk.settings import DEFAULT_CONFIG_FILE
 
 
@@ -922,17 +923,31 @@ def _wire_serve(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--bind",
         dest="bind_host",
-        default="127.0.0.1",
+        default=None,
         metavar="HOST",
-        help="Listen address (default 127.0.0.1). Any non-loopback address is refused",
+        help=(
+            "Listen address (default 127.0.0.1; 0.0.0.0 in the container image). "
+            "Any other non-loopback address is refused"
+        ),
     )
     parser.add_argument(
         "--port",
         dest="bind_port",
         type=int,
-        default=8765,
+        default=DEFAULT_PORT,
         metavar="N",
-        help="Listen port (default 8765)",
+        help=f"Listen port (default {DEFAULT_PORT})",
+    )
+    parser.add_argument(
+        "--tls-dir",
+        dest="tls_dir",
+        default=None,
+        metavar="DIR",
+        help=(
+            "Folder of cert.pem and key.pem; serve speaks HTTPS only and writes a "
+            "self-signed pair when both are missing (default CORPUS_SERVE_TLS_DIR, "
+            "else $XDG_STATE_HOME/emailtodisk/tls or ~/.local/state/emailtodisk/tls)"
+        ),
     )
 
 

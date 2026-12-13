@@ -1673,13 +1673,17 @@ ffmpeg, and no model, so import, convert, and summarize on a listed unit stay ho
 make image            # build localhost/emailtodisk:local from the Containerfile and the tested build/dist output
 make image-ci         # build, run the smoke check against an empty archive, save build/image/emailtodisk-image.tar
 make install          # write the launcher ~/.local/bin/emailtodisk (PREFIX=... changes the folder)
-emailtodisk           # run the image: serve at http://127.0.0.1:8447
+emailtodisk           # run the image: serve at https://127.0.0.1:8447
 emailtodisk query --text WORD   # any other corpus command runs in the image the same way
 make uninstall        # remove the launcher
 ```
 
-The launcher mounts the archive at `/archive`. The archive is `IMAP_OUTPUT_DIR` when that variable
-is set, else `Organized_Mailbox/` in the folder where you run the launcher. The launcher creates the
+The launcher mounts the archive at `/archive`. The archive is the folder of `--archive-dir DIR` (or
+`--dir DIR`) when you pass one, for example `emailtodisk serve --archive-dir ~/EmailToDisk`. The
+launcher then passes `--archive-dir /archive` to the image. Without that argument, the archive is
+`IMAP_OUTPUT_DIR` when that variable is set, else `Organized_Mailbox/` in the folder where you run
+the launcher. `corpus serve` listens on port 8447 with or without arguments, on the host and in the
+image. The launcher creates the
 folder when it is missing. The launcher runs `localhost/emailtodisk:local` when `make image` built it
 on this machine, else `ghcr.io/rbe/emailtodisk:latest`. `EMAILTODISK_IMAGE` names another image.
 
@@ -1690,6 +1694,13 @@ that variable. The launcher publishes the port only on `127.0.0.1:8447` of the h
 opens from this machine and from no other. The port is the same on both sides, because serve
 checks the Origin of a request against the port that it listens on. Rootless Podman is the
 supported way to run the launcher.
+
+`corpus serve` speaks HTTPS only ([ADR-0020](docs/adr/ADR-0020.md)). It reads `cert.pem` and
+`key.pem` from `--tls-dir`, else from `CORPUS_SERVE_TLS_DIR`, else from
+`~/.local/state/emailtodisk/tls` (`$XDG_STATE_HOME/emailtodisk/tls` when that variable is set).
+When both files are missing or the certificate has expired, serve writes a new self-signed pair with
+`openssl`. The browser warns once about the self-signed certificate. When only one of the two files
+exists, serve does not start.
 
 Publishing is manual: a person starts the job `publish-container` of the workflow `CI` with
 `workflow_dispatch`.

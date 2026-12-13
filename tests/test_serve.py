@@ -178,7 +178,7 @@ def test_same_origin_post_is_allowed(tmp_path):
             "POST",
             "/api/people/ignore",
             {"name": "Menu 1"},
-            headers={"Origin": "http://127.0.0.1:8765"},
+            headers={"Origin": "https://127.0.0.1:8765"},
         ),
     )
     assert response.status == 200
@@ -1112,6 +1112,30 @@ def test_another_address_is_refused_even_with_the_container_variable(monkeypatch
         listen_address(host, 8765)
 
 
+def test_serve_listens_on_8447_without_a_port_argument():
+    """Arguments such as --archive-dir do not move serve to another port.
+
+    id: ADR-0019
+    """
+    from email_to_disk.cli import build_parser
+
+    parsed = build_parser().parse_args(["serve", "--archive-dir", "/archive"])
+    assert parsed.bind_port == 8447
+
+
+def test_serve_binds_the_wildcard_without_a_bind_argument_in_the_image(monkeypatch):
+    """Arguments replace the CMD of the image, so the default must hold the bind.
+
+    id: ADR-0019
+    """
+    from email_to_disk.serve.bind import default_bind_host
+
+    monkeypatch.setenv("CORPUS_SERVE_CONTAINER", "1")
+    assert default_bind_host() == "0.0.0.0"
+    monkeypatch.delenv("CORPUS_SERVE_CONTAINER")
+    assert default_bind_host() == "127.0.0.1"
+
+
 @pytest.mark.parametrize("value", ["true", "", "0", "yes", " 1", "11"])
 def test_a_container_variable_other_than_one_does_not_open_the_wildcard(
     monkeypatch, value
@@ -1127,13 +1151,28 @@ def test_the_origin_of_the_host_browser_is_this_server_on_the_wildcard_bind():
     from email_to_disk.serve.bind import origin_is_this_server
 
     assert origin_is_this_server(
-        "http://127.0.0.1:8765", bind_host="0.0.0.0", bind_port=8765
+        "https://127.0.0.1:8765", bind_host="0.0.0.0", bind_port=8765
     )
     assert not origin_is_this_server(
-        "http://192.168.1.5:8765", bind_host="0.0.0.0", bind_port=8765
+        "https://192.168.1.5:8765", bind_host="0.0.0.0", bind_port=8765
     )
     assert not origin_is_this_server(
-        "http://127.0.0.1:9999", bind_host="0.0.0.0", bind_port=8765
+        "https://127.0.0.1:9999", bind_host="0.0.0.0", bind_port=8765
+    )
+
+
+def test_an_http_origin_is_not_this_server():
+    """serve speaks HTTPS only, so a page on http:// of the same port is foreign.
+
+    id: ADR-0020
+    """
+    from email_to_disk.serve.bind import origin_is_this_server
+
+    assert not origin_is_this_server(
+        "http://127.0.0.1:8765", bind_host="127.0.0.1", bind_port=8765
+    )
+    assert origin_is_this_server(
+        "https://localhost:8765", bind_host="127.0.0.1", bind_port=8765
     )
 
 

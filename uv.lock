@@ -284,7 +284,6 @@ name = "email-to-disk"
 version = "0.2.0"
 source = { editable = "." }
 dependencies = [
-    { name = "cryptography" },
     { name = "markitdown", extra = ["docx", "pdf", "pptx", "xlsx"] },
     { name = "pdf2image" },
     { name = "pillow" },
@@ -306,7 +305,6 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cryptography", specifier = ">=50.0.0" },
     { name = "markitdown", extras = ["docx", "pdf", "pptx", "xlsx"], specifier = ">=0.1.7" },
     { name = "pdf2image", specifier = ">=1.17.0" },
     { name = "pillow", specifier = ">=13.0.0" },

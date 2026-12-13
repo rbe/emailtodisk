@@ -686,7 +686,9 @@ def resolve_people(conn: sqlite3.Connection, manual: list[ManualPerson]) -> Peop
     Runs after the unit walk rather than during it, and reads back out of SQLite
     rather than out of Python state: identity is a property of the *whole*
     corpus - an address seen in the last message names the same person as one
-    seen in the first - so it cannot be decided one unit at a time.
+    seen in the first - so it cannot be decided one unit at a time. Read in
+    unit order, so a unit rewritten in place (`refresh`) is read where a full
+    build reads it.
     """
     conn.row_factory = sqlite3.Row
     stats = PeopleStats()
@@ -696,6 +698,7 @@ def resolve_people(conn: sqlite3.Connection, manual: list[ManualPerson]) -> Peop
         SELECT p.id AS id, p.unit_id AS unit_id, p.name AS name, p.address AS address,
                u.source_kind AS source_kind, u.conversation AS conversation
         FROM participants p JOIN units u ON u.id = p.unit_id
+        ORDER BY p.unit_id, p.id
         """
     ).fetchall()
     identities = _build_identities(participants, manual)
@@ -728,6 +731,7 @@ def resolve_people(conn: sqlite3.Connection, manual: list[ManualPerson]) -> Peop
         FROM event_actors a
         JOIN events e ON e.id = a.event_id
         JOIN units u ON u.id = e.unit_id
+        ORDER BY e.unit_id, a.rowid
         """
     ).fetchall()
     for row in actors:

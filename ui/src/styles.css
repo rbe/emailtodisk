@@ -1,5 +1,5 @@
 /*
- * Styles of the pages of corpus serve (ADR-0014, ADR-0020).
+ * Styles of the pages of corpus serve (ADR-0014, ADR-2026-12-13-r22).
  * Every rule applies only inside .emailtodisk-ui, so that a page changes no
  * element of OrgMe. The colours, the font, and the radius come from
  * @rbe/orgme-ui: --page, --ink, --radius, and --accent-ink are aliases of its

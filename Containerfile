@@ -27,17 +27,19 @@ ARG BASE_IMAGE=docker.io/library/python:3.13-slim
 FROM ${BASE_IMAGE}
 
 # media-types gives /etc/mime.types, which the standard library reads when
-# serve names the type of a file that it sends (tools/Containerfile).
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends media-types \
+# serve names the type of a file that it sends (tools/Containerfile). openssl
+# writes the self-signed certificate of serve, which speaks HTTPS only
+# (docs/adr/ADR-0020.md).
+RUN apt-get update -qq > /dev/null \
+    && apt-get install -y -qq --no-install-recommends media-types openssl > /dev/null \
     && rm -rf /var/lib/apt/lists/*
 
 COPY dist/ /tmp/dist/
 
 RUN python -m venv /opt/venv \
-    && /opt/venv/bin/pip install --no-cache-dir --disable-pip-version-check \
+    && /opt/venv/bin/pip install -q --no-cache-dir --disable-pip-version-check \
     --require-hashes -r /tmp/dist/requirements.txt \
-    && /opt/venv/bin/pip install --no-cache-dir --disable-pip-version-check --no-deps /tmp/dist/*.whl \
+    && /opt/venv/bin/pip install -q --no-cache-dir --disable-pip-version-check --no-deps /tmp/dist/*.whl \
     && rm -rf /tmp/dist
 
 # The user is root in the container. Under rootless Podman that is the user
@@ -54,5 +56,8 @@ WORKDIR /app
 VOLUME /archive
 EXPOSE 8447
 
+# Arguments to the launcher replace CMD. serve therefore takes 0.0.0.0 from
+# CORPUS_SERVE_CONTAINER and 8447 from its own default, not from CMD, so
+# "serve --archive-dir /archive" listens where "serve" listens.
 ENTRYPOINT ["corpus"]
-CMD ["serve", "--bind", "0.0.0.0", "--port", "8447"]
+CMD ["serve"]

@@ -2,7 +2,7 @@
 id: H-2026-12-13-orgme-subsystem
 title: corpus serve becomes the OrgMe subsystem emailtodisk
 status: started
-adrs: [ADR-0020]
+adrs: [ADR-2026-12-13-r22]
 skills: [r-plan, r-security, r-privacy, r-ux-ui-design, r-api-design, r-observability, r-performance]
 roadmap: [W-65, W-68]
 proposals: []
@@ -21,7 +21,7 @@ Questions and answers:
 - Which port in the OrgMe pod? The owner chose on 13 December 2026: 8447 alone and in the pod. rbe/orgme-contract PR 37 moves `emailtodisk` to 8447. Main of rbe/orgme-contract had already taken version 3 and tag v0.3.0 for HTTPS in rule 12, so PR 37 became version 4. Declined: 8766 in the pod and 8447 alone, because `corpus serve` would switch its port by a variable.
 - How does an import work in the OrgMe pod? The owner chose on 13 December 2026: imports stay on the Mac for now, and the UI package gets no import page. Declined: `POST /api/import` as a job of contract rule 4 now, because an import in the pod fails without the model, OCR, and the Keychain.
 - Does `corpus serve` serve HTTPS in the pod? Yes. Contract version 3 (tag v0.3.0, owner ruling of 13 December 2026) makes rule 12 HTTPS only, with `tls/cert.pem` and `tls/key.pem` in the data folder. No question to the owner.
-- Do the React pages of the views of `/classic` ship in this slice? No. [W-25](../ROADMAP.md#w-25) holds them, and each page is its own slice after this one.
+- Do the React pages of the views of `/classic` ship in this slice? No. [W-25](../roadmap/W-25.md) holds them, and each page is its own slice after this one.
 - Do the pages keep their own colours? No. They take the variables of `@rbe/orgme-ui` (ADR-0026 decision 1 of rbe/finanzdesk). The group colours of [ADR-0016](../adr/ADR-0016.md) stay, because the design package has no group palette.
 
 Boundary and pattern: `serve/subsystem.py` owns the contract values (name, version, token file, folder, port), and `serve/http.py` calls it in the gate before any route; the pages of `ui/src` own no state of the archive and call only `apiBase` plus `/api`.
@@ -44,7 +44,7 @@ Lines of the check skills:
 - `pyproject.toml`: version 0.2.0 and the direct dependency `cryptography>=50.0.0`, which `uv.lock` already held through `pdfminer-six`.
 - `ui/package.json`: `@rbe/orgme-contract#v0.3.0` and `@rbe/orgme-ui#v0.1.0`. The Makefile fetches them with `DEPS_TOKEN`.
 - `tests/test_m9_review_actors_and_rebuilds.py` names the line of the one allowed `build_index` call. The new imports moved that line from 430 to 457; the call is the same.
-- Tests: `tests/test_serve_subsystem.py` (30), `tests/test_serve_openapi.py` (3), `ui/src/package.test.tsx` (3), and one test in `ui/src/api.test.ts`, each with `id: ADR-0020`. `r-review` runs the gates.
+- Tests: `tests/test_serve_subsystem.py` (30), `tests/test_serve_openapi.py` (3), `ui/src/package.test.tsx` (3), and one test in `ui/src/api.test.ts`, each with `id: ADR-2026-12-13-r22`. `r-review` runs the gates.
 
 ## Review
 
@@ -56,6 +56,14 @@ Lines of the check skills:
 - api-design: `GET /health`, `401` with `WWW-Authenticate: Bearer` on every route with a token, 51 operations in `shared/openapi.json`, and a test that keeps the file and the routes equal. No finding.
 - observability: each refusal at start prints one line that names the file and exits with 1. No finding.
 - performance: one comparison per request; the TLS handshake runs in the thread of the request. No finding.
+
+### Merge of main on 13 December 2026
+
+`main` gained PR 92 (HTTPS only, [ADR-0020](../adr/ADR-0020.md)), PR 95 (port 8447 without arguments), and the board in the RalfSkills v0.39.0 form while this slice was open.
+
+- The ADR of this slice was [ADR-0020](../adr/ADR-0020.md), the id that PR 92 took. It is now [ADR-2026-12-13-r22](../adr/ADR-2026-12-13-r22.md), the form of `make id KIND=ADR`. [W-65](../roadmap/W-65.md) and [W-68](../roadmap/W-68.md) are files in `docs/roadmap/`.
+- One certificate writer: `serve/tls.py` of PR 92 writes the pair with `openssl`, under OrgMe in `tls/` of `ORGME_SUBSYSTEM_DIR`. The writer with `cryptography` in `serve/subsystem.py`, its five tests, and the direct dependency `cryptography` are gone. `tests/test_serve_tls.py` covers the pair.
+- `make_server(settings, host, port, tls_context, token="")`: TLS is always on.
 
 ## Release
 
