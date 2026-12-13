@@ -1,6 +1,5 @@
 import { Fragment, type ReactNode } from "react";
-import { type Party, type Stated, classicUnitQuery } from "../api";
-import { useClassicLinks } from "../apiBase";
+import { type Party, type Stated, unitHref } from "../api";
 import type { Translate } from "../language";
 import { formatWhen } from "./when";
 
@@ -89,23 +88,23 @@ function Parties({ list, t }: { list: Party[]; t: Translate }) {
   );
 }
 
-// A text with one place for a unit, as a link to the classic query where the
-// classic UI exists, and as plain text where it does not.
+// A text with one place for a unit, as a link to the page of the unit, or as
+// plain text where the record holds no link.
 function WithUnit({
   text,
   unit,
-  classic,
+  links,
 }: {
   text: string;
   unit: string;
-  classic: boolean;
+  links: boolean;
 }) {
   const [before = "", after = ""] = text.split(UNIT_MARK);
   return (
     <>
       {before}
-      {classic ? (
-        <a href={classicUnitQuery(unit)}>{unit}</a>
+      {links ? (
+        <a href={unitHref(unit)}>{unit}</a>
       ) : (
         <span className="path">{unit}</span>
       )}
@@ -219,11 +218,11 @@ function When({ record, t }: { record: Stated; t: Translate }) {
 
 function Source({
   record,
-  classic,
+  links,
   t,
 }: {
   record: Stated;
-  classic: boolean;
+  links: boolean;
   t: Translate;
 }) {
   if (record.copy_of) {
@@ -233,7 +232,7 @@ function Source({
         <WithUnit
           text={t(key, { unit: UNIT_MARK })}
           unit={unitOf(record.copy_of)}
-          classic={classic}
+          links={links}
         />
       </span>
     );
@@ -243,7 +242,7 @@ function Source({
       <WithUnit
         text={t("whoQuotedFrom", { unit: UNIT_MARK })}
         unit={record.quoted_from}
-        classic={classic}
+        links={links}
       />
     );
   }
@@ -252,16 +251,18 @@ function Source({
 }
 
 // Who said a record, to whom, about whom, and when, as the index states it.
-// The units of copies and quotes are links only where the classic UI exists
-// and only on the selected record, as in the classic timeline.
+// The units of copies and quotes are links on the selected record of the
+// timeline, as in the classic timeline, and on each record of a unit page. A
+// record that is itself a button holds no link.
 export function WhoLine({
   record,
   t,
+  links = Boolean(record.center),
 }: {
   record: Stated & { center?: boolean };
   t: Translate;
+  links?: boolean;
 }) {
-  const classic = useClassicLinks() && Boolean(record.center);
   if (!isStated(record)) return null;
   const segments: ReactNode[] = [];
   const signers = partiesIn(record, "signer");
@@ -305,7 +306,7 @@ export function WhoLine({
   if (about.length) {
     segments.push(<Around template="whoAbout" list={about} t={t} />);
   }
-  const source = <Source record={record} classic={classic} t={t} />;
+  const source = <Source record={record} links={links} t={t} />;
   if (record.copy_of || record.quoted_from || record.span_kind === "quoted") {
     segments.push(source);
   }

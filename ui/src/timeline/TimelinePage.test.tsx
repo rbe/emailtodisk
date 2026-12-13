@@ -370,7 +370,7 @@ describe("the selected record", () => {
   });
 
   // id: ADR-0014
-  it("links to the classic query of the unit only when the page runs on its own", async () => {
+  it("links to the page of the unit with a relative href, on its own and inside OrgMe", async () => {
     server(timelineBy(() => CENTRED));
     const { unmount } = renderPage();
     const alone = await screen.findByRole("link", {
@@ -378,7 +378,7 @@ describe("the selected record", () => {
     });
     expect(alone).toHaveAttribute(
       "href",
-      `/classic/query?unit=${encodeURIComponent(CENTRE.path)}`,
+      `unit?path=${encodeURIComponent(CENTRE.path)}`,
     );
     unmount();
 
@@ -390,8 +390,8 @@ describe("the selected record", () => {
     await centreCard();
 
     expect(
-      screen.queryByRole("link", { name: "Open the document" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("link", { name: "Open the document" }),
+    ).toHaveAttribute("href", `unit?path=${encodeURIComponent(CENTRE.path)}`);
   });
 });
 

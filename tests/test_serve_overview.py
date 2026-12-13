@@ -161,7 +161,7 @@ def test_the_classic_ui_is_served_under_classic_and_not_under_its_old_paths(tmp_
         page = dispatch(tmp_path, _req("GET", path))
         assert page.status == 200, path
         assert b'href="/classic/query"' in page.body
-    # /timeline and /query are pages of the React app since their slices (ADR-0014).
+    # /timeline, /query and /unit are pages of the React app since their slices (ADR-0014).
     for old in ("/list", "/people", "/import", "/redo"):
         assert dispatch(tmp_path, _req("GET", old)).status == 404, old
 

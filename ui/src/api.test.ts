@@ -1,6 +1,11 @@
 // id: ADR-0014
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RequestFailed, classicPersonQuery, fetchOverview } from "./api";
+import {
+  RequestFailed,
+  classicPersonQuery,
+  fetchOverview,
+  unitHref,
+} from "./api";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -58,5 +63,13 @@ describe("the request for the overview", () => {
         records: 2,
       }),
     ).toBe("/classic/query?person=die%20Sachbearbeiterin");
+  });
+});
+
+describe("the link to the page of a unit", () => {
+  // id: ADR-0014
+  it("is relative and encodes the path", () => {
+    expect(unitHref("2024-03/a b_2001")).toBe("unit?path=2024-03%2Fa%20b_2001");
+    expect(unitHref("x").startsWith("/")).toBe(false);
   });
 });

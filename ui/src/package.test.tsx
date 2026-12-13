@@ -41,8 +41,11 @@ afterEach(() => {
 describe("the UI package emailtodisk/ui", () => {
   it("names one route for each item of its group in the sidebar", () => {
     expect(navGroup.id).toBe("emailtodisk");
+    // The route unit has no item: a unit is reached by a link.
     expect(navGroup.items.map((item) => item.href)).toEqual(
-      routes.map((route) => route.path),
+      routes
+        .filter((route) => route.path !== "unit")
+        .map((route) => route.path),
     );
     expect(emailtodiskUi).toEqual({ navGroup, routes });
   });
@@ -128,6 +131,30 @@ describe("the UI package emailtodisk/ui", () => {
     expect(urls).toContain(`${API_BASE}/api/query`);
     expect(urls.every((url) => url.startsWith(`${API_BASE}/api/`))).toBe(true);
     expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("names the route unit without an item of the sidebar and asks the unit under apiBase", async () => {
+    window.localStorage.setItem("corpus.language", "en");
+    window.history.pushState({}, "", "/subsystems/emailtodisk/unit?path=u");
+    const fetchMock = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify({ error: "No unit." }), { status: 404 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const route = routes.find((candidate) => candidate.path === "unit");
+
+    expect(route).toBeDefined();
+    expect(navGroup.items.map((item) => item.href)).not.toContain("unit");
+    const Unit = route!.Page;
+    render(<Unit apiBase={API_BASE} />);
+
+    expect(
+      await screen.findByRole("heading", { name: "The unit does not exist" }),
+    ).toBeVisible();
+    const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+    expect(urls).toContain(`${API_BASE}/api/unit?path=u`);
+    expect(urls.every((url) => url.startsWith(`${API_BASE}/api/`))).toBe(true);
+    window.history.pushState({}, "", "/");
   });
 
   it("switches the page to German without the language of the shell", async () => {

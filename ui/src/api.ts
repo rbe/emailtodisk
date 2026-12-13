@@ -242,9 +242,14 @@ export function buildIndex(apiBase: string): Promise<unknown> {
   return request<unknown>(apiBase, "/api/index", { method: "POST" });
 }
 
+// One file of a unit, as GET /api/file serves it. `path` is archive-relative.
+export function fileHref(apiBase: string, path: string): string {
+  return `${apiBase}/api/file?path=${encodeURIComponent(path)}`;
+}
+
 // The file of a unit that holds the quote of a note.
 export function sourceFile(apiBase: string, note: Note): string {
-  return `${apiBase}/api/file?path=${encodeURIComponent(`${note.path}/${note.source_file}`)}`;
+  return fileHref(apiBase, `${note.path}/${note.source_file}`);
 }
 
 // A failure of a request as the pages show it.
@@ -443,18 +448,39 @@ export interface CorrectionAnswer {
   number?: number;
   state?: string;
   note?: string;
+  withdrawn?: number;
+}
+
+// A correction from the page of a unit: of an event, an action item, or the
+// gist. A gist has no position. `set` holds only the fields that changed, and
+// a list field is a list of names.
+export interface UnitCorrectionBody {
+  path: string;
+  record: "event" | "action_item" | "gist";
+  position?: number;
+  action: "amend" | "hide";
+  set?: Record<string, string | string[]>;
+  reason?: string;
+}
+
+// Takes back one correction of a unit: Restore, Undo, or Withdraw.
+export interface WithdrawBody {
+  path: string;
+  withdraw: number;
 }
 
 export function correct(
   apiBase: string,
-  body: CorrectionBody,
+  body: CorrectionBody | UnitCorrectionBody | WithdrawBody,
 ): Promise<CorrectionAnswer> {
   return postJson<CorrectionAnswer>(apiBase, "/api/correct", body);
 }
 
-// The query of the classic UI. It has no deep link to one unit yet.
-export function classicUnitQuery(path: string): string {
-  return `/classic/query?unit=${encodeURIComponent(path)}`;
+// The link to the page of one unit. It is relative: inside OrgMe the package
+// is mounted below a path, and the pages that link here are one level below
+// that mount, so "unit?path=" resolves there and at /query on its own origin.
+export function unitHref(path: string): string {
+  return `unit?path=${encodeURIComponent(path)}`;
 }
 
 // One entry of the directory of `people.json`. The query form offers these
@@ -664,4 +690,173 @@ export function runQuery(
   signal?: AbortSignal,
 ): Promise<QueryAnswer> {
   return postJson<QueryAnswer>(apiBase, "/api/query", payload, signal);
+}
+
+// One file of a unit. `kind` says how to show it. `edited` is true for a
+// sidecar that the owner corrected by hand in an editor.
+export interface UnitFile {
+  filename: string;
+  role: string;
+  kind: string;
+  path: string;
+  edited?: boolean;
+  transcribed?: boolean;
+  may_be_transcript?: boolean;
+}
+
+// What a record of a unit cites: the file and the quote.
+export interface UnitSource {
+  file?: string;
+  quote?: string;
+}
+
+// A record of a unit with what review did to it. `ordinal` is its place in
+// analysis.json, and it names the record in a correction.
+export interface UnitRecord extends Stated {
+  ordinal: number;
+  description: string;
+  review: string;
+  review_was: Record<string, unknown>;
+  source?: UnitSource;
+  from_edited_text?: boolean;
+  from_transcript?: boolean;
+  may_be_transcript?: boolean;
+}
+
+export interface UnitEvent extends UnitRecord {
+  date: string | null;
+  precision: string;
+  kind: string;
+  subtype: string;
+  actors: string[];
+  amount: number | null;
+  currency: string;
+  payment_direction: string;
+  payment_state: string;
+  decision_outcome: string;
+}
+
+export interface UnitActionItem extends UnitRecord {
+  owner: string;
+  due: string | null;
+}
+
+// One entry of the corrections.json of a unit, with its state now. `index` is
+// the ordinal of the record that it landed on, or null.
+export interface UnitCorrection {
+  number: number;
+  record: string;
+  action: string;
+  source_file: string;
+  quote: string;
+  set: Record<string, unknown>;
+  was: Record<string, unknown>;
+  reason: string;
+  created_at: string;
+  withdrawn_at: string;
+  state: string;
+  index: number | null;
+}
+
+export interface UnitParticipant {
+  name?: string;
+  address?: string;
+  role?: string;
+}
+
+// The answer of GET /api/unit.
+export interface UnitDetail {
+  path: string;
+  date: string;
+  date_shown: string;
+  subject: string;
+  source_kind: string;
+  register: string;
+  gist: string;
+  gist_review?: string;
+  gist_was?: string;
+  strategy?: string;
+  events: UnitEvent[];
+  action_items: UnitActionItem[];
+  corrections: UnitCorrection[];
+  participants: UnitParticipant[];
+  body: string;
+  summary: string;
+  excerpt_truncated: boolean;
+  excerpt_chars: number;
+  excerpt_cap: number;
+  excerpt_path: string;
+  thread_mates: string[];
+  files: UnitFile[];
+  roles_note: string;
+}
+
+export function fetchUnit(
+  apiBase: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<UnitDetail> {
+  return request<UnitDetail>(
+    apiBase,
+    `/api/unit?path=${encodeURIComponent(path)}`,
+    { signal },
+  );
+}
+
+// The text of one file of a unit, as GET /api/file serves it.
+export async function fetchFileText(
+  apiBase: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(fileHref(apiBase, path), { signal });
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === "AbortError")
+      throw cause;
+    throw new RequestFailed(0, "");
+  }
+  if (!response.ok) throw new RequestFailed(response.status, "");
+  return response.text();
+}
+
+// A stored web page of a unit, rendered offline by the server. `form` "sent"
+// asks for the HTML as the server sent it.
+export function webpageHref(
+  apiBase: string,
+  path: string,
+  form: "" | "sent" = "",
+): string {
+  const base = `${apiBase}/api/webpage?path=${encodeURIComponent(path)}`;
+  return form ? `${base}&form=${encodeURIComponent(form)}` : base;
+}
+
+export type Register = "knowledge" | "correspondence";
+
+// What POST /api/refile answers. `note` says what the server did besides.
+export interface RefileAnswer {
+  path: string;
+  register: string;
+  previous: string;
+  summarized: boolean;
+  queued_redo: boolean;
+  note: string;
+}
+
+export function refileUnit(
+  apiBase: string,
+  path: string,
+  register: Register,
+): Promise<RefileAnswer> {
+  return postJson<RefileAnswer>(apiBase, "/api/refile", { path, register });
+}
+
+// Puts the unit on the Redo list. The server does not analyse it then.
+export function reanalyzeUnit(
+  apiBase: string,
+  path: string,
+  reason: string,
+): Promise<unknown> {
+  return postJson<unknown>(apiBase, "/api/reanalyze", { path, reason });
 }

@@ -19,6 +19,7 @@ import { NotesPage } from "./notes/NotesPage";
 import { OverviewPage } from "./overview/OverviewPage";
 import { QueryPage } from "./query/QueryPage";
 import { TimelinePage } from "./timeline/TimelinePage";
+import { UnitPage } from "./unit/UnitPage";
 import "./styles.css";
 
 // One page of the package: the API of the shell, the switch between German
@@ -46,6 +47,7 @@ export const GroupsPackagePage = packagePage(GroupsPage);
 export const NotesPackagePage = packagePage(NotesPage);
 export const TimelinePackagePage = packagePage(TimelinePage);
 export const QueryPackagePage = packagePage(QueryPage);
+export const UnitPackagePage = packagePage(UnitPage);
 
 /** The pages of corpus serve. Each path is relative to the mount place. */
 export const routes: SubsystemRoute[] = [
@@ -54,6 +56,8 @@ export const routes: SubsystemRoute[] = [
   { path: "notes", Page: NotesPackagePage },
   { path: "timeline", Page: TimelinePackagePage },
   { path: "query", Page: QueryPackagePage },
+  // No item in the sidebar: a unit is reached by a link.
+  { path: "unit", Page: UnitPackagePage },
 ];
 
 /** The group of corpus serve in the sidebar. Each href is relative to the mount place. */

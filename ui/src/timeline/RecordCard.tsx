@@ -3,9 +3,8 @@ import {
   type TimelineEdge,
   type TimelineNote,
   type TimelineRecord,
-  classicUnitQuery,
+  unitHref,
 } from "../api";
-import { useClassicLinks } from "../apiBase";
 import type { Translate } from "../language";
 import { NoteForm, OutcomeOptions } from "./NoteForm";
 import { Refused } from "./Refused";
@@ -19,7 +18,7 @@ export function clip(text: string, limit: number): string {
   return value.length <= limit ? value : `${value.slice(0, limit - 1)}…`;
 }
 
-function shown(value: unknown): string {
+export function shown(value: unknown): string {
   if (value == null || value === "") return "-";
   if (Array.isArray(value)) return value.join("; ") || "-";
   return String(value);
@@ -34,7 +33,16 @@ export function wasText(was: Record<string, unknown>): string {
 
 // What review did to the record, and where its quote comes from. Each mark
 // is a text, so no colour is the only sign.
-function Badges({ record, t }: { record: TimelineRecord; t: Translate }) {
+export function Badges({
+  record,
+  t,
+}: {
+  record: Pick<
+    TimelineRecord,
+    "from_edited_text" | "from_transcript" | "may_be_transcript"
+  > & { review: string; review_was?: Record<string, unknown> };
+  t: Translate;
+}) {
   const marks: string[] = [];
   if (record.review === "hidden") marks.push(t("reviewHidden"));
   if (record.review === "amended") marks.push(t("reviewAmended"));
@@ -246,7 +254,6 @@ export function RecordCard({
   control: TimelineControl;
   t: Translate;
 }) {
-  const classic = useClassicLinks();
   const centre = useRef<HTMLElement>(null);
   useEffect(() => {
     if (record.center) centre.current?.scrollIntoView?.({ block: "center" });
@@ -262,11 +269,9 @@ export function RecordCard({
           aria-label={record.description || record.path}
         >
           <Summary record={record} t={t} />
-          {classic ? (
-            <a className="button" href={classicUnitQuery(record.path)}>
-              {t("openDocument")}
-            </a>
-          ) : null}
+          <a className="button" href={unitHref(record.path)}>
+            {t("openDocument")}
+          </a>
           <ReviewControls record={record} control={control} t={t} />
           <CentreDetails record={record} control={control} t={t} />
         </article>
