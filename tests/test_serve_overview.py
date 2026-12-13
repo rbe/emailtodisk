@@ -161,7 +161,8 @@ def test_the_classic_ui_is_served_under_classic_and_not_under_its_old_paths(tmp_
         page = dispatch(tmp_path, _req("GET", path))
         assert page.status == 200, path
         assert b'href="/classic/query"' in page.body
-    for old in ("/query", "/list", "/people", "/import", "/redo", "/timeline"):
+    # /timeline is a page of the React app since the timeline slice (ADR-0014).
+    for old in ("/query", "/list", "/people", "/import", "/redo"):
         assert dispatch(tmp_path, _req("GET", old)).status == 404, old
 
 
@@ -170,3 +171,11 @@ def test_the_classic_query_view_takes_a_person_from_the_address(tmp_path):
     script = dispatch(tmp_path, _req("GET", "/static/app.js")).body.decode("utf-8")
 
     assert 'new URLSearchParams(location.search).get("person")' in script
+
+
+def test_the_classic_query_view_opens_a_unit_from_the_address(tmp_path):
+    """id: ADR-0014"""
+    script = dispatch(tmp_path, _req("GET", "/static/app.js")).body.decode("utf-8")
+
+    assert 'new URLSearchParams(location.search).get("unit")' in script
+    assert "await openUnit(unit)" in script

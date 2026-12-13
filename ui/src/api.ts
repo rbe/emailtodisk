@@ -262,3 +262,184 @@ export function classicPersonQuery(person: PersonCount): string {
 export function classicNameQuery(name: string): string {
   return `/classic/query?person=${encodeURIComponent(name)}`;
 }
+
+// One party of a record: who said it, to whom, and how the index knows.
+export interface Party {
+  person?: string;
+  value?: string;
+  evidence?: string;
+  resolved?: boolean;
+  resolution?: string;
+  cue?: string;
+  disputed?: boolean;
+}
+
+// A note of the owner on the quote of a record, as the timeline carries it.
+// `outcome` is missing when the index holds no outcome of notes.
+export interface TimelineNote {
+  on?: string;
+  medium?: string;
+  note?: string;
+  outcome?: string;
+}
+
+// A relation from or to another record. `direction` is "in" or "out".
+export interface TimelineEdge {
+  direction: string;
+  type?: string;
+  derivation?: string;
+  outcome?: string;
+  path: string;
+  ordinal: number;
+  description?: string;
+  date?: string;
+}
+
+// One record of the timeline. The server owns each field.
+export interface TimelineRecord {
+  path: string;
+  ordinal: number;
+  date: string;
+  period: string;
+  date_problem: string;
+  kind: string;
+  subtype: string;
+  description: string;
+  verified: boolean;
+  subject: string;
+  source_file: string;
+  quote: string;
+  center: boolean;
+  notes: TimelineNote[];
+  edges: TimelineEdge[];
+  review: string;
+  review_was: Record<string, unknown>;
+  from_edited_text?: boolean;
+  from_transcript?: boolean;
+  may_be_transcript?: boolean;
+  roles?: Record<string, Party[]>;
+  said_at_shown?: string;
+  said_at_original?: string;
+  said_at_evidence?: string;
+  passed_on_at?: string;
+  location?: string;
+  span_kind?: string;
+  quoted_from?: string;
+  copy_of?: string;
+}
+
+export interface TimelineMonth {
+  key: string;
+  label: string;
+  count: number;
+  open: boolean;
+  records: TimelineRecord[];
+  more?: number;
+}
+
+export interface Timeline {
+  focus: { path: string; ordinal: number } | null;
+  note: string;
+  months: TimelineMonth[];
+  undated: TimelineMonth;
+}
+
+// The window that the server answers with: the latest month (no field), one
+// month (`month`), or the records around one record (`path` and `ordinal`).
+export interface TimelineWindow {
+  month?: string;
+  path?: string;
+  ordinal?: number;
+}
+
+function postJson<T>(
+  apiBase: string,
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  return request<T>(apiBase, path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+}
+
+export function fetchTimeline(
+  apiBase: string,
+  window: TimelineWindow,
+  signal?: AbortSignal,
+): Promise<Timeline> {
+  return postJson<Timeline>(apiBase, "/api/timeline", window, signal);
+}
+
+// The fixed lists of the server. The page keeps no list of kinds (ADR-0009).
+export interface Lookups {
+  event_kinds: { value: string; label: string }[];
+}
+
+export function fetchLookups(
+  apiBase: string,
+  signal?: AbortSignal,
+): Promise<Lookups> {
+  return request<Lookups>(apiBase, "/api/lookups", { signal });
+}
+
+// A new note on the quote of a record.
+export interface NoteBody {
+  path: string;
+  source_file: string;
+  quote: string;
+  note: string;
+  on: string;
+  medium: string;
+  with: string;
+  outcome: string;
+}
+
+// The outcome of a stored note, named by what the timeline gave the page.
+export interface NoteOutcomeBody {
+  set_outcome: true;
+  path: string;
+  source_file: string;
+  quote: string;
+  on: string;
+  note: string;
+  outcome: string;
+}
+
+export function annotate(
+  apiBase: string,
+  body: NoteBody | NoteOutcomeBody,
+): Promise<unknown> {
+  return postJson<unknown>(apiBase, "/api/annotate", body);
+}
+
+// A correction of one event. `set` holds only the fields that changed.
+export interface CorrectionBody {
+  path: string;
+  record: "event";
+  position: number;
+  action: "amend" | "hide";
+  set?: Record<string, string>;
+  reason?: string;
+}
+
+export interface CorrectionAnswer {
+  number?: number;
+  state?: string;
+  note?: string;
+}
+
+export function correct(
+  apiBase: string,
+  body: CorrectionBody,
+): Promise<CorrectionAnswer> {
+  return postJson<CorrectionAnswer>(apiBase, "/api/correct", body);
+}
+
+// The query of the classic UI. It has no deep link to one unit yet.
+export function classicUnitQuery(path: string): string {
+  return `/classic/query?unit=${encodeURIComponent(path)}`;
+}

@@ -63,6 +63,42 @@ describe("the UI package emailtodisk/ui", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("names the route timeline with the item Zeitleiste and asks the timeline under apiBase", async () => {
+    window.localStorage.setItem("corpus.language", "en");
+    const fetchMock = vi.fn<typeof fetch>(async (input) =>
+      String(input).endsWith("/api/lookups")
+        ? new Response(JSON.stringify({ event_kinds: [] }))
+        : new Response(
+            JSON.stringify({
+              focus: null,
+              note: "",
+              months: [],
+              undated: {
+                key: "undated",
+                label: "Undated",
+                count: 0,
+                open: false,
+                records: [],
+              },
+            }),
+          ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const route = routes.find((candidate) => candidate.path === "timeline");
+
+    expect(route).toBeDefined();
+    expect(navGroup.items).toContainEqual(
+      expect.objectContaining({ href: "timeline", label: "Zeitleiste" }),
+    );
+    const Timeline = route!.Page;
+    render(<Timeline apiBase={API_BASE} />);
+
+    expect(await screen.findByText("No records in the index.")).toBeVisible();
+    const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+    expect(urls).toContain(`${API_BASE}/api/timeline`);
+    expect(urls.every((url) => url.startsWith(`${API_BASE}/api/`))).toBe(true);
+  });
+
   it("switches the page to German without the language of the shell", async () => {
     window.localStorage.setItem("corpus.language", "en");
     document.documentElement.lang = "xx";
