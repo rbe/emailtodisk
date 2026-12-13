@@ -99,6 +99,37 @@ describe("the UI package emailtodisk/ui", () => {
     expect(urls.every((url) => url.startsWith(`${API_BASE}/api/`))).toBe(true);
   });
 
+  it("names the route query with the item Suche and asks the query under apiBase", async () => {
+    window.localStorage.setItem("corpus.language", "en");
+    const fetchMock = vi.fn<typeof fetch>(async (input) =>
+      String(input).endsWith("/api/query")
+        ? new Response(JSON.stringify({ matched_units: 0, units: [] }))
+        : new Response(
+            JSON.stringify({
+              event_kinds: [],
+              directory: [],
+              names: [],
+              queries: {},
+            }),
+          ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const route = routes.find((candidate) => candidate.path === "query");
+
+    expect(route).toBeDefined();
+    expect(navGroup.items).toContainEqual(
+      expect.objectContaining({ href: "query", label: "Suche" }),
+    );
+    const Query = route!.Page;
+    render(<Query apiBase={API_BASE} />);
+
+    expect(await screen.findByText("No hits.")).toBeVisible();
+    const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+    expect(urls).toContain(`${API_BASE}/api/query`);
+    expect(urls.every((url) => url.startsWith(`${API_BASE}/api/`))).toBe(true);
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   it("switches the page to German without the language of the shell", async () => {
     window.localStorage.setItem("corpus.language", "en");
     document.documentElement.lang = "xx";

@@ -8,16 +8,20 @@ export function Failed({
   message,
   reload,
   t,
+  level = 1,
 }: {
   title: TextKey;
   status: number;
   message: string;
   reload: () => void;
   t: Translate;
+  // A page with its own h1 shows the error under it, as an h2.
+  level?: 1 | 2;
 }) {
+  const Heading = level === 1 ? "h1" : "h2";
   return (
     <section className="notice" role="alert">
-      <h1>{t(title)}</h1>
+      <Heading>{t(title)}</Heading>
       <p>{status ? t("errorStatus", { status }) : t("errorNoAnswer")}</p>
       {message ? <p>{message}</p> : null}
       <button type="button" onClick={reload}>

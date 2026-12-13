@@ -14,7 +14,7 @@ import type { Refusal, TimelineControl } from "./useTimeline";
 import { formatWhen } from "./when";
 import { WhoLine } from "./WhoLine";
 
-function clip(text: string, limit: number): string {
+export function clip(text: string, limit: number): string {
   const value = text.trim();
   return value.length <= limit ? value : `${value.slice(0, limit - 1)}…`;
 }
@@ -26,7 +26,7 @@ function shown(value: unknown): string {
 }
 
 // "date 2024-05-15 · kind deadline": the values that a correction replaced.
-function wasText(was: Record<string, unknown>): string {
+export function wasText(was: Record<string, unknown>): string {
   return Object.entries(was)
     .map(([name, value]) => `${name} ${clip(shown(value), 120)}`)
     .join(" · ");

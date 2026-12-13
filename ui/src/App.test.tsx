@@ -77,6 +77,8 @@ describe("the frame of the page", () => {
     await userEvent.tab();
     expect(screen.getByRole("link", { name: "Timeline" })).toHaveFocus();
     await userEvent.tab();
+    expect(screen.getByRole("link", { name: "Query" })).toHaveFocus();
+    await userEvent.tab();
     expect(screen.getByRole("link", { name: "Classic UI" })).toHaveFocus();
     await userEvent.tab();
     expect(screen.getByRole("button", { name: "Deutsch" })).toHaveFocus();
@@ -103,6 +105,38 @@ describe("the frame of the page", () => {
       await screen.findByRole("heading", { level: 1, name: "Groups" }),
     ).toBeVisible();
     expect(screen.getByRole("link", { name: "Groups" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("link", { name: "Overview" })).not.toHaveAttribute(
+      "aria-current",
+    );
+    window.history.pushState({}, "", "/");
+  });
+
+  it("shows the page Query at /query and marks it as the current page", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(
+        async (input) =>
+          new Response(
+            JSON.stringify(
+              String(input) === "/api/query"
+                ? { matched_units: 0, units: [] }
+                : { event_kinds: [], directory: [], names: [], queries: {} },
+            ),
+          ),
+      ),
+    );
+    window.history.pushState({}, "", "/query");
+
+    render(<App />);
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Query" }),
+    ).toBeVisible();
+    expect(await screen.findByText("No hits.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Query" })).toHaveAttribute(
       "aria-current",
       "page",
     );

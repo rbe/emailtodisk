@@ -143,7 +143,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 #: The React page that `make build` writes. Git does not hold it (ADR-0014).
 APP_DIR = STATIC_DIR / "app"
 #: The paths at which the server serves the React page.
-APP_PAGES = frozenset({"/", "/groups", "/notes", "/timeline"})
+APP_PAGES = frozenset({"/", "/groups", "/notes", "/timeline", "/query"})
 #: The pages of the UI that the React page replaces view by view.
 CLASSIC_PAGES = frozenset(
     {
