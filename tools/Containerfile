@@ -20,8 +20,8 @@ FROM docker.io/library/python:3.13-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.32 /uv /usr/local/bin/uv
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends nodejs media-types tesseract-ocr tesseract-ocr-deu tesseract-ocr-osd poppler-utils \
+RUN apt-get update -qq > /dev/null \
+    && apt-get install -y -qq --no-install-recommends nodejs media-types tesseract-ocr tesseract-ocr-deu tesseract-ocr-osd poppler-utils > /dev/null \
     && rm -rf /var/lib/apt/lists/*
 
 # Only pyproject.toml and uv.lock enter the image, so a change of the source
@@ -30,8 +30,8 @@ RUN apt-get update \
 COPY pyproject.toml uv.lock /pkg/
 RUN mkdir -p /pkg/src/email_to_disk && touch /pkg/README.md /pkg/src/email_to_disk/__init__.py \
     && uv export --project /pkg --frozen --group dev --no-emit-project --output-file /tmp/requirements.txt \
-    && pip install --no-cache-dir --disable-pip-version-check --root-user-action=ignore \
+    && pip install -q --no-cache-dir --disable-pip-version-check --root-user-action=ignore \
     --require-hashes -r /tmp/requirements.txt \
-    && pip install --no-cache-dir --disable-pip-version-check --root-user-action=ignore \
+    && pip install -q --no-cache-dir --disable-pip-version-check --root-user-action=ignore \
     --no-deps -e /pkg "coverage==7.17.3" \
     && rm /tmp/requirements.txt
