@@ -17,6 +17,7 @@ import { LanguageSwitch, useLanguage } from "./LanguageSwitch";
 import { GroupsPage } from "./groups/GroupsPage";
 import { NotesPage } from "./notes/NotesPage";
 import { OverviewPage } from "./overview/OverviewPage";
+import { PeoplePage } from "./people/PeoplePage";
 import { QueryPage } from "./query/QueryPage";
 import { TimelinePage } from "./timeline/TimelinePage";
 import { UnitPage } from "./unit/UnitPage";
@@ -48,6 +49,7 @@ export const NotesPackagePage = packagePage(NotesPage);
 export const TimelinePackagePage = packagePage(TimelinePage);
 export const QueryPackagePage = packagePage(QueryPage);
 export const UnitPackagePage = packagePage(UnitPage);
+export const PeoplePackagePage = packagePage(PeoplePage);
 
 /** The pages of corpus serve. Each path is relative to the mount place. */
 export const routes: SubsystemRoute[] = [
@@ -56,6 +58,7 @@ export const routes: SubsystemRoute[] = [
   { path: "notes", Page: NotesPackagePage },
   { path: "timeline", Page: TimelinePackagePage },
   { path: "query", Page: QueryPackagePage },
+  { path: "people", Page: PeoplePackagePage },
   // No item in the sidebar: a unit is reached by a link.
   { path: "unit", Page: UnitPackagePage },
 ];
@@ -70,6 +73,7 @@ export const navGroup: SubsystemNavGroup = {
     { id: "emailtodisk-notes", label: "Notizen", href: "notes" },
     { id: "emailtodisk-timeline", label: "Zeitleiste", href: "timeline" },
     { id: "emailtodisk-query", label: "Suche", href: "query" },
+    { id: "emailtodisk-people", label: "Personen", href: "people" },
   ],
 };
 

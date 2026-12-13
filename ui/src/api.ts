@@ -395,6 +395,7 @@ export interface Lookups {
   event_kinds: LookupOption[];
   source_kinds?: LookupOption[];
   registers?: LookupOption[];
+  person_statuses?: LookupOption[];
 }
 
 export function fetchLookups(
@@ -502,6 +503,70 @@ export function fetchPeople(
   signal?: AbortSignal,
 ): Promise<PeopleDirectory> {
   return request<PeopleDirectory>(apiBase, "/api/people", { signal });
+}
+
+// One entry of the directory with what the people pages add: the notes of
+// the person and the number of mentions that the server counted.
+export interface DirectoryRow extends PersonEntry {
+  notes?: string;
+  mentions: number;
+}
+
+// What GET /api/people answers, and what each write answers under `state`.
+// The server does each count. `queue_items` belongs to the Queue.
+export interface PeopleState extends PeopleDirectory {
+  directory: DirectoryRow[];
+  people: number;
+  review: number;
+  ignore: number;
+  distinct: number;
+  topics: number;
+  queue: number;
+  frequent: number;
+  frequent_at: number;
+  has_index: boolean;
+  queue_items: unknown[];
+  people_names: string[];
+}
+
+// The answer to a write of `people.json`. `undo` is a snapshot that
+// POST /api/people/restore takes to put the entries back exactly.
+export interface PeopleWriteAnswer {
+  reindexed: boolean;
+  state: PeopleState;
+  undo?: unknown;
+}
+
+export type PeopleAction =
+  | "save"
+  | "status"
+  | "detach"
+  | "merge"
+  | "restore"
+  | "keep"
+  | "attach"
+  | "ignore"
+  | "distinct"
+  | "ignore-below";
+
+export function fetchPeopleState(
+  apiBase: string,
+  signal?: AbortSignal,
+): Promise<PeopleState> {
+  return request<PeopleState>(apiBase, "/api/people", { signal });
+}
+
+// One write of `people.json`. The body holds the fields of the action.
+export function changePeople(
+  apiBase: string,
+  action: PeopleAction,
+  body: Record<string, unknown>,
+): Promise<PeopleWriteAnswer> {
+  return request<PeopleWriteAnswer>(apiBase, `/api/people/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }
 
 // The question that the page sends to POST /api/query and POST /api/query/save.
