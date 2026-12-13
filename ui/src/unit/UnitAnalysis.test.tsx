@@ -522,7 +522,7 @@ describe("the analysis tab: File as and Re-analyze", () => {
     expect(refused).toHaveTextContent("A run is writing.");
   });
 
-  it("queues the unit for re-analysis only when the reader presses the button, and links to the Redo list of the classic UI on its own origin", async () => {
+  it("queues the unit for re-analysis only when the reader presses the button, and links to the Redo page on its own origin", async () => {
     const api = server({
       ...unitRoutes(unitOf()),
       "POST /api/reanalyze": () => ({ added: 1 }),
@@ -543,9 +543,9 @@ describe("the analysis tab: File as and Re-analyze", () => {
     });
     expect(
       screen.getByRole("link", {
-        name: "Open the Redo list in the classic UI",
+        name: "Open the Redo list",
       }),
-    ).toHaveAttribute("href", "/classic/redo");
+    ).toHaveAttribute("href", "/redo");
   });
 
   it("shows no link to the classic UI inside OrgMe", async () => {

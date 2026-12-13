@@ -860,3 +860,112 @@ export function reanalyzeUnit(
 ): Promise<unknown> {
   return postJson<unknown>(apiBase, "/api/reanalyze", { path, reason });
 }
+
+// One unit on the Redo list, an entry of `reanalyze.json`.
+export interface RedoUnit {
+  path: string;
+  reason?: string;
+}
+
+// What GET /api/reanalyze and the actions that change the list answer.
+// `added` comes with POST /api/reanalyze only.
+export interface RedoList {
+  units: RedoUnit[];
+  added?: number;
+}
+
+export function fetchRedoList(
+  apiBase: string,
+  signal?: AbortSignal,
+): Promise<RedoList> {
+  return request<RedoList>(apiBase, "/api/reanalyze", { signal });
+}
+
+export function addRedoUnit(
+  apiBase: string,
+  path: string,
+  reason: string,
+): Promise<RedoList> {
+  return postJson<RedoList>(apiBase, "/api/reanalyze", { path, reason });
+}
+
+export function removeRedoUnit(
+  apiBase: string,
+  path: string,
+): Promise<RedoList> {
+  return postJson<RedoList>(apiBase, "/api/reanalyze/remove", { path });
+}
+
+// What POST /api/reanalyze/convert answers. `failed` is the number of
+// documents that did not convert. `message` is the note of the server, empty
+// when it has none.
+export interface ConvertAnswer {
+  path: string;
+  action: "convert";
+  found: number;
+  kept_hand_edited: unknown[];
+  kept_transcripts: number;
+  failed: number;
+  message: string;
+}
+
+// Runs the conversion on one unit. This uses the local model and OCR.
+export function convertRedoUnit(
+  apiBase: string,
+  path: string,
+  retranscribe: boolean,
+): Promise<ConvertAnswer> {
+  return postJson<ConvertAnswer>(apiBase, "/api/reanalyze/convert", {
+    path,
+    retranscribe,
+  });
+}
+
+// Runs the analysis on one unit. This uses the local model.
+export function summarizeRedoUnit(
+  apiBase: string,
+  path: string,
+): Promise<{ path: string; action: "summarize" }> {
+  return postJson(apiBase, "/api/reanalyze/summarize", { path });
+}
+
+// What POST /api/index answers. `units` is the count of the server.
+export interface IndexRebuilt {
+  units: number;
+  events?: number;
+}
+
+// Rebuilds the index of the archive.
+export function rebuildIndex(apiBase: string): Promise<IndexRebuilt> {
+  return postJson<IndexRebuilt>(apiBase, "/api/index", {});
+}
+
+export type ImportKind = "imap" | "files" | "chat" | "url";
+
+// The body of POST /api/import. `source` is a directory, a chat export, or an
+// https address. `knowledge` and `refresh` go with the kinds that use them.
+export interface ImportBody {
+  kind: ImportKind;
+  process: boolean;
+  source?: string;
+  knowledge?: boolean;
+  refresh?: boolean;
+}
+
+// What POST /api/import answers: the paths of the new units, whether convert
+// and summarize ran on them, and the log of the import.
+export interface ImportAnswer {
+  kind: ImportKind;
+  created: string[];
+  processed: boolean;
+  log: string;
+}
+
+// Runs one import. It reaches the mailbox, the network, or the disk, and with
+// `process` it also uses the local model.
+export function runImport(
+  apiBase: string,
+  body: ImportBody,
+): Promise<ImportAnswer> {
+  return postJson<ImportAnswer>(apiBase, "/api/import", body);
+}

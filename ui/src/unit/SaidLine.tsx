@@ -28,7 +28,7 @@ function saidText(said: Said, t: Translate): string {
 }
 
 // What the server took last. After Re-analyze the line links to the Redo list
-// where the classic UI exists.
+// where corpus serve runs on its own origin.
 export function SaidLine({ said, t }: { said: Said; t: Translate }) {
   const classic = useClassicLinks();
   return (
@@ -37,7 +37,7 @@ export function SaidLine({ said, t }: { said: Said; t: Translate }) {
       {said.kind === "queued" && classic ? (
         <>
           {" "}
-          <a href="/classic/redo">{t("openRedoList")}</a>
+          <a href="/redo">{t("openRedoList")}</a>
         </>
       ) : null}
     </p>

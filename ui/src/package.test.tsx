@@ -171,3 +171,16 @@ describe("the UI package emailtodisk/ui", () => {
     expect(document.documentElement.lang).toBe("xx");
   });
 });
+
+describe("the pages that exist only on the origin of corpus serve", () => {
+  // id: ADR-0014
+  it("has no route and no item in the sidebar for Redo and Import", () => {
+    const paths = routes.map((route) => route.path);
+    const hrefs = navGroup.items.map((item) => item.href);
+
+    for (const page of ["redo", "import"]) {
+      expect(paths).not.toContain(page);
+      expect(hrefs).not.toContain(page);
+    }
+  });
+});

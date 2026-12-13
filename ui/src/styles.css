@@ -826,4 +826,32 @@
   .path {
     overflow-wrap: anywhere;
   }
+
+  .jobs,
+  .files {
+    margin: 0 0 0.75rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .jobs li {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.5rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .jobs li p {
+    margin: 0;
+  }
+
+  .row.tight {
+    margin: 0.4rem 0;
+  }
+
+  .import-card button {
+    margin-top: 0.4rem;
+  }
 }
