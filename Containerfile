@@ -27,9 +27,11 @@ ARG BASE_IMAGE=docker.io/library/python:3.13-slim
 FROM ${BASE_IMAGE}
 
 # media-types gives /etc/mime.types, which the standard library reads when
-# serve names the type of a file that it sends (tools/Containerfile).
+# serve names the type of a file that it sends (tools/Containerfile). openssl
+# writes the self-signed certificate of serve, which speaks HTTPS only
+# (docs/adr/ADR-0020.md).
 RUN apt-get update -qq > /dev/null \
-    && apt-get install -y -qq --no-install-recommends media-types > /dev/null \
+    && apt-get install -y -qq --no-install-recommends media-types openssl > /dev/null \
     && rm -rf /var/lib/apt/lists/*
 
 COPY dist/ /tmp/dist/

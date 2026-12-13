@@ -1416,14 +1416,19 @@ _ROUTES: tuple[_Route, ...] = (
 )
 
 
-def make_server(settings, host: str, port: int):
-    """The listening server for an address ``listen_address`` already passed.
+def make_server(settings, host: str, port: int, tls_context):
+    """The listening HTTPS server for an address ``listen_address`` already passed.
 
     Split from ``run_serve`` so a test can run the real handler on port 0.
+    ``tls_context`` is ``serve.tls.server_context``; there is no plain HTTP
+    (ADR-0020). The TLS handshake runs in the thread of the request, so a
+    slow client does not hold the accept loop.
     """
     import http.server
     import socket
     import socketserver
+    import ssl
+    import sys
 
     root = Path(settings.output_dir)
     threshold = float(settings.analysis.near_miss_threshold)
@@ -1482,8 +1487,41 @@ def make_server(settings, host: str, port: int):
         allow_reuse_address = True
         address_family = socket.AF_INET6 if ":" in host else socket.AF_INET
 
+        def handle_error(self, request, client_address):
+            # A client that speaks plain http, or does not trust the
+            # certificate, ends in a failed handshake: one line, no traceback.
+            error = sys.exc_info()[1]
+            if isinstance(error, (ssl.SSLError, ConnectionError)):
+                print(f"corpus serve: a TLS connection failed: {error}")
+                return
+            super().handle_error(request, client_address)
+
     # 127.0.0.1 is the default; ::1 is requested explicitly via --bind.
-    return Server((host, port), Handler)
+    server = Server((host, port), Handler)
+    server.socket = tls_context.wrap_socket(
+        server.socket, server_side=True, do_handshake_on_connect=False
+    )
+    return server
+
+
+def _tls_context(raw_dir):
+    """The TLS context from ``--tls-dir``, or exit 1 with the reason (ADR-0020)."""
+    from email_to_disk.serve.tls import (
+        CertificateNotReady,
+        certificate_files,
+        default_tls_dir,
+        server_context,
+    )
+
+    folder = Path(raw_dir) if raw_dir else default_tls_dir()
+    try:
+        cert, key = certificate_files(folder)
+        context = server_context(cert, key)
+    except CertificateNotReady as exc:
+        print(str(exc))
+        raise SystemExit(1) from None
+    print(f"corpus serve: certificate {cert}")
+    return context
 
 
 def run_serve(settings, args=None) -> None:
@@ -1510,13 +1548,16 @@ def run_serve(settings, args=None) -> None:
     except BindNotAllowed as exc:
         print(str(exc))
         raise SystemExit(1) from None
+    tls_context = _tls_context(
+        getattr(args, "tls_dir", None) if args is not None else None
+    )
     try:
-        httpd = make_server(settings, host, port)
+        httpd = make_server(settings, host, port, tls_context)
     except OSError as exc:
         print(bind_failure(host, port, exc))
         raise SystemExit(1) from None
     display = f"[{host}]" if ":" in host and not host.startswith("[") else host
-    print(f"corpus serve: http://{display}:{port}")
+    print(f"corpus serve: https://{display}:{port}")
     print(
         "Loopback only. Queue at / — list at /list — query at /query — redo at /redo. "
         "Ctrl-C to stop."

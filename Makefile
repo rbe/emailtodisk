@@ -111,7 +111,8 @@ SDLC_JOBS = setup build test publish-container
 PORT = 8447
 HOST_PORT = 8447
 # An empty archive answers /api/overview with has_index false, and / is the
-# React page. The smoke check asks over http: SMOKE_CMD below.
+# React page. serve speaks https only (docs/adr/ADR-0020.md), as the HTTP
+# smoke check of container.mk asks.
 SMOKE_PATH = /api/overview
 SMOKE_NEEDLE = has_index
 SMOKE_PAGE_NEEDLE = id="root"
@@ -143,11 +144,6 @@ include .claude/skills/r-python/python.mk
 # $(NODE) change into ui/ of the project root.
 NODE_WORKDIR = /work/ui
 include .claude/skills/r-node/node.mk
-
-# serve speaks plain http, and the HTTP smoke check of container.mk asks
-# https. The check runs curl in the network of the smoke container, so the
-# address is loopback. This line sets the scheme and keeps the rest of the check.
-SMOKE_CMD = $(subst https://,http://,$(SMOKE_HTTP_CMD))
 
 # Project targets in Podman.
 
