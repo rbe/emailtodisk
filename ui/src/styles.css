@@ -921,4 +921,47 @@
   .merge-panel {
     margin-top: 1rem;
   }
+
+  /* The page Queue: a pressed chip has a border and a mark, so colour is */
+  /* never the only sign. */
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0.25rem 0 0.75rem;
+  }
+
+  .chips .chip[aria-pressed="true"] {
+    border: 2px solid var(--ink);
+  }
+
+  .card .kind,
+  .card .stamp {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+
+  .keys {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    margin: 0.75rem 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+
+  kbd {
+    padding: 0 0.3rem;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 0.85rem;
+  }
+
+  .bulk {
+    margin-top: 1.5rem;
+  }
 }

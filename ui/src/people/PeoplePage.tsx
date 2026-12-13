@@ -1,28 +1,13 @@
 import { useMemo, useState } from "react";
 import { useApiBase } from "../apiBase";
 import { Failed } from "../Failed";
-import { type Language, type Translate, translator } from "../language";
+import { type Language, translator } from "../language";
+import { PeopleCounts } from "./PeopleCounts";
 import { PersonEditor } from "./PersonEditor";
 import { UndoBar, WriteFailed, type WriteLabel } from "./UndoBar";
 import { type Selection, findRow, rowKey, rowMatches } from "./directory";
 import { usePeopleList } from "./usePeopleList";
 import { usePeopleWrite } from "./usePeopleWrite";
-import type { PeopleState } from "../api";
-
-function Counts({ state, t }: { state: PeopleState; t: Translate }) {
-  return (
-    <p className="caption">
-      {t("peopleCounts", {
-        queue: state.queue,
-        people: state.people,
-        review: state.review,
-        ignore: state.ignore,
-        distinct: state.distinct,
-        topics: state.topics,
-      })}
-    </p>
-  );
-}
 
 // The List of the classic UI: the directory of people.json and the editor of
 // one entry. Each write reloads the directory and keeps the editor on the
@@ -64,7 +49,7 @@ export function PeoplePage({ language }: { language: Language }) {
     <>
       <h1>{t("peopleNav")}</h1>
       <p className="caption">{t("peopleIntro")}</p>
-      <Counts state={list.state} t={t} />
+      <PeopleCounts state={list.state} t={t} />
       {control.failure ? <WriteFailed failure={control.failure} t={t} /> : null}
       <UndoBar control={control} t={t} />
       <div className="people-panes">

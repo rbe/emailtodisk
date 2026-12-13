@@ -154,6 +154,7 @@ APP_PAGES = frozenset(
         "/redo",
         "/import",
         "/people",
+        "/queue",
     }
 )
 #: The pages of the UI that the React page replaces view by view.

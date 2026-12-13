@@ -8,9 +8,25 @@ export type WriteLabel =
   | { kind: "detached"; name: string; alias: string }
   | { kind: "added"; name: string; alias: string }
   | { kind: "merged"; source: string; target: string }
-  | { kind: "status"; name: string; status: string };
+  | { kind: "status"; name: string; status: string }
+  | { kind: "kept"; name: string }
+  | { kind: "ignored"; name: string }
+  | { kind: "filed"; name: string; topic: string }
+  | { kind: "attached"; name: string; address: string }
+  | { kind: "distinct"; name: string }
+  | { kind: "ignoredBelow"; count: number };
 
 export function writeLabelText(label: WriteLabel, t: Translate): string {
+  if (label.kind === "kept") return t("queueKept", { name: label.name });
+  if (label.kind === "ignored") return t("queueIgnored", { name: label.name });
+  if (label.kind === "filed")
+    return t("queueFiled", { name: label.name, topic: label.topic });
+  if (label.kind === "attached")
+    return t("queueAttached", { name: label.name, address: label.address });
+  if (label.kind === "distinct")
+    return t("queueMarkedDistinct", { name: label.name });
+  if (label.kind === "ignoredBelow")
+    return t("queueIgnoredBelow", { count: label.count });
   if (label.kind === "saved") return t("peopleSaved", { name: label.name });
   if (label.kind === "detached")
     return t("peopleDetached", { name: label.name, alias: label.alias });

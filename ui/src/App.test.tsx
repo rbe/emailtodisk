@@ -81,6 +81,8 @@ describe("the frame of the page", () => {
     await userEvent.tab();
     expect(screen.getByRole("link", { name: "People" })).toHaveFocus();
     await userEvent.tab();
+    expect(screen.getByRole("link", { name: "Queue" })).toHaveFocus();
+    await userEvent.tab();
     expect(screen.getByRole("link", { name: "Redo" })).toHaveFocus();
     await userEvent.tab();
     expect(screen.getByRole("link", { name: "Import" })).toHaveFocus();
@@ -304,6 +306,50 @@ describe("the page People of corpus serve", () => {
       await screen.findByText(/people.json holds no entry yet\./),
     ).toBeVisible();
     expect(screen.getByRole("link", { name: "People" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("link", { name: "Overview" })).not.toHaveAttribute(
+      "aria-current",
+    );
+    window.history.pushState({}, "", "/");
+  });
+});
+
+describe("the page Queue of corpus serve", () => {
+  // id: ADR-0014
+  it("shows /queue with a nav link that is the current page", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(
+        async (input) =>
+          new Response(
+            JSON.stringify(
+              String(input) === "/api/lookups"
+                ? { event_kinds: [], topic_kinds: [] }
+                : {
+                    directory: [],
+                    people: 0,
+                    review: 0,
+                    ignore: 0,
+                    distinct: 0,
+                    topics: 0,
+                    queue: 0,
+                    queue_items: [],
+                  },
+            ),
+          ),
+      ),
+    );
+    window.history.pushState({}, "", "/queue");
+
+    render(<App />);
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Queue" }),
+    ).toBeVisible();
+    expect(await screen.findByText(/The queue is empty\./)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Queue" })).toHaveAttribute(
       "aria-current",
       "page",
     );
