@@ -1,4 +1,4 @@
-adr_index[19]{id,status,title,adrs,skills,roadmap}:
+adr_index[20]{id,status,title,adrs,skills,roadmap}:
   ADR-0001,Accepted,Content leaves the machine only when one run asks for it,,r-security;r-privacy;r-python;r-develop;r-review,W-18
   ADR-0002,Accepted,No agent runs a command on real mail or spends inference unless the owner asks,ADR-0001,r-privacy;r-develop;r-review,
   ADR-0003,Accepted,"Packages at the top, one name for one thing, no framework",,r-python;r-develop;r-review,W-57
@@ -18,3 +18,4 @@ adr_index[19]{id,status,title,adrs,skills,roadmap}:
   ADR-0017,Accepted,The tests of corpus follow fixed rules,ADR-0001;ADR-0002;ADR-0010;ADR-0012,corpus-pipeline;r-python;r-develop;r-review,
   ADR-0018,Accepted,"Disputes are the file disputes.json, and a group names a dispute by its id",ADR-0014;ADR-0016,r-python;r-node;r-api-design;r-ux-ui-design;r-privacy;r-develop;r-review,W-24
   ADR-0019,Accepted,The container image of corpus serve binds the wildcard address only through one variable,ADR-0001;ADR-0009;ADR-0013;ADR-0014,r-security;r-privacy;r-github-pipeline;r-python;r-develop;r-review,
+  ADR-0020,Accepted,corpus serve follows the OrgMe subsystem contract and ships its pages as the UI package emailtodisk/ui,ADR-0001;ADR-0009;ADR-0014;ADR-0016;ADR-0019,r-security;r-api-design;r-ux-ui-design;r-python;r-node;r-develop;r-review,W-65;W-25;W-68

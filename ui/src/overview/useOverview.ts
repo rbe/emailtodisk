@@ -7,13 +7,16 @@ export type OverviewState =
   | { phase: "loaded"; overview: Overview };
 
 // Loads the overview once, and again on each call of `reload`.
-export function useOverview(): { state: OverviewState; reload: () => void } {
+export function useOverview(apiBase: string): {
+  state: OverviewState;
+  reload: () => void;
+} {
   const [state, setState] = useState<OverviewState>({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchOverview(controller.signal).then(
+    fetchOverview(apiBase, controller.signal).then(
       (overview) => setState({ phase: "loaded", overview }),
       (cause: unknown) => {
         if (controller.signal.aborted) return;
@@ -26,7 +29,7 @@ export function useOverview(): { state: OverviewState; reload: () => void } {
       },
     );
     return () => controller.abort();
-  }, [attempt]);
+  }, [apiBase, attempt]);
 
   const reload = useCallback(() => {
     setState({ phase: "loading" });

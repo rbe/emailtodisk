@@ -1,0 +1,23 @@
+{
+  "name": "emailtodisk",
+  "version": "0.2.0",
+  "description": "The UI package of corpus serve for OrgMe (docs/adr/ADR-0020.md). The tools of the page are in ui/package.json.",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "exports": {
+    "./ui": "./ui/src/package.tsx",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "ui/src",
+    "!ui/src/**/*.test.*",
+    "!ui/src/test-setup.ts"
+  ],
+  "peerDependencies": {
+    "@rbe/orgme-contract": "*",
+    "@rbe/orgme-ui": "*",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}

@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import { type Note, type Notes, sourceFile } from "../api";
+import { useApiBase } from "../apiBase";
 import { Failed } from "../Failed";
 import {
   type Language,
@@ -185,6 +186,7 @@ function NoteCard({
   t,
 }: Shown & { note: Note; outcomes: string[]; control: NotesControl }) {
   const title = useId();
+  const apiBase = useApiBase();
   return (
     <section className="card group" aria-labelledby={title}>
       <h2 className="name" id={title}>
@@ -193,7 +195,7 @@ function NoteCard({
       <NoteFacts note={note} language={language} t={t} />
       <blockquote>{note.quote}</blockquote>
       <p>
-        <a href={sourceFile(note)}>
+        <a href={sourceFile(apiBase, note)}>
           {t("openSource", { file: note.source_file, unit: note.path })}
         </a>
       </p>
@@ -252,7 +254,7 @@ function Loaded({
 
 export function NotesPage({ language }: { language: Language }) {
   const t = useMemo(() => translator(language), [language]);
-  const control = useNotes();
+  const control = useNotes(useApiBase());
   const { state } = control;
 
   if (state.phase === "loading") {

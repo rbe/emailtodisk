@@ -8,6 +8,7 @@ import {
   classicNameQuery,
   classicPersonQuery,
 } from "../api";
+import { useApiBase, useClassicLinks } from "../apiBase";
 import { Failed } from "../Failed";
 import {
   type Language,
@@ -112,6 +113,7 @@ function People({
   language,
   t,
 }: Shown & { people: PersonCount[]; title: string }) {
+  const classicLinks = useClassicLinks();
   return (
     <section className="card" aria-labelledby="people">
       <h2 id="people">{title}</h2>
@@ -131,12 +133,16 @@ function People({
             {people.map((person) => (
               <tr key={person.key}>
                 <td>
-                  <a
-                    href={classicPersonQuery(person)}
-                    aria-label={t("openPersonQuery", { name: person.name })}
-                  >
-                    {person.name}
-                  </a>
+                  {classicLinks ? (
+                    <a
+                      href={classicPersonQuery(person)}
+                      aria-label={t("openPersonQuery", { name: person.name })}
+                    >
+                      {person.name}
+                    </a>
+                  ) : (
+                    person.name
+                  )}
                   {person.conversation ? (
                     <span className="where"> {person.conversation}</span>
                   ) : null}
@@ -161,6 +167,7 @@ function memberNote(state: string): TextKey | null {
 }
 
 function Member({ member, t }: { member: MemberCount; t: Translate }) {
+  const classicLinks = useClassicLinks();
   const note = memberNote(member.state);
   if (note) {
     return (
@@ -169,6 +176,7 @@ function Member({ member, t }: { member: MemberCount; t: Translate }) {
       </>
     );
   }
+  if (!classicLinks) return <>{member.name}</>;
   return (
     <a
       href={classicNameQuery(member.name)}
@@ -349,7 +357,7 @@ function Loaded({ overview, language, t }: Shown & { overview: Overview }) {
 
 export function OverviewPage({ language }: { language: Language }) {
   const t = useMemo(() => translator(language), [language]);
-  const { state, reload } = useOverview();
+  const { state, reload } = useOverview(useApiBase());
 
   if (state.phase === "loading") {
     return <p role="status">{t("loading")}</p>;

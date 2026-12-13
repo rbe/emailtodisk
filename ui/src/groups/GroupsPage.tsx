@@ -1,5 +1,6 @@
 import { type FormEvent, useId, useMemo, useState } from "react";
 import type { Dispute, Group, Groups } from "../api";
+import { useApiBase, useClassicLinks } from "../apiBase";
 import { Failed } from "../Failed";
 import {
   type Language,
@@ -11,6 +12,11 @@ import {
 import { type GroupsControl, useGroups } from "./useGroups";
 
 const QUEUE = "/classic/people";
+
+// The link to the queue of the classic UI, only where that UI exists.
+function QueueLink({ t }: { t: Translate }) {
+  return useClassicLinks() ? <a href={QUEUE}>{t("openQueue")}</a> : null;
+}
 
 interface Controlled {
   control: GroupsControl;
@@ -26,7 +32,7 @@ function NoPeopleFile({ t }: { t: Translate }) {
         <code>corpus people --draft</code>
       </pre>
       <p>
-        <a href={QUEUE}>{t("openQueue")}</a>
+        <QueueLink t={t} />
       </p>
     </section>
   );
@@ -439,7 +445,7 @@ function Loaded({ groups, control, t }: Controlled & { groups: Groups }) {
       />
       {groups.people.length === 0 ? (
         <p className="notice">
-          {t("noEligiblePeople")} <a href={QUEUE}>{t("openQueue")}</a>
+          {t("noEligiblePeople")} <QueueLink t={t} />
         </p>
       ) : null}
       {groups.groups.length === 0 ? <p>{t("noGroups")}</p> : null}
@@ -459,7 +465,7 @@ function Loaded({ groups, control, t }: Controlled & { groups: Groups }) {
 
 export function GroupsPage({ language }: { language: Language }) {
   const t = useMemo(() => translator(language), [language]);
-  const control = useGroups();
+  const control = useGroups(useApiBase());
   const { state } = control;
 
   if (state.phase === "loading") {

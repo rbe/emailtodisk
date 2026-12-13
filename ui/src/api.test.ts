@@ -13,7 +13,7 @@ describe("the request for the overview", () => {
       vi.fn<typeof fetch>(async () => new Response("<html>", { status: 502 })),
     );
 
-    const failed = await fetchOverview().catch((cause: unknown) => cause);
+    const failed = await fetchOverview("").catch((cause: unknown) => cause);
 
     expect(failed).toBeInstanceOf(RequestFailed);
     expect((failed as RequestFailed).status).toBe(502);
@@ -29,7 +29,23 @@ describe("the request for the overview", () => {
       }),
     );
 
-    await expect(fetchOverview()).rejects.toBe(cancelled);
+    await expect(fetchOverview("")).rejects.toBe(cancelled);
+  });
+
+  it("asks the API under apiBase, which is a route of OrgMe inside OrgMe", async () => {
+    // id: ADR-0020
+    const requested: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) => {
+        requested.push(String(input));
+        return new Response('{"has_index": false, "built_at": ""}');
+      }),
+    );
+
+    await fetchOverview("/api/subsystems/emailtodisk");
+
+    expect(requested).toEqual(["/api/subsystems/emailtodisk/api/overview"]);
   });
 
   it("names a person by the name when the index has no address", () => {

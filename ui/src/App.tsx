@@ -1,11 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
-import {
-  LANGUAGES,
-  type Language,
-  initialLanguage,
-  rememberLanguage,
-  translator,
-} from "./language";
+import { useEffect, useMemo } from "react";
+import { type Language, translator } from "./language";
+import { LanguageSwitch, useLanguage } from "./LanguageSwitch";
 import { GroupsPage } from "./groups/GroupsPage";
 import { NotesPage } from "./notes/NotesPage";
 import { OverviewPage } from "./overview/OverviewPage";
@@ -20,8 +15,10 @@ function Page({ path, language }: { path: string; language: Language }) {
   return <OverviewPage language={language} />;
 }
 
+// The page of corpus serve on its own. Inside OrgMe, src/package.tsx shows
+// the same pages without this header.
 export function App() {
-  const [language, setLanguage] = useState<Language>(initialLanguage);
+  const [language, choose] = useLanguage();
   const t = useMemo(() => translator(language), [language]);
   const path = window.location.pathname;
   const onGroups = path === GROUPS_PATH;
@@ -31,13 +28,8 @@ export function App() {
     document.documentElement.lang = language;
   }, [language]);
 
-  function chooseLanguage(next: Language) {
-    rememberLanguage(next);
-    setLanguage(next);
-  }
-
   return (
-    <>
+    <div className="emailtodisk-ui">
       <a className="skip" href="#main">
         {t("skipToContent")}
       </a>
@@ -55,23 +47,11 @@ export function App() {
           </a>
           <a href="/classic">{t("classicUi")}</a>
         </nav>
-        <div className="languages" role="group" aria-label={t("language")}>
-          {LANGUAGES.map((code) => (
-            <button
-              key={code}
-              type="button"
-              lang={code}
-              aria-pressed={code === language}
-              onClick={() => chooseLanguage(code)}
-            >
-              {t(code === "de" ? "german" : "english")}
-            </button>
-          ))}
-        </div>
+        <LanguageSwitch language={language} choose={choose} t={t} />
       </header>
       <main id="main" tabIndex={-1}>
         <Page path={path} language={language} />
       </main>
-    </>
+    </div>
   );
 }

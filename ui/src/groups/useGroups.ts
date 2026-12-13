@@ -44,7 +44,7 @@ export interface GroupsControl {
 
 // Loads the groups and the disputes, and sends each change of the reader to
 // the server. The server owns both: the page shows what each answer holds.
-export function useGroups(): GroupsControl {
+export function useGroups(apiBase: string): GroupsControl {
   const [state, setState] = useState<GroupsState>({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -53,7 +53,7 @@ export function useGroups(): GroupsControl {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchGroups(controller.signal).then(
+    fetchGroups(apiBase, controller.signal).then(
       (groups) => setState({ phase: "loaded", groups }),
       (cause: unknown) => {
         if (controller.signal.aborted) return;
@@ -66,7 +66,7 @@ export function useGroups(): GroupsControl {
       },
     );
     return () => controller.abort();
-  }, [attempt]);
+  }, [apiBase, attempt]);
 
   const reload = useCallback(() => {
     setState({ phase: "loading" });
@@ -84,7 +84,7 @@ export function useGroups(): GroupsControl {
       setBusy(true);
       setRefused(null);
       try {
-        const groups = await changeGroups(action, body, target);
+        const groups = await changeGroups(apiBase, action, body, target);
         setState({ phase: "loaded", groups });
         setUndo(groups.undo ? { target, undo: groups.undo } : null);
         return true;
@@ -96,7 +96,7 @@ export function useGroups(): GroupsControl {
         setBusy(false);
       }
     },
-    [],
+    [apiBase],
   );
 
   return { state, busy, refused, undo, reload, change };

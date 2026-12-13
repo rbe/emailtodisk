@@ -51,11 +51,26 @@ RUFF_EXCLUDES = --exclude .claude --exclude apm_modules --exclude build --exclud
 NODE_MODULES_TAR = build/deps/node_modules.tar
 PACK_DEPS = if [ -n "$$CI" ]; then mkdir -p build/deps build/summaries && tar -cf $(NODE_MODULES_TAR) -C ui node_modules && printf '\# setup\n\nui/node_modules packed.\n' > build/summaries/setup.md; fi
 
+# The private git dependencies of ui/package-lock.json, @rbe/orgme-contract
+# and @rbe/orgme-ui (docs/adr/ADR-0020.md). deps-token.mk of r-project-setup
+# reads them with DEPS_TOKEN. npm fetches them with git, so the Node container
+# runs as root, gets git and ca-certificates, and DEPS_GIT_AUTH sends the token.
+DEPS_REPOS = rbe/orgme-contract rbe/orgme-ui
+NODE_USER =
+NODE_RUN_ARGS = $(DEPS_TOKEN_ENV)
+NODE_GIT = apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null && git config --global --add safe.directory /work
+NPM_CI = $(NODE) sh -c '$(NODE_GIT) && $(DEPS_GIT_AUTH); npm ci'
+# Host mode (TOOLS=host of r-project-setup): npm runs from PATH, for a
+# machine without Podman, such as a cloud session. The host has git.
+ifeq ($(value TOOLS),host)
+NPM_CI = $(NODE) npm ci
+endif
+
 # A fresh checkout has no ui/node_modules. The Node tools run from the
 # locked dev dependencies, so each Node command installs or unpacks them first.
-NODE_DEPS = if [ ! -d ui/node_modules ]; then if [ -f $(NODE_MODULES_TAR) ]; then tar -xf $(NODE_MODULES_TAR) -C ui; else $(NODE) npm ci; fi; fi
+NODE_DEPS = if [ ! -d ui/node_modules ]; then if [ -f $(NODE_MODULES_TAR) ]; then tar -xf $(NODE_MODULES_TAR) -C ui; else $(NPM_CI); fi; fi
 
-SETUP_CMD = $(NODE) npm ci && $(PACK_DEPS)
+SETUP_CMD = $(NPM_CI) && $(PACK_DEPS)
 # make build writes the tested output to build/dist: the wheel of the project
 # with the React page inside, and requirements.txt, the locked runtime
 # dependencies with their hashes. The build backend is the only package
@@ -71,7 +86,9 @@ BUILD_CMD = set -eu; \
 	$(PYTHON_RUN) uv build --wheel --out-dir build/dist --build-constraints build/hatchling-constraint.txt .; \
 	$(PYTHON_RUN) uv export --quiet --frozen --no-dev --no-emit-project --output-file build/dist/requirements.txt; \
 	$(THIS_MAKE) --no-print-directory image-ci
-TEST_CMD = $(DEV) -m pytest -q -p no:cacheprovider $(ARGS) && $(NODE_DEPS) && $(NODE) npm exec -- vitest run
+# The check of @rbe/orgme-contract reads shared/openapi.json (docs/adr/ADR-0020.md).
+CONTRACT_CHECK_CMD = $(NODE) npm exec -- orgme-contract-check ../shared/openapi.json
+TEST_CMD = $(DEV) -m pytest -q -p no:cacheprovider $(ARGS) && $(NODE_DEPS) && $(NODE) npm exec -- vitest run && $(CONTRACT_CHECK_CMD)
 INTEGRATION_CMD = true
 FORMAT_CMD = $(RUFF) format --check $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- prettier --check .
 FORMAT_FIX_CMD = $(RUFF) format $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- prettier --write .
@@ -181,6 +198,12 @@ test-ocr: ## Run the Tesseract tests over a rendered page
 clean: ## Remove build artifacts, caches, and the host virtual environment
 	@rm -rf .venv build dist *.egg-info src/*.egg-info
 	@find . -type d -name "__pycache__" -exec rm -rf {} +
+
+.PHONY: contract-check
+
+# make test runs the same check (docs/adr/ADR-0020.md).
+contract-check: ## Check shared/openapi.json against the OrgMe subsystem contract
+	@set -eu; $(NODE_DEPS); $(CONTRACT_CHECK_CMD)
 
 # Host targets. Each one needs the Keychain, the local model, whisper.cpp,
 # or the files of the owner's machine, which a container does not reach.
