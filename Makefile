@@ -173,8 +173,16 @@ include .claude/skills/r-node/node.mk
 
 # The tool image is PYTHON_IMAGE, so every $(PYTHON) of the skills needs it.
 # The contract targets build or load it themselves. toon and check-docs are
-# no contract targets, so they depend on tool-image. Host mode has no image.
-toon check-docs: tool-image
+# no contract targets, so they depend on tool-image-logged. Host mode has no
+# image. tool-image-logged runs tool-image through LOG_RUN of contract.mk, so
+# the podman build output goes to build/logs/tool-image.log and the terminal
+# shows one line. make setup runs toon first (index.mk of r-record), so
+# without this the whole image build printed on the terminal.
+.PHONY: tool-image-logged
+tool-image-logged:
+	+@$(call LOG_RUN,tool-image,tool-image)
+
+toon check-docs: tool-image-logged
 
 # The CLI renders config.json from the settings defaults themselves. A
 # template written out here would be a second copy of those defaults.
