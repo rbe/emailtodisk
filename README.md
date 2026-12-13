@@ -1678,8 +1678,12 @@ emailtodisk query --text WORD   # any other corpus command runs in the image the
 make uninstall        # remove the launcher
 ```
 
-The launcher mounts the archive at `/archive`. The archive is `IMAP_OUTPUT_DIR` when that variable
-is set, else `Organized_Mailbox/` in the folder where you run the launcher. The launcher creates the
+The launcher mounts the archive at `/archive`. The archive is the folder of `--archive-dir DIR` (or
+`--dir DIR`) when you pass one, for example `emailtodisk serve --archive-dir ~/EmailToDisk`. The
+launcher then passes `--archive-dir /archive` to the image. Without that argument, the archive is
+`IMAP_OUTPUT_DIR` when that variable is set, else `Organized_Mailbox/` in the folder where you run
+the launcher. `corpus serve` listens on port 8447 with or without arguments, on the host and in the
+image. The launcher creates the
 folder when it is missing. The launcher runs `localhost/emailtodisk:local` when `make image` built it
 on this machine, else `ghcr.io/rbe/emailtodisk:latest`. `EMAILTODISK_IMAGE` names another image.
 

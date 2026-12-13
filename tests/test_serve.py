@@ -1112,6 +1112,30 @@ def test_another_address_is_refused_even_with_the_container_variable(monkeypatch
         listen_address(host, 8765)
 
 
+def test_serve_listens_on_8447_without_a_port_argument():
+    """Arguments such as --archive-dir do not move serve to another port.
+
+    id: ADR-0019
+    """
+    from email_to_disk.cli import build_parser
+
+    parsed = build_parser().parse_args(["serve", "--archive-dir", "/archive"])
+    assert parsed.bind_port == 8447
+
+
+def test_serve_binds_the_wildcard_without_a_bind_argument_in_the_image(monkeypatch):
+    """Arguments replace the CMD of the image, so the default must hold the bind.
+
+    id: ADR-0019
+    """
+    from email_to_disk.serve.bind import default_bind_host
+
+    monkeypatch.setenv("CORPUS_SERVE_CONTAINER", "1")
+    assert default_bind_host() == "0.0.0.0"
+    monkeypatch.delenv("CORPUS_SERVE_CONTAINER")
+    assert default_bind_host() == "127.0.0.1"
+
+
 @pytest.mark.parametrize("value", ["true", "", "0", "yes", " 1", "11"])
 def test_a_container_variable_other_than_one_does_not_open_the_wildcard(
     monkeypatch, value

@@ -126,15 +126,20 @@ IMAGE_PREPARE = test -f build/dist/requirements.txt; \
 	cp Containerfile build/image-context/; \
 	cp -R build/dist build/image-context/dist
 PUBLISH_PREPARE = $(THIS_MAKE) --no-print-directory image
-# The launcher mounts the archive at /archive: IMAP_OUTPUT_DIR as the CLI
-# reads it, else ./Organized_Mailbox of the folder where the launcher runs.
+# The launcher mounts the archive at /archive: the folder of --archive-dir
+# (or its alias --dir) when an argument names one, else IMAP_OUTPUT_DIR as
+# the CLI reads it, else ./Organized_Mailbox of the folder where the launcher
+# runs. LAUNCH_PREPARE takes the folder out of the arguments and passes
+# --archive-dir /archive in its place, because the path of the host does not
+# exist in the container.
 # --init lets Ctrl-C and podman stop end serve, which runs as process 1.
 # It makes the folder first, and a relative path absolute, because Podman
 # reads a relative source of -v as the name of a volume. The case patterns
 # are written as (pattern): bash 3.2, the sh of macOS, reads the ) of
 # pattern) inside $( ) as its end.
 INSTALL_LAUNCHER = 1
-LAUNCH_ARGS = --init -v "$$(d=$${IMAP_OUTPUT_DIR:-Organized_Mailbox}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z"
+LAUNCH_PREPARE = archive=; n=$$\#; while [ "$$n" -gt 0 ]; do a=$$1; shift; n=$$((n - 1)); case $$a in (--archive-dir|--dir) if [ "$$n" -gt 0 ]; then archive=$$1; shift; n=$$((n - 1)); set -- "$$@" "$$a" /archive; else set -- "$$@" "$$a"; fi ;; (--archive-dir=*|--dir=*) archive=$${a\#*=}; set -- "$$@" "$${a%%=*}=/archive" ;; (*) set -- "$$@" "$$a" ;; esac; done
+LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z"
 
 include .claude/skills/r-github-pipeline/sdlc.mk
 # The target python-tooling comes from python.mk of the r-python skill.

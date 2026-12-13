@@ -171,7 +171,7 @@ class ServeRequest:
     body: bytes = b""
     headers: dict[str, str] = field(default_factory=dict)
     bind_host: str = "127.0.0.1"
-    bind_port: int = 8765
+    bind_port: int = 8447
 
 
 @dataclass(frozen=True)
@@ -1528,17 +1528,13 @@ def run_serve(settings, args=None) -> None:
     """``corpus serve``. Loopback HTTP; writes people.json / queries.json / reanalyze.json / unit_metadata.json / annotations.json / corrections.json; import writes units."""
     from email_to_disk.serve.bind import (
         BindNotAllowed,
-        DEFAULT_HOST,
         DEFAULT_PORT,
         bind_failure,
+        default_bind_host,
         listen_address,
     )
 
-    raw_host = (
-        str(getattr(args, "bind_host", None) or DEFAULT_HOST)
-        if args is not None
-        else DEFAULT_HOST
-    )
+    raw_host = str(getattr(args, "bind_host", None) or default_bind_host())
     raw_port = getattr(args, "bind_port", None) if args is not None else None
     port = DEFAULT_PORT if raw_port is None else int(raw_port)
     # A server that did not start is a failed command (bug 135): exit 1, so a
