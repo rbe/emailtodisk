@@ -4,7 +4,7 @@ import { Failed } from "../Failed";
 import { type Language, type Translate, translator } from "../language";
 import { useApiBase } from "../apiBase";
 import { FilterBar } from "./FilterBar";
-import { isFiltered } from "./filter";
+import { type TimelineFilter, isFiltered } from "./filter";
 import { RecordCard } from "./RecordCard";
 import { type Saved, type TimelineControl, useTimeline } from "./useTimeline";
 
@@ -70,10 +70,22 @@ function savedText(saved: Saved, t: Translate): string {
   return said.join(" ");
 }
 
-export function TimelinePage({ language }: { language: Language }) {
+// The timeline with a filter that the caller sets first. A page with its own
+// h1 shows the timeline under it with `level` 2. The reader can still change
+// the filter.
+export function TimelineView({
+  language,
+  initialFilter,
+  level = 1,
+}: {
+  language: Language;
+  initialFilter?: TimelineFilter;
+  level?: 1 | 2;
+}) {
   const t = useMemo(() => translator(language), [language]);
-  const control = useTimeline(useApiBase());
+  const control = useTimeline(useApiBase(), initialFilter);
   const { state } = control;
+  const Heading = level === 1 ? "h1" : "h2";
 
   if (state.phase === "loading") {
     return <p role="status">{t("loadingTimeline")}</p>;
@@ -86,6 +98,7 @@ export function TimelinePage({ language }: { language: Language }) {
         message={state.message}
         reload={control.reload}
         t={t}
+        level={level}
       />
     );
   }
@@ -94,7 +107,7 @@ export function TimelinePage({ language }: { language: Language }) {
   if (timeline.undated && timeline.undated.count) months.push(timeline.undated);
   return (
     <>
-      <h1>{t("timeline")}</h1>
+      <Heading>{t(level === 1 ? "timeline" : "personTimeline")}</Heading>
       <p>
         {t(timeline.focus ? "timelineCaptionCentred" : "timelineCaptionLatest")}
       </p>
@@ -119,4 +132,8 @@ export function TimelinePage({ language }: { language: Language }) {
       ))}
     </>
   );
+}
+
+export function TimelinePage({ language }: { language: Language }) {
+  return <TimelineView language={language} />;
 }

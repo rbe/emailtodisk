@@ -105,7 +105,10 @@ function selectionAfter(
 // Loads the timeline for the selection of the reader, and sends each write to
 // the server. After each write the page loads the timeline again: the server
 // owns each record and each count.
-export function useTimeline(apiBase: string): TimelineControl {
+export function useTimeline(
+  apiBase: string,
+  initialFilter?: TimelineFilter,
+): TimelineControl {
   const [state, setState] = useState<TimelineState>({ phase: "loading" });
   const [selection, setSelection] = useState<Selection>(LATEST);
   const [attempt, setAttempt] = useState(0);
@@ -113,7 +116,10 @@ export function useTimeline(apiBase: string): TimelineControl {
   const [saved, setSaved] = useState<Saved | null>(null);
   const [lookups, setLookups] = useState<Lookups | null>(null);
   // The address can name a person or a group, so other pages can link here.
-  const [filter, setFilter] = useState<TimelineFilter>(filterFromLocation);
+  // A page that fixes the filter, such as the page of a person, passes it.
+  const [filter, setFilter] = useState<TimelineFilter>(
+    () => initialFilter ?? filterFromLocation(),
+  );
   const [people, setPeople] = useState<PersonEntry[]>([]);
   const [groupNames, setGroupNames] = useState<string[]>([]);
 

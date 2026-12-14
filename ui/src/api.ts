@@ -257,15 +257,10 @@ export function asRequestFailed(cause: unknown): RequestFailed {
   return cause instanceof RequestFailed ? cause : new RequestFailed(0, "");
 }
 
-// The query of the classic UI for one person. An address names one person
-// where two people share a name.
-export function classicPersonQuery(person: PersonCount): string {
-  return `/classic/query?person=${encodeURIComponent(person.address || person.name)}`;
-}
-
-// The query of the classic UI for a person that `people.json` names.
-export function classicNameQuery(name: string): string {
-  return `/classic/query?person=${encodeURIComponent(name)}`;
+// The link to the page of one person. A name or an address. It is relative
+// like `unitHref`: "person?name=..." resolves below the mount of the page.
+export function personHref(name: string): string {
+  return `person?name=${encodeURIComponent(name)}`;
 }
 
 // One party of a record: who said it, to whom, and how the index knows.

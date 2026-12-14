@@ -154,6 +154,7 @@ APP_PAGES = frozenset(
         "/redo",
         "/import",
         "/people",
+        "/person",
         "/queue",
     }
 )

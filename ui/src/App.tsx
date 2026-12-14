@@ -6,6 +6,7 @@ import { NotesPage } from "./notes/NotesPage";
 import { ImportPage } from "./import/ImportPage";
 import { OverviewPage } from "./overview/OverviewPage";
 import { PeoplePage } from "./people/PeoplePage";
+import { PersonPage } from "./person/PersonPage";
 import { QueryPage } from "./query/QueryPage";
 import { QueuePage } from "./queue/QueuePage";
 import { RedoPage } from "./redo/RedoPage";
@@ -21,6 +22,7 @@ const UNIT_PATH = "/unit";
 const REDO_PATH = "/redo";
 const IMPORT_PATH = "/import";
 const PEOPLE_PATH = "/people";
+const PERSON_PATH = "/person";
 const QUEUE_PATH = "/queue";
 
 function Page({ path, language }: { path: string; language: Language }) {
@@ -32,6 +34,7 @@ function Page({ path, language }: { path: string; language: Language }) {
   if (path === REDO_PATH) return <RedoPage language={language} />;
   if (path === IMPORT_PATH) return <ImportPage language={language} />;
   if (path === PEOPLE_PATH) return <PeoplePage language={language} />;
+  if (path === PERSON_PATH) return <PersonPage language={language} />;
   if (path === QUEUE_PATH) return <QueuePage language={language} />;
   return <OverviewPage language={language} />;
 }
@@ -50,6 +53,7 @@ export function App() {
   const onRedo = path === REDO_PATH;
   const onImport = path === IMPORT_PATH;
   const onPeople = path === PEOPLE_PATH;
+  const onPerson = path === PERSON_PATH;
   const onQueue = path === QUEUE_PATH;
 
   useEffect(() => {
@@ -75,6 +79,7 @@ export function App() {
               onRedo ||
               onImport ||
               onPeople ||
+              onPerson ||
               onQueue
                 ? undefined
                 : "page"

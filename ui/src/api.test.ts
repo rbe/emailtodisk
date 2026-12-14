@@ -1,11 +1,6 @@
 // id: ADR-0014
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  RequestFailed,
-  classicPersonQuery,
-  fetchOverview,
-  unitHref,
-} from "./api";
+import { RequestFailed, fetchOverview, personHref, unitHref } from "./api";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -52,17 +47,18 @@ describe("the request for the overview", () => {
 
     expect(requested).toEqual(["/api/subsystems/emailtodisk/api/overview"]);
   });
+});
 
-  it("names a person by the name when the index has no address", () => {
-    expect(
-      classicPersonQuery({
-        key: "manual:die-sachbearbeiterin",
-        conversation: "",
-        name: "die Sachbearbeiterin",
-        address: "",
-        records: 2,
-      }),
-    ).toBe("/classic/query?person=die%20Sachbearbeiterin");
+describe("the link to the page of a person", () => {
+  // id: ADR-0014
+  it("is relative and encodes a name or an address", () => {
+    expect(personHref("die Sachbearbeiterin")).toBe(
+      "person?name=die%20Sachbearbeiterin",
+    );
+    expect(personHref("anna@example.test")).toBe(
+      "person?name=anna%40example.test",
+    );
+    expect(personHref("x").startsWith("/")).toBe(false);
   });
 });
 

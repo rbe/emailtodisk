@@ -75,20 +75,17 @@ describe("the page Overview", () => {
     ).toBeVisible();
   });
 
-  it("links each person to the query of the classic UI", async () => {
+  it("links each person to the page of that person", async () => {
     serverAnswers(answer(200, OVERVIEW));
 
     render(<OverviewPage language="en" />);
 
     const anna = await screen.findByRole("link", {
-      name: "Open the query for Anna Beispiel in the classic UI",
+      name: "Open the page of Anna Beispiel",
     });
-    expect(anna).toHaveAttribute(
-      "href",
-      "/classic/query?person=anna%40example.test",
-    );
+    expect(anna).toHaveAttribute("href", "person?name=anna%40example.test");
     const bob = screen.getByRole("link", { name: /Bob Muster/ });
-    expect(bob).toHaveAttribute("href", "/classic/query?person=Bob%20Muster");
+    expect(bob).toHaveAttribute("href", "person?name=Bob%20Muster");
   });
 
   it("tells two people with one name apart by their conversation", async () => {
@@ -227,14 +224,14 @@ describe("the groups on the page Overview", () => {
     expect(within(side).getByText("1,250 records")).toBeVisible();
     expect(
       within(side).getByRole("row", {
-        name: /Anna Beispiel in the classic UI 3$/,
+        name: /Open the page of Anna Beispiel 3$/,
       }),
     ).toBeVisible();
     expect(
       within(side).getByRole("link", {
-        name: "Open the query for Anna Beispiel in the classic UI",
+        name: "Open the page of Anna Beispiel",
       }),
-    ).toHaveAttribute("href", "/classic/query?person=Anna%20Beispiel");
+    ).toHaveAttribute("href", "person?name=Anna%20Beispiel");
     const family = screen.getByRole("region", { name: "Family" });
     expect(within(family).getByText("The group has no person.")).toBeVisible();
   });

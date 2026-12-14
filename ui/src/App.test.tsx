@@ -200,6 +200,47 @@ describe("the frame of the page", () => {
     window.history.pushState({}, "", "/");
   });
 
+  // id: ADR-0014
+  it("shows the page Person at /person with no nav link of its own and no page marked as current", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) =>
+        String(input).startsWith("/api/people/card")
+          ? new Response(JSON.stringify({ error: "No such person." }), {
+              status: 404,
+            })
+          : new Response(
+              JSON.stringify({
+                event_kinds: [],
+                groups: [],
+                directory: [],
+                focus: null,
+                note: "",
+                months: [],
+                undated: {
+                  key: "undated",
+                  label: "",
+                  count: 0,
+                  open: false,
+                  records: [],
+                },
+              }),
+            ),
+      ),
+    );
+    window.history.pushState({}, "", "/person?name=Anna%20Example");
+
+    render(<App />);
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Anna Example" }),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "Overview" })).not.toHaveAttribute(
+      "aria-current",
+    );
+    window.history.pushState({}, "", "/");
+  });
+
   // id: ADR-0009
   it("shows the page Notes at /notes and marks it as the current page", async () => {
     vi.stubGlobal(

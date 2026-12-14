@@ -18,6 +18,7 @@ import { GroupsPage } from "./groups/GroupsPage";
 import { NotesPage } from "./notes/NotesPage";
 import { OverviewPage } from "./overview/OverviewPage";
 import { PeoplePage } from "./people/PeoplePage";
+import { PersonPage } from "./person/PersonPage";
 import { QueryPage } from "./query/QueryPage";
 import { QueuePage } from "./queue/QueuePage";
 import { TimelinePage } from "./timeline/TimelinePage";
@@ -51,6 +52,7 @@ export const TimelinePackagePage = packagePage(TimelinePage);
 export const QueryPackagePage = packagePage(QueryPage);
 export const UnitPackagePage = packagePage(UnitPage);
 export const PeoplePackagePage = packagePage(PeoplePage);
+export const PersonPackagePage = packagePage(PersonPage);
 export const QueuePackagePage = packagePage(QueuePage);
 
 /** The pages of corpus serve. Each path is relative to the mount place. */
@@ -64,6 +66,8 @@ export const routes: SubsystemRoute[] = [
   { path: "queue", Page: QueuePackagePage },
   // No item in the sidebar: a unit is reached by a link.
   { path: "unit", Page: UnitPackagePage },
+  // No item either: a person is reached by a link of the overview.
+  { path: "person", Page: PersonPackagePage },
 ];
 
 /** The group of corpus serve in the sidebar. Each href is relative to the mount place. */

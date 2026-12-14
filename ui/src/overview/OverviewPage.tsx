@@ -5,10 +5,9 @@ import {
   type MemberCount,
   type Overview,
   type PersonCount,
-  classicNameQuery,
-  classicPersonQuery,
+  personHref,
 } from "../api";
-import { useApiBase, useClassicLinks } from "../apiBase";
+import { useApiBase } from "../apiBase";
 import { Failed } from "../Failed";
 import {
   type Language,
@@ -113,7 +112,6 @@ function People({
   language,
   t,
 }: Shown & { people: PersonCount[]; title: string }) {
-  const classicLinks = useClassicLinks();
   return (
     <section className="card" aria-labelledby="people">
       <h2 id="people">{title}</h2>
@@ -133,16 +131,12 @@ function People({
             {people.map((person) => (
               <tr key={person.key}>
                 <td>
-                  {classicLinks ? (
-                    <a
-                      href={classicPersonQuery(person)}
-                      aria-label={t("openPersonQuery", { name: person.name })}
-                    >
-                      {person.name}
-                    </a>
-                  ) : (
-                    person.name
-                  )}
+                  <a
+                    href={personHref(person.address || person.name)}
+                    aria-label={t("openPerson", { name: person.name })}
+                  >
+                    {person.name}
+                  </a>
                   {person.conversation ? (
                     <span className="where"> {person.conversation}</span>
                   ) : null}
@@ -167,7 +161,6 @@ function memberNote(state: string): TextKey | null {
 }
 
 function Member({ member, t }: { member: MemberCount; t: Translate }) {
-  const classicLinks = useClassicLinks();
   const note = memberNote(member.state);
   if (note) {
     return (
@@ -176,11 +169,10 @@ function Member({ member, t }: { member: MemberCount; t: Translate }) {
       </>
     );
   }
-  if (!classicLinks) return <>{member.name}</>;
   return (
     <a
-      href={classicNameQuery(member.name)}
-      aria-label={t("openPersonQuery", { name: member.name })}
+      href={personHref(member.name)}
+      aria-label={t("openPerson", { name: member.name })}
     >
       {member.name}
     </a>
