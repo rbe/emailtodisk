@@ -33,6 +33,14 @@ function serverAnswers(body: unknown) {
   return fetchMock;
 }
 
+// The requests of the page itself. The notice of a stale index asks the state
+// of the index on each page, and the tests of the notice cover that request.
+function pageUrls(fetchMock: ReturnType<typeof vi.fn<typeof fetch>>): string[] {
+  return fetchMock.mock.calls
+    .map((call) => String(call[0]))
+    .filter((url) => !url.endsWith("/api/index/state"));
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   window.localStorage.clear();
@@ -58,10 +66,22 @@ describe("the UI package emailtodisk/ui", () => {
     render(<Overview apiBase={API_BASE} />);
 
     const anna = await screen.findByRole("link", { name: /Anna Beispiel/ });
-    expect(String(fetchMock.mock.calls[0]![0])).toBe(
-      `${API_BASE}/api/overview`,
-    );
+    expect(pageUrls(fetchMock)[0]).toBe(`${API_BASE}/api/overview`);
     expect(anna.getAttribute("href")).toMatch(/^person\?name=/);
+  });
+
+  it("asks the state of the index under apiBase and shows the stale notice inside OrgMe", async () => {
+    window.localStorage.setItem("corpus.language", "en");
+    const fetchMock = serverAnswers({ ...OVERVIEW, people_changed: true });
+    const Overview = routes[0]!.Page;
+
+    render(<Overview apiBase={API_BASE} />);
+
+    expect(
+      await screen.findByText(/^people.json changed after the index was built/),
+    ).toBeVisible();
+    const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+    expect(urls).toContain(`${API_BASE}/api/index/state`);
   });
 
   it("names the route timeline with the item Zeitleiste and asks the timeline under apiBase", async () => {
@@ -161,7 +181,7 @@ describe("the UI package emailtodisk/ui", () => {
     expect(
       await screen.findByText("people.json holds no entry yet."),
     ).toBeVisible();
-    const urls = fetchMock.mock.calls.map((call) => String(call[0])).sort();
+    const urls = pageUrls(fetchMock).sort();
     expect(urls).toEqual([`${API_BASE}/api/lookups`, `${API_BASE}/api/people`]);
   });
 
@@ -210,9 +230,7 @@ describe("the UI package emailtodisk/ui", () => {
     ).toBeVisible();
     // The card is asked after the queue shows its first name, so wait for it.
     await waitFor(() =>
-      expect(
-        fetchMock.mock.calls.map((call) => String(call[0])).sort(),
-      ).toEqual([
+      expect(pageUrls(fetchMock).sort()).toEqual([
         `${API_BASE}/api/lookups`,
         `${API_BASE}/api/people`,
         `${API_BASE}/api/people/card?name=Carla%20Probe`,
@@ -244,7 +262,7 @@ describe("the UI package emailtodisk/ui", () => {
     render(<Chronology apiBase={API_BASE} />);
 
     expect(await screen.findByText(/No chronology exists yet/)).toBeVisible();
-    const urls = fetchMock.mock.calls.map((call) => String(call[0])).sort();
+    const urls = pageUrls(fetchMock).sort();
     expect(urls).toEqual([
       `${API_BASE}/api/chronologies`,
       `${API_BASE}/api/groups`,

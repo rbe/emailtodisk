@@ -31,7 +31,7 @@ from tests.fixtures.chat import (
     write_chat_export,
 )
 from tests.test_passages import SAID, indexed, needs_fts, sidecar
-from tests.test_index_record_roles import event, mail, save
+from tests.test_index_record_roles import event, item, mail, save
 
 _RUN = """
 const c = await import(process.argv[1]);
@@ -97,6 +97,21 @@ def test_the_unit_view_marks_a_record_read_from_a_transcript(tmp_path, settings_
 
     assert record["from_transcript"] is True
     assert record["from_edited_text"] is False
+
+
+def test_the_unit_view_marks_an_action_item_read_from_a_transcript(
+    tmp_path, settings_for
+):
+    """id: ADR-0014"""
+    root, unit, name = _voice_archive(tmp_path, settings_for)
+    save(unit, events=[event(SAID, file=name)], items=[item(SAID, file=name)])
+    indexed(root)
+
+    detail = unit_detail(root, ArchiveStorage(root).relative_to_root(unit))
+    [action] = detail["action_items"]
+
+    assert action["from_transcript"] is True
+    assert action["from_edited_text"] is False
 
 
 def test_the_unit_view_does_not_mark_a_record_of_a_mail_body(tmp_path):

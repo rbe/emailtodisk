@@ -55,7 +55,11 @@ const TEXTS = {
       "A group holds people of people.json. Write the file with this command, then keep people in the queue:",
     noEligiblePeople:
       "people.json holds no person that you kept. Keep a person in the queue first.",
-    openQueue: "Open the queue of people in the classic UI",
+    openQueue: "Open the queue of people",
+    indexStale:
+      "people.json changed after the index was built. An answer can name a person as before the change.",
+    indexStateUnknown:
+      "The server did not say whether people.json changed after the index was built.",
     newGroupName: "Name of the new group",
     createGroup: "Create group",
     groupName: "Name of the group {name}",
@@ -133,6 +137,13 @@ const TEXTS = {
       "Centred on the selected record. Other months are counts.",
     timelineCaptionLatest:
       "The latest month is open. Select a record to put it in the middle.",
+    timelineHelpSummary: "How to read the timeline",
+    timelineHelpMonths:
+      "A month outside the window is a count. Select its button to open it.",
+    timelineHelpLinks:
+      "A note is a phone call or other off-channel remark already filed against a quote. A link is one relation already stored: a reply, or a guess.",
+    timelineHelpCorrections:
+      "Correct and Hide write the corrections.json of the unit, never its analysis. A hidden record leaves the timeline. Restore, Undo, and Withdraw are on the page of the unit.",
     loadingTimeline: "Loading the timeline.",
     timelineErrorTitle: "The timeline did not load",
     noTimelineRecords: "No records in the index.",
@@ -586,6 +597,10 @@ const TEXTS = {
     queueReanalyze: "Re-analyze",
     queueMergeIntro:
       "Pick the person this spelling belongs to. Search by name or address. After a write the next card opens and the search stays, so you can merge again. Enter merges when only one row remains.",
+    queuePick: "Pick {name}",
+    queuePicked: "picked",
+    queueMergePickFirst:
+      "Type until one person remains, or pick a person, or press Merge on a row.",
     queueKeys: "Keyboard shortcuts",
     queueKeyMove: "previous / next",
     queueKeyKeep: "keep",
@@ -738,8 +753,11 @@ const TEXTS = {
       "Eine Gruppe enthält Personen aus people.json. Schreiben Sie die Datei mit diesem Befehl und übernehmen Sie dann Personen in der Warteschlange:",
     noEligiblePeople:
       "people.json enthält keine Person, die Sie übernommen haben. Übernehmen Sie zuerst eine Person in der Warteschlange.",
-    openQueue:
-      "Warteschlange der Personen in der klassischen Oberfläche öffnen",
+    openQueue: "Warteschlange der Personen öffnen",
+    indexStale:
+      "people.json hat sich nach dem Aufbau des Index geändert. Eine Antwort kann eine Person so nennen, wie sie vor der Änderung hieß.",
+    indexStateUnknown:
+      "Der Server hat nicht gemeldet, ob sich people.json nach dem Aufbau des Index geändert hat.",
     newGroupName: "Name der neuen Gruppe",
     createGroup: "Gruppe anlegen",
     groupName: "Name der Gruppe {name}",
@@ -818,6 +836,13 @@ const TEXTS = {
       "Auf den gewählten Eintrag zentriert. Die anderen Monate sind Zahlen.",
     timelineCaptionLatest:
       "Der letzte Monat ist offen. Wählen Sie einen Eintrag, um ihn in die Mitte zu setzen.",
+    timelineHelpSummary: "So lesen Sie die Zeitleiste",
+    timelineHelpMonths:
+      "Ein Monat außerhalb des Fensters ist eine Zahl. Wählen Sie seine Schaltfläche, um ihn zu öffnen.",
+    timelineHelpLinks:
+      "Eine Notiz ist ein Telefonat oder eine andere Bemerkung außerhalb des Kanals, die schon zu einem Zitat abgelegt ist. Eine Verknüpfung ist eine gespeicherte Beziehung: eine Antwort oder eine Vermutung.",
+    timelineHelpCorrections:
+      "Korrigieren und Ausblenden schreiben die corrections.json der Einheit, nie ihre Analyse. Ein ausgeblendeter Eintrag verlässt die Zeitleiste. Wiederherstellen, Rückgängig und Zurückziehen stehen auf der Seite der Einheit.",
     loadingTimeline: "Die Zeitleiste wird geladen.",
     timelineErrorTitle: "Die Zeitleiste wurde nicht geladen",
     noTimelineRecords: "Der Index enthält keine Einträge.",
@@ -1284,6 +1309,10 @@ const TEXTS = {
     queueReanalyze: "Neu analysieren",
     queueMergeIntro:
       "Wählen Sie die Person, zu der diese Schreibweise gehört. Suchen Sie nach Name oder Adresse. Nach einer Änderung öffnet sich die nächste Karte und die Suche bleibt, sodass Sie erneut zusammenführen können. Die Eingabetaste führt zusammen, wenn nur eine Zeile übrig ist.",
+    queuePick: "{name} auswählen",
+    queuePicked: "ausgewählt",
+    queueMergePickFirst:
+      "Tippen Sie, bis eine Person übrig ist, wählen Sie eine Person aus oder drücken Sie Zusammenführen in einer Zeile.",
     queueKeys: "Tastenkürzel",
     queueKeyMove: "zurück / weiter",
     queueKeyKeep: "übernehmen",

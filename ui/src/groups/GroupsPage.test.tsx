@@ -293,9 +293,9 @@ describe("the page Groups", () => {
     expect(screen.getByText("corpus people --draft")).toBeVisible();
     expect(
       screen.getByRole("link", {
-        name: "Open the queue of people in the classic UI",
+        name: "Open the queue of people",
       }),
-    ).toHaveAttribute("href", "/classic/people");
+    ).toHaveAttribute("href", "queue");
     expect(
       screen.queryByRole("button", { name: "Create group" }),
     ).not.toBeInTheDocument();
@@ -313,7 +313,7 @@ describe("the page Groups", () => {
     ).toBeVisible();
     expect(
       screen.getByRole("link", {
-        name: "Open the queue of people in the classic UI",
+        name: "Open the queue of people",
       }),
     ).toBeVisible();
     expect(screen.getByText("No group exists.")).toBeVisible();

@@ -75,11 +75,16 @@ export const EMPTY_FORM: QueryForm = {
   asOf: "",
 };
 
-// The form that the address names: `group` of the query string, as on the
-// timeline. Without it the form is empty.
+// The form that the address names: `group` and `person` of the query string.
+// A person fills the person field and ticks "mentioned", as the Overview
+// links to it. Without either the form is empty.
 export function formFromLocation(): QueryForm {
   const params = new URLSearchParams(window.location.search);
-  return { ...EMPTY_FORM, group: params.get("group")?.trim() ?? "" };
+  return {
+    ...EMPTY_FORM,
+    group: params.get("group")?.trim() ?? "",
+    person: params.get("person")?.trim() ?? "",
+  };
 }
 
 // The roles of a saved question. A saved question without roles reads all three.

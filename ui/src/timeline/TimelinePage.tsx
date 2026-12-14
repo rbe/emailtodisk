@@ -111,6 +111,12 @@ export function TimelineView({
       <p>
         {t(timeline.focus ? "timelineCaptionCentred" : "timelineCaptionLatest")}
       </p>
+      <details className="timeline-help">
+        <summary>{t("timelineHelpSummary")}</summary>
+        <p>{t("timelineHelpMonths")}</p>
+        <p>{t("timelineHelpLinks")}</p>
+        <p>{t("timelineHelpCorrections")}</p>
+      </details>
       <FilterBar control={control} t={t} />
       {timeline.note ? <p role="status">{timeline.note}</p> : null}
       {control.saved ? (

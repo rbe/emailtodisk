@@ -548,6 +548,43 @@ describe("the page Queue, the merge", () => {
 
     expect(api.to("POST", "/api/people/merge")).toHaveLength(0);
   });
+
+  it("merges the picked person with Enter while several people match", async () => {
+    const api = queueServer();
+    renderPage();
+    const user = await openPage();
+    await user.click(screen.getByRole("button", { name: "Merge into…" }));
+
+    const pick = screen.getByRole("button", { name: "Pick Anna Beispiel" });
+    await user.click(pick);
+    expect(pick).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("picked")).toBeVisible();
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search people" }),
+      "{Enter}",
+    );
+
+    expect(api.to("POST", "/api/people/merge")[0]!.body).toEqual({
+      source: "Bernd Muster",
+      target: "Anna Beispiel",
+    });
+  });
+
+  it("says what to do when Enter finds no pick and several people match", async () => {
+    queueServer();
+    renderPage();
+    const user = await openPage();
+    await user.click(screen.getByRole("button", { name: "Merge into…" }));
+
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search people" }),
+      "{Enter}",
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Type until one person remains",
+    );
+  });
 });
 
 describe("the page Queue, the cursor", () => {

@@ -4,6 +4,7 @@ import { LanguageSwitch, useLanguage } from "./LanguageSwitch";
 import { ChronologyPage } from "./chronology/ChronologyPage";
 import { GroupsPage } from "./groups/GroupsPage";
 import { NotesPage } from "./notes/NotesPage";
+import { StaleIndex } from "./StaleIndex";
 import { ImportPage } from "./import/ImportPage";
 import { OverviewPage } from "./overview/OverviewPage";
 import { PeoplePage } from "./people/PeoplePage";
@@ -130,6 +131,7 @@ export function App() {
         <LanguageSwitch language={language} choose={choose} t={t} />
       </header>
       <main id="main" tabIndex={-1}>
+        <StaleIndex t={t} />
         <Page path={path} language={language} />
       </main>
     </div>

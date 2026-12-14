@@ -1,6 +1,6 @@
 import { type FormEvent, useId, useMemo, useState } from "react";
 import type { Dispute, Group, Groups } from "../api";
-import { useApiBase, useClassicLinks } from "../apiBase";
+import { useApiBase } from "../apiBase";
 import { Failed } from "../Failed";
 import {
   type Language,
@@ -11,11 +11,12 @@ import {
 } from "../language";
 import { type GroupsControl, useGroups } from "./useGroups";
 
-const QUEUE = "/classic/people";
+// The link to the queue page. It is relative like `unitHref`: "queue" resolves
+// below the mount of the page, inside OrgMe and on its own origin.
+const QUEUE = "queue";
 
-// The link to the queue of the classic UI, only where that UI exists.
 function QueueLink({ t }: { t: Translate }) {
-  return useClassicLinks() ? <a href={QUEUE}>{t("openQueue")}</a> : null;
+  return <a href={QUEUE}>{t("openQueue")}</a>;
 }
 
 interface Controlled {
