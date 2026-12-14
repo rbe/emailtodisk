@@ -53,6 +53,9 @@ export function MergePanel({
   mode?: MergeMode;
 }) {
   const [needle, setNeedle] = useState("");
+  // The person that the reader clicked in the list of the Queue.
+  const [picked, setPicked] = useState("");
+  const [needsPick, setNeedsPick] = useState(false);
   const queue = mode === "queue";
   const shown = mergeCandidates(rows, open)
     .filter((row) => !queue || row.kind === "person")
@@ -72,12 +75,19 @@ export function MergePanel({
     );
   }
 
-  // Enter in the search merges when one person is left.
+  // Enter in the search merges when one person is left. Otherwise it repeats
+  // the pick of the reader, as the classic queue does.
   function onEnter(event: KeyboardEvent<HTMLInputElement>): void {
     if (!queue || event.key !== "Enter") return;
     event.preventDefault();
     const only = shown.length === 1 ? shown[0] : undefined;
-    if (only) merge(only.name);
+    if (only) {
+      merge(only.name);
+    } else if (picked && picked !== open.name) {
+      merge(picked);
+    } else {
+      setNeedsPick(true);
+    }
   }
 
   return (
@@ -95,10 +105,14 @@ export function MergePanel({
           autoFocus={queue}
           placeholder={t("peopleSearchPeopleExample")}
           value={needle}
-          onChange={(event) => setNeedle(event.target.value)}
+          onChange={(event) => {
+            setNeedle(event.target.value);
+            setNeedsPick(false);
+          }}
           onKeyDown={onEnter}
         />
       </label>
+      {needsPick ? <p role="alert">{t("queueMergePickFirst")}</p> : null}
       {shown.length === 0 ? (
         <p className="muted">{t("peopleNoMatch")}</p>
       ) : (
@@ -106,7 +120,25 @@ export function MergePanel({
           {shown.map((row) => (
             <li key={`${row.kind}|${row.name}|${row.status}`}>
               <span className="badge">{row.status}</span>
-              <span className="who-name">{row.name}</span>
+              {queue ? (
+                <button
+                  type="button"
+                  className="who-name"
+                  aria-pressed={picked === row.name}
+                  aria-label={t("queuePick", { name: row.name })}
+                  onClick={() => {
+                    setPicked(row.name);
+                    setNeedsPick(false);
+                  }}
+                >
+                  {row.name}
+                </button>
+              ) : (
+                <span className="who-name">{row.name}</span>
+              )}
+              {queue && picked === row.name ? (
+                <span className="badge">{t("queuePicked")}</span>
+              ) : null}
               <button
                 type="button"
                 className="merge"

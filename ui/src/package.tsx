@@ -11,6 +11,7 @@ import type {
 } from "@rbe/orgme-contract";
 import { type ComponentType, useMemo } from "react";
 import "@rbe/orgme-ui/tokens.css";
+import { StaleIndex } from "./StaleIndex";
 import { ApiBase } from "./apiBase";
 import { type Language, translator } from "./language";
 import { LanguageSwitch, useLanguage } from "./LanguageSwitch";
@@ -38,6 +39,7 @@ function packagePage(
       <ApiBase.Provider value={apiBase}>
         <div className="emailtodisk-ui" lang={language}>
           <LanguageSwitch language={language} choose={choose} t={t} />
+          <StaleIndex t={t} />
           <Page language={language} />
         </div>
       </ApiBase.Provider>

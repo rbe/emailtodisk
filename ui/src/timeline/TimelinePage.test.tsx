@@ -221,6 +221,25 @@ describe("the months of the timeline", () => {
   });
 
   // id: ADR-0014
+  it("explains months, notes, links, and where Restore is, in a closed details element", async () => {
+    server(timelineBy(() => LATEST));
+
+    renderPage();
+
+    const summary = await screen.findByText("How to read the timeline");
+    const details = summary.closest("details");
+    expect(details).not.toHaveAttribute("open");
+    await userEvent.click(summary);
+    expect(details).toHaveAttribute("open");
+    expect(screen.getByText(/A note is a phone call/)).toBeVisible();
+    expect(
+      screen.getByText(
+        /Restore, Undo, and Withdraw are on the page of the unit/,
+      ),
+    ).toBeVisible();
+  });
+
+  // id: ADR-0014
   it("opens a month with its key and shows the records that the server sends", async () => {
     const answers = server(
       timelineBy((body) => (body.month === "2024-02" ? FEBRUARY_OPEN : LATEST)),

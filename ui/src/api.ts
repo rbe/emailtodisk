@@ -143,7 +143,31 @@ async function request<T>(
   if (!response.ok) {
     throw new RequestFailed(response.status, await errorMessage(response));
   }
-  return (await response.json()) as T;
+  const body = (await response.json()) as T;
+  // A write can change what the index must answer. The shell asks again.
+  if (init.method && init.method !== "GET") {
+    document.dispatchEvent(new CustomEvent(WROTE_EVENT, { detail: { path } }));
+  }
+  return body;
+}
+
+// Fired on document after each successful write, so that the notice of a stale
+// index asks the server again without each page saying so.
+export const WROTE_EVENT = "corpus:wrote";
+
+// What GET /api/index/state answers. `people_changed` is true when people.json
+// changed after the index was built.
+export interface IndexState {
+  has_index?: boolean;
+  built_at?: string;
+  people_changed?: boolean;
+}
+
+export function fetchIndexState(
+  apiBase: string,
+  signal?: AbortSignal,
+): Promise<IndexState> {
+  return request<IndexState>(apiBase, "/api/index/state", { signal });
 }
 
 export function fetchOverview(

@@ -1,9 +1,52 @@
 // id: ADR-0014
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RequestFailed, fetchOverview, personHref, unitHref } from "./api";
+import {
+  RequestFailed,
+  WROTE_EVENT,
+  fetchIndexState,
+  fetchOverview,
+  personHref,
+  rebuildIndex,
+  unitHref,
+} from "./api";
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("the event after a write", () => {
+  it("fires after a successful write and not after a read or a failed write", async () => {
+    const seen = vi.fn();
+    document.addEventListener(WROTE_EVENT, seen);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (_input, init) =>
+        init?.method === "POST" && init.body === "bad"
+          ? new Response("{}", { status: 500 })
+          : new Response("{}"),
+      ),
+    );
+
+    await fetchOverview("");
+    expect(seen).not.toHaveBeenCalled();
+    await rebuildIndex("");
+    expect(seen).toHaveBeenCalledTimes(1);
+    document.removeEventListener(WROTE_EVENT, seen);
+  });
+
+  it("asks GET /api/index/state under apiBase", async () => {
+    const requested: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) => {
+        requested.push(String(input));
+        return new Response(JSON.stringify({ people_changed: true }));
+      }),
+    );
+
+    expect(await fetchIndexState("/base")).toEqual({ people_changed: true });
+    expect(requested).toEqual(["/base/api/index/state"]);
+  });
 });
 
 describe("the request for the overview", () => {

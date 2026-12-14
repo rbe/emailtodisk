@@ -1317,6 +1317,22 @@ describe("the query page: the group filter", () => {
     );
   });
 
+  // id: ADR-0014
+  it("fills the person field, ticks mentioned, and asks the person that the address names", async () => {
+    const api = server({});
+    window.history.pushState({}, "", "/?person=Anna%20Beispiel");
+
+    renderPage();
+
+    await screen.findByRole("heading", { name: "The key" });
+    expect(api.queries()[0]!.body).toMatchObject({
+      person: "Anna Beispiel",
+      limit: 25,
+    });
+    expect(await screen.findByText("Selected: Anna Beispiel")).toBeVisible();
+    expect(screen.getByLabelText("mentioned")).toBeChecked();
+  });
+
   it("puts the group of a saved query in the form and saves it again", async () => {
     const api = server({
       "GET /api/groups": () => GROUPS,

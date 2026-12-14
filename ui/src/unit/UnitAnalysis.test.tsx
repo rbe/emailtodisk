@@ -95,6 +95,35 @@ describe("the analysis tab: what the model extracted", () => {
     expect(within(panel).getByText(PATH, { selector: ".path" })).toBeVisible();
   });
 
+  // id: ADR-0014
+  it("marks an action item that the server says comes from edited text or from a transcript", async () => {
+    server(
+      unitRoutes(
+        unitOf({
+          action_items: [
+            {
+              ordinal: 0,
+              description: "Send the key",
+              owner: "Anna Example",
+              due: "2024-03-10",
+              review: "",
+              review_was: {},
+              source: { file: "voice.txt", quote: "send the key" },
+              from_edited_text: true,
+              from_transcript: true,
+            },
+          ],
+        }),
+      ),
+    );
+    renderPage();
+    await openAnalysis();
+
+    const item = card("Send the key");
+    expect(within(item).getByText("from hand-corrected text")).toBeVisible();
+    expect(within(item).getByText("from a transcript")).toBeVisible();
+  });
+
   it("links the unit of a quoted copy to its page with a relative href, also inside OrgMe", async () => {
     server(unitRoutes(unitOf()), BASE);
     renderPage(BASE);

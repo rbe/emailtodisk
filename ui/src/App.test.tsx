@@ -35,6 +35,28 @@ describe("the frame of the page", () => {
     ).toBeVisible();
   });
 
+  it("shows the notice of a stale index at the top of the main area", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(
+        async () =>
+          new Response(
+            JSON.stringify({
+              has_index: false,
+              built_at: "",
+              people_changed: true,
+            }),
+          ),
+      ),
+    );
+
+    render(<App />);
+
+    expect(
+      await screen.findByText(/^people.json changed after the index was built/),
+    ).toBeVisible();
+  });
+
   it("switches to German, marks the pressed button, and keeps the choice", async () => {
     render(<App />);
 
