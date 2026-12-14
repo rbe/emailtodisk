@@ -155,6 +155,50 @@ def test_a_failed_build_leaves_the_previous_index_in_place(tmp_path, monkeypatch
     assert index_path(tmp_path).read_bytes() == before
 
 
+def test_the_build_runs_sqlite_in_the_temporary_folder(tmp_path, monkeypatch):
+    """id: W-2026-12-14-sux"""
+    archive = tmp_path / "archive"
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    unit(archive, "2024-01-15_0930_a_1001")
+    import email_to_disk.index.build as build_module
+
+    opened: list[Path] = []
+    real_connect = sqlite3.connect
+
+    def connect(path, *args, **kwargs):
+        opened.append(Path(path))
+        return real_connect(path, *args, **kwargs)
+
+    monkeypatch.setattr(build_module.tempfile, "tempdir", str(scratch))
+    monkeypatch.setattr(build_module.sqlite3, "connect", connect)
+    build_index(ArchiveStorage(archive))
+
+    assert opened and all(scratch in path.parents for path in opened)
+    assert list(scratch.iterdir()) == []
+    assert not list(archive.glob("*.building"))
+    units = real_connect(index_path(archive)).execute("SELECT count(*) FROM units")
+    assert units.fetchone()[0] == 1
+
+
+def test_a_failed_copy_leaves_the_previous_index_in_place(tmp_path, monkeypatch):
+    """id: W-2026-12-14-sux"""
+    unit(tmp_path, "2024-01-15_0930_a_1001")
+    build_index(ArchiveStorage(tmp_path))
+    before = index_path(tmp_path).read_bytes()
+    import email_to_disk.index.build as build_module
+
+    def no_space(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(build_module.shutil, "copyfile", no_space)
+    with pytest.raises(OSError):
+        build_index(ArchiveStorage(tmp_path))
+
+    assert index_path(tmp_path).read_bytes() == before
+    assert not list(tmp_path.glob("*.building"))
+
+
 # ---------------------------------------------------------------------------
 # Indexing must not modify the archive
 # ---------------------------------------------------------------------------
