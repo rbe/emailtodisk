@@ -854,4 +854,71 @@
   .import-card button {
     margin-top: 0.4rem;
   }
+
+  /* The page People: the directory beside the editor, one under the other */
+  /* on a narrow screen. A selected row has a border, so colour is never */
+  /* the only mark. */
+  .people-panes {
+    display: grid;
+    grid-template-columns: minmax(16rem, 1fr) minmax(20rem, 2fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
+
+  @media (max-width: 52rem) {
+    .people-panes {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .people-panes .directory,
+  .identities {
+    margin: 0.5rem 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .people-panes .directory li,
+  .identities li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0;
+  }
+
+  .people-panes .directory .person-row {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    width: 100%;
+    text-align: left;
+  }
+
+  .people-panes .directory .person-row[aria-pressed="true"] {
+    border: 2px solid var(--ink);
+  }
+
+  .editor-form {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .editor-form label {
+    display: grid;
+    gap: 0.2rem;
+  }
+
+  .editor-form textarea {
+    font: inherit;
+    min-height: 5rem;
+    color: var(--ink);
+    background: var(--page);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+  }
+
+  .merge-panel {
+    margin-top: 1rem;
+  }
 }

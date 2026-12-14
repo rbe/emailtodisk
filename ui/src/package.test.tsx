@@ -133,6 +133,40 @@ describe("the UI package emailtodisk/ui", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
+  it("names the route people with the item Personen and asks the people under apiBase", async () => {
+    window.localStorage.setItem("corpus.language", "en");
+    const fetchMock = vi.fn<typeof fetch>(async (input) =>
+      String(input).endsWith("/api/lookups")
+        ? new Response(JSON.stringify({ event_kinds: [], person_statuses: [] }))
+        : new Response(
+            JSON.stringify({
+              directory: [],
+              people: 0,
+              review: 0,
+              ignore: 0,
+              distinct: 0,
+              topics: 0,
+              queue: 0,
+            }),
+          ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const route = routes.find((candidate) => candidate.path === "people");
+
+    expect(route).toBeDefined();
+    expect(navGroup.items).toContainEqual(
+      expect.objectContaining({ href: "people", label: "Personen" }),
+    );
+    const People = route!.Page;
+    render(<People apiBase={API_BASE} />);
+
+    expect(
+      await screen.findByText("people.json holds no entry yet."),
+    ).toBeVisible();
+    const urls = fetchMock.mock.calls.map((call) => String(call[0])).sort();
+    expect(urls).toEqual([`${API_BASE}/api/lookups`, `${API_BASE}/api/people`]);
+  });
+
   it("names the route unit without an item of the sidebar and asks the unit under apiBase", async () => {
     window.localStorage.setItem("corpus.language", "en");
     window.history.pushState({}, "", "/subsystems/emailtodisk/unit?path=u");

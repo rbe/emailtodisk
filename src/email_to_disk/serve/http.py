@@ -144,7 +144,17 @@ STATIC_DIR = Path(__file__).parent / "static"
 APP_DIR = STATIC_DIR / "app"
 #: The paths at which the server serves the React page.
 APP_PAGES = frozenset(
-    {"/", "/groups", "/notes", "/timeline", "/query", "/unit", "/redo", "/import"}
+    {
+        "/",
+        "/groups",
+        "/notes",
+        "/timeline",
+        "/query",
+        "/unit",
+        "/redo",
+        "/import",
+        "/people",
+    }
 )
 #: The pages of the UI that the React page replaces view by view.
 CLASSIC_PAGES = frozenset(
