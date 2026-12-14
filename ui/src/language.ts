@@ -265,6 +265,16 @@ const TEXTS = {
     saidLegend: "Records: who said it, to whom, about whom, when",
     saidHelp:
       "Each record's own roles, not those of its message. Several names narrow the question: separate them with a semicolon. Said since and said until are when it was said, not the date it is about.",
+    queryGroupLegend: "Group of people",
+    queryGroupHelp:
+      "A record matches when a member of the group holds one of the ticked roles. The other filters still apply.",
+    queryGroupLabel: "Group",
+    queryAnyGroup: "No group",
+    queryGroupRoles: "Roles of the members",
+    queryGroupSaidBy: "said by a member",
+    queryGroupSaidTo: "said to a member",
+    queryGroupAbout: "about a member",
+    queryGroupRoleKept: "At least one role stays ticked.",
     showQuotedCopies: "show quoted copies",
     copiesHidden: "{count} hidden",
     moreFilters: "Kind, source, register",
@@ -908,6 +918,16 @@ const TEXTS = {
     saidLegend: "Einträge: wer es sagte, zu wem, über wen, wann",
     saidHelp:
       "Es zählen die eigenen Rollen jedes Eintrags, nicht die seiner Nachricht. Mehrere Namen engen die Frage ein: Trennen Sie sie mit einem Semikolon. „Gesagt ab“ und „Gesagt bis“ nennen, wann es gesagt wurde, nicht das Datum, um das es geht.",
+    queryGroupLegend: "Gruppe von Personen",
+    queryGroupHelp:
+      "Ein Eintrag passt, wenn ein Mitglied der Gruppe eine der gewählten Rollen hat. Die anderen Filter gelten weiter.",
+    queryGroupLabel: "Gruppe",
+    queryAnyGroup: "Keine Gruppe",
+    queryGroupRoles: "Rollen der Mitglieder",
+    queryGroupSaidBy: "von einem Mitglied gesagt",
+    queryGroupSaidTo: "zu einem Mitglied gesagt",
+    queryGroupAbout: "über ein Mitglied",
+    queryGroupRoleKept: "Mindestens eine Rolle bleibt gewählt.",
     showQuotedCopies: "zitierte Kopien zeigen",
     copiesHidden: "{count} ausgeblendet",
     moreFilters: "Art, Quelle, Register",

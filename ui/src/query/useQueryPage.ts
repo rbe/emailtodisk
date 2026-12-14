@@ -6,6 +6,7 @@ import {
   type QueryAnswer,
   type SavedQueries,
   asRequestFailed,
+  fetchGroups,
   fetchLookups,
   fetchPeople,
   fetchSavedQueries,
@@ -13,11 +14,11 @@ import {
   saveQuery,
 } from "../api";
 import {
-  EMPTY_FORM,
   type Grain,
   QueryRefusal,
   type QueryForm,
   buildPayload,
+  formFromLocation,
   formFromSaved,
   grainAfterLoad,
 } from "./form";
@@ -41,6 +42,8 @@ export interface QueryControl {
   // The date that the page refused to send, until the next question.
   refusal: QueryRefusal | null;
   people: PersonEntry[];
+  // The names of the groups of people.json, in the order of the file.
+  groupNames: string[];
   lookups: Lookups | null;
   saved: SavedQueries;
   // Why the list of saved questions did not load, or null.
@@ -80,12 +83,15 @@ function send(
 // that the form offers, and the saved questions. The server counts; the hook
 // only sends the question and keeps the answer.
 export function useQueryPage(apiBase: string): QueryControl {
-  const [form, setForm] = useState<QueryForm>(EMPTY_FORM);
+  // The address can name a group (`?group=`); the first question then asks it.
+  const [first] = useState<QueryForm>(formFromLocation);
+  const [form, setForm] = useState<QueryForm>(first);
   const [grain, setGrain] = useState<Grain>("documents");
   const [offset, setOffset] = useState(0);
   const [state, setState] = useState<AnswerState>(FIRST);
   const [refusal, setRefusal] = useState<QueryRefusal | null>(null);
   const [people, setPeople] = useState<PersonEntry[]>([]);
+  const [groupNames, setGroupNames] = useState<string[]>([]);
   const [lookups, setLookups] = useState<Lookups | null>(null);
   const [saved, setSaved] = useState<SavedQueries>({ names: [], queries: {} });
   const [savedFailure, setSavedFailure] =
@@ -122,19 +128,20 @@ export function useQueryPage(apiBase: string): QueryControl {
     [apiBase],
   );
 
-  // The first question has no field set: the page opens on the whole shelf.
+  // The first question has no field set, unless the address names a group:
+  // the page opens on the whole shelf.
   useEffect(() => {
     const controller = new AbortController();
     running.current = controller;
     send(
       apiBase,
-      buildPayload(EMPTY_FORM, "documents", 0),
+      buildPayload(first, "documents", 0),
       { grain: "documents", offset: 0 },
       controller.signal,
       setState,
     );
     return () => controller.abort();
-  }, [apiBase]);
+  }, [apiBase, first]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -145,6 +152,13 @@ export function useQueryPage(apiBase: string): QueryControl {
       (answer) => setPeople(answer.directory ?? []),
       () => {
         // people.json only feeds the pickers. An archive without one still has a shelf to query.
+      },
+    );
+    fetchGroups(apiBase, controller.signal).then(
+      (answer) =>
+        setGroupNames((answer.groups ?? []).map((group) => group.name)),
+      () => {
+        // Without groups the select offers none.
       },
     );
     fetchSavedQueries(apiBase, controller.signal).then(
@@ -262,6 +276,7 @@ export function useQueryPage(apiBase: string): QueryControl {
     state,
     refusal,
     people,
+    groupNames,
     lookups,
     saved,
     savedFailure,

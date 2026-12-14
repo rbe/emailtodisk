@@ -602,7 +602,7 @@
     "/api/query": {
       "post": {
         "tags": ["query"],
-        "summary": "Run a query on the index. The body is a query spec, or the name of a saved query. Writes no file.",
+        "summary": "Run a query on the index. The body is a query spec, or the name of a saved query. The spec can hold group (one group name of people.json) and group_roles (a subset of said_by, said_to, about; all three when empty). A record matches when a member of the group holds a ticked role, and the other filters still apply. An unknown group adds a note and matches nothing. Writes no file.",
         "requestBody": { "$ref": "#/components/requestBodies/Action" },
         "responses": {
           "200": { "$ref": "#/components/responses/Json" },
@@ -619,7 +619,7 @@
     "/api/query/save": {
       "post": {
         "tags": ["query"],
-        "summary": "Save a query under a name in queries.json. Body: name, spec.",
+        "summary": "Save a query under a name in queries.json. Body: name, spec. The spec keeps group and group_roles.",
         "requestBody": { "$ref": "#/components/requestBodies/Action" },
         "responses": {
           "200": { "$ref": "#/components/responses/Json" },

@@ -762,6 +762,7 @@ uv run corpus query --from anna@example.test --text "Rechnung 4711"
 uv run corpus query --person "Andrea Müller" --kind payment --since 2021-01 --until 2021-12
 uv run corpus query --to bob@example.test --source-kind chat
 uv run corpus query --said-by anna@example.test --kind commitment --said-since 2018-06-01
+uv run corpus query --group "Seite Vater" --group-role said_by --kind commitment
 ```
 
 **Searching for words.** `--text` looks in every passage of every source file (a message body, an

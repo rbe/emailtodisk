@@ -663,6 +663,9 @@ export interface QueryPayload {
   said_by?: string[];
   said_to?: string[];
   about?: string[];
+  // One group of people.json, and the roles in which a member must appear.
+  group?: string;
+  group_roles?: TimelineRole[];
   with_quoted_copies?: true;
   kinds?: string[];
   unresolved_people?: true;

@@ -1,5 +1,5 @@
 // id: ADR-2026-12-13-r22
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Overview } from "./api";
@@ -208,12 +208,16 @@ describe("the UI package emailtodisk/ui", () => {
     expect(
       await screen.findByRole("heading", { level: 2, name: "Carla Probe" }),
     ).toBeVisible();
-    const urls = fetchMock.mock.calls.map((call) => String(call[0])).sort();
-    expect(urls).toEqual([
-      `${API_BASE}/api/lookups`,
-      `${API_BASE}/api/people`,
-      `${API_BASE}/api/people/card?name=Carla%20Probe`,
-    ]);
+    // The card is asked after the queue shows its first name, so wait for it.
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.map((call) => String(call[0])).sort(),
+      ).toEqual([
+        `${API_BASE}/api/lookups`,
+        `${API_BASE}/api/people`,
+        `${API_BASE}/api/people/card?name=Carla%20Probe`,
+      ]),
+    );
   });
 
   it("names the route unit without an item of the sidebar and asks the unit under apiBase", async () => {

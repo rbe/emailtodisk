@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect } from "react";
 import type { Translate } from "../language";
 import { GRAINS, type DateField, type Grain, refusalText } from "./form";
+import { GroupFilter } from "./GroupFilter";
 import { MoreFilters } from "./MoreFilters";
 import { NameField } from "./NameField";
 import { PersonPicker } from "./PersonPicker";
@@ -123,6 +124,12 @@ export function SearchForm({
           />
         </div>
         <PersonPicker form={form} people={people} change={change} t={t} />
+        <GroupFilter
+          form={form}
+          groupNames={control.groupNames}
+          change={change}
+          t={t}
+        />
         <fieldset className="picker said-picker">
           <legend>{t("saidLegend")}</legend>
           <p className="caption">{t("saidHelp")}</p>

@@ -60,7 +60,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from email_to_disk.analysis.schema import (
@@ -111,6 +111,17 @@ ROLE_FILTERS: dict[str, tuple[str, ...]] = {
     "said_to": ("addressee",),
     "about": ("about",),
 }
+
+#: The key of the group filter in the mapping `_role_filters` returns, beside the flags of `ROLE_FILTERS`.
+GROUP_KEY = "group"
+
+
+def ticked_roles(roles: Iterable[str] | None) -> tuple[str, ...]:
+    """The record filters of `ROLE_FILTERS` the reader ticked, all of them when none is."""
+    wanted = {str(role).strip() for role in roles or ()}
+    chosen = tuple(flag for flag in ROLE_FILTERS if flag in wanted)
+    return chosen or tuple(ROLE_FILTERS)
+
 
 #: Every role a hit carries, in the order a reader is shown them. A role the
 #: index gains later is kept in the JSON under its own name.
@@ -700,16 +711,82 @@ def _literal_passages(
         return None
 
 
+@dataclass(frozen=True)
+class _GroupFilter:
+    """One group, resolved to its index people: a record matches when any holds any ticked role.
+
+    ``filters`` is one `_RoleFilter` for each ticked role. A group that names
+    nobody (unknown, or no member in the index) matches nothing.
+    """
+
+    filters: tuple[_RoleFilter, ...]
+    #: For ``said_to`` on passages: the chat units whose conversation has a member.
+    members: tuple[int, ...] = ()
+
+    def clause(self, target: str = "event") -> tuple[str, list]:
+        parts: list[str] = []
+        params: list = []
+        for found in self.filters:
+            conversation = self.members if found.flag == "said_to" else ()
+            sql, found_params = found.clause(target, conversation)
+            if sql != "0":
+                parts.append(sql)
+                params.extend(found_params)
+        if not parts:
+            return "0", []
+        return "(" + " OR ".join(parts) + ")", params
+
+
+def _group_filter(
+    conn: sqlite3.Connection, spec: QuerySpec, notes: list[str]
+) -> _GroupFilter:
+    """The people of ``spec.group`` in the ticked roles, with a note when no group has that name."""
+    # `people_draft` imports this module through `query_command`: import the reader of groups late.
+    from email_to_disk.index.group_members import group_people, unknown_group
+
+    people = group_people(conn, _archive_root(conn), spec.group)
+    if people is None:
+        notes.append(unknown_group(spec.group))
+        return _GroupFilter(())
+    found = tuple(people)
+    return _GroupFilter(
+        tuple(
+            _RoleFilter(flag=flag, people=found, key="")
+            for flag in ticked_roles(spec.group_roles)
+        ),
+        # Only ``--text`` searches passages, the one place conversation members count.
+        tuple(member_units(conn, found, "")) if found and spec.text else (),
+    )
+
+
 def _role_filters(
     conn: sqlite3.Connection, spec: QuerySpec, notes: list[str]
-) -> dict[str, tuple[_RoleFilter, ...]]:
-    return {
+) -> dict[str, tuple[_RoleFilter | _GroupFilter, ...]]:
+    filters: dict[str, tuple[_RoleFilter | _GroupFilter, ...]] = {
         flag: tuple(
             _role_filter_for(conn, spec, flag, value, notes)
             for value in getattr(spec, flag)
         )
         for flag in ROLE_FILTERS
     }
+    if spec.group:
+        filters[GROUP_KEY] = (_group_filter(conn, spec, notes),)
+    return filters
+
+
+def _group_clause(
+    spec: QuerySpec,
+    roles: Mapping[str, Sequence[_RoleFilter | _GroupFilter]] | None,
+    target: str = "event",
+) -> tuple[str, list]:
+    """The clause of the group filter on a record or a passage; '' without a group."""
+    if not spec.group:
+        return "", []
+    resolved = tuple((roles or {}).get(GROUP_KEY, ()))
+    if not resolved:
+        # A group nobody resolved must narrow to nothing, never to everything.
+        return "0", []
+    return resolved[0].clause(target)
 
 
 def _said_at_clause(spec: QuerySpec, target: str = "event") -> tuple[str, list]:
@@ -1063,6 +1140,10 @@ def _passage_filters(
             sql, role_params = role.clause("passage", members)
             clauses.append(sql)
             params.extend(role_params)
+    group_sql, group_params = _group_clause(spec, roles, "passage")
+    if group_sql:
+        clauses.append(group_sql)
+        params.extend(group_params)
     said_sql, said_params = _said_at_clause(spec, "passage") if said_at else ("", [])
     if said_sql:
         clauses.append(said_sql)
@@ -1419,6 +1500,10 @@ def _event_clauses(
             sql, role_params = role.clause()
             clauses.append(sql)
             params.extend(role_params)
+    group_sql, group_params = _group_clause(spec, roles)
+    if group_sql:
+        clauses.append(group_sql)
+        params.extend(group_params)
     said_sql, said_params = _said_at_clause(spec)
     if said_sql:
         clauses.append(said_sql)

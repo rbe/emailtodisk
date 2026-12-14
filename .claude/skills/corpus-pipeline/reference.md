@@ -219,7 +219,9 @@ marks overdue). A query through the person model prints how many mentions it
 cannot reach.
 
 `--person`, `--from` and `--to` select units. `--said-by` (speaker or signer),
-`--said-to` and `--about` select records through `record_roles`, and
+`--said-to` and `--about` select records through `record_roles`. `--group NAME`
+selects the records where a member of that group of `people.json` holds a role
+of `--group-role` (all three when none is given). And
 `--said-since` / `--said-until` compare `statements.said_at` by its day in the
 declared zone. Each role filter prints how many records in scope it could not
 judge. A record read from quoted history whose original is in the archive is a

@@ -18,18 +18,17 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from email_to_disk.index.overview import MEMBER_COUNTED, _member
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME, normalise
-from email_to_disk.index.people_draft import load_people_document
-from email_to_disk.index.people_groups import group_entries, person_names
-from email_to_disk.index.query import ROLE_FILTERS, _role_filter_for, _RoleFilter
+from email_to_disk.index.group_members import group_people, unknown_group
+from email_to_disk.index.query import (
+    _role_filter_for,
+    _RoleFilter,
+    ticked_roles,
+)
 from email_to_disk.index.query_spec import QuerySpec
 
 NO_RECORD_MATCHES = "No record matches this filter."
 
-
-def unknown_group(name: str) -> str:
-    return f"No group named '{name}' in people.json."
+__all__ = ["PersonSelection", "select_records", "ticked_roles", "unknown_group"]
 
 
 @dataclass(frozen=True)
@@ -40,13 +39,6 @@ class PersonSelection:
     notes: tuple[str, ...]
 
 
-def ticked_roles(roles: Iterable[str] | None) -> tuple[str, ...]:
-    """The record filters of `ROLE_FILTERS` the reader ticked, all of them when none is."""
-    wanted = {str(role).strip() for role in roles or ()}
-    chosen = tuple(flag for flag in ROLE_FILTERS if flag in wanted)
-    return chosen or tuple(ROLE_FILTERS)
-
-
 def _clean(values: Iterable[str] | None) -> list[str]:
     seen: list[str] = []
     for value in values or ():
@@ -54,22 +46,6 @@ def _clean(values: Iterable[str] | None) -> list[str]:
         if text and text not in seen:
             seen.append(text)
     return seen
-
-
-def _group_people(conn: sqlite3.Connection, root: Path, group: str) -> list[int] | None:
-    """The index people of the members of one group, or None when no group has that name."""
-    document = load_people_document(Path(root) / MANUAL_PEOPLE_FILENAME) or {}
-    written = person_names(document)
-    for entry in group_entries(document):
-        if normalise(entry["name"]) != normalise(group):
-            continue
-        found: list[int] = []
-        for name in entry["members"]:
-            member = _member(conn, name, written)
-            if member["state"] == MEMBER_COUNTED:
-                found.extend(member["ids"])
-        return sorted(set(found))
-    return None
 
 
 def _clauses(
@@ -89,7 +65,7 @@ def _clauses(
             clauses.append(sql)
             params.extend(found)
     if group:
-        members = _group_people(conn, root, group)
+        members = group_people(conn, root, group)
         if members is None:
             notes.append(unknown_group(group))
         for flag in flags if members else ():

@@ -1197,6 +1197,165 @@ describe("the saved queries", () => {
   });
 });
 
+describe("the query page: the group filter", () => {
+  const GROUPS = {
+    groups: [{ name: "Team" }, { name: "Others" }],
+    people: [],
+  };
+
+  afterEach(() => {
+    window.history.pushState({}, "", "/");
+  });
+
+  it("sends neither field when no group is chosen", async () => {
+    const api = server({ "GET /api/groups": () => GROUPS });
+    renderPage();
+    await screen.findByRole("heading", { name: "The key" });
+
+    await run(api);
+
+    expect(api.last()).toEqual({
+      limit: 25,
+      offset: 0,
+      registers: ["correspondence"],
+    });
+  });
+
+  it("offers the groups of the server and sends the group with the ticked roles", async () => {
+    const api = server({ "GET /api/groups": () => GROUPS });
+    renderPage();
+    await screen.findByRole("heading", { name: "The key" });
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: "Team" })).toBeInTheDocument(),
+    );
+
+    await userEvent.selectOptions(screen.getByLabelText("Group"), "Team");
+    await userEvent.click(screen.getByLabelText("said to a member"));
+    await run(api);
+
+    expect(api.last()).toEqual({
+      limit: 25,
+      offset: 0,
+      registers: ["correspondence"],
+      group: "Team",
+      group_roles: ["said_by", "about"],
+    });
+  });
+
+  it("keeps one role ticked and reaches each control with the keyboard", async () => {
+    server({ "GET /api/groups": () => GROUPS });
+    renderPage();
+    await screen.findByRole("heading", { name: "The key" });
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: "Team" })).toBeInTheDocument(),
+    );
+    await userEvent.selectOptions(screen.getByLabelText("Group"), "Team");
+
+    await userEvent.click(screen.getByLabelText("said to a member"));
+    await userEvent.click(screen.getByLabelText("about a member"));
+
+    expect(screen.getByLabelText("said by a member")).toBeChecked();
+    expect(screen.getByLabelText("said by a member")).toBeDisabled();
+    expect(screen.getByText("At least one role stays ticked.")).toBeVisible();
+    await userEvent.click(screen.getByLabelText("said to a member"));
+    expect(screen.getByLabelText("said to a member")).toBeChecked();
+    expect(screen.getByLabelText("said by a member")).toBeEnabled();
+  });
+
+  it("makes each control of the group filter a focusable form control", async () => {
+    server({ "GET /api/groups": () => GROUPS });
+    renderPage();
+    await screen.findByRole("heading", { name: "The key" });
+
+    const group = screen.getByLabelText("Group");
+    group.focus();
+
+    expect(group).toHaveFocus();
+    expect(group.tagName).toBe("SELECT");
+    expect(screen.getByLabelText("said by a member")).toHaveAttribute(
+      "type",
+      "checkbox",
+    );
+  });
+
+  it("shows a note of the server about an unknown group after the count", async () => {
+    server({
+      "GET /api/groups": () => GROUPS,
+      "POST /api/query": (body) =>
+        body.group
+          ? answerOf([], { notes: ["No group named 'Gone' in people.json."] })
+          : answerOf([MAIL]),
+    });
+    window.history.pushState({}, "", "/?group=Gone");
+
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        "0 units - No group named 'Gone' in people.json.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("option", { name: "Gone" })).toBeInTheDocument();
+  });
+
+  it("asks the group that the address names in the first question", async () => {
+    const api = server({ "GET /api/groups": () => GROUPS });
+    window.history.pushState({}, "", "/?group=Team");
+
+    renderPage();
+
+    await screen.findByRole("heading", { name: "The key" });
+    expect(api.queries()[0]!.body).toEqual({
+      limit: 25,
+      offset: 0,
+      registers: ["correspondence"],
+      group: "Team",
+      group_roles: ["said_by", "said_to", "about"],
+    });
+    await waitFor(() =>
+      expect(screen.getByLabelText("Group")).toHaveValue("Team"),
+    );
+  });
+
+  it("puts the group of a saved query in the form and saves it again", async () => {
+    const api = server({
+      "GET /api/groups": () => GROUPS,
+      "GET /api/queries": () => ({
+        names: ["team"],
+        queries: { team: { group: "Team", group_roles: ["about"] } },
+      }),
+    });
+    renderPage();
+    await screen.findByRole("heading", { name: "The key" });
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: "team" })).toBeInTheDocument(),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Load" }));
+
+    await waitFor(() => expect(api.queries()).toHaveLength(2));
+    expect(api.last()).toMatchObject({ group: "Team", group_roles: ["about"] });
+    expect(screen.getByLabelText("Group")).toHaveValue("Team");
+    expect(screen.getByLabelText("about a member")).toBeChecked();
+    expect(screen.getByLabelText("said by a member")).not.toBeChecked();
+  });
+
+  it("shows the group filter in German", async () => {
+    server({ "GET /api/groups": () => GROUPS });
+
+    renderPage("", "de");
+
+    await screen.findByRole("heading", { name: "Suche" });
+    expect(screen.getByText("Gruppe von Personen")).toBeVisible();
+    expect(screen.getByLabelText("Gruppe")).toBeVisible();
+    expect(screen.getByRole("option", { name: "Keine Gruppe" })).toBeVisible();
+    expect(screen.getByText("Rollen der Mitglieder")).toBeVisible();
+    expect(screen.getByLabelText("von einem Mitglied gesagt")).toBeVisible();
+    expect(screen.getByLabelText("zu einem Mitglied gesagt")).toBeVisible();
+    expect(screen.getByLabelText("über ein Mitglied")).toBeVisible();
+  });
+});
+
 describe("the query page in German", () => {
   it("shows the page in German", async () => {
     server({});
