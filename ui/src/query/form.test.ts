@@ -312,3 +312,40 @@ describe("a saved query put back in the form", () => {
     );
   });
 });
+
+describe("the group of the query form", () => {
+  it("leaves the group and its roles out when no group is chosen", () => {
+    const payload = buildPayload(
+      formWith({ groupRoles: ["about"] }),
+      "documents",
+      0,
+    );
+
+    expect(payload).not.toHaveProperty("group");
+    expect(payload).not.toHaveProperty("group_roles");
+  });
+
+  it("sends the group with the ticked roles", () => {
+    const payload = buildPayload(
+      formWith({ group: " Team ", groupRoles: ["said_by", "about"] }),
+      "records",
+      0,
+    );
+
+    expect(payload).toMatchObject({
+      group: "Team",
+      group_roles: ["said_by", "about"],
+    });
+  });
+
+  it("puts the group of a saved query back, and reads all roles when it names none", () => {
+    expect(
+      formFromSaved({ group: "Team", group_roles: ["said_to"] }),
+    ).toMatchObject({ group: "Team", groupRoles: ["said_to"] });
+    expect(formFromSaved({ group: "Team" })).toMatchObject({
+      group: "Team",
+      groupRoles: ["said_by", "said_to", "about"],
+    });
+    expect(formFromSaved({ said_by: ["Anna"] })).toMatchObject({ group: "" });
+  });
+});

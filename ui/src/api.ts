@@ -257,15 +257,10 @@ export function asRequestFailed(cause: unknown): RequestFailed {
   return cause instanceof RequestFailed ? cause : new RequestFailed(0, "");
 }
 
-// The query of the classic UI for one person. An address names one person
-// where two people share a name.
-export function classicPersonQuery(person: PersonCount): string {
-  return `/classic/query?person=${encodeURIComponent(person.address || person.name)}`;
-}
-
-// The query of the classic UI for a person that `people.json` names.
-export function classicNameQuery(name: string): string {
-  return `/classic/query?person=${encodeURIComponent(name)}`;
+// The link to the page of one person. A name or an address. It is relative
+// like `unitHref`: "person?name=..." resolves below the mount of the page.
+export function personHref(name: string): string {
+  return `person?name=${encodeURIComponent(name)}`;
 }
 
 // One party of a record: who said it, to whom, and how the index knows.
@@ -361,6 +356,26 @@ export interface TimelineWindow {
   month?: string;
   path?: string;
   ordinal?: number;
+  // The person filter: names or addresses, one group of people.json, and the
+  // roles in which one of them must appear. The server counts matches only.
+  people?: string[];
+  group?: string;
+  roles?: TimelineRole[];
+}
+
+export const TIMELINE_ROLES = ["said_by", "said_to", "about"] as const;
+export type TimelineRole = (typeof TIMELINE_ROLES)[number];
+
+// The link to the timeline, filtered by a person or a group. It is relative
+// like `unitHref`: "timeline?person=..." resolves below the mount of the page.
+export function timelineHref(
+  filter: { person?: string; group?: string } = {},
+): string {
+  const params = new URLSearchParams();
+  if (filter.person) params.set("person", filter.person);
+  if (filter.group) params.set("group", filter.group);
+  const query = params.toString();
+  return query ? `timeline?${query}` : "timeline";
 }
 
 function postJson<T>(
@@ -648,6 +663,9 @@ export interface QueryPayload {
   said_by?: string[];
   said_to?: string[];
   about?: string[];
+  // One group of people.json, and the roles in which a member must appear.
+  group?: string;
+  group_roles?: TimelineRole[];
   with_quoted_copies?: true;
   kinds?: string[];
   unresolved_people?: true;
@@ -1108,4 +1126,89 @@ export function runImport(
   body: ImportBody,
 ): Promise<ImportAnswer> {
   return postJson<ImportAnswer>(apiBase, "/api/import", body);
+}
+
+// One file of `chronologies/`. `kind` is "person" or "dispute". `title` is the
+// first heading of the file. `modified` is an ISO instant.
+export interface ChronologyEntry {
+  file: string;
+  kind: string;
+  title?: string;
+  modified: string;
+}
+
+export interface Chronologies {
+  files: ChronologyEntry[];
+}
+
+// The text of one chronology, and, after a draft, the notes of the server.
+export interface ChronologyText {
+  file: string;
+  text: string;
+}
+
+export interface ChronologyDraft extends ChronologyText {
+  notes: string[];
+}
+
+// The filter of a draft: one person (a name or an address) or one dispute (its
+// id or its name). `replace` writes over a file that exists.
+export interface ChronologyFilter {
+  person?: string;
+  dispute?: string;
+}
+
+export function fetchChronologies(
+  apiBase: string,
+  signal?: AbortSignal,
+): Promise<Chronologies> {
+  return request<Chronologies>(apiBase, "/api/chronologies", { signal });
+}
+
+export function fetchChronology(
+  apiBase: string,
+  file: string,
+  signal?: AbortSignal,
+): Promise<ChronologyText> {
+  return request<ChronologyText>(
+    apiBase,
+    `/api/chronology?file=${encodeURIComponent(file)}`,
+    { signal },
+  );
+}
+
+// Writes the draft of one person or one dispute. A file that exists answers
+// 409 unless `replace` is true.
+export function writeChronologyDraft(
+  apiBase: string,
+  filter: ChronologyFilter,
+  replace: boolean,
+): Promise<ChronologyDraft> {
+  return postJson<ChronologyDraft>(apiBase, "/api/chronology/draft", {
+    ...filter,
+    ...(replace ? { replace: true } : {}),
+  });
+}
+
+// Saves the text of one listed file. The server writes the text and nothing else.
+export function saveChronology(
+  apiBase: string,
+  file: string,
+  text: string,
+): Promise<{ file: string }> {
+  return postJson<{ file: string }>(apiBase, "/api/chronology/save", {
+    file,
+    text,
+  });
+}
+
+// The link to the page Chronology, with the form filled for a person or a
+// dispute. It is relative like `timelineHref`: "chronology?person=..." resolves
+// below the mount of the page.
+export function chronologyHref(filter: ChronologyFilter = {}): string {
+  const params = new URLSearchParams();
+  if (filter.person) params.set("person", filter.person);
+  if (filter.dispute) params.set("dispute", filter.dispute);
+  const query = params.toString();
+  return query ? `chronology?${query}` : "chronology";
 }

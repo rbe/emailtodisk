@@ -549,6 +549,26 @@ def _wire_query(parser: argparse.ArgumentParser) -> None:
         ),
     )
     parser.add_argument(
+        "--group",
+        dest="group",
+        default=None,
+        metavar="NAME",
+        help=(
+            "Records in which any member of this group of people.json holds a role "
+            "(--group-role picks the roles; all three by default). Members resolve as "
+            "on the Overview. An unknown group says so and matches nothing"
+        ),
+    )
+    parser.add_argument(
+        "--group-role",
+        dest="group_roles",
+        action="append",
+        choices=("said_by", "said_to", "about"),
+        type=lambda value: value.strip().replace("-", "_"),
+        metavar="said_by|said_to|about",
+        help="A role that --group reads: said_by, said_to or about. Repeatable; all three by default",
+    )
+    parser.add_argument(
         "--text",
         type=str,
         default=None,

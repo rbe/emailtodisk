@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "corpus serve",
-    "version": "0.3.1",
+    "version": "0.4.0",
     "description": "The HTTP API of corpus serve, the OrgMe subsystem emailtodisk (docs/adr/ADR-2026-12-13-r22.md). It listens on loopback only. With ORGME_TOKEN_FILE set, every route needs the bearer token. Each answer of 400 or more has the body {\"error\"}. One lock holds each write request for its whole duration. A write with an Origin or a Referer of another site answers 403. The HTML pages at /, /groups, /notes, and /classic and their assets are not part of this file."
   },
   "servers": [{ "url": "http://127.0.0.1:8447" }],
@@ -12,6 +12,7 @@
     { "name": "overview", "description": "Numbers of the archive, the lookups, and the state of the index." },
     { "name": "groups", "description": "Groups in people.json and disputes in disputes.json." },
     { "name": "notes", "description": "Notes of the owner on records." },
+    { "name": "chronology", "description": "Chronologies of one person or one dispute, as Markdown files in chronologies/." },
     { "name": "people", "description": "Persons in people.json." },
     { "name": "query", "description": "Queries of the index and saved queries in queries.json." },
     { "name": "units", "description": "One unit of the archive, its files, and its stored web pages." },
@@ -365,6 +366,67 @@
         }
       }
     },
+    "/api/chronologies": {
+      "get": {
+        "tags": ["chronology"],
+        "summary": "The files of chronologies/ as {files: [{file, kind, title, modified}]}.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/chronology": {
+      "get": {
+        "tags": ["chronology"],
+        "summary": "The text of one listed chronology as {file, text}. A name that is not listed answers 404.",
+        "parameters": [{ "$ref": "#/components/parameters/ChronologyFile" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/chronology/draft": {
+      "post": {
+        "tags": ["chronology"],
+        "summary": "Write the draft of one person or one dispute from the index. Body: person or dispute (exactly one), replace (optional, true to write over a file). Answers {file, text, notes}. An existing file without replace answers 409.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/chronology/save": {
+      "post": {
+        "tags": ["chronology"],
+        "summary": "Save the text of one listed chronology. Body: file, text (at most 500000 bytes). Answers {file}. A name that is not listed answers 404.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Json" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/api/people": {
       "get": {
         "tags": ["people"],
@@ -602,7 +664,7 @@
     "/api/query": {
       "post": {
         "tags": ["query"],
-        "summary": "Run a query on the index. The body is a query spec, or the name of a saved query. Writes no file.",
+        "summary": "Run a query on the index. The body is a query spec, or the name of a saved query. The spec can hold group (one group name of people.json) and group_roles (a subset of said_by, said_to, about; all three when empty). A record matches when a member of the group holds a ticked role, and the other filters still apply. An unknown group adds a note and matches nothing. Writes no file.",
         "requestBody": { "$ref": "#/components/requestBodies/Action" },
         "responses": {
           "200": { "$ref": "#/components/responses/Json" },
@@ -619,7 +681,7 @@
     "/api/query/save": {
       "post": {
         "tags": ["query"],
-        "summary": "Save a query under a name in queries.json. Body: name, spec.",
+        "summary": "Save a query under a name in queries.json. Body: name, spec. The spec keeps group and group_roles.",
         "requestBody": { "$ref": "#/components/requestBodies/Action" },
         "responses": {
           "200": { "$ref": "#/components/responses/Json" },
@@ -802,7 +864,7 @@
     "/api/timeline": {
       "post": {
         "tags": ["work"],
-        "summary": "A window of the timeline of the index. Body: the filters, before, after, limit. Writes no file.",
+        "summary": "A window of the timeline of the index. Body: path, ordinal, month, before, after, and the person filter: people (a list of names or addresses), group (one group name of people.json), roles (a subset of said_by, said_to, about; all three when empty). A record matches when one of the people, or a member of the group, holds a ticked role; the counts then cover the matching records only. Writes no file.",
         "requestBody": { "$ref": "#/components/requestBodies/Action" },
         "responses": {
           "200": { "$ref": "#/components/responses/Json" },
@@ -881,7 +943,14 @@
     },
     "parameters": {
       "Name": { "name": "name", "in": "query", "required": false, "schema": { "type": "string" }, "description": "The name of a person in people.json." },
-      "UnitPath": { "name": "path", "in": "query", "required": true, "schema": { "type": "string" }, "description": "The path of a unit or a file, relative to the archive." }
+      "ChronologyFile": {
+      "name": "file",
+      "in": "query",
+      "required": true,
+      "schema": { "type": "string" },
+      "description": "The name of a listed chronology, for example person-anna.md."
+    },
+    "UnitPath": { "name": "path", "in": "query", "required": true, "schema": { "type": "string" }, "description": "The path of a unit or a file, relative to the archive." }
     },
     "requestBodies": {
       "Action": {

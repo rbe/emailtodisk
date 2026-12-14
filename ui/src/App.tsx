@@ -1,11 +1,13 @@
 import { useEffect, useMemo } from "react";
 import { type Language, translator } from "./language";
 import { LanguageSwitch, useLanguage } from "./LanguageSwitch";
+import { ChronologyPage } from "./chronology/ChronologyPage";
 import { GroupsPage } from "./groups/GroupsPage";
 import { NotesPage } from "./notes/NotesPage";
 import { ImportPage } from "./import/ImportPage";
 import { OverviewPage } from "./overview/OverviewPage";
 import { PeoplePage } from "./people/PeoplePage";
+import { PersonPage } from "./person/PersonPage";
 import { QueryPage } from "./query/QueryPage";
 import { QueuePage } from "./queue/QueuePage";
 import { RedoPage } from "./redo/RedoPage";
@@ -21,7 +23,9 @@ const UNIT_PATH = "/unit";
 const REDO_PATH = "/redo";
 const IMPORT_PATH = "/import";
 const PEOPLE_PATH = "/people";
+const PERSON_PATH = "/person";
 const QUEUE_PATH = "/queue";
+const CHRONOLOGY_PATH = "/chronology";
 
 function Page({ path, language }: { path: string; language: Language }) {
   if (path === GROUPS_PATH) return <GroupsPage language={language} />;
@@ -32,7 +36,9 @@ function Page({ path, language }: { path: string; language: Language }) {
   if (path === REDO_PATH) return <RedoPage language={language} />;
   if (path === IMPORT_PATH) return <ImportPage language={language} />;
   if (path === PEOPLE_PATH) return <PeoplePage language={language} />;
+  if (path === PERSON_PATH) return <PersonPage language={language} />;
   if (path === QUEUE_PATH) return <QueuePage language={language} />;
+  if (path === CHRONOLOGY_PATH) return <ChronologyPage language={language} />;
   return <OverviewPage language={language} />;
 }
 
@@ -50,7 +56,9 @@ export function App() {
   const onRedo = path === REDO_PATH;
   const onImport = path === IMPORT_PATH;
   const onPeople = path === PEOPLE_PATH;
+  const onPerson = path === PERSON_PATH;
   const onQueue = path === QUEUE_PATH;
+  const onChronology = path === CHRONOLOGY_PATH;
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -75,7 +83,9 @@ export function App() {
               onRedo ||
               onImport ||
               onPeople ||
-              onQueue
+              onPerson ||
+              onQueue ||
+              onChronology
                 ? undefined
                 : "page"
             }
@@ -102,6 +112,12 @@ export function App() {
           </a>
           <a href={QUEUE_PATH} aria-current={onQueue ? "page" : undefined}>
             {t("queueNav")}
+          </a>
+          <a
+            href={CHRONOLOGY_PATH}
+            aria-current={onChronology ? "page" : undefined}
+          >
+            {t("chronology")}
           </a>
           <a href={REDO_PATH} aria-current={onRedo ? "page" : undefined}>
             {t("redo")}

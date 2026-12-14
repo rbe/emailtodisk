@@ -1,4 +1,9 @@
-import type { QueryPayload, SavedQuery } from "../api";
+import {
+  TIMELINE_ROLES,
+  type QueryPayload,
+  type SavedQuery,
+  type TimelineRole,
+} from "../api";
 import type { TextKey, Translate } from "../language";
 
 // The page asks for this many units at a time.
@@ -25,6 +30,10 @@ export interface QueryForm {
   saidBy: string;
   saidTo: string;
   about: string;
+  // The name of one group of people.json, "" for none, and the roles in
+  // which a member of it must appear. At least one role stays ticked.
+  group: string;
+  groupRoles: TimelineRole[];
   saidSince: string;
   saidUntil: string;
   withCopies: boolean;
@@ -50,6 +59,8 @@ export const EMPTY_FORM: QueryForm = {
   saidBy: "",
   saidTo: "",
   about: "",
+  group: "",
+  groupRoles: [...TIMELINE_ROLES],
   saidSince: "",
   saidUntil: "",
   withCopies: false,
@@ -63,6 +74,20 @@ export const EMPTY_FORM: QueryForm = {
   grade: "verified",
   asOf: "",
 };
+
+// The form that the address names: `group` of the query string, as on the
+// timeline. Without it the form is empty.
+export function formFromLocation(): QueryForm {
+  const params = new URLSearchParams(window.location.search);
+  return { ...EMPTY_FORM, group: params.get("group")?.trim() ?? "" };
+}
+
+// The roles of a saved question. A saved question without roles reads all three.
+function rolesIn(value: unknown): TimelineRole[] {
+  const named = listOf(value);
+  const chosen = TIMELINE_ROLES.filter((role) => named.includes(role));
+  return chosen.length ? chosen : [...TIMELINE_ROLES];
+}
 
 export type DateField = "since" | "until" | "saidSince" | "saidUntil" | "asOf";
 
@@ -231,6 +256,11 @@ export function buildPayload(
   for (const [key, list] of Object.entries(names)) {
     if (list.length) payload[key as keyof typeof names] = list;
   }
+  const group = form.group.trim();
+  if (group) {
+    payload.group = group;
+    payload.group_roles = form.groupRoles;
+  }
   if (form.withCopies) payload.with_quoted_copies = true;
   if (form.kinds.length) payload.kinds = form.kinds;
   if (form.unresolved) payload.unresolved_people = true;
@@ -278,6 +308,8 @@ export function formFromSaved(spec: SavedQuery): QueryForm {
     saidBy: listOf(spec.said_by).join("; "),
     saidTo: listOf(spec.said_to).join("; "),
     about: listOf(spec.about).join("; "),
+    group: textOf(spec.group).trim(),
+    groupRoles: rolesIn(spec.group_roles),
     saidSince: textOf(spec.said_since),
     saidUntil: textOf(spec.said_until),
     withCopies: Boolean(spec.with_quoted_copies),

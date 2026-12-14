@@ -33,6 +33,7 @@ from pathlib import Path
 from email_to_disk.index.dates import date_problem, known_to, period_key
 from email_to_disk.index.query import HIT_ROLES, _json_object, said_at_shown
 from email_to_disk.index.query_command import index_unavailable, open_index
+from email_to_disk.index.role_people import PersonSelection, select_records
 from email_to_disk.index.schema import TRANSCRIBED_MIXED, index_zone
 
 DEFAULT_BEFORE = 8
@@ -52,8 +53,16 @@ def timeline_window(
     month: str = "",
     before: int = DEFAULT_BEFORE,
     after: int = DEFAULT_AFTER,
+    people: Iterable[str] | None = None,
+    group: str = "",
+    roles: Iterable[str] | None = None,
 ) -> dict:
-    """Records around a focus, or one month, plus collapsed month counts."""
+    """Records around a focus, or one month, plus collapsed month counts.
+
+    ``people`` and ``group`` keep only the records that one of those people, or a
+    member of the group, holds a role in (`index/role_people.py`); ``roles`` is
+    a subset of said_by, said_to and about, all three when empty.
+    """
     conn = open_index(Path(root), quiet=True)
     if conn is None:
         return {
@@ -66,6 +75,7 @@ def timeline_window(
         }
     try:
         conn.row_factory = sqlite3.Row
+        selection = select_records(conn, root, people=people, group=group, roles=roles)
         return _window(
             conn,
             path=str(path or "").strip(),
@@ -73,6 +83,7 @@ def timeline_window(
             month=str(month or "").strip(),
             before=_clamp(before),
             after=_clamp(after),
+            selection=selection,
         )
     finally:
         conn.close()
@@ -96,17 +107,22 @@ def _window(
     month: str,
     before: int,
     after: int,
+    selection: PersonSelection | None = None,
 ) -> dict:
     # Filed by `events.date_filed` (`index/dates.py`): a date that is not ISO,
     # or that its quote contradicts, is in the undated block, shown as written.
-    dated = list(
+    dated = _selected(
         conn.execute(
             _RECORDS
             + "WHERE e.date_filed IS NOT NULL ORDER BY e.date_filed, u.path, e.ordinal"
-        )
+        ),
+        selection,
     )
-    undated_rows = list(
-        conn.execute(_RECORDS + "WHERE e.date_filed IS NULL ORDER BY u.path, e.ordinal")
+    undated_rows = _selected(
+        conn.execute(
+            _RECORDS + "WHERE e.date_filed IS NULL ORDER BY u.path, e.ordinal"
+        ),
+        selection,
     )
     counts: dict[str, int] = {}
     for row in dated:
@@ -137,7 +153,11 @@ def _window(
             undated_open = True
         else:
             focus = None
-            note = "That record is not in the index."
+            note = (
+                "That record is not in the index."
+                if selection is None
+                else "That record does not match the filter."
+            )
             chosen, open_keys = _latest(dated, counts)
     else:
         chosen, open_keys = _latest(dated, counts)
@@ -177,11 +197,22 @@ def _window(
     capped = [group for group in (*months, undated) if group["more"]]
     if capped and not note:
         note = _cap_note(capped[0])
+    if selection is not None:
+        note = " ".join(part for part in (note, *selection.notes) if part)
     return {"focus": focus, "note": note, "months": months, "undated": undated}
 
 
 #: The undated block's key. Never a period: `period_key` yields digits only.
 UNDATED = "undated"
+
+
+def _selected(
+    rows: Iterable[sqlite3.Row], selection: PersonSelection | None
+) -> list[sqlite3.Row]:
+    """The rows a person or group filter keeps; all of them without a filter."""
+    if selection is None:
+        return list(rows)
+    return [row for row in rows if int(row["id"]) in selection.event_ids]
 
 
 def _position(rows: list[sqlite3.Row], path: str, ordinal: int) -> int | None:

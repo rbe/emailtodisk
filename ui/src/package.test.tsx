@@ -1,5 +1,5 @@
 // id: ADR-2026-12-13-r22
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Overview } from "./api";
@@ -41,29 +41,27 @@ afterEach(() => {
 describe("the UI package emailtodisk/ui", () => {
   it("names one route for each item of its group in the sidebar", () => {
     expect(navGroup.id).toBe("emailtodisk");
-    // The route unit has no item: a unit is reached by a link.
+    // The routes unit and person have no item: they are reached by a link.
     expect(navGroup.items.map((item) => item.href)).toEqual(
       routes
-        .filter((route) => route.path !== "unit")
+        .filter((route) => route.path !== "unit" && route.path !== "person")
         .map((route) => route.path),
     );
     expect(emailtodiskUi).toEqual({ navGroup, routes });
   });
 
-  it("asks the API under apiBase and links to no page of the classic UI", async () => {
+  it("asks the API under apiBase and links a person to the relative page of that person", async () => {
     window.localStorage.setItem("corpus.language", "en");
     const fetchMock = serverAnswers(OVERVIEW);
     const Overview = routes[0]!.Page;
 
     render(<Overview apiBase={API_BASE} />);
 
-    expect(await screen.findByText("Anna Beispiel")).toBeVisible();
+    const anna = await screen.findByRole("link", { name: /Anna Beispiel/ });
     expect(String(fetchMock.mock.calls[0]![0])).toBe(
       `${API_BASE}/api/overview`,
     );
-    expect(
-      screen.queryByRole("link", { name: /Anna Beispiel/ }),
-    ).not.toBeInTheDocument();
+    expect(anna.getAttribute("href")).toMatch(/^person\?name=/);
   });
 
   it("names the route timeline with the item Zeitleiste and asks the timeline under apiBase", async () => {
@@ -210,11 +208,47 @@ describe("the UI package emailtodisk/ui", () => {
     expect(
       await screen.findByRole("heading", { level: 2, name: "Carla Probe" }),
     ).toBeVisible();
+    // The card is asked after the queue shows its first name, so wait for it.
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.map((call) => String(call[0])).sort(),
+      ).toEqual([
+        `${API_BASE}/api/lookups`,
+        `${API_BASE}/api/people`,
+        `${API_BASE}/api/people/card?name=Carla%20Probe`,
+      ]),
+    );
+  });
+
+  // id: ADR-2026-12-14-z4w
+  it("names the route chronology with the item Chronologie and asks the files under apiBase", async () => {
+    window.localStorage.setItem("corpus.language", "en");
+    const fetchMock = vi.fn<typeof fetch>(
+      async (input) =>
+        new Response(
+          JSON.stringify(
+            String(input) === `${API_BASE}/api/chronologies`
+              ? { files: [] }
+              : { directory: [], groups: [], people: [] },
+          ),
+        ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const route = routes.find((candidate) => candidate.path === "chronology");
+
+    expect(route).toBeDefined();
+    expect(navGroup.items).toContainEqual(
+      expect.objectContaining({ href: "chronology", label: "Chronologie" }),
+    );
+    const Chronology = route!.Page;
+    render(<Chronology apiBase={API_BASE} />);
+
+    expect(await screen.findByText(/No chronology exists yet/)).toBeVisible();
     const urls = fetchMock.mock.calls.map((call) => String(call[0])).sort();
     expect(urls).toEqual([
-      `${API_BASE}/api/lookups`,
+      `${API_BASE}/api/chronologies`,
+      `${API_BASE}/api/groups`,
       `${API_BASE}/api/people`,
-      `${API_BASE}/api/people/card?name=Carla%20Probe`,
     ]);
   });
 
@@ -238,6 +272,36 @@ describe("the UI package emailtodisk/ui", () => {
     ).toBeVisible();
     const urls = fetchMock.mock.calls.map((call) => String(call[0]));
     expect(urls).toContain(`${API_BASE}/api/unit?path=u`);
+    expect(urls.every((url) => url.startsWith(`${API_BASE}/api/`))).toBe(true);
+    window.history.pushState({}, "", "/");
+  });
+
+  it("names the route person without an item of the sidebar and asks the card under apiBase", async () => {
+    window.localStorage.setItem("corpus.language", "en");
+    window.history.pushState(
+      {},
+      "",
+      "/subsystems/emailtodisk/person?name=Carla",
+    );
+    const fetchMock = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify({ error: "No such person." }), {
+          status: 404,
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const route = routes.find((candidate) => candidate.path === "person");
+
+    expect(route).toBeDefined();
+    expect(navGroup.items.map((item) => item.href)).not.toContain("person");
+    const Person = route!.Page;
+    render(<Person apiBase={API_BASE} />);
+
+    expect(
+      await screen.findByText("Carla is not in people.json."),
+    ).toBeVisible();
+    const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+    expect(urls).toContain(`${API_BASE}/api/people/card?name=Carla`);
     expect(urls.every((url) => url.startsWith(`${API_BASE}/api/`))).toBe(true);
     window.history.pushState({}, "", "/");
   });

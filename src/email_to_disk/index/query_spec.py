@@ -60,6 +60,12 @@ class QuerySpec:
     said_by: tuple[str, ...] = _spec_field((), QUESTION, row=True)
     said_to: tuple[str, ...] = _spec_field((), QUESTION, row=True)
     about: tuple[str, ...] = _spec_field((), QUESTION, row=True)
+    #: A group of `people.json` (ADR-0016): a record matches when any member holds
+    #: any of ``group_roles`` (``said_by``, ``said_to``, ``about``; empty is all three).
+    group: str = _spec_field("", QUESTION, flag="--group", row=True)
+    group_roles: tuple[str, ...] = _spec_field(
+        (), QUALIFIER, flag="--group-role", row=True
+    )
     text: str = _spec_field("", QUESTION)
     kinds: tuple[str, ...] = _spec_field((), QUESTION, flag="--kind", record_only=True)
     since: str = _spec_field("", QUESTION, flag="--since", record_only=True, date="day")
@@ -129,7 +135,7 @@ class QuerySpec:
     @property
     def uses_roles(self) -> bool:
         """Whether a filter reads records' own roles: who said it, to whom, about whom."""
-        return bool(self.said_by or self.said_to or self.about)
+        return bool(self.said_by or self.said_to or self.about or self.group)
 
     @property
     def uses_people(self) -> bool:

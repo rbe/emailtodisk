@@ -224,7 +224,7 @@ Zehn Regeln und vier Grenzen bestimmen, was Sie mit Gruppen und Streitpunkten he
 
 | Grenze | Folge im Beispiel |
 | --- | --- |
-| Die Zeitleiste und die Abfrage kennen keine Gruppen. | Sie können nicht nach „Umgang: Seite Vater“ filtern. Sie öffnen die Abfrage für jede Person einzeln. |
+| Die Zeitleiste und die Abfrage filtern seit dem 14. Dezember 2026 nach einer Gruppe. Ein Mitglied ohne Eintrag im Index findet nichts. | Sie wählen „Umgang: Seite Vater“ und sehen jeden Eintrag eines Mitglieds, das im Index steht. |
 | Die Zeitleiste und die Abfrage kennen keine Streitpunkte. | Sie können nicht nach „Wohnort“ filtern. |
 | Ein Gruppenname gilt für alle Streitpunkte. | Zwei Seiten heißen nicht beide „Seite Mutter“. Der Name nennt deshalb den Streitpunkt. |
 | Die Seite Gruppen hat keinen Filter für Personen. | Bei 16 Personen und 11 Gruppen zeigt die Seite 176 Kästchen. Bei mehreren hundert Personen wird jede Gruppe eine lange Liste. |

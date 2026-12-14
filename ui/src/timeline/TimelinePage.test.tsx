@@ -701,12 +701,17 @@ describe("the states of the page", () => {
     const urls = (vi.mocked(fetch).mock.calls as [RequestInfo][]).map((call) =>
       String(call[0]),
     );
+    // The filter bar reads the groups and the people for its fields.
     expect(urls.sort()).toEqual([
+      `${base}/api/groups`,
       `${base}/api/lookups`,
+      `${base}/api/people`,
       `${base}/api/timeline`,
     ]);
     expect(answers.calls.map((call) => call.path).sort()).toEqual([
+      "/api/groups",
       "/api/lookups",
+      "/api/people",
       "/api/timeline",
     ]);
   });

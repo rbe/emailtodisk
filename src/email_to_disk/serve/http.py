@@ -137,6 +137,12 @@ from email_to_disk.serve.groups import (
     people_path,
 )
 from email_to_disk.serve.notes import notes_answer, set_note_outcome
+from email_to_disk.serve.chronologies import (
+    chronologies_answer,
+    chronology_answer,
+    save_text,
+    write_draft,
+)
 
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -154,7 +160,9 @@ APP_PAGES = frozenset(
         "/redo",
         "/import",
         "/people",
+        "/person",
         "/queue",
+        "/chronology",
     }
 )
 #: The pages of the UI that the React page replaces view by view.
@@ -983,6 +991,13 @@ def _window_count(value) -> int:
         return 8
 
 
+def _text_list(value) -> list[str]:
+    """A body field that is a list of strings; anything else is no values."""
+    if not isinstance(value, list):
+        return []
+    return [str(item) for item in value if isinstance(item, str)]
+
+
 def _handle_timeline_post(root: Path, payload: dict) -> ServeResponse:
     ordinal = payload.get("ordinal")
     ordinal_value = None
@@ -998,6 +1013,9 @@ def _handle_timeline_post(root: Path, payload: dict) -> ServeResponse:
         month=str(payload.get("month") or ""),
         before=_window_count(payload.get("before")),
         after=_window_count(payload.get("after")),
+        people=_text_list(payload.get("people")),
+        group=str(payload.get("group") or ""),
+        roles=_text_list(payload.get("roles")),
     )
     if body.get("error"):
         return _json_error(int(body.get("status") or 404), str(body["error"]))
@@ -1370,6 +1388,28 @@ _ROUTES: tuple[_Route, ...] = (
     ),
     _Route("GET", lambda call: _json_ok(notes_answer(call.root)), _paths("/api/notes")),
     _Route("POST", _notes_outcome_post, _paths("/api/notes/outcome"), reads_body=True),
+    _Route(
+        "GET",
+        lambda call: _answer(chronologies_answer(call.root)),
+        _paths("/api/chronologies"),
+    ),
+    _Route(
+        "GET",
+        lambda call: _answer(chronology_answer(call.root, call.query_value("file"))),
+        _paths("/api/chronology"),
+    ),
+    _Route(
+        "POST",
+        lambda call: _answer(write_draft(call.root, call.payload)),
+        _paths("/api/chronology/draft"),
+        reads_body=True,
+    ),
+    _Route(
+        "POST",
+        lambda call: _answer(save_text(call.root, call.payload)),
+        _paths("/api/chronology/save"),
+        reads_body=True,
+    ),
     _Route(
         "GET",
         lambda call: _static(call.path.rsplit("/", 1)[-1], APP_DIR / "assets"),
