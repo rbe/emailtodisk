@@ -83,6 +83,8 @@ describe("the frame of the page", () => {
     await userEvent.tab();
     expect(screen.getByRole("link", { name: "Queue" })).toHaveFocus();
     await userEvent.tab();
+    expect(screen.getByRole("link", { name: "Chronology" })).toHaveFocus();
+    await userEvent.tab();
     expect(screen.getByRole("link", { name: "Redo" })).toHaveFocus();
     await userEvent.tab();
     expect(screen.getByRole("link", { name: "Import" })).toHaveFocus();
@@ -347,6 +349,39 @@ describe("the page People of corpus serve", () => {
       await screen.findByText(/people.json holds no entry yet\./),
     ).toBeVisible();
     expect(screen.getByRole("link", { name: "People" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("link", { name: "Overview" })).not.toHaveAttribute(
+      "aria-current",
+    );
+    window.history.pushState({}, "", "/");
+  });
+});
+
+describe("the page Chronology of corpus serve", () => {
+  // id: ADR-2026-12-14-z4w
+  it("shows /chronology with a nav link that is the current page", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) => {
+        const url = String(input);
+        if (url === "/api/chronologies")
+          return new Response(JSON.stringify({ files: [] }));
+        if (url === "/api/groups")
+          return new Response(JSON.stringify({ groups: [], people: [] }));
+        return new Response(JSON.stringify({ directory: [] }));
+      }),
+    );
+    window.history.pushState({}, "", "/chronology");
+
+    render(<App />);
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Chronology" }),
+    ).toBeVisible();
+    expect(await screen.findByText(/No chronology exists yet/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Chronology" })).toHaveAttribute(
       "aria-current",
       "page",
     );

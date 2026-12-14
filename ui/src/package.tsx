@@ -14,6 +14,7 @@ import "@rbe/orgme-ui/tokens.css";
 import { ApiBase } from "./apiBase";
 import { type Language, translator } from "./language";
 import { LanguageSwitch, useLanguage } from "./LanguageSwitch";
+import { ChronologyPage } from "./chronology/ChronologyPage";
 import { GroupsPage } from "./groups/GroupsPage";
 import { NotesPage } from "./notes/NotesPage";
 import { OverviewPage } from "./overview/OverviewPage";
@@ -54,6 +55,7 @@ export const UnitPackagePage = packagePage(UnitPage);
 export const PeoplePackagePage = packagePage(PeoplePage);
 export const PersonPackagePage = packagePage(PersonPage);
 export const QueuePackagePage = packagePage(QueuePage);
+export const ChronologyPackagePage = packagePage(ChronologyPage);
 
 /** The pages of corpus serve. Each path is relative to the mount place. */
 export const routes: SubsystemRoute[] = [
@@ -64,6 +66,7 @@ export const routes: SubsystemRoute[] = [
   { path: "query", Page: QueryPackagePage },
   { path: "people", Page: PeoplePackagePage },
   { path: "queue", Page: QueuePackagePage },
+  { path: "chronology", Page: ChronologyPackagePage },
   // No item in the sidebar: a unit is reached by a link.
   { path: "unit", Page: UnitPackagePage },
   // No item either: a person is reached by a link of the overview.
@@ -82,6 +85,7 @@ export const navGroup: SubsystemNavGroup = {
     { id: "emailtodisk-query", label: "Suche", href: "query" },
     { id: "emailtodisk-people", label: "Personen", href: "people" },
     { id: "emailtodisk-queue", label: "Warteschlange", href: "queue" },
+    { id: "emailtodisk-chronology", label: "Chronologie", href: "chronology" },
   ],
 };
 

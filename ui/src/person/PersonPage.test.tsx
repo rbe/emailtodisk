@@ -133,6 +133,18 @@ describe("the page of one person", () => {
     expect(link).toHaveAttribute("href", "timeline?person=Anna+Example");
   });
 
+  // id: ADR-2026-12-14-z4w
+  it("links to the page Chronology with the person in the form", async () => {
+    fakeServer(routes());
+
+    render(<PersonPage language="en" />);
+
+    const link = await screen.findByRole("link", {
+      name: "Write a chronology",
+    });
+    expect(link).toHaveAttribute("href", "chronology?person=Anna+Example");
+  });
+
   it("asks the timeline for this person in every role", async () => {
     const api = fakeServer(routes());
 

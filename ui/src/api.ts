@@ -1127,3 +1127,88 @@ export function runImport(
 ): Promise<ImportAnswer> {
   return postJson<ImportAnswer>(apiBase, "/api/import", body);
 }
+
+// One file of `chronologies/`. `kind` is "person" or "dispute". `title` is the
+// first heading of the file. `modified` is an ISO instant.
+export interface ChronologyEntry {
+  file: string;
+  kind: string;
+  title?: string;
+  modified: string;
+}
+
+export interface Chronologies {
+  files: ChronologyEntry[];
+}
+
+// The text of one chronology, and, after a draft, the notes of the server.
+export interface ChronologyText {
+  file: string;
+  text: string;
+}
+
+export interface ChronologyDraft extends ChronologyText {
+  notes: string[];
+}
+
+// The filter of a draft: one person (a name or an address) or one dispute (its
+// id or its name). `replace` writes over a file that exists.
+export interface ChronologyFilter {
+  person?: string;
+  dispute?: string;
+}
+
+export function fetchChronologies(
+  apiBase: string,
+  signal?: AbortSignal,
+): Promise<Chronologies> {
+  return request<Chronologies>(apiBase, "/api/chronologies", { signal });
+}
+
+export function fetchChronology(
+  apiBase: string,
+  file: string,
+  signal?: AbortSignal,
+): Promise<ChronologyText> {
+  return request<ChronologyText>(
+    apiBase,
+    `/api/chronology?file=${encodeURIComponent(file)}`,
+    { signal },
+  );
+}
+
+// Writes the draft of one person or one dispute. A file that exists answers
+// 409 unless `replace` is true.
+export function writeChronologyDraft(
+  apiBase: string,
+  filter: ChronologyFilter,
+  replace: boolean,
+): Promise<ChronologyDraft> {
+  return postJson<ChronologyDraft>(apiBase, "/api/chronology/draft", {
+    ...filter,
+    ...(replace ? { replace: true } : {}),
+  });
+}
+
+// Saves the text of one listed file. The server writes the text and nothing else.
+export function saveChronology(
+  apiBase: string,
+  file: string,
+  text: string,
+): Promise<{ file: string }> {
+  return postJson<{ file: string }>(apiBase, "/api/chronology/save", {
+    file,
+    text,
+  });
+}
+
+// The link to the page Chronology, with the form filled for a person or a
+// dispute. It is relative like `timelineHref`: "chronology?person=..." resolves
+// below the mount of the page.
+export function chronologyHref(filter: ChronologyFilter = {}): string {
+  const params = new URLSearchParams();
+  if (filter.person) params.set("person", filter.person);
+  if (filter.dispute) params.set("dispute", filter.dispute);
+  const query = params.toString();
+  return query ? `chronology?${query}` : "chronology";
+}

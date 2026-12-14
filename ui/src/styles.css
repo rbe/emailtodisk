@@ -399,6 +399,27 @@
     margin-bottom: 1rem;
   }
 
+  .chronology-editor {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+    gap: 1rem;
+    align-items: start;
+  }
+
+  .chronology-editor textarea {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    font-family: var(--font-mono, monospace);
+  }
+
+  .chronology-preview {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+  }
+
   .notice.older p {
     margin: 0 0 0.5rem;
   }

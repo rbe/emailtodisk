@@ -220,6 +220,38 @@ describe("the UI package emailtodisk/ui", () => {
     );
   });
 
+  // id: ADR-2026-12-14-z4w
+  it("names the route chronology with the item Chronologie and asks the files under apiBase", async () => {
+    window.localStorage.setItem("corpus.language", "en");
+    const fetchMock = vi.fn<typeof fetch>(
+      async (input) =>
+        new Response(
+          JSON.stringify(
+            String(input) === `${API_BASE}/api/chronologies`
+              ? { files: [] }
+              : { directory: [], groups: [], people: [] },
+          ),
+        ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const route = routes.find((candidate) => candidate.path === "chronology");
+
+    expect(route).toBeDefined();
+    expect(navGroup.items).toContainEqual(
+      expect.objectContaining({ href: "chronology", label: "Chronologie" }),
+    );
+    const Chronology = route!.Page;
+    render(<Chronology apiBase={API_BASE} />);
+
+    expect(await screen.findByText(/No chronology exists yet/)).toBeVisible();
+    const urls = fetchMock.mock.calls.map((call) => String(call[0])).sort();
+    expect(urls).toEqual([
+      `${API_BASE}/api/chronologies`,
+      `${API_BASE}/api/groups`,
+      `${API_BASE}/api/people`,
+    ]);
+  });
+
   it("names the route unit without an item of the sidebar and asks the unit under apiBase", async () => {
     window.localStorage.setItem("corpus.language", "en");
     window.history.pushState({}, "", "/subsystems/emailtodisk/unit?path=u");

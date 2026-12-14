@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { type Language, translator } from "./language";
 import { LanguageSwitch, useLanguage } from "./LanguageSwitch";
+import { ChronologyPage } from "./chronology/ChronologyPage";
 import { GroupsPage } from "./groups/GroupsPage";
 import { NotesPage } from "./notes/NotesPage";
 import { ImportPage } from "./import/ImportPage";
@@ -24,6 +25,7 @@ const IMPORT_PATH = "/import";
 const PEOPLE_PATH = "/people";
 const PERSON_PATH = "/person";
 const QUEUE_PATH = "/queue";
+const CHRONOLOGY_PATH = "/chronology";
 
 function Page({ path, language }: { path: string; language: Language }) {
   if (path === GROUPS_PATH) return <GroupsPage language={language} />;
@@ -36,6 +38,7 @@ function Page({ path, language }: { path: string; language: Language }) {
   if (path === PEOPLE_PATH) return <PeoplePage language={language} />;
   if (path === PERSON_PATH) return <PersonPage language={language} />;
   if (path === QUEUE_PATH) return <QueuePage language={language} />;
+  if (path === CHRONOLOGY_PATH) return <ChronologyPage language={language} />;
   return <OverviewPage language={language} />;
 }
 
@@ -55,6 +58,7 @@ export function App() {
   const onPeople = path === PEOPLE_PATH;
   const onPerson = path === PERSON_PATH;
   const onQueue = path === QUEUE_PATH;
+  const onChronology = path === CHRONOLOGY_PATH;
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -80,7 +84,8 @@ export function App() {
               onImport ||
               onPeople ||
               onPerson ||
-              onQueue
+              onQueue ||
+              onChronology
                 ? undefined
                 : "page"
             }
@@ -107,6 +112,12 @@ export function App() {
           </a>
           <a href={QUEUE_PATH} aria-current={onQueue ? "page" : undefined}>
             {t("queueNav")}
+          </a>
+          <a
+            href={CHRONOLOGY_PATH}
+            aria-current={onChronology ? "page" : undefined}
+          >
+            {t("chronology")}
           </a>
           <a href={REDO_PATH} aria-current={onRedo ? "page" : undefined}>
             {t("redo")}

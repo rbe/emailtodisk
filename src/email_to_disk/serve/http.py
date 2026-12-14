@@ -137,6 +137,12 @@ from email_to_disk.serve.groups import (
     people_path,
 )
 from email_to_disk.serve.notes import notes_answer, set_note_outcome
+from email_to_disk.serve.chronologies import (
+    chronologies_answer,
+    chronology_answer,
+    save_text,
+    write_draft,
+)
 
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -156,6 +162,7 @@ APP_PAGES = frozenset(
         "/people",
         "/person",
         "/queue",
+        "/chronology",
     }
 )
 #: The pages of the UI that the React page replaces view by view.
@@ -1381,6 +1388,28 @@ _ROUTES: tuple[_Route, ...] = (
     ),
     _Route("GET", lambda call: _json_ok(notes_answer(call.root)), _paths("/api/notes")),
     _Route("POST", _notes_outcome_post, _paths("/api/notes/outcome"), reads_body=True),
+    _Route(
+        "GET",
+        lambda call: _answer(chronologies_answer(call.root)),
+        _paths("/api/chronologies"),
+    ),
+    _Route(
+        "GET",
+        lambda call: _answer(chronology_answer(call.root, call.query_value("file"))),
+        _paths("/api/chronology"),
+    ),
+    _Route(
+        "POST",
+        lambda call: _answer(write_draft(call.root, call.payload)),
+        _paths("/api/chronology/draft"),
+        reads_body=True,
+    ),
+    _Route(
+        "POST",
+        lambda call: _answer(save_text(call.root, call.payload)),
+        _paths("/api/chronology/save"),
+        reads_body=True,
+    ),
     _Route(
         "GET",
         lambda call: _static(call.path.rsplit("/", 1)[-1], APP_DIR / "assets"),

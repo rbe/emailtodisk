@@ -3,6 +3,7 @@ import {
   type CardIdentity,
   type Group,
   type PersonCard,
+  chronologyHref,
   timelineHref,
 } from "../api";
 import { useApiBase } from "../apiBase";
@@ -182,6 +183,11 @@ function PersonView({ name, language }: { name: string; language: Language }) {
       </section>
       <p>
         <a href={timelineHref({ person: name })}>{t("personOpenTimeline")}</a>
+      </p>
+      <p>
+        <a href={chronologyHref({ person: name })}>
+          {t("chronologyWriteLink")}
+        </a>
       </p>
       <TimelineView language={language} initialFilter={filter} level={2} />
     </>
