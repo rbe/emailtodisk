@@ -20,7 +20,7 @@ Slice of [W-25](../roadmap/W-25.md). The owner asked on 14 December 2026 to fill
 
 ## Review
 
-`make gates` and `make contract-check` passed. `/classic` stays.
+`make gates` passed. `/classic` stays.
 
 ## Release
 
