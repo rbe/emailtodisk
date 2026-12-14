@@ -1,7 +1,7 @@
 ---
 id: H-2026-12-14-classic-gaps
 title: The React pages do what /classic still did alone
-status: started
+status: closed
 adrs: [ADR-0014]
 skills: [r-develop, r-node, r-review]
 roadmap: []
@@ -12,7 +12,7 @@ proposals: []
 
 ## Plan
 
-Slice of [W-25](../roadmap/W-25.md). The owner asked on 14 December 2026 to fill the gaps between `/classic` and the React pages, and to keep `/classic`. A review of both found: the notice that `people.json` changed after the index, `?person=` on the query, the picks of the merge panel, the help of the timeline, the queue link of Groups, and the marks of an action item.
+Slice of [W-25](../roadmap/W-25.md). The owner asked on 14 December 2026 to fill the gaps to `/classic` and to keep it. A review of both found: the notice that `people.json` changed after the index, `?person=` on the query, the picks of the merge panel, the help of the timeline, the queue link of Groups, and the marks of an action item.
 
 ## Develop
 
@@ -24,4 +24,4 @@ Slice of [W-25](../roadmap/W-25.md). The owner asked on 14 December 2026 to fill
 
 ## Release
 
-Not invoked yet.
+The merge of the branch `claude/project-thread-w3j0p6` into `main` ships this slice.
