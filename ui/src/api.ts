@@ -396,6 +396,7 @@ export interface Lookups {
   source_kinds?: LookupOption[];
   registers?: LookupOption[];
   person_statuses?: LookupOption[];
+  topic_kinds?: LookupOption[];
 }
 
 export function fetchLookups(
@@ -525,8 +526,72 @@ export interface PeopleState extends PeopleDirectory {
   frequent: number;
   frequent_at: number;
   has_index: boolean;
-  queue_items: unknown[];
+  queue_items: QueueItem[];
   people_names: string[];
+}
+
+// One name that is still to sort into `people.json`: a stub, or a spelling
+// that stands on more than one mailbox ("review"). `frequent` is the flag
+// of the server for a name with many mentions.
+export interface QueueItem {
+  kind: "stub" | "review";
+  name: string;
+  mentions: number;
+  frequent: boolean;
+}
+
+// One quote of the index that holds the name. `path` is the unit.
+export interface CardQuote {
+  quote: string;
+  source_file: string;
+  path: string;
+  date: string;
+}
+
+export interface CardAddress {
+  address: string;
+  name: string;
+}
+
+// The addresses that stand on one message with the name.
+export interface CardCluster {
+  path: string;
+  date: string;
+  addresses: CardAddress[];
+}
+
+// A mailbox that the index ties to the name. `person` is the name of the
+// entry of `people.json` that holds the address, empty when none does.
+export interface CardIdentity {
+  name: string;
+  address: string;
+  person: string;
+  units: number;
+}
+
+// What GET /api/people/card answers for one name: its row, and the evidence
+// of the index. `state` repeats the counts of GET /api/people.
+export interface PersonCard {
+  kind: string;
+  name: string;
+  mentions: number;
+  quotes: CardQuote[];
+  units: number;
+  addresses: CardAddress[];
+  identities: CardIdentity[];
+  clusters: CardCluster[];
+}
+
+export function fetchPersonCard(
+  apiBase: string,
+  name: string,
+  signal?: AbortSignal,
+): Promise<PersonCard> {
+  return request<PersonCard>(
+    apiBase,
+    `/api/people/card?name=${encodeURIComponent(name)}`,
+    { signal },
+  );
 }
 
 // The answer to a write of `people.json`. `undo` is a snapshot that
@@ -924,6 +989,16 @@ export function reanalyzeUnit(
   reason: string,
 ): Promise<unknown> {
   return postJson<unknown>(apiBase, "/api/reanalyze", { path, reason });
+}
+
+// Puts several units on the Redo list in one request, as the card of the
+// Queue does. The server does not analyse them then.
+export function reanalyzeUnits(
+  apiBase: string,
+  paths: string[],
+  reason: string,
+): Promise<RedoList> {
+  return postJson<RedoList>(apiBase, "/api/reanalyze", { paths, reason });
 }
 
 // One unit on the Redo list, an entry of `reanalyze.json`.

@@ -14,6 +14,8 @@ export type PeopleListState =
       phase: "loaded";
       state: PeopleState;
       statuses: LookupOption[];
+      // The kinds of collective that the Queue files a name under.
+      topicKinds: LookupOption[];
       // Counts each answer, so that an editor starts again from the file.
       revision: number;
     };
@@ -43,6 +45,7 @@ export function usePeopleList(apiBase: string): PeopleListControl {
           phase: "loaded",
           state,
           statuses: lookups.person_statuses ?? [],
+          topicKinds: lookups.topic_kinds ?? [],
           revision: 0,
         }),
       (cause: unknown) => {

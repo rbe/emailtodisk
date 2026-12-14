@@ -7,6 +7,7 @@ import { ImportPage } from "./import/ImportPage";
 import { OverviewPage } from "./overview/OverviewPage";
 import { PeoplePage } from "./people/PeoplePage";
 import { QueryPage } from "./query/QueryPage";
+import { QueuePage } from "./queue/QueuePage";
 import { RedoPage } from "./redo/RedoPage";
 import { TimelinePage } from "./timeline/TimelinePage";
 import { UnitPage } from "./unit/UnitPage";
@@ -20,6 +21,7 @@ const UNIT_PATH = "/unit";
 const REDO_PATH = "/redo";
 const IMPORT_PATH = "/import";
 const PEOPLE_PATH = "/people";
+const QUEUE_PATH = "/queue";
 
 function Page({ path, language }: { path: string; language: Language }) {
   if (path === GROUPS_PATH) return <GroupsPage language={language} />;
@@ -30,6 +32,7 @@ function Page({ path, language }: { path: string; language: Language }) {
   if (path === REDO_PATH) return <RedoPage language={language} />;
   if (path === IMPORT_PATH) return <ImportPage language={language} />;
   if (path === PEOPLE_PATH) return <PeoplePage language={language} />;
+  if (path === QUEUE_PATH) return <QueuePage language={language} />;
   return <OverviewPage language={language} />;
 }
 
@@ -47,6 +50,7 @@ export function App() {
   const onRedo = path === REDO_PATH;
   const onImport = path === IMPORT_PATH;
   const onPeople = path === PEOPLE_PATH;
+  const onQueue = path === QUEUE_PATH;
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -70,7 +74,8 @@ export function App() {
               onUnit ||
               onRedo ||
               onImport ||
-              onPeople
+              onPeople ||
+              onQueue
                 ? undefined
                 : "page"
             }
@@ -94,6 +99,9 @@ export function App() {
           </a>
           <a href={PEOPLE_PATH} aria-current={onPeople ? "page" : undefined}>
             {t("peopleNav")}
+          </a>
+          <a href={QUEUE_PATH} aria-current={onQueue ? "page" : undefined}>
+            {t("queueNav")}
           </a>
           <a href={REDO_PATH} aria-current={onRedo ? "page" : undefined}>
             {t("redo")}

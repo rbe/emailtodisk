@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type KeyboardEvent, useState } from "react";
 import type { DirectoryRow } from "../api";
 import type { Translate } from "../language";
 import {
@@ -17,8 +17,24 @@ function otherNames(row: DirectoryRow): string {
     .join(" · ");
 }
 
-// Folds the open spelling into a kept person, or a kept person's other
-// spelling into the open one. The editor then stays on the kept person.
+// "editor": folds the open spelling into a kept person, or a kept person's
+// other spelling into the open one, and the editor stays on the kept person.
+// "queue": folds the open name of the Queue into the chosen person, and only
+// people are offered.
+export type MergeMode = "editor" | "queue";
+
+function sidesFor(
+  mode: MergeMode,
+  rows: readonly DirectoryRow[],
+  open: Selection,
+  clicked: string,
+) {
+  if (mode === "editor") return mergeSides(rows, open, clicked);
+  return clicked && clicked !== open.name
+    ? { source: open.name, target: clicked }
+    : null;
+}
+
 export function MergePanel({
   open,
   rows,
@@ -26,21 +42,24 @@ export function MergePanel({
   choose,
   refuse,
   t,
+  mode = "editor",
 }: {
   open: Selection;
   rows: readonly DirectoryRow[];
   control: PeopleWrite<WriteLabel>;
-  choose: (selection: Selection) => void;
+  choose?: (selection: Selection) => void;
   refuse: () => void;
   t: Translate;
+  mode?: MergeMode;
 }) {
   const [needle, setNeedle] = useState("");
-  const shown = mergeCandidates(rows, open).filter((row) =>
-    rowMatches(row, needle),
-  );
+  const queue = mode === "queue";
+  const shown = mergeCandidates(rows, open)
+    .filter((row) => !queue || row.kind === "person")
+    .filter((row) => rowMatches(row, needle));
 
   function merge(name: string): void {
-    const sides = mergeSides(rows, open, name);
+    const sides = sidesFor(mode, rows, open, name);
     if (!sides) {
       refuse();
       return;
@@ -49,22 +68,35 @@ export function MergePanel({
       "merge",
       { ...sides },
       { kind: "merged", ...sides },
-      () => choose({ name: sides.target, status: "kept" }),
+      () => choose?.({ name: sides.target, status: "kept" }),
     );
+  }
+
+  // Enter in the search merges when one person is left.
+  function onEnter(event: KeyboardEvent<HTMLInputElement>): void {
+    if (!queue || event.key !== "Enter") return;
+    event.preventDefault();
+    const only = shown.length === 1 ? shown[0] : undefined;
+    if (only) merge(only.name);
   }
 
   return (
     <div className="picker merge-panel">
       <h3>{t("peopleMergeHeading")}</h3>
-      <p className="caption">{t("peopleMergeIntro")}</p>
+      <p className="caption">
+        {t(queue ? "queueMergeIntro" : "peopleMergeIntro")}
+      </p>
       <label>
         {t("peopleSearchPeople")}
         <input
           type="search"
           autoComplete="off"
+          // The reader opened the panel to search at once.
+          autoFocus={queue}
           placeholder={t("peopleSearchPeopleExample")}
           value={needle}
           onChange={(event) => setNeedle(event.target.value)}
+          onKeyDown={onEnter}
         />
       </label>
       {shown.length === 0 ? (

@@ -167,6 +167,57 @@ describe("the UI package emailtodisk/ui", () => {
     expect(urls).toEqual([`${API_BASE}/api/lookups`, `${API_BASE}/api/people`]);
   });
 
+  it("names the route queue with the item Warteschlange and asks the queue and the card under apiBase", async () => {
+    window.localStorage.setItem("corpus.language", "en");
+    const state = {
+      directory: [],
+      people: 0,
+      review: 0,
+      ignore: 0,
+      distinct: 0,
+      topics: 0,
+      queue: 1,
+      queue_items: [
+        { kind: "stub", name: "Carla Probe", mentions: 1, frequent: false },
+      ],
+    };
+    const card = {
+      kind: "stub",
+      name: "Carla Probe",
+      mentions: 1,
+      quotes: [],
+      units: 0,
+      addresses: [],
+      identities: [],
+      clusters: [],
+    };
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/api/lookups"))
+        return new Response(JSON.stringify({ event_kinds: [] }));
+      return new Response(JSON.stringify(url.includes("/card") ? card : state));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const route = routes.find((candidate) => candidate.path === "queue");
+
+    expect(route).toBeDefined();
+    expect(navGroup.items).toContainEqual(
+      expect.objectContaining({ href: "queue", label: "Warteschlange" }),
+    );
+    const Queue = route!.Page;
+    render(<Queue apiBase={API_BASE} />);
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Carla Probe" }),
+    ).toBeVisible();
+    const urls = fetchMock.mock.calls.map((call) => String(call[0])).sort();
+    expect(urls).toEqual([
+      `${API_BASE}/api/lookups`,
+      `${API_BASE}/api/people`,
+      `${API_BASE}/api/people/card?name=Carla%20Probe`,
+    ]);
+  });
+
   it("names the route unit without an item of the sidebar and asks the unit under apiBase", async () => {
     window.localStorage.setItem("corpus.language", "en");
     window.history.pushState({}, "", "/subsystems/emailtodisk/unit?path=u");
