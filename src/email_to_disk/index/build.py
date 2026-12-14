@@ -18,7 +18,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sqlite3
+import tempfile
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -1192,9 +1194,14 @@ def build_index(
 
     Built into a temporary file and moved into place with ``os.replace`` at the
     end, so an interrupted build cannot leave a half-populated database behind
-    the name everything queries. Wholesale rather than incremental on purpose:
-    the archive is the source of truth, so there is no stale-row problem to
-    solve. The two exceptions are the writes of `corpus serve`, which waits
+    the name everything queries. The temporary file is in the temporary folder
+    of the system (``TMPDIR``), not beside the archive: SQLite's one long
+    transaction, its journal and its fsyncs fail with "disk I/O error" on a
+    shared folder of a virtual machine, such as an archive that Podman on
+    macOS mounts over virtiofs (W-2026-12-14-sux). The finished file is then
+    copied beside the destination as one plain write. Wholesale rather than
+    incremental on purpose: the archive is the source of truth, so there is no
+    stale-row problem to solve. The two exceptions are the writes of `corpus serve`, which waits
     for them inside a request: `refresh_unit_notes` below and `index.refresh`.
     Both reuse the steps of this build and fall back to it.
 
@@ -1207,9 +1214,10 @@ def build_index(
     destination = destination or index_path(storage.base_path)
     building = destination.with_name(destination.name + ".building")
     building.unlink(missing_ok=True)
+    scratch = Path(tempfile.mkdtemp(prefix="corpus-index-"))
 
     stats = IndexStats()
-    conn = sqlite3.connect(building)
+    conn = sqlite3.connect(scratch / destination.name)
     try:
         stats.fts_available = create_schema(conn)
         trigram_mode = trigram.mode(conn)
@@ -1270,11 +1278,28 @@ def build_index(
             ]
         )
         conn.commit()
+        conn.close()
+        _move_into_place(scratch / destination.name, building, destination)
     finally:
         conn.close()
-
-    os.replace(building, destination)
+        shutil.rmtree(scratch, ignore_errors=True)
     return stats
+
+
+def _move_into_place(built: Path, building: Path, destination: Path) -> None:
+    """Copy the finished index beside ``destination``, then rename it there.
+
+    The rename stays on the destination's file system, so it is atomic; a
+    rename across file systems is not. A failed copy leaves no ``.building``.
+    """
+    try:
+        shutil.copyfile(built, building)
+        with open(building, "rb") as copied:
+            os.fsync(copied.fileno())
+    except OSError:
+        building.unlink(missing_ok=True)
+        raise
+    os.replace(building, destination)
 
 
 #: At most this many corrections are named for re-check; the rest are counted.
