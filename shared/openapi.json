@@ -802,7 +802,7 @@
     "/api/timeline": {
       "post": {
         "tags": ["work"],
-        "summary": "A window of the timeline of the index. Body: the filters, before, after, limit. Writes no file.",
+        "summary": "A window of the timeline of the index. Body: path, ordinal, month, before, after, and the person filter: people (a list of names or addresses), group (one group name of people.json), roles (a subset of said_by, said_to, about; all three when empty). A record matches when one of the people, or a member of the group, holds a ticked role; the counts then cover the matching records only. Writes no file.",
         "requestBody": { "$ref": "#/components/requestBodies/Action" },
         "responses": {
           "200": { "$ref": "#/components/responses/Json" },

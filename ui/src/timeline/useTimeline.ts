@@ -5,14 +5,23 @@ import {
   type Lookups,
   type NoteBody,
   type NoteOutcomeBody,
+  type PersonEntry,
   type Timeline,
   type TimelineRecord,
   annotate,
   asRequestFailed,
   correct,
+  fetchGroups,
   fetchLookups,
+  fetchPeople,
   fetchTimeline,
 } from "../api";
+import {
+  type TimelineFilter,
+  NO_FILTER,
+  filterFromLocation,
+  filterWindow,
+} from "./filter";
 
 export type TimelineState =
   | { phase: "loading" }
@@ -47,6 +56,12 @@ export interface TimelineControl {
   state: TimelineState;
   selection: Selection;
   eventKinds: string[];
+  // The person filter that the timeline is loaded with, and what its fields offer.
+  filter: TimelineFilter;
+  people: PersonEntry[];
+  groupNames: string[];
+  applyFilter: (filter: TimelineFilter) => void;
+  clearFilter: () => void;
   // True while a write runs. The page then takes no second write.
   busy: boolean;
   // The last write that the server took, until the reader reloads.
@@ -97,14 +112,21 @@ export function useTimeline(apiBase: string): TimelineControl {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<Saved | null>(null);
   const [lookups, setLookups] = useState<Lookups | null>(null);
+  // The address can name a person or a group, so other pages can link here.
+  const [filter, setFilter] = useState<TimelineFilter>(filterFromLocation);
+  const [people, setPeople] = useState<PersonEntry[]>([]);
+  const [groupNames, setGroupNames] = useState<string[]>([]);
 
   useEffect(() => {
     const controller = new AbortController();
-    const window = selection.focus
-      ? { path: selection.focus.path, ordinal: selection.focus.ordinal }
-      : selection.month
-        ? { month: selection.month }
-        : {};
+    const window = {
+      ...(selection.focus
+        ? { path: selection.focus.path, ordinal: selection.focus.ordinal }
+        : selection.month
+          ? { month: selection.month }
+          : {}),
+      ...filterWindow(filter),
+    };
     fetchTimeline(apiBase, window, controller.signal).then(
       (timeline) => setState({ phase: "loaded", timeline }),
       (cause: unknown) => {
@@ -118,15 +140,36 @@ export function useTimeline(apiBase: string): TimelineControl {
       },
     );
     return () => controller.abort();
-  }, [apiBase, selection, attempt]);
+  }, [apiBase, selection, attempt, filter]);
 
   useEffect(() => {
     const controller = new AbortController();
     fetchLookups(apiBase, controller.signal).then(setLookups, () => {
       // Without the lookups the select of kinds offers the kind of the record only.
     });
+    fetchPeople(apiBase, controller.signal).then(
+      (answer) => setPeople(answer.directory ?? []),
+      () => {
+        // Without people.json the field has no suggestions. A typed name still filters.
+      },
+    );
+    fetchGroups(apiBase, controller.signal).then(
+      (answer) =>
+        setGroupNames((answer.groups ?? []).map((group) => group.name)),
+      () => {
+        // Without groups the select offers none.
+      },
+    );
     return () => controller.abort();
   }, [apiBase]);
+
+  // A new filter starts at the latest month: the old month or record may not match.
+  const applyFilter = useCallback((next: TimelineFilter) => {
+    setSelection(LATEST);
+    setFilter(next);
+  }, []);
+
+  const clearFilter = useCallback(() => applyFilter(NO_FILTER), [applyFilter]);
 
   const reload = useCallback(() => {
     setState({ phase: "loading" });
@@ -200,6 +243,11 @@ export function useTimeline(apiBase: string): TimelineControl {
     state,
     selection,
     eventKinds: lookups ? lookups.event_kinds.map((row) => row.value) : [],
+    filter,
+    people,
+    groupNames,
+    applyFilter,
+    clearFilter,
     busy,
     saved,
     reload,

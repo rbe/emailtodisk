@@ -361,6 +361,26 @@ export interface TimelineWindow {
   month?: string;
   path?: string;
   ordinal?: number;
+  // The person filter: names or addresses, one group of people.json, and the
+  // roles in which one of them must appear. The server counts matches only.
+  people?: string[];
+  group?: string;
+  roles?: TimelineRole[];
+}
+
+export const TIMELINE_ROLES = ["said_by", "said_to", "about"] as const;
+export type TimelineRole = (typeof TIMELINE_ROLES)[number];
+
+// The link to the timeline, filtered by a person or a group. It is relative
+// like `unitHref`: "timeline?person=..." resolves below the mount of the page.
+export function timelineHref(
+  filter: { person?: string; group?: string } = {},
+): string {
+  const params = new URLSearchParams();
+  if (filter.person) params.set("person", filter.person);
+  if (filter.group) params.set("group", filter.group);
+  const query = params.toString();
+  return query ? `timeline?${query}` : "timeline";
 }
 
 function postJson<T>(

@@ -983,6 +983,13 @@ def _window_count(value) -> int:
         return 8
 
 
+def _text_list(value) -> list[str]:
+    """A body field that is a list of strings; anything else is no values."""
+    if not isinstance(value, list):
+        return []
+    return [str(item) for item in value if isinstance(item, str)]
+
+
 def _handle_timeline_post(root: Path, payload: dict) -> ServeResponse:
     ordinal = payload.get("ordinal")
     ordinal_value = None
@@ -998,6 +1005,9 @@ def _handle_timeline_post(root: Path, payload: dict) -> ServeResponse:
         month=str(payload.get("month") or ""),
         before=_window_count(payload.get("before")),
         after=_window_count(payload.get("after")),
+        people=_text_list(payload.get("people")),
+        group=str(payload.get("group") or ""),
+        roles=_text_list(payload.get("roles")),
     )
     if body.get("error"):
         return _json_error(int(body.get("status") or 404), str(body["error"]))

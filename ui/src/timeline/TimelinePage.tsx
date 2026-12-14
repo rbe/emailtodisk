@@ -3,6 +3,8 @@ import type { TimelineMonth } from "../api";
 import { Failed } from "../Failed";
 import { type Language, type Translate, translator } from "../language";
 import { useApiBase } from "../apiBase";
+import { FilterBar } from "./FilterBar";
+import { isFiltered } from "./filter";
 import { RecordCard } from "./RecordCard";
 import { type Saved, type TimelineControl, useTimeline } from "./useTimeline";
 
@@ -96,6 +98,7 @@ export function TimelinePage({ language }: { language: Language }) {
       <p>
         {t(timeline.focus ? "timelineCaptionCentred" : "timelineCaptionLatest")}
       </p>
+      <FilterBar control={control} t={t} />
       {timeline.note ? <p role="status">{timeline.note}</p> : null}
       {control.saved ? (
         <p className="saved" role="status">
@@ -103,7 +106,13 @@ export function TimelinePage({ language }: { language: Language }) {
         </p>
       ) : null}
       {months.length === 0 ? (
-        <p className="muted">{t("noTimelineRecords")}</p>
+        <p className="muted">
+          {t(
+            isFiltered(control.filter)
+              ? "noFilterRecords"
+              : "noTimelineRecords",
+          )}
+        </p>
       ) : null}
       {months.map((month) => (
         <Month key={month.key} month={month} control={control} t={t} />
