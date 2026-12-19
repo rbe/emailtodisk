@@ -29,13 +29,15 @@ stored pages leading to ``/api/webpage`` again (``index/webpage_view.py``).
 
 from __future__ import annotations
 
+from io import BytesIO
 import json
 import os
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 import threading
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from email_to_disk.archive.annotations import (
     AnnotationError,
@@ -126,6 +128,12 @@ from email_to_disk.serve.subsystem import (
     bearer_accepted,
     health_body,
     subsystem_settings,
+)
+from email_to_disk.serve.subsystem_import import (
+    ImportProblem,
+    finish_import,
+    receive_file,
+    start_import,
 )
 from email_to_disk.serve.lookups import workshop_lookups
 from email_to_disk.serve.groups import (
@@ -1318,6 +1326,52 @@ def _import_post(call: _Call) -> ServeResponse:
         return _json_error(refused.status, refused.message)
 
 
+def _subsystem_import_post(call: _Call) -> ServeResponse:
+    """``POST /import`` (rule 16 of rbe/orgme-contract, ADR-2026-12-18-65v)."""
+    try:
+        return _json_ok(start_import(call.root, call.payload), 201)
+    except ImportProblem as problem:
+        return _json_error(problem.status, problem.message)
+
+
+def _subsystem_import_done(call: _Call) -> ServeResponse:
+    """``POST /import/{id}/done``: files the record as one unit."""
+    match = IMPORT_DONE_PATH.fullmatch(call.path)
+    if match is None:
+        return _json_error(404, "Not found.")
+    try:
+        return _json_ok(finish_import(call.root, match["id"], call.settings))
+    except ImportProblem as problem:
+        return _json_error(problem.status, problem.message)
+
+
+def receive_upload(root: Path, request: ServeRequest, stream) -> ServeResponse:
+    """``PUT /import/{id}/files/{name}``: the body goes to disk while it is read.
+
+    The size cap of ``preflight`` does not apply: a video is larger than
+    ``_MAX_BODY``, and the body is never held in memory. The socket handler
+    calls this after the gate; ``dispatch`` calls it through ``_ROUTES``.
+    """
+    match = IMPORT_FILE_PATH.fullmatch(urlparse(request.path).path)
+    if match is None:
+        return _json_error(404, "Not found.")
+    if _header(request, "Transfer-Encoding"):
+        return _json_error(
+            411, "Send the body with a Content-Length; a chunked body is not read."
+        )
+    try:
+        receive_file(
+            root,
+            match["id"],
+            unquote(match["name"]),
+            _header(request, "Content-Length"),
+            stream,
+        )
+    except ImportProblem as problem:
+        return _json_error(problem.status, problem.message)
+    return ServeResponse(204, b"")
+
+
 def _file_get(call: _Call) -> ServeResponse:
     payload = unit_file(
         call.root, call.query_value("path"), _header(call.request, "Range")
@@ -1366,6 +1420,11 @@ def _webpage_get(call: _Call) -> ServeResponse:
         content_type=str(payload.get("content_type") or "application/octet-stream"),
         extra_headers=headers,
     )
+
+
+#: The routes of rule 16 below ``/import/``.
+IMPORT_DONE_PATH = re.compile(r"/import/(?P<id>[^/]+)/done")
+IMPORT_FILE_PATH = re.compile(r"/import/(?P<id>[^/]+)/files/(?P<name>[^/]+)")
 
 
 def _paths(*paths: str) -> frozenset[str]:
@@ -1456,6 +1515,15 @@ _ROUTES: tuple[_Route, ...] = (
         _paths("/api/index"),
     ),
     _Route("POST", _import_post, _paths("/api/import"), reads_body=True),
+    _Route("POST", _subsystem_import_post, _paths("/import"), reads_body=True),
+    _Route("POST", _subsystem_import_done, prefixes=("/import/",)),
+    _Route(
+        "PUT",
+        lambda call: receive_upload(
+            call.root, call.request, BytesIO(call.request.body)
+        ),
+        prefixes=("/import/",),
+    ),
     _Route(
         "GET", lambda call: _handle_reanalyze_get(call.root), _paths("/api/reanalyze")
     ),
@@ -1525,6 +1593,9 @@ def make_server(settings, host: str, port: int, tls_context, token: str = ""):
                 bind_port=int(self.server.server_address[1]),
                 required_token=token,
             )
+            if self.command == "PUT":
+                self._receive(request)
+                return
             # The gate and the size cap first; the body is read only after both.
             refused = preflight(request)
             if refused is not None:
@@ -1544,6 +1615,14 @@ def make_server(settings, host: str, port: int, tls_context, token: str = ""):
                 head=head,
             )
 
+        def _receive(self, request: ServeRequest) -> None:
+            """A file upload of rule 16: streamed from the socket to disk, not buffered."""
+            response = _gate(request) or receive_upload(root, request, self.rfile)
+            if response.status != 204:
+                # A refused body may be unread; it must not be parsed as the next request.
+                self.close_connection = True
+            self._write(response)
+
         def _write(self, response: ServeResponse, *, head: bool = False) -> None:
             self.send_response(response.status)
             for key, value in response_headers(response):
@@ -1556,6 +1635,9 @@ def make_server(settings, host: str, port: int, tls_context, token: str = ""):
             self._answer()
 
         def do_POST(self):  # noqa: N802
+            self._answer()
+
+        def do_PUT(self):  # noqa: N802
             self._answer()
 
         def do_HEAD(self):  # noqa: N802

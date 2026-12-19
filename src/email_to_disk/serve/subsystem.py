@@ -55,6 +55,8 @@ def health_body() -> dict:
         "name": SUBSYSTEM_NAME,
         "version": program_version(),
         "contract": CONTRACT_VERSION,
+        # Rule 16: other subsystems may hand records over (ADR-2026-12-18-65v).
+        "import": True,
     }
 
 

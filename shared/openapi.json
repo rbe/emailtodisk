@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "corpus serve",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "description": "The HTTP API of corpus serve, the OrgMe subsystem emailtodisk (docs/adr/ADR-2026-12-13-r22.md). It listens on loopback only. With ORGME_TOKEN_FILE set, every route needs the bearer token. Each answer of 400 or more has the body {\"error\"}. One lock holds each write request for its whole duration. A write with an Origin or a Referer of another site answers 403. The HTML pages at /, /groups, /notes, and /classic and their assets are not part of this file."
   },
   "servers": [{ "url": "http://127.0.0.1:8447" }],
@@ -32,6 +32,70 @@
           "401": { "$ref": "#/components/responses/Error" },
           "403": { "$ref": "#/components/responses/Error" },
           "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/import": {
+      "post": {
+        "tags": ["subsystem"],
+        "summary": "Rule 16: announce one record of another subsystem and its files. Answers the id of the import.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ImportRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "The import waits for its files.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ImportStarted" } } }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "413": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/import/{id}/files/{name}": {
+      "put": {
+        "tags": ["subsystem"],
+        "summary": "Rule 16: the bytes of one announced file. Content-Length must equal the announced size. The body goes to disk while it is read, so the size cap of the JSON routes does not apply.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "name", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } }
+        },
+        "responses": {
+          "204": { "description": "The file is stored." },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "411": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/import/{id}/done": {
+      "post": {
+        "tags": ["subsystem"],
+        "summary": "Rule 16: file the record as one unit under files/<source>/, without convert or summarize. A record that the archive holds already answers its unit.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "The unit. href is the unit page, relative to the mount place of the UI package.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ImportDone" } } }
+          },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
         }
       }
     },
@@ -980,8 +1044,37 @@
         "properties": {
           "name": { "type": "string", "const": "emailtodisk" },
           "version": { "type": "string" },
-          "contract": { "type": "integer", "const": 4 }
+          "contract": { "type": "integer", "const": 4 },
+          "import": { "type": "boolean" }
         }
+      },
+      "ImportRequest": {
+        "type": "object",
+        "required": ["source", "title", "files"],
+        "properties": {
+          "source": { "type": "string", "description": "The name of the giving subsystem." },
+          "title": { "type": "string" },
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "required": ["name", "size"],
+              "properties": { "name": { "type": "string" }, "size": { "type": "integer", "minimum": 0 } }
+            }
+          }
+        }
+      },
+      "ImportStarted": {
+        "type": "object",
+        "required": ["id"],
+        "properties": { "id": { "type": "string" } }
+      },
+      "ImportDone": {
+        "type": "object",
+        "required": ["title", "href"],
+        "properties": { "title": { "type": "string" }, "href": { "type": "string" } }
       },
       "Error": {
         "type": "object",

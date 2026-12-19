@@ -298,6 +298,11 @@ def _digests(unit: UnitPlan) -> dict[str, str]:
     }
 
 
+def unit_identity(unit: UnitPlan) -> str:
+    """The identity ``import_unit`` records for ``unit``, from its names and bytes."""
+    return identity_for_documents(_digests(unit))
+
+
 def _fresh_unit_dir(
     storage: ArchiveStorage, unit: UnitPlan, identity: str, sequence: int, tree: Path
 ) -> Path:

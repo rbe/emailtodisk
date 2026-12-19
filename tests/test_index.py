@@ -156,7 +156,7 @@ def test_a_failed_build_leaves_the_previous_index_in_place(tmp_path, monkeypatch
 
 
 def test_the_build_runs_sqlite_in_the_temporary_folder(tmp_path, monkeypatch):
-    """id: W-2026-12-14-sux"""
+    """id: ADR-0008"""
     archive = tmp_path / "archive"
     scratch = tmp_path / "scratch"
     scratch.mkdir()
@@ -182,7 +182,7 @@ def test_the_build_runs_sqlite_in_the_temporary_folder(tmp_path, monkeypatch):
 
 
 def test_a_failed_copy_leaves_the_previous_index_in_place(tmp_path, monkeypatch):
-    """id: W-2026-12-14-sux"""
+    """id: ADR-0008"""
     unit(tmp_path, "2024-01-15_0930_a_1001")
     build_index(ArchiveStorage(tmp_path))
     before = index_path(tmp_path).read_bytes()
