@@ -188,3 +188,28 @@ def test_the_workshop_corrects_without_rebuilding_the_index(tmp_path):
         "SELECT count(*) FROM all_events WHERE review = 'hidden'"
     )
     assert hidden.fetchone()[0] == 1
+
+
+def test_a_participant_correction_resolves_the_people_as_a_full_build_would(tmp_path):
+    """id: ADR-0008"""
+    from email_to_disk.analysis.schema import Participant, ParticipantSource, SourceRef
+
+    found = Participant(
+        "Carla Beispiel",
+        "carla@example.test",
+        "mentioned",
+        provenance=ParticipantSource.DOCUMENT.value,
+        source=SourceRef(file=BODY, quote="the quoted span"),
+    )
+    storage = _archive(tmp_path)
+    unit(tmp_path, OTHER, participants=[ANNA, found], events=[event()])
+    build_index(storage)
+    people = "SELECT count(*) FROM people WHERE key LIKE '%carla%'"
+    assert sqlite3.connect(index_path(tmp_path)).execute(people).fetchone()[0] == 1
+    hide = {"path": OTHER, "record": "participant", "action": "hide", "position": 1}
+    status, body = correct(storage, hide)
+    assert status == 200, body
+
+    assert refresh_unit_records(storage, tmp_path / OTHER)
+    assert sqlite3.connect(index_path(tmp_path)).execute(people).fetchone()[0] == 0
+    _as_full_build(tmp_path, storage)
