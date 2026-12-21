@@ -310,6 +310,59 @@ describe("the analysis tab: review controls", () => {
     });
   });
 
+  it("offers what a payment states as selects, sends only the changed one, and clears an amount", async () => {
+    const paid = {
+      ...PAYMENT,
+      review: "",
+      payment_direction: "sender_receives",
+      payment_state: "due",
+      actors: ["Example, Anna"],
+    };
+    const api = server({
+      ...unitRoutes(unitOf({ events: [paid] })),
+      "POST /api/correct": () => ({ path: PATH, number: 3, state: "applied" }),
+    });
+    renderPage();
+    await openAnalysis();
+
+    const payment = card("Bob Example pays the invoice");
+    await userEvent.click(
+      within(payment).getByRole("button", { name: "Correct" }),
+    );
+    const values = (label: string) =>
+      within(within(payment).getByLabelText(label))
+        .getAllByRole<HTMLOptionElement>("option")
+        .map((option) => option.value);
+    expect(values("Payment direction")).toEqual([
+      "sender_receives",
+      "sender_pays",
+      "unstated",
+    ]);
+    expect(values("Payment state")).toEqual(["due", "paid", "unstated"]);
+    expect(values("Decision outcome")).toEqual([
+      "accepted",
+      "refused",
+      "unstated",
+    ]);
+    expect(within(payment).getByLabelText("Payment state")).toHaveValue("due");
+    await userEvent.selectOptions(
+      within(payment).getByLabelText("Payment state"),
+      "paid",
+    );
+    await userEvent.clear(within(payment).getByLabelText("Amount"));
+    await userEvent.click(
+      within(payment).getByRole("button", { name: "Save correction" }),
+    );
+
+    await screen.findByText("Correction 3 saved (applied).");
+    expect(api.to("POST", "/api/correct")[0]!.body).toMatchObject({
+      set: { payment_state: "paid", amount: "" },
+    });
+    expect(api.to("POST", "/api/correct")[0]!.body.set).not.toHaveProperty(
+      "actors",
+    );
+  });
+
   it("sends nothing when no field changed", async () => {
     const api = server(unitRoutes(unitOf()));
     renderPage();
@@ -577,7 +630,7 @@ describe("the analysis tab: File as and Re-analyze", () => {
     ).toHaveAttribute("href", "/redo");
   });
 
-  it("shows no link to the classic UI inside OrgMe", async () => {
+  it("shows no link to the page Redo inside OrgMe", async () => {
     const api = server(
       {
         ...unitRoutes(unitOf()),

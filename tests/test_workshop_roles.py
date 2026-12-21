@@ -9,20 +9,15 @@ record: a party read from someone else's record would be a wrong answer, not a
 missing one. An index whose tables say nothing leaves every field empty, which
 the browser shows as it showed records before they had roles.
 
-Every name in the who-line was written by a stranger. The last tests run
-``who.js`` itself (when node is on the machine) on a display name that is
-markup, and read what comes out as HTML.
+Every name in the who-line was written by a stranger. The tests of the page
+in ``ui/src/timeline`` show that a name that is markup stays text.
 """
 
 from __future__ import annotations
 
 import json
-import re
-import shutil
 import sqlite3
-import subprocess
 from dataclasses import replace
-from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -38,7 +33,7 @@ from email_to_disk.index.query_spec import QuerySpec
 from email_to_disk.index.schema import index_path
 from email_to_disk.index.timeline import timeline_window, unstated
 from email_to_disk.index.unit_view import ROLES_STALE_NOTE, unit_detail
-from email_to_disk.serve.http import STATIC_DIR, ServeRequest, dispatch
+from email_to_disk.serve.http import ServeRequest, dispatch
 from tests.test_query_roles import (
     ANNA_HEADER,
     FIRST,
@@ -449,199 +444,3 @@ def test_the_unit_and_the_timeline_carry_roles_through_the_workshop(tmp_path):
         if record["center"]
     )
     assert persons(center, "speaker") == [("Anna Beispiel", "quoted-header")]
-
-
-def _static(name: str) -> str:
-    return (STATIC_DIR / name).read_text(encoding="utf-8")
-
-
-def test_the_page_asks_by_role_and_when_and_shows_the_denominators(tmp_path):
-    """id: ADR-0009"""
-    page = dispatch(tmp_path, _req("GET", "/classic/query"))
-    script = dispatch(tmp_path, _req("GET", "/static/who.js"))
-
-    assert page.status == 200 and script.status == 200
-    html = page.body.decode("utf-8")
-    for field in (
-        "q-said-by",
-        "q-said-to",
-        "q-about",
-        "q-said-since",
-        "q-said-until",
-        "q-with-copies",
-    ):
-        assert f'id="{field}"' in html, field
-    assert 'id="query-coverage"' in html
-    query = _static("query.js")
-    for key in (
-        "said_by",
-        "said_to",
-        "about",
-        "said_since",
-        "said_until",
-        "with_quoted_copies",
-    ):
-        assert key in query, key
-    assert "role_coverage" in _static("who.js") and "quoted_copies_hidden" in query
-    # Several names are split on ";" only: "Schmidt, Anna" is one name.
-    names = re.search(r"function namesIn\(id\) \{(.*?)\n\}", query, re.S)
-    assert names is not None
-    assert '.split(";")' in names.group(1) and '","' not in names.group(1)
-    assert "whoLine(row, { links: true })" in query
-    assert "whoLine(record" in _static("timeline.js")
-    assert "innerHTML" not in _static("who.js")
-
-
-# ---------------------------------------------------------------------------
-# who.js, executed: a stranger's name is text, never markup
-# ---------------------------------------------------------------------------
-
-EVIL = "<img src=x onerror=alert(1)>"
-
-_RENDER = """
-const who = await import(process.argv[1]);
-const records = JSON.parse(process.argv[2]);
-console.log(JSON.stringify(records.map((record) => who.whoLine(record, { links: true }))));
-"""
-
-
-class _Markup(HTMLParser):
-    """Every tag and attribute in a rendered line, and its text."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.tags: list[tuple[str, tuple[str, ...]]] = []
-        self.text = ""
-        self.attributes: list[str] = []
-
-    def handle_starttag(self, tag, attrs):
-        self.tags.append((tag, tuple(name for name, _ in attrs)))
-        self.attributes.extend(value or "" for _, value in attrs)
-
-    def handle_data(self, data):
-        self.text += data
-
-
-def _render(records: list[dict]) -> list[str]:
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node is not installed; who.js is checked in a browser instead")
-    done = subprocess.run(
-        [
-            node,
-            "--input-type=module",
-            "-e",
-            _RENDER,
-            (STATIC_DIR / "who.js").as_uri(),
-            json.dumps(records),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr
-    return json.loads(done.stdout)
-
-
-def _party(**fields) -> dict:
-    return {
-        "value": "",
-        "person": "",
-        "resolved": False,
-        "evidence": "headers",
-        "resolution": "unknown",
-        "disputed": False,
-        "cue": "",
-        **fields,
-    }
-
-
-def test_a_name_that_is_markup_is_rendered_as_text(tmp_path):
-    """id: ADR-0009"""
-    hostile = {
-        **unstated(),
-        "location": "quote",
-        "span_kind": "quoted",
-        "roles": {
-            "speaker": [
-                _party(
-                    value=f'"{EVIL}" <evil@example.test>',
-                    person=EVIL,
-                    resolved=True,
-                    cue=f'From: "{EVIL}" <evil@example.test>',
-                )
-            ],
-            "signer": [_party(value='x" onmouseover="alert(2)', evidence="letter")],
-            "addressee": [_party(value="</p><script>alert(3)</script>", disputed=True)],
-            "passed_on_by": [_party(value="<b>Bob</b>")],
-            "about": [_party(value="<svg onload=alert(4)>", evidence="quote")],
-        },
-        "said_at_shown": "2024-01-10 08:00 <i>x</i>",
-        "said_at_evidence": "headers<u>",
-        "copy_of": f'{EVIL}"#0',
-        "quoted_copy": True,
-    }
-    unreadable = {
-        **unstated(),
-        "location": "quote",
-        "said_at_original": "<b>7. Juni</b>",
-    }
-
-    lines = _render([hostile, unreadable, unstated()])
-
-    for line in lines[:2]:
-        markup = _Markup()
-        markup.feed(line)
-        assert {tag for tag, _ in markup.tags} <= {"p", "span", "button"}, markup.tags
-        assert {name for _, names in markup.tags for name in names} <= {
-            "class",
-            "title",
-            "type",
-            "data-open-unit",
-        }
-    markup = _Markup()
-    markup.feed(lines[0])
-    for written in (
-        EVIL,
-        "</p><script>alert(3)</script>",
-        "<svg onload=alert(4)>",
-        "<b>Bob</b>",
-    ):
-        assert written in markup.text, written
-    assert 'x" onmouseover="alert(2)' in markup.text
-    assert f'From: "{EVIL}" <evil@example.test>' in " ".join(markup.attributes)
-    assert "disputed" in markup.text and "quoted copy of" in markup.text
-    assert "<b>7. Juni</b>" in lines[1].replace("&lt;", "<").replace("&gt;", ">")
-    assert "<b>" not in lines[1]
-    # An index that says nothing about a record adds nothing to its card.
-    assert lines[2] == ""
-
-
-def test_a_copy_read_from_the_same_attachment_says_so_and_not_quoted(tmp_path):
-    """id: ADR-0008"""
-    quoted = {
-        **unstated(),
-        "location": "quote",
-        "span_kind": "quoted",
-        "copy_of": "a#0",
-        "quoted_copy": True,
-    }
-    attachment = {
-        **unstated(),
-        "location": "quote",
-        "span_kind": "document",
-        "copy_of": "a#0",
-        "quoted_copy": True,
-    }
-
-    lines = _render([quoted, attachment])
-
-    texts = []
-    for line in lines:
-        markup = _Markup()
-        markup.feed(line)
-        texts.append(markup.text)
-    assert "quoted copy of" in texts[0]
-    assert "read from the same attachment" in texts[1]
-    assert "quoted copy of" not in texts[1]

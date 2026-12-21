@@ -237,7 +237,7 @@ function HideForm({
 }
 
 // Correct and Hide of one record. A hidden record has no control. A record
-// that review added is withdrawn from its unit, as the classic timeline says.
+// that review added is withdrawn from its unit.
 // The timeline carries no correction numbers, so it offers no Restore and no
 // Withdraw.
 export function ReviewControls({

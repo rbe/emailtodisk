@@ -11,7 +11,6 @@ Each row is one term that the user and the agents use for one thing. `r-record` 
 | archive | The folder tree on disk that holds all units, their converted text, and the files derived from them. | `src/email_to_disk/archive/storage.py` |
 | attachment | A file that a message carries, saved in the unit folder and converted to a sidecar. | `src/email_to_disk/acquire/attachments.py` |
 | board | The documents under `docs/` that hold the roadmap, the ADRs, the proposals, and the history files. | `docs/README.md` |
-| classic UI | The browser pages that the server serves under `/classic`, which need no build step. | `src/email_to_disk/serve/static/index.html` |
 | config.json | The settings file of the operator. Its values rank above the defaults and below the environment variables. | `src/email_to_disk/settings.py` |
 | convert | The pipeline stage that extracts text from each attachment and writes a sidecar. | `src/email_to_disk/convert` |
 | correction | A human fix to a record, stored in `corrections.json` beside `analysis.json`, so a re-run does not erase it. | `src/email_to_disk/archive/corrections.py` |

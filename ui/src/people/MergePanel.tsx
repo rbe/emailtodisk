@@ -76,7 +76,7 @@ export function MergePanel({
   }
 
   // Enter in the search merges when one person is left. Otherwise it repeats
-  // the pick of the reader, as the classic queue does.
+  // the pick of the reader.
   function onEnter(event: KeyboardEvent<HTMLInputElement>): void {
     if (!queue || event.key !== "Enter") return;
     event.preventDefault();

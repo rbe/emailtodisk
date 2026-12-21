@@ -10,8 +10,6 @@ stored with another date still loads.
 from __future__ import annotations
 
 import json
-import shutil
-import subprocess
 
 import pytest
 
@@ -27,7 +25,7 @@ from email_to_disk.archive.annotations import (
     set_outcome,
 )
 from email_to_disk.cli import build_parser, run_annotate
-from email_to_disk.serve.http import STATIC_DIR, ServeRequest, dispatch
+from email_to_disk.serve.http import ServeRequest, dispatch
 from tests.test_index_query import ANNA, BODY, event, unit
 
 QUOTE = "the quoted span"
@@ -542,128 +540,6 @@ def test_the_timeline_hands_the_page_each_notes_outcome(tmp_path):
         ("Abgelehnt.", "refused"),
         ("Called.", ""),
     ]
-
-
-_RUN = """
-const t = await import(process.argv[1]);
-const cases = JSON.parse(process.argv[2]);
-const out = {};
-for (const [name, [fn, args]] of Object.entries(cases)) out[name] = t[fn](...args);
-console.log(JSON.stringify(out));
-"""
-
-
-def _js(cases: dict) -> dict:
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip(
-            "node is not installed; timeline.js is checked in a browser instead"
-        )
-    done = subprocess.run(
-        [
-            node,
-            "--input-type=module",
-            "-e",
-            _RUN,
-            (STATIC_DIR / "timeline.js").as_uri(),
-            json.dumps(cases),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr
-    return json.loads(done.stdout)
-
-
-RECORD = {"path": UNIT, "source_file": BODY, "quote": QUOTE}
-
-
-def test_the_form_offers_the_outcome_and_checks_the_date():
-    """id: ADR-0008"""
-    out = _js(
-        {
-            "form": ["renderNoteForm", [RECORD]],
-            "good": ["badNoteDate", ["2024-06"]],
-            "empty": ["badNoteDate", [""]],
-            "german": ["badNoteDate", ["05.03.2024"]],
-            "time": ["badNoteDate", ["2024-06-03T10:00"]],
-        }
-    )
-    form = out["form"]
-    assert 'name="outcome"' in form
-    for value in ("", *OUTCOMES):
-        assert f'<option value="{value}"' in form
-    assert "not stated" in form
-    assert (out["good"], out["empty"]) == ("", "")
-    assert "YYYY-MM-DD" in out["german"] and "YYYY-MM-DD" in out["time"]
-
-
-def test_a_stored_note_shows_its_outcome_or_says_it_has_none():
-    """id: ADR-0008"""
-    evil = "<img src=x onerror=alert(1)>"
-    out = _js(
-        {
-            "unstated": [
-                "renderNote",
-                [{"note": evil, "on": "2024-08-14", "outcome": ""}, RECORD],
-            ],
-            "refused": [
-                "renderNote",
-                [
-                    {"note": "Abgelehnt.", "on": "2024-08-14", "outcome": "refused"},
-                    RECORD,
-                ],
-            ],
-            "older": ["renderNote", [{"note": "Called.", "on": ""}, RECORD]],
-        }
-    )
-    assert "outcome not stated" in out["unstated"]
-    assert "<img" not in out["unstated"]
-    assert '<option value="refused" selected>' in out["refused"]
-    assert "outcome not stated" not in out["refused"]
-    # An index that does not carry the outcome cannot say a note lacks one.
-    assert "outcome not stated" not in out["older"]
-    assert "data-set-outcome" not in out["older"]
-
-
-def test_an_edge_says_how_it_is_known_and_a_refusal_is_never_shown_as_an_answer():
-    """The workshop says what `query --unanswered` says: a candidate closes nothing.
-
-    id: ADR-0008
-    """
-    edge = {
-        "direction": "out",
-        "type": "fulfilment",
-        "path": UNIT,
-        "ordinal": 1,
-        "description": "x",
-    }
-    out = _js(
-        {
-            "reply": [
-                "renderEdge",
-                [{**edge, "derivation": "reply-edge", "outcome": "responded"}],
-            ],
-            "model": [
-                "renderEdge",
-                [{**edge, "derivation": "model", "outcome": "fulfilled"}],
-            ],
-            "candidate": [
-                "renderEdge",
-                [{**edge, "derivation": "heuristic", "outcome": ""}],
-            ],
-            "refused": [
-                "renderEdge",
-                [{**edge, "derivation": "model", "outcome": "refused"}],
-            ],
-        }
-    )
-    assert "in a reply" in out["reply"] and "fulfilment to" in out["reply"]
-    assert "confirmed by relate" in out["model"]
-    assert "candidate, not adjudicated" in out["candidate"]
-    assert "refused to" in out["refused"] and "fulfilment" not in out["refused"]
 
 
 def test_the_timeline_hands_the_page_each_edges_outcome(tmp_path):

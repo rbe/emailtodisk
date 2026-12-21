@@ -19,13 +19,9 @@ afterEach(() => {
 });
 
 describe("the frame of the page", () => {
-  it("links to the classic UI and marks the page Overview as the current page", async () => {
+  it("marks the page Overview as the current page", async () => {
     render(<App />);
 
-    expect(screen.getByRole("link", { name: "Classic UI" })).toHaveAttribute(
-      "href",
-      "/classic",
-    );
     expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute(
       "aria-current",
       "page",
@@ -80,9 +76,7 @@ describe("the frame of the page", () => {
 
     render(<App />);
 
-    expect(
-      screen.getByRole("link", { name: "Klassische Oberfläche" }),
-    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "Übersicht" })).toBeVisible();
   });
 
   it("reaches each control with the keyboard", async () => {
@@ -110,8 +104,6 @@ describe("the frame of the page", () => {
     expect(screen.getByRole("link", { name: "Redo" })).toHaveFocus();
     await userEvent.tab();
     expect(screen.getByRole("link", { name: "Import" })).toHaveFocus();
-    await userEvent.tab();
-    expect(screen.getByRole("link", { name: "Classic UI" })).toHaveFocus();
     await userEvent.tab();
     expect(screen.getByRole("button", { name: "Deutsch" })).toHaveFocus();
     await userEvent.keyboard("{Enter}");

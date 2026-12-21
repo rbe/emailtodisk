@@ -917,43 +917,6 @@ def test_a_saved_text_finds_more_than_before(tmp_path, settings_for, capsys):
     ]
 
 
-def test_the_workshop_blurb_is_the_first_passage_with_its_who_line_beside_it(tmp_path):
-    """id: ADR-0008"""
-    from tests.test_query_page_statements import _js
-
-    mail(
-        tmp_path,
-        "2018-06-08_0900_plain_0001",
-        body="Hallo Anna, ich überweise die Miete <b>morgen</b>.\n",
-    )
-    fts(tmp_path)
-    _, payload = answer(tmp_path, text="Miete")
-    [hit] = payload["units"]
-    hit["gist"] = "a gist that is not what was asked"
-
-    out = _js(
-        {
-            "blurb": ["hitBlurb", [hit]],
-            "who": ["passageWho", [hit]],
-            "none": ["passageWho", [{"gist": "g"}]],
-        }
-    )
-
-    assert out["blurb"].startswith("Hallo Anna, ich überweise die Miete")
-    assert "by " in out["who"] and "Ralf Bensmann" in out["who"] and BODY in out["who"]
-    assert "<b>" not in out["who"]
-    assert out["none"] == ""
-
-
-def test_the_workshop_names_its_date_fields_for_records():
-    """id: ADR-0008"""
-    from email_to_disk.serve.http import STATIC_DIR
-
-    page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-
-    assert "Records dated since" in page and "Records dated until" in page
-
-
 def test_the_unresolved_note_of_a_records_alone_query_counts_no_passages(
     tmp_path, settings_for
 ):

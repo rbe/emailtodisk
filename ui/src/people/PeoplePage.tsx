@@ -9,9 +9,8 @@ import { type Selection, findRow, rowKey, rowMatches } from "./directory";
 import { usePeopleList } from "./usePeopleList";
 import { usePeopleWrite } from "./usePeopleWrite";
 
-// The List of the classic UI: the directory of people.json and the editor of
-// one entry. Each write reloads the directory and keeps the editor on the
-// entry that the write kept.
+// The directory of people.json and the editor of one entry. Each write
+// reloads the directory and keeps the editor on the entry that the write kept.
 export function PeoplePage({ language }: { language: Language }) {
   const t = useMemo(() => translator(language), [language]);
   const apiBase = useApiBase();

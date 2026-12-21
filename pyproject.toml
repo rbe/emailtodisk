@@ -33,7 +33,6 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-# `packages` already carries every file under serve/static/ that Git holds.
 # The React page that `make build` writes to serve/static/app/ is ignored by
 # Git, so `artifacts` adds it when it is built. A `force-include` of the
 # static folder added each file a second time, and hatchling refused the

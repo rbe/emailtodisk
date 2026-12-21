@@ -60,7 +60,7 @@ def test_health_names_the_subsystem_its_version_and_the_contract(tmp_path):
 # -- the bearer token ---------------------------------------------------------------
 
 
-@pytest.mark.parametrize("path", ["/health", "/api/people", "/", "/classic"])
+@pytest.mark.parametrize("path", ["/health", "/api/people", "/", "/query"])
 def test_a_request_without_the_token_is_refused_with_401(tmp_path, path):
     """id: ADR-2026-12-13-r22"""
     root = _archive(tmp_path)
