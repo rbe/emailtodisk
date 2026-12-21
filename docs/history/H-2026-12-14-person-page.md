@@ -12,7 +12,7 @@ proposals: []
 
 ## Plan
 
-Eighth slice of [W-25](../roadmap/W-25.md): a page for one person and a timeline for that person. The page `/person?name=` shows the card of `GET /api/people/card` and the groups of the person, and below them the timeline with the person filter fixed. The Overview links to it instead of `/classic/query`.
+Eighth slice of W-25: a page for one person and a timeline for that person. The page `/person?name=` shows the card of `GET /api/people/card` and the groups of the person, and below them the timeline with the person filter fixed. The Overview links to it instead of `/classic/query`.
 
 ## Develop
 

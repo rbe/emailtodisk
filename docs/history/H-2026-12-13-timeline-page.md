@@ -12,7 +12,7 @@ proposals: []
 
 ## Plan
 
-First slice of [W-25](../roadmap/W-25.md) after [P-10](../proposals/P-10.md). The owner chose on 13 December 2026 the timeline as `/classic` has it; person filters and groups stay in [W-25](../roadmap/W-25.md).
+First slice of W-25 after [P-10](../proposals/P-10.md). The owner chose on 13 December 2026 the timeline as `/classic` has it; person filters and groups stay in W-25.
 
 ## Develop
 
