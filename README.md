@@ -665,8 +665,9 @@ The page **Import** runs the same four imports as the command line, one at a tim
 server. It shows the step and a progress bar, also after a reload, and **Stop the import** ends it
 after the item in work. The same import run again takes what is missing; `corpus convert` and
 `corpus summarize` finish the units that the stopped import wrote. Notes, corrections, people and
-queries stay open meanwhile. Redo, refile and a second import are refused until it has ended. The
-container image runs no import ([ADR-2026-12-22-yzx](docs/adr/ADR-2026-12-22-yzx.md)).
+queries stay open meanwhile. Redo, refile and a second import are refused until it has ended. In the
+container image it reads one folder that you name ([Container image](#container-image),
+[ADR-2026-12-22-yzx](docs/adr/ADR-2026-12-22-yzx.md)).
 
 **Correcting what the model got wrong.** A record is corrected beside `analysis.json`, in the
 unit's `corrections.json`, never in it: every re-summarise rewrites `analysis.json`, and a
@@ -1673,9 +1674,10 @@ not measured. A transcript is a machine's hearing; read the ones that matter.
 ## Container image
 
 The image `ghcr.io/rbe/emailtodisk` runs `corpus serve`: the browser page and the timeline over an
-archive. It holds the package and the built React page. It holds no Tesseract, no Poppler, no
-ffmpeg, and no model, so import, convert, and summarize on a listed unit stay host work
-([ADR-0013](docs/adr/ADR-0013.md)).
+archive. It holds the package, the built React page, Tesseract with German and English, and Poppler,
+so it also imports and converts. It holds no ffmpeg and no whisper.cpp, so it reads no audio. It does
+not summarize yet, because it cannot reach the model server of the host
+([ADR-0019](docs/adr/ADR-0019.md)). `--process` on an import therefore fails at summarize.
 
 ```bash
 make image            # build localhost/emailtodisk:local from the Containerfile and the tested build/dist output
@@ -1688,6 +1690,25 @@ make run              # build the image and start it at https://127.0.0.1:8447 w
 make run ARCHIVE_DIR=/path/to/archive   # the same, over your archive
 make stop             # remove what make run started
 ```
+
+**Import with only Make and Podman.** Name your archive and the folder to import from, and open
+`https://127.0.0.1:8447/import`:
+
+```bash
+make run ARCHIVE_DIR=~/EmailToDisk IMPORT_DIR=~/Documents/Letters
+```
+
+The container reads only that folder and the folders in it, and it cannot change them. To import from
+another folder, run the command again. The same works in the terminal, without `IMPORT_DIR`:
+
+```bash
+make corpus ARGS="import-files --from ~/Documents/Letters --archive-dir ~/EmailToDisk"
+make corpus ARGS="convert --archive-dir ~/EmailToDisk"
+make corpus ARGS="index --archive-dir ~/EmailToDisk"
+make corpus ARGS="import-imap --archive-dir ~/EmailToDisk"   # asks for the password; your real mailbox
+```
+
+Each command reads `config.json` of the folder where you run it. The container has no Keychain.
 
 `make run` needs the output of `make build`. Its archive is `build/run-archive`, which is empty,
 unless the command line names `ARCHIVE_DIR`. It does not read `IMAP_OUTPUT_DIR` from your shell.
@@ -1735,7 +1756,7 @@ make quote-stall      # one nested-quote unit in .bench/quote-stall/ (not the te
 make test             # hermetic suite (pytest -q); no network, no model, no OCR
 make editorconfig format lint integration coverage   # the other five gates
 make test-ocr         # real Tesseract in the image
-make corpus ARGS="query --text WORD"   # Host: the CLI corpus with these arguments
+make corpus ARGS="query --text WORD"   # the CLI corpus with these arguments, in the image
 make test-asr ASR_MODEL=~/models/ggml-large-v3-turbo.bin
                       # real whisper.cpp over speech synthesised here (say or espeak-ng)
 make test-model       # fact fixtures against a local model

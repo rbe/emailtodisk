@@ -2,9 +2,14 @@ import type { ImportAnswer } from "../api";
 import type { Translate } from "../language";
 import type { ImportControl } from "./useImport";
 
-function metaText(result: ImportAnswer, t: Translate): string {
+function metaText(
+  result: ImportAnswer,
+  summarizes: boolean,
+  t: Translate,
+): string {
   const count = result.created.length;
-  const processed = result.processed ? ` ${t("importProcessed")}` : "";
+  const steps = summarizes ? "importProcessed" : "importConverted";
+  const processed = result.processed ? ` ${t(steps)}` : "";
   const stopped = result.stopped ? `${t("importStopped")} ` : "";
   return count
     ? `${stopped}${t("importNew", { count })}${processed} ${t("importRebuildHint")}`
@@ -40,7 +45,9 @@ export function ImportResult({
       ) : null}
       <section aria-label={t("importResult")}>
         <p className="caption" role="status">
-          {result ? metaText(result, t) : t("importNothingYet")}
+          {result
+            ? metaText(result, control.place.summarizes, t)
+            : t("importNothingYet")}
         </p>
         {result ? (
           <ul className="files">

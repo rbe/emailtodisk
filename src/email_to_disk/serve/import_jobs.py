@@ -15,12 +15,7 @@ import threading
 import traceback
 
 from email_to_disk.archive import control
-from email_to_disk.run_watch import (
-    STEP_ACQUIRE,
-    STEP_CONVERT,
-    STEP_SUMMARIZE,
-    RunWatch,
-)
+from email_to_disk.run_watch import RunWatch
 from email_to_disk.serve.importing import ImportRefused
 from email_to_disk.serve.job_output import job_output
 
@@ -157,10 +152,11 @@ class ImportJobs:
         self._threads: dict[str, threading.Thread] = {}
         self._lock = threading.Lock()
 
-    def start(self, root: Path, process: bool, run_import: RunImport) -> ImportJob:
+    def start(
+        self, root: Path, steps: tuple[str, ...], run_import: RunImport
+    ) -> ImportJob:
         """Start the import. Raises ``ImportRefused`` (409) while one runs."""
-        steps = (STEP_ACQUIRE, STEP_CONVERT, STEP_SUMMARIZE)
-        job = ImportJob(Path(root), steps if process else steps[:1])
+        job = ImportJob(Path(root), steps)
         thread = threading.Thread(
             target=job.run, args=(run_import,), name="import-job", daemon=True
         )

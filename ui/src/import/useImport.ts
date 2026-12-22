@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type ImportBody,
   type ImportJob,
+  type ImportState,
   WROTE_EVENT,
   asRequestFailed,
   fetchImportState,
@@ -16,9 +17,19 @@ export interface ImportFailure {
   message: string;
 }
 
+export type ImportPlace = Omit<ImportState, "job">;
+
+// What the page assumes until the server has answered.
+const WHOLE_MACHINE: ImportPlace = {
+  available: true,
+  kinds: ["imap", "files", "chat", "url"],
+  folder: null,
+  summarizes: true,
+};
+
 export interface ImportControl {
-  // False in the container image, which has no tools to import.
-  available: boolean;
+  // What this server can import, and from where.
+  place: ImportPlace;
   // The import that runs, or the last one of this server.
   job: ImportJob | null;
   running: boolean;
@@ -45,7 +56,7 @@ function failureOf(cause: unknown): ImportFailure {
 // import runs at a time. It runs in the server, so a reload of the page finds
 // it again.
 export function useImport(apiBase: string): ImportControl {
-  const [available, setAvailable] = useState(true);
+  const [place, setPlace] = useState(WHOLE_MACHINE);
   const [followed, setFollowed] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [job, setJob] = useState<ImportJob | null>(null);
@@ -61,10 +72,10 @@ export function useImport(apiBase: string): ImportControl {
   useEffect(() => {
     const abort = new AbortController();
     fetchImportState(apiBase, abort.signal).then(
-      (state) => {
-        setAvailable(state.available);
+      ({ job: last, ...here }) => {
+        setPlace(here);
         // A click before this answer follows its own job.
-        setFollowed((current) => current ?? state.job);
+        setFollowed((current) => current ?? last);
       },
       (cause: unknown) => {
         if (!abort.signal.aborted) fail(cause);
@@ -149,10 +160,10 @@ export function useImport(apiBase: string): ImportControl {
   const running =
     starting || (followed !== null && (job === null || !isOver(job)));
   return {
-    available,
+    place,
     job,
     running,
-    blocked: running || !available,
+    blocked: running || !place.available,
     failure,
     run,
     stop,

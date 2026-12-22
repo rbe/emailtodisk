@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "corpus serve",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "description": "The HTTP API of corpus serve, the OrgMe subsystem emailtodisk (docs/adr/ADR-2026-12-13-r22.md). It listens on loopback only. With ORGME_TOKEN_FILE set, every route needs the bearer token. Each answer of 400 or more has the body {\"error\"}. One lock holds each write request for its whole duration. An import is a job and does not hold it; a write that converts, summarizes, or files units answers 409 while an import runs. A write with an Origin or a Referer of another site answers 403. The HTML pages at /, /groups, /notes, and /classic and their assets are not part of this file."
   },
   "servers": [{ "url": "http://127.0.0.1:8447" }],
@@ -863,7 +863,7 @@
     "/api/import": {
       "get": {
         "tags": ["work"],
-        "summary": "available: whether an import can run on this server. job: the id of the running or the last import, or null.",
+        "summary": "available: whether an import can run on this server. kinds: the kinds that can. folder: the only folder that files and chat read, or null for the whole machine. summarizes: whether process also summarizes. job: the id of the running or the last import, or null.",
         "responses": {
           "200": { "$ref": "#/components/responses/Json" },
           "401": { "$ref": "#/components/responses/Error" },
@@ -873,7 +873,7 @@
       },
       "post": {
         "tags": ["work"],
-        "summary": "Start one import as a job. Body: kind (imap, files, chat, url), source, process, knowledge, refresh. Answers 409 while an import runs, and 503 in the container image.",
+        "summary": "Start one import as a job. Body: kind (imap, files, chat, url), source, process, knowledge, refresh. Answers 400 for a source outside the folder of GET /api/import, 409 while an import runs, and 503 for a kind that cannot run on this server.",
         "requestBody": { "$ref": "#/components/requestBodies/Action" },
         "responses": {
           "202": {

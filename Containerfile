@@ -10,10 +10,10 @@
 # the dependencies from the lock with hashes, as tools/Containerfile does
 # (docs/adr/ADR-0013.md), and the wheel without dependencies.
 #
-# The image holds no Tesseract, no Poppler, no ffmpeg, and no model. serve
-# reads the archive and writes the files that it manages. Import, convert,
-# and summarize on a listed unit need those tools and the local model of the
-# owner's machine (docs/adr/ADR-0013.md), so they stay host work.
+# The image imports and converts too (docs/adr/ADR-0019.md): Tesseract with
+# German and English reads scans, and Poppler gives the pages of a PDF. It
+# holds no ffmpeg, no whisper.cpp, and no model, so it reads no audio and
+# summarizes nothing by itself. A folder to import from is mounted read-only.
 #
 # serve binds loopback only. The one exception is this image: it sets
 # CORPUS_SERVE_CONTAINER=1 and binds 0.0.0.0 inside the container
@@ -31,7 +31,7 @@ FROM ${BASE_IMAGE}
 # writes the self-signed certificate of serve, which speaks HTTPS only
 # (docs/adr/ADR-0020.md).
 RUN apt-get update -qq > /dev/null \
-    && apt-get install -y -qq --no-install-recommends media-types openssl > /dev/null \
+    && apt-get install -y -qq --no-install-recommends media-types openssl tesseract-ocr tesseract-ocr-deu tesseract-ocr-osd poppler-utils > /dev/null \
     && rm -rf /var/lib/apt/lists/*
 
 COPY dist/ /tmp/dist/

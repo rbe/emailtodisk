@@ -22,4 +22,4 @@ The artifact `deps` holds `node_modules.tar`. `make setup` writes it only when t
 
 Each entry names the shared rule, what differs, and why. A toolchain difference belongs here.
 
-- Rule: every Make target runs in a job or on a laptop in Podman. Here: nine targets run on the host (`corpus`, `diag`, `check-deps`, `probe`, `test-asr`, `test-model`, `test-relations`, `host-setup`, `install-omlx`), and no job calls them. Why: they need the Keychain, the local model, whisper.cpp, Homebrew, or the files of the machine of the owner ([ADR-0013](adr/ADR-0013.md)).
+- Rule: every Make target runs in a job or on a laptop in Podman. Here: eight targets run on the host (`diag`, `check-deps`, `probe`, `test-asr`, `test-model`, `test-relations`, `host-setup`, `install-omlx`), and no job calls them. Why: they need the local model, whisper.cpp, Homebrew, or the files of the machine of the owner ([ADR-0013](adr/ADR-0013.md)).

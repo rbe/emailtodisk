@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import re
+import subprocess
+
+import pytest
 
 from email_to_disk.serve.bind import DEFAULT_PORT, IMAGE_PORT
 
@@ -33,6 +37,7 @@ def test_make_run_mounts_an_archive_that_no_environment_variable_names():
     """
     makefile = (PROJECT / "Makefile").read_text(encoding="utf-8")
     assert "\nARCHIVE_DIR = build/run-archive\n" in makefile
+    assert "\nIMPORT_DIR =\n" in makefile
     assert "IMAP_OUTPUT_DIR" not in _makefile_value("RUN_ARGS")[0]
     assert ':/archive:Z"' in _makefile_value("RUN_ARGS")[0]
 
@@ -44,3 +49,101 @@ def test_make_run_publishes_on_loopback_whatever_the_environment_says():
     """
     makefile = (PROJECT / "Makefile").read_text(encoding="utf-8")
     assert "\nRUN_BIND = 127.0.0.1\n" in makefile
+
+
+def _recipe_text(name: str) -> str:
+    """The value of a Makefile variable as the shell reads it."""
+    text = (PROJECT / "Makefile").read_text(encoding="utf-8").replace("\\\n", " ")
+    (value,) = re.findall(rf"^{name} = (.*)$", text, re.MULTILINE)
+    return value.replace("$$", "$").replace("\\#", "#")
+
+
+@pytest.fixture
+def launched(tmp_path):
+    """Runs the launcher lines with ``echo`` for Podman and answers its words."""
+    script = tmp_path / "launch.sh"
+    script.write_text(
+        "set -eu\n"
+        + _recipe_text("LAUNCH_PREPARE")
+        + "\nprintf '%s\\n' "
+        + _recipe_text("LAUNCH_ARGS")
+        + ' IMAGE "$@"\n',
+        encoding="utf-8",
+    )
+    work = tmp_path / "work"
+    work.mkdir()
+
+    def launch(*arguments: str, **environment: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["sh", str(script), *arguments],
+            cwd=work,
+            env={"PATH": os.environ["PATH"], **environment},
+            capture_output=True,
+            text=True,
+        )
+
+    return launch
+
+
+@pytest.mark.parametrize("form", ["--from {}", "--from={}"])
+def test_an_import_command_mounts_its_folder_read_only_at_the_same_path(
+    launched, tmp_path, form
+):
+    """id: ADR-0019"""
+    folder = tmp_path / "Meine Akten"
+    folder.mkdir()
+    option = form.split(" ", 1)
+    arguments = [part.format(folder) for part in option]
+
+    words = launched(
+        "import-files", *arguments, "--dir", str(tmp_path / "archive")
+    ).stdout.splitlines()
+
+    options, command = words[: words.index("IMAGE")], words[words.index("IMAGE") + 1 :]
+    assert f"{folder}:{folder}:ro" in options
+    assert f"{tmp_path / 'archive'}:/archive:Z" in options
+    assert command == ["import-files", "--from", str(folder), "--dir", "/archive"]
+
+
+def test_a_chat_export_mounts_the_folder_that_holds_it(launched, tmp_path):
+    """The media of the chat lie beside the file.
+
+    id: ADR-0019
+    """
+    export = tmp_path / "chat" / "_chat.txt"
+    export.parent.mkdir()
+    export.touch()
+
+    words = launched("import-chat", "--from", str(export)).stdout.splitlines()
+
+    assert f"{export.parent}:{export.parent}:ro" in words
+    assert words[-2:] == ["--from", str(export)]
+
+
+def test_a_source_that_is_missing_starts_no_container(launched):
+    """id: ADR-0019"""
+    done = launched("import-files", "--from", "missing")
+
+    assert done.returncode == 1
+    assert "missing does not exist" in done.stderr
+    assert done.stdout == ""
+
+
+def test_the_from_of_another_command_is_no_folder(launched):
+    """id: ADR-0019"""
+    words = launched("query", "--from", "2024-01-01").stdout.splitlines()
+
+    assert words[-3:] == ["query", "--from", "2024-01-01"]
+    assert not any(word.endswith(":ro") for word in words)
+
+
+def test_serve_gets_the_import_folder_and_the_config_file(launched, tmp_path):
+    """id: ADR-0019"""
+    config = tmp_path / "work" / "config.json"
+    config.write_text("{}", encoding="utf-8")
+
+    words = launched("serve", CORPUS_IMPORT_DIR=str(tmp_path)).stdout.splitlines()
+
+    assert f"CORPUS_IMPORT_DIR={tmp_path}" in words
+    assert f"{tmp_path}:{tmp_path}:ro" in words
+    assert f"{config}:/app/config.json:ro" in words
