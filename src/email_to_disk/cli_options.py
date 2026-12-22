@@ -12,7 +12,7 @@ from email_to_disk.archive.units import REGISTERS, UnitKind
 from email_to_disk.convert.edit_options import add_edit_options
 from email_to_disk.index import form_hits
 from email_to_disk.llm.factory import PROVIDER_REGISTRY
-from email_to_disk.serve.bind import DEFAULT_PORT
+from email_to_disk.serve.bind import DEFAULT_PORT, IMAGE_PORT
 from email_to_disk.settings import DEFAULT_CONFIG_FILE
 
 
@@ -954,9 +954,12 @@ def _wire_serve(parser: argparse.ArgumentParser) -> None:
         "--port",
         dest="bind_port",
         type=int,
-        default=DEFAULT_PORT,
+        default=None,
         metavar="N",
-        help=f"Listen port (default {DEFAULT_PORT})",
+        help=(
+            f"Listen port (default {DEFAULT_PORT}; in the container image PORT, "
+            f"else {IMAGE_PORT})"
+        ),
     )
     parser.add_argument(
         "--tls-dir",

@@ -158,8 +158,6 @@ def _post(root, payload):
             "/api/timeline",
             json.dumps(payload).encode("utf-8"),
             {"Host": "127.0.0.1:8765"},
-            "127.0.0.1",
-            8765,
         ),
     )
     assert response.status == 200, response.body

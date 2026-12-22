@@ -22,7 +22,7 @@ def _req(method, path, body=None, headers=None, host="127.0.0.1", port=8765):
     raw = b""
     if body is not None:
         raw = json.dumps(body).encode("utf-8")
-    return ServeRequest(method, path, raw, hdrs, host, port)
+    return ServeRequest(method, path, raw, hdrs)
 
 
 def _archive(tmp_path):
@@ -916,15 +916,37 @@ def test_another_address_is_refused_even_with_the_container_variable(monkeypatch
         listen_address(host, 8765)
 
 
-def test_serve_listens_on_8447_without_a_port_argument():
-    """Arguments such as --archive-dir do not move serve to another port.
+def test_serve_names_no_port_without_a_port_argument():
+    """Arguments such as --archive-dir do not fix a port, so serve chooses it.
 
     id: ADR-0019
     """
     from email_to_disk.cli import build_parser
 
     parsed = build_parser().parse_args(["serve", "--archive-dir", "/archive"])
-    assert parsed.bind_port == 8447
+    assert parsed.bind_port is None
+
+
+def test_serve_on_the_host_listens_on_8447_and_ignores_the_variable_port(monkeypatch):
+    """id: ADR-0019"""
+    from email_to_disk.serve.bind import default_bind_port
+
+    monkeypatch.delenv("CORPUS_SERVE_CONTAINER", raising=False)
+    monkeypatch.setenv("PORT", "9000")
+    assert default_bind_port() == 8447
+
+
+@pytest.mark.parametrize("value, port", [(None, 8443), ("", 8443), ("9000", "9000")])
+def test_serve_in_the_image_listens_on_port_else_8443(monkeypatch, value, port):
+    """id: ADR-0019"""
+    from email_to_disk.serve.bind import default_bind_port
+
+    monkeypatch.setenv("CORPUS_SERVE_CONTAINER", "1")
+    if value is None:
+        monkeypatch.delenv("PORT", raising=False)
+    else:
+        monkeypatch.setenv("PORT", value)
+    assert default_bind_port() == port
 
 
 def test_serve_binds_the_wildcard_without_a_bind_argument_in_the_image(monkeypatch):
@@ -950,34 +972,53 @@ def test_a_container_variable_other_than_one_does_not_open_the_wildcard(
         listen_address("0.0.0.0", 8765)
 
 
-def test_the_origin_of_the_host_browser_is_this_server_on_the_wildcard_bind():
+@pytest.mark.parametrize(
+    "origin, host",
+    [
+        ("https://127.0.0.1:8447", "127.0.0.1:8447"),
+        ("https://localhost:8447", "localhost:8447"),
+        ("https://LocalHost:8447", "localhost:8447"),
+        ("https://[::1]:8447", "[::1]:8447"),
+        ("https://127.0.0.1", "127.0.0.1:443"),
+        ("https://127.0.0.1:443", "127.0.0.1"),
+        ("https://127.0.0.1", "127.0.0.1"),
+    ],
+)
+def test_an_origin_with_the_host_and_port_of_the_request_is_this_server(origin, host):
     """id: ADR-0019"""
     from email_to_disk.serve.bind import origin_is_this_server
 
-    assert origin_is_this_server(
-        "https://127.0.0.1:8765", bind_host="0.0.0.0", bind_port=8765
-    )
-    assert not origin_is_this_server(
-        "https://192.168.1.5:8765", bind_host="0.0.0.0", bind_port=8765
-    )
-    assert not origin_is_this_server(
-        "https://127.0.0.1:9999", bind_host="0.0.0.0", bind_port=8765
-    )
+    assert origin_is_this_server(origin, host=host)
 
 
-def test_an_http_origin_is_not_this_server():
-    """serve speaks HTTPS only, so a page on http:// of the same port is foreign.
-
-    id: ADR-0020
-    """
+@pytest.mark.parametrize(
+    "origin, host",
+    [
+        ("", "127.0.0.1:8447"),
+        ("null", "127.0.0.1:8447"),
+        ("http://127.0.0.1:8447", "127.0.0.1:8447"),
+        ("https://127.0.0.1:9999", "127.0.0.1:8447"),
+        ("https://127.0.0.1", "127.0.0.1:8447"),
+        ("https://localhost:8447", "127.0.0.1:8447"),
+        ("https://127.0.0.1:8447", "localhost:8447"),
+        ("https://192.168.1.5:8447", "127.0.0.1:8447"),
+        ("https://user@127.0.0.1:8447", "127.0.0.1:8447"),
+        ("https://127.0.0.1:8447@evil.example", "127.0.0.1:8447"),
+        ("https://127.0.0.1:8447/path", "127.0.0.1:8447"),
+        ("https://127.0.0.1:8447, https://127.0.0.1:8447", "127.0.0.1:8447"),
+        ("https://127.0.0.1:8447", ""),
+        ("https://127.0.0.1:8447", "user@127.0.0.1:8447"),
+        ("https://127.0.0.1:8447", "127.0.0.1:8447, 127.0.0.1:8447"),
+        ("https://127.0.0.1:", "127.0.0.1:"),
+        ("https://127.0.0.1:99999", "127.0.0.1:99999"),
+        ("https://[::1", "[::1"),
+    ],
+)
+def test_another_or_malformed_origin_is_not_this_server(origin, host):
+    """id: ADR-0020"""
     from email_to_disk.serve.bind import origin_is_this_server
 
-    assert not origin_is_this_server(
-        "http://127.0.0.1:8765", bind_host="127.0.0.1", bind_port=8765
-    )
-    assert origin_is_this_server(
-        "https://localhost:8765", bind_host="127.0.0.1", bind_port=8765
-    )
+    assert not origin_is_this_server(origin, host=host)
 
 
 def test_a_non_loopback_host_header_is_refused_on_the_wildcard_bind(tmp_path):
@@ -986,6 +1027,5 @@ def test_a_non_loopback_host_header_is_refused_on_the_wildcard_bind(tmp_path):
         "GET",
         "/api/overview",
         headers={"Host": "192.168.1.5:8765"},
-        bind_host="0.0.0.0",
     )
     assert dispatch(tmp_path, request).status == 403

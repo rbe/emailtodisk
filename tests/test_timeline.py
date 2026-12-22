@@ -127,8 +127,6 @@ def test_workshop_timeline_returns_the_same_window(tmp_path):
                 "utf-8"
             ),
             {"Host": "127.0.0.1:8765"},
-            "127.0.0.1",
-            8765,
         ),
     )
     assert response.status == 200, response.body
@@ -148,8 +146,6 @@ def _annotate(root, payload):
             "/api/annotate",
             json.dumps(payload).encode("utf-8"),
             {"Host": "127.0.0.1:8765"},
-            "127.0.0.1",
-            8765,
         ),
     )
 

@@ -29,6 +29,7 @@ stored pages leading to ``/api/webpage`` again (``index/webpage_view.py``).
 
 from __future__ import annotations
 
+from collections import Counter
 from io import BytesIO
 import json
 import os
@@ -118,7 +119,11 @@ from email_to_disk.index.saved_queries import (
     spec_from_payload,
     write_queries_document,
 )
-from email_to_disk.serve.bind import host_header_is_loopback, origin_is_this_server
+from email_to_disk.serve.bind import (
+    host_header_is_loopback,
+    origin_is_this_server,
+    referer_origin,
+)
 from email_to_disk.serve.importing import ImportRefused, run_workshop_import
 from email_to_disk.serve.subsystem import (
     SUBSYSTEM_DIR_ENV,
@@ -197,8 +202,8 @@ class ServeRequest:
     path: str
     body: bytes = b""
     headers: dict[str, str] = field(default_factory=dict)
-    bind_host: str = "127.0.0.1"
-    bind_port: int = 8447
+    #: The names, in lower case, of the headers that arrived more than once.
+    repeated_headers: frozenset[str] = frozenset()
     #: The token of ``ORGME_TOKEN_FILE``; empty when serve runs without one (ADR-2026-12-13-r22).
     required_token: str = ""
 
@@ -245,6 +250,12 @@ def _header(request: ServeRequest, name: str) -> str:
     return ""
 
 
+def _repeated_names(names: list[str]) -> frozenset[str]:
+    """The header names, in lower case, that occur more than once."""
+    counted = Counter(name.lower() for name in names)
+    return frozenset(name for name, count in counted.items() if count > 1)
+
+
 def _json_error(status: int, message: str) -> ServeResponse:
     payload = json.dumps({"error": message}, ensure_ascii=False).encode("utf-8")
     return ServeResponse(status, payload)
@@ -269,9 +280,27 @@ def _token_missing() -> ServeResponse:
     return replace(refused, extra_headers={"WWW-Authenticate": "Bearer"})
 
 
+def _sent(request: ServeRequest, name: str) -> bool:
+    return any(key.lower() == name.lower() for key in request.headers)
+
+
+def _write_origin(request: ServeRequest) -> str | None:
+    """The origin a write names: ``Origin``, else that of ``Referer``; None without both.
+
+    A header that arrives more than once names nothing, so it answers "".
+    """
+    if request.repeated_headers & {"origin", "referer"}:
+        return ""
+    if _sent(request, "Origin"):
+        return _header(request, "Origin")
+    if _sent(request, "Referer"):
+        return referer_origin(_header(request, "Referer"))
+    return None
+
+
 def _gate(request: ServeRequest) -> ServeResponse | None:
     host = _header(request, "Host")
-    if not host_header_is_loopback(host):
+    if "host" in request.repeated_headers or not host_header_is_loopback(host):
         return _json_error(
             403,
             "Host header must name loopback. corpus serve is not reachable "
@@ -288,23 +317,9 @@ def _gate(request: ServeRequest) -> ServeResponse | None:
         # (the old decision list -> Next, module 6; review RW11, bug 135). A
         # browser sends Origin on every cross-origin POST, so a foreign page
         # is still refused below.
-        origin = _header(request, "Origin")
-        if origin:
-            if not origin_is_this_server(
-                origin, bind_host=request.bind_host, bind_port=request.bind_port
-            ):
-                return _json_error(403, "Cross-origin writes are refused.")
-        else:
-            referer = _header(request, "Referer")
-            if referer:
-                parsed = urlparse(referer)
-                origin_from_referer = f"{parsed.scheme}://{parsed.netloc}"
-                if not origin_is_this_server(
-                    origin_from_referer,
-                    bind_host=request.bind_host,
-                    bind_port=request.bind_port,
-                ):
-                    return _json_error(403, "Cross-origin writes are refused.")
+        origin = _write_origin(request)
+        if origin is not None and not origin_is_this_server(origin, host=host):
+            return _json_error(403, "Cross-origin writes are refused.")
     return None
 
 
@@ -1569,8 +1584,7 @@ def make_server(settings, host: str, port: int, tls_context, token: str = ""):
                 method=self.command,
                 path=self.path,
                 headers={str(k): str(v) for k, v in self.headers.items()},
-                bind_host=host,
-                bind_port=int(self.server.server_address[1]),
+                repeated_headers=_repeated_names(self.headers.keys()),
                 required_token=token,
             )
             if self.command == "PUT":
@@ -1678,14 +1692,16 @@ def run_serve(settings, args=None) -> None:
     from email_to_disk.serve.bind import (
         BindNotAllowed,
         DEFAULT_PORT,
+        container_bind_is_open,
         bind_failure,
         default_bind_host,
+        default_bind_port,
         listen_address,
     )
 
     raw_host = str(getattr(args, "bind_host", None) or default_bind_host())
     raw_port = getattr(args, "bind_port", None) if args is not None else None
-    port = DEFAULT_PORT if raw_port is None else int(raw_port)
+    port = default_bind_port() if raw_port is None else raw_port
     # A server that did not start is a failed command (bug 135): exit 1, so a
     # script that starts the workshop does not go on as if it were listening.
     try:
@@ -1713,6 +1729,11 @@ def run_serve(settings, args=None) -> None:
         raise SystemExit(1) from None
     display = f"[{host}]" if ":" in host and not host.startswith("[") else host
     print(f"corpus serve: https://{display}:{port}")
+    if container_bind_is_open():
+        print(
+            "This is the port in the container. The browser uses the port that the "
+            f"host publishes: https://127.0.0.1:{DEFAULT_PORT} with the launcher."
+        )
     print(
         "Loopback only. Queue at / — list at /list — query at /query — redo at /redo. "
         "Ctrl-C to stop."
