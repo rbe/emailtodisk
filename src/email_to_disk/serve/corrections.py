@@ -43,6 +43,8 @@ def correct(storage: ArchiveStorage, payload: dict) -> tuple[int, dict]:
     withdraw = payload.get("withdraw")
     if withdraw is not None and str(withdraw).strip() != "":
         try:
+            if isinstance(withdraw, (bool, float)):
+                raise TypeError(withdraw)
             item = corrections.withdraw(unit_dir, int(withdraw))
         except (TypeError, ValueError):
             return 400, {"error": "withdraw must be a correction number."}

@@ -57,6 +57,8 @@ def health_body() -> dict:
         "contract": CONTRACT_VERSION,
         # Rule 16: other subsystems may hand records over (ADR-2026-12-18-65v).
         "import": True,
+        # Rule 17: tools for the OrgMe assistant and /mcp (ADR-2026-12-22-z3g).
+        "tools": True,
     }
 
 
