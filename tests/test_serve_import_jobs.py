@@ -14,7 +14,13 @@ from email_to_disk.run_watch import STEP_ACQUIRE, STEP_CONVERT, STEP_SUMMARIZE
 from email_to_disk.serve import job_output as output_module
 from email_to_disk.serve.import_jobs import JOBS, ImportJob
 from email_to_disk.serve.job_output import job_output, mark_server_thread
-from tests.import_job import PATIENCE_SECONDS, call, ended_job, started_import
+from tests.import_job import (
+    PATIENCE_SECONDS,
+    call,
+    ended_job,
+    finished_import,
+    started_import,
+)
 
 EXPORT_EMAILS = "email_to_disk.acquire.mail_exporter.export_emails"
 CREATED = ["acct/folder/2024-01-15_0930_a_1001"]
@@ -99,10 +105,9 @@ def test_a_running_import_answers_its_progress_and_then_its_result(
 
 def test_the_page_finds_the_import_that_runs(archive, held_import):
     """id: ADR-2026-12-22-yzx"""
-    assert call(archive, "GET", "/api/import") == (
-        200,
-        {"available": True, "job": held_import[0]},
-    )
+    status, body = call(archive, "GET", "/api/import")
+
+    assert (status, body["available"], body["job"]) == (200, True, held_import[0])
 
 
 def test_a_second_import_is_refused_while_one_runs(archive, held_import, settings_for):
@@ -363,17 +368,132 @@ def test_a_request_that_names_no_import_starts_no_job(archive, settings_for, pay
     assert JOBS.latest() is before
 
 
-def test_the_container_image_runs_no_import(archive, settings_for, monkeypatch):
-    """id: ADR-2026-12-22-yzx"""
+@pytest.fixture
+def container(monkeypatch):
+    """``corpus serve`` as the image starts it, with no folder of the host."""
     monkeypatch.setenv("CORPUS_SERVE_CONTAINER", "1")
+    monkeypatch.delenv("CORPUS_IMPORT_DIR", raising=False)
+    monkeypatch.delenv("ORGME_SUBSYSTEM_DIR", raising=False)
+    return monkeypatch
 
+
+def _place(root):
+    body = call(root, "GET", "/api/import")[1]
+    return body["available"], body["kinds"], body["folder"], body["summarizes"]
+
+
+def test_the_host_imports_every_kind_from_the_whole_machine(archive, monkeypatch):
+    """id: ADR-2026-12-22-yzx"""
+    monkeypatch.delenv("CORPUS_SERVE_CONTAINER", raising=False)
+    # The folder is a setting of the image only.
+    monkeypatch.setenv("CORPUS_IMPORT_DIR", "/somewhere")
+
+    assert _place(archive) == (True, ["chat", "files", "imap", "url"], None, True)
+
+
+@pytest.mark.parametrize(
+    "kind, words",
+    [
+        ("imap", 'make corpus ARGS="import-imap --archive-dir'),
+        ("files", "make run IMPORT_DIR="),
+        ("chat", "make run IMPORT_DIR="),
+    ],
+)
+def test_the_container_without_a_folder_imports_only_web_pages(
+    archive, settings_for, container, kind, words
+):
+    """The refusal names what the owner runs instead.
+
+    id: ADR-2026-12-22-yzx
+    """
     status, body = call(
-        archive, "POST", "/api/import", {"kind": "imap"}, settings=settings_for(archive)
+        archive,
+        "POST",
+        "/api/import",
+        {"kind": kind, "source": "/x"},
+        settings=settings_for(archive),
     )
 
     assert status == 503
-    assert "Import with corpus on the Mac" in body["error"]
-    assert call(archive, "GET", "/api/import")[1]["available"] is False
+    assert words in body["error"]
+    assert _place(archive) == (True, ["url"], None, False)
+
+
+def test_the_container_imports_and_converts_from_its_folder(
+    archive, tmp_path, settings_for, container
+):
+    """No model is in reach, so the job ends after convert.
+
+    id: ADR-2026-12-22-yzx
+    """
+    folder = tmp_path / "Akten"
+    (folder / "2024").mkdir(parents=True)
+    (folder / "2024" / "note.txt").write_text("Example text", encoding="utf-8")
+    container.setenv("CORPUS_IMPORT_DIR", str(folder))
+
+    job = finished_import(
+        archive,
+        {"kind": "files", "source": str(folder / "2024"), "process": True},
+        settings_for(archive),
+    )
+
+    assert job["state"] == "done", job
+    assert job["progress"] == 1.0
+    assert job["step"]["name"] == "convert"
+    (unit,) = job["result"]["created"]
+    assert (archive / unit / "note.txt").is_file()
+    assert not (archive / unit / "analysis.json").exists()
+    assert "Convert 1 new unit(s) only." in job["log"]
+    assert _place(archive) == (True, ["chat", "files", "url"], str(folder), False)
+
+
+@pytest.mark.parametrize(
+    "source, words",
+    [
+        ("/etc", "reads only"),
+        ("../other", "reads only"),
+        ("missing", "does not exist"),
+        ("link", "reads only"),
+    ],
+)
+def test_the_container_refuses_a_source_that_is_not_in_its_folder(
+    archive, tmp_path, settings_for, container, source, words
+):
+    """id: ADR-2026-12-22-yzx"""
+    folder = tmp_path / "Akten"
+    folder.mkdir()
+    (tmp_path / "other").mkdir()
+    (folder / "link").symlink_to(tmp_path / "other")
+    container.setenv("CORPUS_IMPORT_DIR", str(folder))
+
+    status, body = call(
+        archive,
+        "POST",
+        "/api/import",
+        {"kind": "files", "source": source},
+        settings=settings_for(archive),
+    )
+
+    assert status == 400
+    assert words in body["error"]
+
+
+def test_the_pod_of_orgme_runs_no_import(archive, settings_for, container):
+    """id: ADR-2026-12-22-yzx"""
+    container.setenv("ORGME_SUBSYSTEM_DIR", str(archive))
+    container.setenv("CORPUS_IMPORT_DIR", str(archive))
+
+    status, body = call(
+        archive,
+        "POST",
+        "/api/import",
+        {"kind": "url", "source": "https://example.org/"},
+        settings=settings_for(archive),
+    )
+
+    assert status == 503
+    assert "pod of OrgMe" in body["error"]
+    assert _place(archive) == (False, [], None, False)
 
 
 def test_an_unknown_job_is_not_found_and_an_ended_one_cannot_be_stopped(

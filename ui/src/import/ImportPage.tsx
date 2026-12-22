@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from "react";
 import { useApiBase } from "../apiBase";
 import { type Language, translator } from "../language";
 import { ChatCard, DocumentsCard, MailCard, UrlCard } from "./ImportCards";
+import { ImportPlaceNote } from "./ImportPlaceNote";
 import { ImportProgress } from "./ImportProgress";
 import { ImportResult } from "./ImportResult";
 import { useImport } from "./useImport";
@@ -16,11 +17,7 @@ export function ImportPage({ language }: { language: Language }) {
     <>
       <h1>{t("import")}</h1>
       <p className="caption">{t("importIntro")}</p>
-      {control.available ? null : (
-        <section className="notice older" role="note">
-          <p>{t("importNotHere")}</p>
-        </section>
-      )}
+      <ImportPlaceNote place={control.place} t={t} />
       <ImportProgress control={control} t={t} />
       <div className="row tight">
         <input
@@ -29,7 +26,9 @@ export function ImportPage({ language }: { language: Language }) {
           checked={process}
           onChange={(event) => setProcess(event.target.checked)}
         />
-        <label htmlFor={processId}>{t("importProcess")}</label>
+        <label htmlFor={processId}>
+          {t(control.place.summarizes ? "importProcess" : "importConvertOnly")}
+        </label>
       </div>
       <MailCard {...card} />
       <DocumentsCard {...card} />

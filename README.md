@@ -665,8 +665,9 @@ The page **Import** runs the same four imports as the command line, one at a tim
 server. It shows the step and a progress bar, also after a reload, and **Stop the import** ends it
 after the item in work. The same import run again takes what is missing; `corpus convert` and
 `corpus summarize` finish the units that the stopped import wrote. Notes, corrections, people and
-queries stay open meanwhile. Redo, refile and a second import are refused until it has ended. The
-container image runs no import ([ADR-2026-12-22-yzx](docs/adr/ADR-2026-12-22-yzx.md)).
+queries stay open meanwhile. Redo, refile and a second import are refused until it has ended. In the
+container image it reads one folder that you name ([Container image](#container-image),
+[ADR-2026-12-22-yzx](docs/adr/ADR-2026-12-22-yzx.md)).
 
 **Correcting what the model got wrong.** A record is corrected beside `analysis.json`, in the
 unit's `corrections.json`, never in it: every re-summarise rewrites `analysis.json`, and a
@@ -1673,9 +1674,10 @@ not measured. A transcript is a machine's hearing; read the ones that matter.
 ## Container image
 
 The image `ghcr.io/rbe/emailtodisk` runs `corpus serve`: the browser page and the timeline over an
-archive. It holds the package and the built React page. It holds no Tesseract, no Poppler, no
-ffmpeg, and no model, so import, convert, and summarize on a listed unit stay host work
-([ADR-0013](docs/adr/ADR-0013.md)).
+archive. It holds the package, the built React page, Tesseract with German and English, and Poppler,
+so it also imports and converts. It holds no ffmpeg and no whisper.cpp, so it reads no audio. It does
+not summarize yet, because it cannot reach the model server of the host
+([ADR-0019](docs/adr/ADR-0019.md)). `--process` on an import therefore fails at summarize.
 
 ```bash
 make image            # build localhost/emailtodisk:local from the Containerfile and the tested build/dist output
@@ -1689,14 +1691,37 @@ make run ARCHIVE_DIR=/path/to/archive   # the same, over your archive
 make stop             # remove what make run started
 ```
 
+**Import with only Make and Podman.** Name your archive and the folder to import from, and open
+`https://127.0.0.1:8447/import`:
+
+```bash
+make run ARCHIVE_DIR=~/EmailToDisk IMPORT_DIR=~/Documents/Letters
+```
+
+The container reads only that folder and the folders in it, and it cannot change them. To import from
+another folder, run the command again. The same works in the terminal, without `IMPORT_DIR`:
+
+```bash
+make corpus ARGS="import-files --from ~/Documents/Letters --archive-dir ~/EmailToDisk"
+make corpus ARGS="convert --archive-dir ~/EmailToDisk"
+make corpus ARGS="index --archive-dir ~/EmailToDisk"
+make corpus ARGS="import-imap --archive-dir ~/EmailToDisk"   # asks for the password; your real mailbox
+```
+
+Each command reads `config.json` of the folder where you run it, and `output_dir` in it names the
+archive when no `--archive-dir` does. The container has no Keychain. It sees only the archive,
+`config.json`, and the path of `--from`, of `nest --exports`, or of `import-url --cookies`. An option
+that names another path of this machine, such as `--asr-model`, does not work there. `corpus config`
+does not either: use `make config`.
+
 `make run` needs the output of `make build`. Its archive is `build/run-archive`, which is empty,
 unless the command line names `ARCHIVE_DIR`. It does not read `IMAP_OUTPUT_DIR` from your shell.
 
 The launcher mounts the archive at `/archive`. The archive is the folder of `--archive-dir DIR` (or
 `--dir DIR`) when you pass one, for example `emailtodisk serve --archive-dir ~/EmailToDisk`. The
 launcher then passes `--archive-dir /archive` to the image. Without that argument, the archive is
-`IMAP_OUTPUT_DIR` when that variable is set, else `Organized_Mailbox/` in the folder where you run
-the launcher. Without `--port`, `corpus serve` listens on port 8447 on the host. In the image it
+`IMAP_OUTPUT_DIR` when that variable is set, else `output_dir` of `config.json`, else
+`Organized_Mailbox/`, both in the folder where you run the launcher. Without `--port`, `corpus serve` listens on port 8447 on the host. In the image it
 listens on `PORT`, which the launcher sets to 8443, else on 8443. The launcher creates the
 folder when it is missing. The launcher runs `localhost/emailtodisk:local` when `make image` built it
 on this machine, else `ghcr.io/rbe/emailtodisk:latest`. `EMAILTODISK_IMAGE` names another image.
@@ -1735,7 +1760,7 @@ make quote-stall      # one nested-quote unit in .bench/quote-stall/ (not the te
 make test             # hermetic suite (pytest -q); no network, no model, no OCR
 make editorconfig format lint integration coverage   # the other five gates
 make test-ocr         # real Tesseract in the image
-make corpus ARGS="query --text WORD"   # Host: the CLI corpus with these arguments
+make corpus ARGS="query --text WORD"   # the CLI corpus with these arguments, in the image
 make test-asr ASR_MODEL=~/models/ggml-large-v3-turbo.bin
                       # real whisper.cpp over speech synthesised here (say or espeak-ng)
 make test-model       # fact fixtures against a local model

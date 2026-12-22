@@ -22,6 +22,14 @@ function answer(kind: string, created: string[] = CREATED, processed = true) {
   };
 }
 
+const HOST = {
+  available: true,
+  kinds: ["chat", "files", "imap", "url"],
+  folder: null,
+  summarizes: true,
+};
+const CONTAINER = { ...HOST, kinds: ["url"], summarizes: false };
+
 const JOB = "/jobs/0a1b";
 // Longer than the wait between two questions of the page.
 const SLOW = { timeout: 3000 };
@@ -52,7 +60,7 @@ function done(result: object, log = "Wrote two units.\n") {
 // A server with no import yet. A start answers the job that `follow` reports.
 function importServer(follow: Handler, more: Record<string, Handler> = {}) {
   return fakeServer({
-    "GET /api/import": () => ({ available: true, job: null }),
+    "GET /api/import": () => ({ ...HOST, job: null }),
     "POST /api/import": () => json(202, { id: "0a1b" }),
     [`GET ${JOB}`]: follow,
     ...more,
@@ -300,7 +308,7 @@ describe("the page Import", () => {
           ? done({ ...answer("files", [CREATED[0]!], false), stopped: true })
           : job({ step: { name: "summarize", done: 0, total: 3 } }),
       {
-        "GET /api/import": () => ({ available: true, job: "0a1b" }),
+        "GET /api/import": () => ({ ...HOST, job: "0a1b" }),
         [`POST ${JOB}/stop`]: () => {
           stopped = true;
           return job({ stopping: true });
@@ -386,14 +394,72 @@ describe("the page Import", () => {
     expect(screen.getByRole("button", { name: "Import mail" })).toBeEnabled();
   });
 
-  it("says that the container image runs no import and disables each button", async () => {
+  it("imports only from the folder of the container and points to the command for mail", async () => {
+    const api = importServer(() => done(answer("files")), {
+      "GET /api/import": () => ({
+        ...CONTAINER,
+        kinds: ["chat", "files", "url"],
+        folder: "/home/example/Akten",
+        job: null,
+      }),
+    });
+    renderPage();
+
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent("only in /home/example/Akten");
+    expect(note).toHaveTextContent(
+      'make corpus ARGS="import-imap --archive-dir',
+    );
+    expect(note).toHaveTextContent("does not summarize yet");
+    expect(screen.getByRole("button", { name: "Import mail" })).toBeDisabled();
+    expect(
+      screen.getByRole("checkbox", { name: "Convert only these new units" }),
+    ).toBeChecked();
+    const field = within(card("Documents")).getByRole("textbox");
+    expect(field).toHaveValue("/home/example/Akten");
+
+    await userEvent.type(field, "/2024");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Import documents" }),
+    );
+
+    expect(
+      await screen.findByText(/Convert ran on those units only\./),
+    ).toBeVisible();
+    expect(api.to("POST", "/api/import")[0]).toMatchObject({
+      body: { kind: "files", source: "/home/example/Akten/2024" },
+    });
+  });
+
+  it("names IMPORT_DIR when the container sees no folder, and still imports a web page", async () => {
     importServer(() => done({}), {
-      "GET /api/import": () => ({ available: false, job: null }),
+      "GET /api/import": () => ({ ...CONTAINER, job: null }),
     });
     renderPage();
 
     expect(await screen.findByRole("note")).toHaveTextContent(
-      "Start corpus serve on the Mac to import.",
+      "make run IMPORT_DIR=/path/to/folder",
+    );
+    expect(
+      screen.getByRole("button", { name: "Import documents" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Import chat" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Import URL" })).toBeEnabled();
+  });
+
+  it("says that the pod of OrgMe runs no import and disables each button", async () => {
+    importServer(() => done({}), {
+      "GET /api/import": () => ({
+        ...CONTAINER,
+        available: false,
+        kinds: [],
+        job: null,
+      }),
+    });
+    renderPage();
+
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      "runs in the pod of OrgMe",
     );
     expect(screen.getByRole("button", { name: "Import mail" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Import URL" })).toBeDisabled();
@@ -434,7 +500,7 @@ describe("the page Import", () => {
   it("asks each route under apiBase", async () => {
     const base = "/api/subsystems/emailtodisk";
     const api = fakeServer({
-      [`GET ${base}/api/import`]: () => ({ available: true, job: null }),
+      [`GET ${base}/api/import`]: () => ({ ...HOST, job: null }),
       [`POST ${base}/api/import`]: () => json(202, { id: "0a1b" }),
       [`GET ${base}${JOB}`]: () => done(answer("imap")),
     });
