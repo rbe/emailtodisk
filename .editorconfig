@@ -16,13 +16,9 @@ indent_size = unset
 indent_style = unset
 indent_size = unset
 
-# gofmt owns the layout of a Go file.
-[{*.go,go.mod,go.sum}]
+# A formatter owns the layout of a Go, Java, or Python file.
+[{*.go,go.mod,go.sum,*.java,*.py}]
 indent_style = unset
-indent_size = unset
-
-# Ruff owns the layout of a Python file. A docstring aligns its text freely.
-[*.py]
 indent_size = unset
 
 # A prompt file is stored byte for byte. A changed byte changes prompt_id (ADR-0007).
