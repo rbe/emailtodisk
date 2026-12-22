@@ -7,6 +7,7 @@ import threading
 import pytest
 
 from email_to_disk.acquire import importer
+from email_to_disk.analysis import pipeline
 from email_to_disk.archive import control
 from email_to_disk.convert import driver
 from email_to_disk.run_watch import STEP_ACQUIRE, STEP_CONVERT, STEP_SUMMARIZE
@@ -82,6 +83,7 @@ def test_a_running_import_answers_its_progress_and_then_its_result(
         "error": None,
         "step": {"name": "acquire", "done": 1, "total": 4},
         "stopping": False,
+        "log": "",
     }
     export.may_end.set()
     ended = ended_job(archive, job_id)
@@ -91,8 +93,8 @@ def test_a_running_import_answers_its_progress_and_then_its_result(
         "created": CREATED,
         "processed": False,
         "stopped": False,
-        "log": "Processed UID 1\n",
     }
+    assert ended["log"] == "Processed UID 1\n"
 
 
 def test_the_page_finds_the_import_that_runs(archive, held_import):
@@ -231,6 +233,71 @@ def test_a_stop_during_convert_runs_no_summarize(
     assert not control.control_path(archive).exists()
 
 
+def test_a_stop_of_corpus_control_ends_the_job_before_summarize(
+    archive, scans, settings_for, monkeypatch
+):
+    """id: ADR-2026-12-22-yzx"""
+    real = importer.import_unit
+
+    def stopped_in_a_terminal(*args, **kwargs):
+        control.write_state(archive, control.STOPPING)
+        return real(*args, **kwargs)
+
+    def no_model(*args, **kwargs):
+        raise AssertionError("summarize ran after the stop")
+
+    monkeypatch.setattr(importer, "import_unit", stopped_in_a_terminal)
+    monkeypatch.setattr(
+        "email_to_disk.acquire.process.process_mailbox_timeline", no_model
+    )
+    (scans / "table.csv").write_text("day,sum\n1,2\n", encoding="utf-8")
+    payload = {"kind": "files", "source": str(scans), "process": True}
+
+    job = ended_job(archive, started_import(archive, payload, settings_for(archive)))
+
+    assert job["state"] == "done", job["error"]
+    assert job["result"]["stopped"] is True
+
+
+def test_a_stop_holds_when_another_command_deletes_the_request(
+    archive, scans, settings_for, monkeypatch
+):
+    """id: ADR-2026-12-22-yzx"""
+    real = pipeline._analyze_knowledge
+    analyzed = []
+
+    def stop_then_lose_the_request(*args, **kwargs):
+        job = JOBS.running()
+        assert job is not None
+        job.request_stop()
+        control.clear(archive)
+        analyzed.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(pipeline, "_analyze_knowledge", stop_then_lose_the_request)
+    payload = {
+        "kind": "files",
+        "source": str(scans),
+        "knowledge": True,
+        "process": True,
+    }
+
+    job = ended_job(archive, started_import(archive, payload, settings_for(archive)))
+
+    assert job["result"]["stopped"] is True
+    assert len(analyzed) == 1
+
+
+def test_a_server_that_ends_leaves_no_stop_for_the_next_command(archive, held_import):
+    """id: ADR-2026-12-22-yzx"""
+    call(archive, "POST", f"/jobs/{held_import[0]}/stop")
+    assert control.control_path(archive).exists()
+
+    assert JOBS.leave() is True
+
+    assert not control.control_path(archive).exists()
+
+
 def test_an_import_of_knowledge_reports_its_three_steps(archive, scans, settings_for):
     """Knowledge needs no model, so all three steps run here as they do on the Mac.
 
@@ -263,6 +330,7 @@ def test_an_unexpected_failure_names_its_type_and_not_its_message(
     """id: ADR-2026-12-22-yzx"""
 
     def broken(settings, watch):
+        print("Processed UID 1")
         raise OSError("mail of anna@example.test")
 
     monkeypatch.setattr(EXPORT_EMAILS, broken)
@@ -273,6 +341,7 @@ def test_an_unexpected_failure_names_its_type_and_not_its_message(
 
     assert (job["state"], job["result"]) == ("failed", None)
     assert "The import failed (OSError)" in job["error"]
+    assert job["log"] == "Processed UID 1\n"
     terminal = capsys.readouterr().out
     assert "an import failed with OSError at test_serve_import_jobs.py:" in terminal
     assert "anna@example.test" not in job["error"] + terminal

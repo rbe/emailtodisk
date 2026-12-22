@@ -1798,7 +1798,7 @@ def run_serve(settings, args=None) -> None:
         httpd.serve_forever()
     except KeyboardInterrupt:
         print("\nStopped.")
-        if JOBS.running() is not None:
-            print("An import was running. Run it again to continue.")
+        if JOBS.leave():
+            print("An import was running. Run it again for the rest.")
     finally:
         httpd.server_close()

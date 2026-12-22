@@ -19,7 +19,6 @@ function answer(kind: string, created: string[] = CREATED, processed = true) {
     created,
     processed,
     stopped: false,
-    log: "Wrote two units.\n",
   };
 }
 
@@ -36,15 +35,17 @@ function job(change: Partial<ImportJob>): ImportJob {
     error: null,
     step: null,
     stopping: false,
+    log: "",
     ...change,
   };
 }
 
-function done(result: object) {
+function done(result: object, log = "Wrote two units.\n") {
   return job({
     state: "done",
     progress: 1,
     result: result as ImportJob["result"],
+    log,
   });
 }
 
@@ -235,7 +236,7 @@ describe("the page Import", () => {
   });
 
   it("shows Done when the log is empty and says that nothing is new", async () => {
-    importServer(() => done({ ...answer("imap", [], false), log: "" }));
+    importServer(() => done(answer("imap", [], false), ""));
     renderPage();
 
     await userEvent.click(screen.getByRole("button", { name: "Import mail" }));
@@ -275,8 +276,9 @@ describe("the page Import", () => {
       ).toBeDisabled();
     }
     expect(
-      await screen.findByText("Converting: file 2 of 5", undefined, SLOW),
+      await screen.findByText("Converting the attachments", undefined, SLOW),
     ).toBeVisible();
+    expect(screen.getByText("2 of 5")).toBeVisible();
     expect(bar).toHaveAttribute("value", "0.4");
 
     expect(
@@ -306,7 +308,7 @@ describe("the page Import", () => {
       },
     );
     renderPage();
-    expect(await screen.findByText("Summarizing: unit 1 of 3")).toBeVisible();
+    expect(await screen.findByText("Summarizing the units")).toBeVisible();
 
     await userEvent.click(
       screen.getByRole("button", { name: "Stop the import" }),
@@ -320,7 +322,7 @@ describe("the page Import", () => {
     ).toBeDisabled();
     expect(
       await screen.findByText(
-        /^Stopped\. Run the same import again to continue\. 1 new unit\(s\)\./,
+        /^Stopped\. Run the same import again for the rest\. .* 1 new unit\(s\)\./,
         undefined,
         SLOW,
       ),
@@ -330,7 +332,11 @@ describe("the page Import", () => {
 
   it("shows the text of a failed import without a status", async () => {
     importServer(() =>
-      job({ state: "failed", error: "IMAP is not configured." }),
+      job({
+        state: "failed",
+        error: "IMAP is not configured.",
+        log: "No folder is named.",
+      }),
     );
     renderPage();
 
@@ -339,25 +345,29 @@ describe("the page Import", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("The import failed");
     expect(alert).toHaveTextContent("IMAP is not configured.");
+    expect(screen.getByText("No folder is named.")).toBeVisible();
     expect(alert).not.toHaveTextContent("Status");
     expect(alert).not.toHaveTextContent("did not answer");
     expect(screen.getByRole("button", { name: "Import mail" })).toBeEnabled();
   });
 
-  it("keeps asking when one answer is missing", async () => {
+  it.each([
+    ["no answer", () => Promise.reject(new TypeError("offline")), /did not/],
+    ["a 502", () => json(502, { error: "Bad gateway" }), /Status 502/],
+  ])("keeps asking after %s", async (_name, broken, text) => {
     let asked = 0;
     importServer(() => {
       asked += 1;
-      if (asked === 1) throw new TypeError("offline");
-      return done(answer("imap"));
+      return asked === 1 ? broken() : done(answer("imap"));
     });
     renderPage();
 
     await clickImportMail();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The server did not answer.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(text);
+    expect(
+      screen.getByRole("progressbar", { name: "Progress of the import" }),
+    ).toBeVisible();
     expect(
       await screen.findByText(/2 new unit\(s\)\./, undefined, SLOW),
     ).toBeVisible();

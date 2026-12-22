@@ -49,7 +49,7 @@ from email_to_disk.acquire.mime import (
 from email_to_disk.archive.body_outcome import ALARMING, BodyOutcome, parse_outcome
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
-from email_to_disk.run_watch import STEP_ACQUIRE, UNWATCHED, RunWatch
+from email_to_disk.run_watch import STEP_ACQUIRE, UNWATCHED, RunWatch, must_stop
 from email_to_disk.secrets import get_imap_password
 from email_to_disk.settings import (
     DEFAULT_CONFIG_FILE,
@@ -990,7 +990,7 @@ def export_one_stream(
     try:
         for handled, uid in enumerate(uids):
             watch.report(STEP_ACQUIRE, handled, len(uids), part, parts)
-            if control.wait_while_paused(settings.output_dir).is_stopping:
+            if must_stop(control.wait_while_paused(settings.output_dir), watch):
                 print("\n⏹  Stopped early. Export state is saved; re-run to continue.")
                 control.clear(settings.output_dir)
                 interrupted = True

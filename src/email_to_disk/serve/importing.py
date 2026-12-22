@@ -15,7 +15,6 @@ from pathlib import Path
 from email_to_disk.archive.units import REGISTER_CORRESPONDENCE, REGISTER_KNOWLEDGE
 from email_to_disk.run_watch import RunWatch
 from email_to_disk.serve.bind import container_bind_is_open
-from email_to_disk.serve.job_output import job_output
 
 IMPORT_KINDS = frozenset({"imap", "files", "chat", "url"})
 _SOURCE_MISSING = {
@@ -83,17 +82,15 @@ def prepare_import(
 
 def _run_import(settings, request: ImportRequest, watch: RunWatch) -> dict:
     """Run one import and answer what it made. Raises ``ImportRefused`` with a text for a person."""
-    with job_output() as output:
-        created = _acquire(settings, request, watch)
-        processed = request.process and not watch.stopped()
-        if processed:
-            _process(settings, created, watch)
+    created = _acquire(settings, request, watch)
+    processed = request.process and not watch.stopped()
+    if processed:
+        _process(settings, created, watch)
     return {
         "kind": request.kind,
         "created": created,
         "processed": processed,
         "stopped": watch.stopped(),
-        "log": output.text(),
     }
 
 

@@ -1135,13 +1135,12 @@ export interface ImportBody {
 }
 
 // The result of an import job: the paths of the new units, whether convert and
-// summarize ran on them, whether the owner stopped it, and the end of its log.
+// summarize ran on them, and whether the owner stopped it.
 export interface ImportAnswer {
   kind: ImportKind;
   created: string[];
   processed: boolean;
   stopped: boolean;
-  log: string;
 }
 
 export interface ImportStep {
@@ -1160,6 +1159,8 @@ export interface ImportJob {
   error: string | null;
   step: ImportStep | null;
   stopping: boolean;
+  // The end of what the import printed. Empty until it ends.
+  log: string;
 }
 
 // What GET /api/import answers. `available` is false in the container image.

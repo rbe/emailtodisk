@@ -1138,7 +1138,7 @@
           "progress": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
           "result": {
             "type": ["object", "null"],
-            "description": "kind, created (the paths of the new units), processed, stopped, and log (the last 2,000 lines)."
+            "description": "kind, created (the paths of the new units), processed, and stopped."
           },
           "error": { "type": ["string", "null"] },
           "step": {
@@ -1151,7 +1151,8 @@
               "total": { "type": "integer", "minimum": 0 }
             }
           },
-          "stopping": { "type": "boolean" }
+          "stopping": { "type": "boolean" },
+          "log": { "type": "string", "description": "The last 2,000 lines that the import printed. Empty until it ends." }
         }
       },
       "Error": {

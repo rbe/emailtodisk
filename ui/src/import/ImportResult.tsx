@@ -22,6 +22,7 @@ export function ImportResult({
 }) {
   const { failure, running } = control;
   const result = control.job?.result ?? null;
+  const log = control.job?.log.trim() ?? "";
   return (
     <>
       {failure ? (
@@ -42,18 +43,16 @@ export function ImportResult({
           {result ? metaText(result, t) : t("importNothingYet")}
         </p>
         {result ? (
-          <>
-            <ul className="files">
-              {result.created.map((path) => (
-                <li key={path} className="path">
-                  {path}
-                </li>
-              ))}
-            </ul>
-            <pre className="excerpt">
-              {String(result.log ?? "").trim() || t("importDone")}
-            </pre>
-          </>
+          <ul className="files">
+            {result.created.map((path) => (
+              <li key={path} className="path">
+                {path}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {result || log ? (
+          <pre className="excerpt">{log || t("importDone")}</pre>
         ) : null}
       </section>
     </>

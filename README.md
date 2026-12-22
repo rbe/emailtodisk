@@ -663,7 +663,8 @@ command line: people coverage, the uncertain and overdue counts, *possibly answe
 
 The page **Import** runs the same four imports as the command line, one at a time, as a job in the
 server. It shows the step and a progress bar, also after a reload, and **Stop the import** ends it
-after the item in work; the same import run again goes on from there. Notes, corrections, people and
+after the item in work. The same import run again takes what is missing; `corpus convert` and
+`corpus summarize` finish the units that the stopped import wrote. Notes, corrections, people and
 queries stay open meanwhile. Redo, refile and a second import are refused until it has ended. The
 container image runs no import ([ADR-2026-12-22-yzx](docs/adr/ADR-2026-12-22-yzx.md)).
 

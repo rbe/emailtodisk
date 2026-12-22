@@ -2,7 +2,7 @@
 
 ``start`` answers at once and a thread runs the import. One import runs at a
 time. The jobs are in memory: the archive holds what an import wrote, and the
-same import run again goes on from there, so a restart loses only the report.
+same import run again takes what is missing, so a restart loses only the report.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from email_to_disk.run_watch import (
     RunWatch,
 )
 from email_to_disk.serve.importing import ImportRefused
+from email_to_disk.serve.job_output import job_output
 
 QUEUED = "queued"
 RUNNING = "running"
@@ -46,6 +47,7 @@ class ImportJob:
     progress: float | None = None
     result: dict | None = None
     error: str | None = None
+    log: str = ""
     stopping: bool = False
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -65,8 +67,11 @@ class ImportJob:
     def stopped(self) -> bool:
         return self.stopping
 
+    def note_stop(self) -> None:
+        self.stopping = True
+
     def body(self) -> dict:
-        """The answer of ``GET /jobs/{id}``: rule 4, and the step and the stop request."""
+        """The answer of ``GET /jobs/{id}``: rule 4, and the step, the stop request and the log."""
         with self._lock:
             return {
                 "id": self.id,
@@ -76,6 +81,7 @@ class ImportJob:
                 "error": self.error,
                 "step": self.step,
                 "stopping": self.stopping and self.state == RUNNING,
+                "log": self.log,
             }
 
     def is_over(self) -> bool:
@@ -99,13 +105,21 @@ class ImportJob:
         with self._lock:
             self.state = RUNNING
         try:
-            result = run_import(self)
+            result = self._logged(run_import)
         except ImportRefused as refused:
             self._end(FAILED, error=refused.message)
         except BaseException as exc:  # noqa: BLE001 - the job must not run forever
             self._end(FAILED, error=_unexpected(exc))
         else:
             self._end(DONE, result=result)
+
+    def _logged(self, run_import: RunImport) -> dict:
+        """Run the import and keep what it printed, also when it fails."""
+        with job_output() as output:
+            try:
+                return run_import(self)
+            finally:
+                self.log = output.text()
 
     def _end(
         self, state: str, *, result: dict | None = None, error: str | None = None
@@ -131,7 +145,7 @@ def _unexpected(exc: BaseException) -> str:
     )
     return (
         f"The import failed ({name}). What it wrote before is in the archive; run "
-        "it again to continue. The terminal running corpus serve says where it failed."
+        "it again for the rest. The terminal running corpus serve says where it failed."
     )
 
 
@@ -168,6 +182,17 @@ class ImportJobs:
     def running(self) -> ImportJob | None:
         with self._lock:
             return self._running()
+
+    def leave(self) -> bool:
+        """The server ends. True when an import was running.
+
+        Its thread ends with the process, so a stop that it has not obeyed yet
+        is deleted here: it must not end the next command on this archive.
+        """
+        job = self.running()
+        if job is not None and job.stopping:
+            control.honor_stop(job.root)
+        return job is not None
 
     def find(self, job_id: str) -> ImportJob | None:
         with self._lock:

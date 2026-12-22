@@ -43,7 +43,7 @@ from email_to_disk.archive.provenance import (
 from email_to_disk.convert import speech
 from email_to_disk.convert.speech import base as speech_base
 from email_to_disk.convert.speech import state as speech_state
-from email_to_disk.run_watch import STEP_CONVERT, UNWATCHED, RunWatch
+from email_to_disk.run_watch import STEP_CONVERT, UNWATCHED, RunWatch, must_stop
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.storage import (
@@ -258,7 +258,7 @@ def _convert_all(
         """
         nonlocal stopped_early
         state = control.wait_while_paused(settings.output_dir)
-        if state.is_stopping:
+        if must_stop(state, watch):
             stopped_early = True
             return ("skipped", ArchiveStorage.sidecar_path_for(path), None, "")
         watch.report(STEP_CONVERT, next(started), len(all_files))

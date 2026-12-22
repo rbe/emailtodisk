@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from email_to_disk.archive.control import ControlState
+
 #: The steps of an import that converts and summarizes its new units, in order.
 STEP_ACQUIRE = "acquire"
 STEP_CONVERT = "convert"
@@ -27,7 +29,10 @@ class RunWatch(Protocol):
         """
 
     def stopped(self) -> bool:
-        """Whether the caller asked the run to end before its next item."""
+        """Whether the run must end before its next item."""
+
+    def note_stop(self) -> None:
+        """The run obeys a stop from ``corpus control``; the steps after it must not start."""
 
 
 class _Unwatched:
@@ -39,5 +44,19 @@ class _Unwatched:
     def stopped(self) -> bool:
         return False
 
+    def note_stop(self) -> None:
+        return None
+
 
 UNWATCHED: RunWatch = _Unwatched()
+
+
+def must_stop(state: ControlState, watch: RunWatch) -> bool:
+    """Whether a run ends here: the archive's control file says so, or its caller does.
+
+    Both are asked, because the first run that obeys the control file deletes
+    it: another command on the same archive can take the stop of this one.
+    """
+    if state.is_stopping:
+        watch.note_stop()
+    return state.is_stopping or watch.stopped()

@@ -51,6 +51,8 @@ export function useImport(apiBase: string): ImportControl {
   const [job, setJob] = useState<ImportJob | null>(null);
   const [failure, setFailure] = useState<ImportFailure | null>(null);
   const clicked = useRef(false);
+  // The job that this page started: it can end before the first question.
+  const own = useRef<string | null>(null);
 
   const fail = useCallback((cause: unknown) => {
     setFailure(failureOf(cause));
@@ -75,7 +77,7 @@ export function useImport(apiBase: string): ImportControl {
     if (!followed) return;
     const abort = new AbortController();
     let timer: number | undefined;
-    let sawItRun = false;
+    let sawItRun = own.current === followed;
     const askAgain = () => {
       timer = window.setTimeout(ask, POLL_MILLISECONDS);
     };
@@ -99,10 +101,10 @@ export function useImport(apiBase: string): ImportControl {
         (cause: unknown) => {
           if (abort.signal.aborted) return;
           fail(cause);
-          // No answer is not the end of the import. An answer such as 404 is:
-          // the server started again and knows no such job.
-          if (asRequestFailed(cause).status === 0) askAgain();
-          else setFollowed(null);
+          // Only 404 ends it: the server started again and knows no such job.
+          // Any other failure says nothing about the import.
+          if (asRequestFailed(cause).status === 404) setFollowed(null);
+          else askAgain();
         },
       );
     };
@@ -121,6 +123,7 @@ export function useImport(apiBase: string): ImportControl {
       setFailure(null);
       startImport(apiBase, body)
         .then(({ id }) => {
+          own.current = id;
           setJob(null);
           setFollowed(id);
         }, fail)
@@ -134,7 +137,10 @@ export function useImport(apiBase: string): ImportControl {
 
   const stop = useCallback(() => {
     if (!followed) return;
-    stopJob(apiBase, followed).then(setJob, (cause: unknown) => {
+    const showStop = (answer: ImportJob) =>
+      // The import can end before this answer arrives.
+      setJob((current) => (current && isOver(current) ? current : answer));
+    stopJob(apiBase, followed).then(showStop, (cause: unknown) => {
       // 409: the import ended before the click arrived. The next answer says so.
       if (asRequestFailed(cause).status !== 409) fail(cause);
     });
