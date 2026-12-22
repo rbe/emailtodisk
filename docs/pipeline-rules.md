@@ -16,9 +16,10 @@ The rules of the pipeline stand once, in the skills `r-project-setup` (the Make 
 
 No job calls a target that reaches a mailbox, the network, or the local model. The tests are hermetic and offline ([ADR-0001](adr/ADR-0001.md)), and `make testdata` builds a synthetic mailbox only on request ([ADR-0002](adr/ADR-0002.md)).
 
+The artifact `deps` holds `node_modules.tar`. `make setup` writes it only when the variable `CI` is set, because a job on another machine does not have the packages that `make setup` installs. On a laptop the tar would only waste disk. The tool image is no part of the artifact: CI caches it as `TOOL_IMAGE_TAR`.
+
 ## Divergences
 
 Each entry names the shared rule, what differs, and why. A toolchain difference belongs here.
 
 - Rule: every Make target runs in a job or on a laptop in Podman. Here: nine targets run on the host (`corpus`, `diag`, `check-deps`, `probe`, `test-asr`, `test-model`, `test-relations`, `host-setup`, `install-omlx`), and no job calls them. Why: they need the Keychain, the local model, whisper.cpp, Homebrew, or the files of the machine of the owner ([ADR-0013](adr/ADR-0013.md)).
-- Rule: the jobs after `setup` download the dependencies from the artifact `deps`. Here: the artifact holds `node_modules.tar`, and `make setup` writes it only when the variable `CI` is set. Why: a job on another machine does not have the packages that `make setup` installs. On a laptop the tar would only waste disk. The tool image is no part of the artifact: CI caches it as `TOOL_IMAGE_TAR`.
