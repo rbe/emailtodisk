@@ -4,7 +4,7 @@
 # This file compiles nothing of the project. make build writes the tested
 # output to build/dist: the wheel with the built React page inside
 # (docs/adr/ADR-0014.md) and requirements.txt, the runtime dependencies of
-# uv.lock with their hashes. IMAGE_PREPARE copies this file and build/dist
+# uv.lock with their hashes. container.mk copies this file and build/dist
 # into build/image-context, which is the build context. The image holds the
 # wheel that the tests ran against and never a second compile. It installs
 # the dependencies from the lock with hashes, as tools/Containerfile does

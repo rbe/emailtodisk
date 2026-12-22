@@ -42,35 +42,12 @@ endif
 RUFF_EXCLUDES = --exclude .claude --exclude apm_modules --exclude build --exclude docs --exclude .git --exclude .venv
 
 # CI hand-over, the Deps blocks of .github/workflows/ci.yml. The jobs after
-# setup run on other machines, so make setup packs what it built into
-# build/deps/ when the variable CI is set: the packages of ui/ as
-# node_modules.tar. The tool image does not travel in that directory: CI
-# caches it as TOOL_IMAGE_TAR. NODE_DEPS unpacks the packages when ui/ has
-# none. On a laptop there is no tar, so NODE_DEPS installs the locked dev
-# dependencies.
-NODE_MODULES_TAR = build/deps/node_modules.tar
-PACK_DEPS = if [ -n "$$CI" ]; then mkdir -p build/deps build/summaries && tar -cf $(NODE_MODULES_TAR) -C ui node_modules && printf '\# setup\n\nui/node_modules packed.\n' > build/summaries/setup.md; fi
-
-# The private git dependencies of ui/package-lock.json, @rbe/orgme-contract
-# and @rbe/orgme-ui (docs/adr/ADR-2026-12-13-r22.md). deps-token.mk of r-project-setup
-# reads them with DEPS_TOKEN. npm fetches them with git, so the Node container
-# runs as root, gets git and ca-certificates, and DEPS_GIT_AUTH sends the token.
-DEPS_REPOS = rbe/orgme-contract rbe/orgme-ui
-NODE_USER =
-NODE_RUN_ARGS = $(DEPS_TOKEN_ENV)
-NODE_GIT = apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null && git config --global --add safe.directory /work
-NPM_CI = $(NODE) sh -c '$(NODE_GIT) && $(DEPS_GIT_AUTH); npm ci'
-# Host mode (TOOLS=host of r-project-setup): npm runs from PATH, for a
-# machine without Podman, such as a cloud session. The host has git.
-ifeq ($(value TOOLS),host)
-NPM_CI = $(NODE) npm ci
-endif
-
-# A fresh checkout has no ui/node_modules. The Node tools run from the
-# locked dev dependencies, so each Node command installs or unpacks them first.
-NODE_DEPS = if [ ! -d ui/node_modules ]; then if [ -f $(NODE_MODULES_TAR) ]; then tar -xf $(NODE_MODULES_TAR) -C ui; else $(NPM_CI); fi; fi
-
-SETUP_CMD = $(NPM_CI) && $(PACK_DEPS)
+# setup run on other machines, so NODE_SETUP of r-node packs the packages of
+# ui/ into build/deps/node_modules.tar when the variable CI is set. The tool
+# image does not travel in that directory: CI caches it as TOOL_IMAGE_TAR.
+# NODE_DEPS of r-node unpacks the packages when ui/ has none. On a laptop
+# there is no tar, so NODE_DEPS installs the locked dev dependencies.
+SETUP_CMD = $(NODE_SETUP)
 # make build writes the tested output to build/dist: the wheel of the project
 # with the React page inside, and requirements.txt, the locked runtime
 # dependencies with their hashes. The build backend is the only package
@@ -103,14 +80,14 @@ TEST_CHANGED_CMD = $(DEV) .claude/skills/r-project-report/scripts/pytest_cover.p
 	else $(NODE_DEPS); $(NODE) npm exec -- vitest related --run $$page; fi
 COVERAGE_CMD = set -eu; \
 	$(DEV) .claude/skills/r-project-report/scripts/pytest_cover.py cover; \
-	REPORT=build/coverage/coverage.xml $(DIFF_COVER); \
-	mv build/coverage/diff.md build/coverage/diff-python.md; \
 	$(NODE_DEPS); \
 	$(NODE) npm exec -- vitest run --coverage; \
-	sed 's|^SF:|SF:ui/|' ui/coverage/lcov.info > build/coverage/lcov.info; \
-	REPORT=build/coverage/lcov.info $(DIFF_COVER); \
-	mv build/coverage/diff.md build/coverage/diff-ui.md; \
-	cat build/coverage/diff-python.md build/coverage/diff-ui.md > build/coverage/diff.md
+	$(DIFF_COVER_ALL)
+# diff-cover reads both reports. The paths in the lcov file are relative to ui/.
+COVERAGE_REPORTS = build/coverage/coverage.xml ui/coverage/lcov.info@ui
+
+# The targets that run a tool on the host (docs/adr/ADR-0013.md).
+HOST_TARGETS = corpus diag check-deps probe test-asr test-model test-relations host-setup install-omlx
 
 # The product image runs `corpus serve` (Containerfile, docs/adr/ADR-0014.md).
 # container.mk of r-github-pipeline supplies image, image-ci, publish-container,
@@ -126,7 +103,6 @@ COVERAGE_CMD = set -eu; \
 # command of corpus.
 PUBLISH_IMAGE = 1
 IMAGE ?= ghcr.io/rbe/emailtodisk
-SDLC_JOBS = setup build test publish-container
 HOST_PORT = 8447
 RUN_IMAGE = 1
 # Set with = for the same reason: an exported RUN_BIND must not publish the
@@ -145,16 +121,9 @@ RUN_ARGS = -v "$$(cd "$(ARCHIVE_DIR)" && pwd):/archive:Z"
 SMOKE_PATH = /api/overview
 SMOKE_NEEDLE = has_index
 SMOKE_PAGE_NEEDLE = id="root"
-# The Containerfile compiles nothing. IMAGE_PREPARE copies it and build/dist
+# The Containerfile compiles nothing. container.mk copies it and build/dist
 # into the image context.
-CONTAINERFILE = build/image-context/Containerfile
-IMAGE_CONTEXT = build/image-context
-IMAGE_PREPARE = test -f build/dist/requirements.txt || { echo "image: build/dist is missing. Run make build." >&2; exit 1; }; \
-	rm -rf build/image-context; \
-	mkdir -p build/image-context; \
-	cp Containerfile build/image-context/; \
-	cp -R build/dist build/image-context/dist
-PUBLISH_PREPARE = $(THIS_MAKE) --no-print-directory image
+IMAGE_FROM_DIST = 1
 # The launcher mounts the archive at /archive: the folder of --archive-dir
 # (or its alias --dir) when an argument names one, else IMAP_OUTPUT_DIR as
 # the CLI reads it, else ./Organized_Mailbox of the folder where the launcher
@@ -220,7 +189,8 @@ contract-check: ## Check shared/openapi.json against the OrgMe subsystem contrac
 
 # Host targets. Each one needs the Keychain, the local model, whisper.cpp,
 # or the files of the owner's machine, which a container does not reach.
-# make host-setup creates the virtual environment that they use.
+# make host-setup creates the virtual environment that they use. HOST_TARGETS
+# above the include names them.
 
 .PHONY: host-setup check-deps corpus diag probe test-asr test-model test-relations
 
