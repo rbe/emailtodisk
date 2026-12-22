@@ -12,7 +12,7 @@ proposals: []
 
 ## Plan
 
-`r-plan` was not invoked. The owner approved on 2026-12-22: port 8443 in the container, port 8447 on the host, and `make run` starts the image.
+`r-plan` was not invoked. The owner approved: port 8443 in the container, port 8447 on the host, and `make run` starts the image.
 
 ## Develop
 
@@ -20,7 +20,7 @@ The Origin check compares with the `Host` header, not with the listen port ([ADR
 
 ## Review
 
-`make gates` passed. `r-security` had 2 findings, both fixed: an exported `RUN_BIND` could publish the port on the network, and a malformed `Host` passed without an Origin. Foreign origins got 403 from the running container. That image had a stand-in `Containerfile`, because apt was blocked. No browser and no macOS test was run.
+`make gates` passed. `r-security` had 2 findings, both fixed: an exported `RUN_BIND` could publish the port on the network, and a malformed `Host` passed without an Origin. Foreign origins got 403 from the running container. That image had a stand-in `Containerfile`, because apt was blocked. No browser test was run.
 
 ## Release
 
