@@ -18,9 +18,9 @@
 # serve binds loopback only. The one exception is this image: it sets
 # CORPUS_SERVE_CONTAINER=1 and binds 0.0.0.0 inside the container
 # (docs/adr/ADR-0019.md). Podman publishes the port only on 127.0.0.1 of the
-# host, so the page is reachable from this machine only. The port is the same
-# on both sides, because the Origin check of serve compares the port that it
-# listens on.
+# host, so the page is reachable from this machine only. serve listens on PORT,
+# else 8443, and the host publishes 8447. The Origin check of serve compares
+# the Origin of a write with its Host header, so the two ports may differ.
 
 ARG BASE_IMAGE=docker.io/library/python:3.13-slim
 
@@ -54,10 +54,10 @@ ENV PATH=/opt/venv/bin:$PATH \
 # /app is the working directory, where corpus looks for config.json.
 WORKDIR /app
 VOLUME /archive
-EXPOSE 8447
+EXPOSE 8443
 
 # Arguments to the launcher replace CMD. serve therefore takes 0.0.0.0 from
-# CORPUS_SERVE_CONTAINER and 8447 from its own default, not from CMD, so
+# CORPUS_SERVE_CONTAINER and the port from PORT or 8443, not from CMD, so
 # "serve --archive-dir /archive" listens where "serve" listens.
 ENTRYPOINT ["corpus"]
 CMD ["serve"]

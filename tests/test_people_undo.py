@@ -208,9 +208,7 @@ def test_a_key_the_action_created_is_gone_again_after_the_undo():
 
 def _req(method: str, path: str, body: dict | None = None) -> ServeRequest:
     raw = b"" if body is None else json.dumps(body).encode("utf-8")
-    return ServeRequest(
-        method, path, raw, {"Host": "127.0.0.1:8765"}, "127.0.0.1", 8765
-    )
+    return ServeRequest(method, path, raw, {"Host": "127.0.0.1:8765"})
 
 
 def _write(root, document: dict) -> str:

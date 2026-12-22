@@ -118,15 +118,27 @@ COVERAGE_CMD = set -eu; \
 # runs publish-container only on workflow_dispatch. There is no docs job
 # (docs/pipeline-rules.md).
 #
-# serve binds loopback only, except in the image (docs/adr/ADR-0019.md), and its Origin check compares the port that it
-# listens on, so the port of the host equals the port in the container. The
-# image keeps no run and stop: the host target run below runs any command of
-# corpus, and the launcher that make install writes runs the image.
+# serve binds loopback only, except in the image (docs/adr/ADR-0019.md). In the
+# image it listens on PORT, which container.mk passes, else 8443. The host
+# publishes HOST_PORT, 8447, on loopback. make run starts the image with the
+# folder ARCHIVE_DIR at /archive, and make stop removes it. The launcher that
+# make install writes runs the image too. The host target corpus below runs any
+# command of corpus.
 PUBLISH_IMAGE = 1
 IMAGE ?= ghcr.io/rbe/emailtodisk
 SDLC_JOBS = setup build test publish-container
-PORT = 8447
 HOST_PORT = 8447
+RUN_IMAGE = 1
+# Set with = for the same reason: an exported RUN_BIND must not publish the
+# archive on the network, because serve has no login.
+RUN_BIND = 127.0.0.1
+# The archive of make run. The default is an empty folder below build/, so make
+# run reads no real mail by surprise. It is set with = and not ?=, so an
+# environment variable does not change it. Only the command line names another
+# folder: make run ARCHIVE_DIR=/path/to/archive.
+ARCHIVE_DIR = build/run-archive
+RUN_PREPARE = mkdir -p "$(ARCHIVE_DIR)"
+RUN_ARGS = -v "$$(cd "$(ARCHIVE_DIR)" && pwd):/archive:Z"
 # An empty archive answers /api/overview with has_index false, and / is the
 # React page. serve speaks https only (docs/adr/ADR-0020.md), as the HTTP
 # smoke check of container.mk asks.
@@ -137,7 +149,7 @@ SMOKE_PAGE_NEEDLE = id="root"
 # into the image context.
 CONTAINERFILE = build/image-context/Containerfile
 IMAGE_CONTEXT = build/image-context
-IMAGE_PREPARE = test -f build/dist/requirements.txt; \
+IMAGE_PREPARE = test -f build/dist/requirements.txt || { echo "image: build/dist is missing. Run make build." >&2; exit 1; }; \
 	rm -rf build/image-context; \
 	mkdir -p build/image-context; \
 	cp Containerfile build/image-context/; \
@@ -210,7 +222,7 @@ contract-check: ## Check shared/openapi.json against the OrgMe subsystem contrac
 # or the files of the owner's machine, which a container does not reach.
 # make host-setup creates the virtual environment that they use.
 
-.PHONY: host-setup check-deps run diag probe test-asr test-model test-relations
+.PHONY: host-setup check-deps corpus diag probe test-asr test-model test-relations
 
 host-setup: ## Host: create .venv with uv for the host targets
 	uv sync
@@ -220,7 +232,7 @@ check-deps: ## Host: say which of ffmpeg, whisper-cli, ollama, tesseract, pdftop
 	  if command -v "$$tool" > /dev/null 2>&1; then printf '  ok       %s\n' "$$tool"; else printf '  missing  %s\n' "$$tool"; fi; \
 	done
 
-run: ## Host: run corpus. Set ARGS to the command and its options
+corpus: ## Host: run corpus. Set ARGS to the command and its options
 	uv run corpus $(ARGS)
 
 diag: ## Host: write the redacted diagnostic bundle of this machine

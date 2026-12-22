@@ -448,3 +448,120 @@ def test_a_write_from_a_foreign_page_is_refused(tmp_path, header):
     )
     assert answered.status == 403
     assert (root / "people.json").read_bytes() == before
+
+
+# -- the Origin of a write against the Host of the same request (ADR-0019) ------------
+
+
+def _write_on_the_wire(root, port: int, head: list[str]) -> tuple[str, bytes]:
+    """A POST that ignores "Menu 1", with exactly the headers ``head``."""
+    body = json.dumps({"name": "Menu 1"}).encode("utf-8")
+    lines = [
+        "POST /api/people/ignore HTTP/1.1",
+        *head,
+        "Content-Type: application/json",
+        f"Content-Length: {len(body)}",
+        "Connection: close",
+    ]
+    raw = ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + body
+    status, _headers, answered = _split(_exchange(port, raw, root=root))
+    return status, answered
+
+
+# The Host names port 8447 while the server listens on a port that the kernel
+# picked, as the container does behind a published port.
+ACCEPTED_WRITES = {
+    "origin": ["Host: 127.0.0.1:8447", "Origin: https://127.0.0.1:8447"],
+    "referer": ["Host: 127.0.0.1:8447", "Referer: https://127.0.0.1:8447/queue?a=1"],
+    "localhost": ["Host: localhost:8447", "Origin: https://localhost:8447"],
+    "ipv6": ["Host: [::1]:8447", "Origin: https://[::1]:8447"],
+    "default port left out of origin": [
+        "Host: 127.0.0.1:443",
+        "Origin: https://127.0.0.1",
+    ],
+    "default port left out of host": [
+        "Host: 127.0.0.1",
+        "Referer: https://127.0.0.1:443/",
+    ],
+    "neither": ["Host: 127.0.0.1:8447"],
+}
+
+
+@pytest.mark.parametrize("head", ACCEPTED_WRITES.values(), ids=ACCEPTED_WRITES.keys())
+def test_a_write_whose_origin_names_its_host_is_accepted(tmp_path, settings_for, head):
+    """id: ADR-0019"""
+    _archive(tmp_path)
+    with _live(tmp_path, settings_for) as port:
+        assert port != 8447
+        status, body = _write_on_the_wire(tmp_path, port, head)
+    assert " 200 " in status, body
+
+
+HOST = "Host: 127.0.0.1:8447"
+ORIGIN = "Origin: https://127.0.0.1:8447"
+REFUSED_WRITES = {
+    "null": [HOST, "Origin: null"],
+    "empty origin": [HOST, "Origin:"],
+    "http": [HOST, "Origin: http://127.0.0.1:8447"],
+    "another port": [HOST, "Origin: https://127.0.0.1:8443"],
+    "another loopback name": [HOST, "Origin: https://localhost:8447"],
+    "foreign origin": [HOST, "Origin: https://evil.example:8447"],
+    "user info": [HOST, "Origin: https://user@127.0.0.1:8447"],
+    "http referer": [HOST, "Referer: http://127.0.0.1:8447/"],
+    "referer port": [HOST, "Referer: https://127.0.0.1:8443/"],
+    "referer user info": [HOST, "Referer: https://user:pw@127.0.0.1:8447/"],
+    "referer malformed": [HOST, "Referer: https://[::1/"],
+    "null beside a good referer": [HOST, "Origin: null", f"Referer: {ORIGIN[8:]}/"],
+    "no host": [ORIGIN],
+    "malformed host": ["Host: user@127.0.0.1:8447", ORIGIN],
+    "path in host and no origin": ["Host: 127.0.0.1/evil.example"],
+    "list in host and no origin": ["Host: 127.0.0.1:8447, evil.example"],
+    "user info in host and no origin": ["Host: evil.example@127.0.0.1"],
+    "malformed port of host": ["Host: 127.0.0.1:x", "Origin: https://127.0.0.1:x"],
+    "foreign host": ["Host: evil.example:8447", "Origin: https://evil.example:8447"],
+    "two hosts": [HOST, HOST, ORIGIN],
+    "two hosts and no origin": [HOST, "Host: evil.example"],
+    "two origins": [HOST, ORIGIN, ORIGIN],
+    "two referers": [
+        HOST,
+        "Referer: https://127.0.0.1:8447/",
+        "referer: https://evil.example/",
+    ],
+}
+
+
+@pytest.mark.parametrize("head", REFUSED_WRITES.values(), ids=REFUSED_WRITES.keys())
+def test_a_write_whose_origin_does_not_name_its_host_is_refused(
+    tmp_path, settings_for, head
+):
+    """id: ADR-0019"""
+    root = _archive(tmp_path)
+    before = (root / "people.json").read_bytes()
+    with _live(tmp_path, settings_for) as port:
+        status, body = _write_on_the_wire(tmp_path, port, head)
+    assert " 403 " in status, body
+    assert (root / "people.json").read_bytes() == before
+
+
+def test_serve_in_the_image_says_that_the_host_publishes_another_port(
+    tmp_path, settings_for, capsys, monkeypatch
+):
+    """id: ADR-0019"""
+
+    class Stopped:
+        def serve_forever(self):
+            raise KeyboardInterrupt
+
+        def server_close(self):
+            pass
+
+    monkeypatch.setenv("CORPUS_SERVE_CONTAINER", "1")
+    monkeypatch.delenv("PORT", raising=False)
+    monkeypatch.setattr(serve_http, "make_server", lambda *args, **kw: Stopped())
+    run_serve(
+        settings_for(tmp_path),
+        SimpleNamespace(bind_host=None, bind_port=None, tls_dir=str(tmp_path / "tls")),
+    )
+    out = capsys.readouterr().out
+    assert "https://0.0.0.0:8443" in out
+    assert "https://127.0.0.1:8447" in out

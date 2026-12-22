@@ -697,8 +697,6 @@ def redo(root: Path, settings, **payload) -> dict:
             "/api/reanalyze/convert",
             json.dumps({"path": UNIT, **payload}).encode("utf-8"),
             {"Host": "127.0.0.1:8765"},
-            "127.0.0.1",
-            8765,
         ),
         settings=settings,
     )
@@ -1134,8 +1132,6 @@ def test_redo_refuses_an_unknown_engine(tmp_path, settings_for):
             "/api/reanalyze/convert",
             json.dumps({"path": UNIT}).encode("utf-8"),
             {"Host": "127.0.0.1:8765"},
-            "127.0.0.1",
-            8765,
         ),
         settings=settings_for(root, **{"extraction.asr_engine": "nope"}),
     )
