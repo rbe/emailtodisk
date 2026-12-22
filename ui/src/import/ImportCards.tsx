@@ -17,7 +17,7 @@ export function MailCard({ control, process, t }: CardProps) {
       <button
         type="button"
         className="keep"
-        disabled={control.running === "imap"}
+        disabled={control.blocked}
         onClick={() => control.run({ kind: "imap", process })}
       >
         {t("importMailButton")}
@@ -82,7 +82,7 @@ function SourceCard({
       <button
         type="button"
         className="keep"
-        disabled={control.running === kind}
+        disabled={control.blocked}
         onClick={() => control.run(body)}
       >
         {t(button)}

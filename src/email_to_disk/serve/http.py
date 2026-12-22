@@ -9,7 +9,9 @@ filters on ``register``, and ``/api/annotate`` and ``/api/correct``, whose
 writes the index is the only view of until the next ``render``. Convert and
 summarise on a listed unit are the same restrictions as ``--unit``. Every
 writing request holds one lock for its whole duration (``_WRITE_LOCK``);
-reads do not wait for it.
+reads do not wait for it. An import is a job (``serve.import_jobs``) and does
+not hold the lock; the writes that would touch what it writes answer 409 while
+it runs (``_WAITS_FOR_IMPORT``).
 
 ``/api/file`` serves what a stranger wrote: HTML mail, SVG and HTML
 attachments. Every response from it carries the ``Content-Security-Policy``
@@ -119,7 +121,14 @@ from email_to_disk.index.saved_queries import (
     write_queries_document,
 )
 from email_to_disk.serve.bind import host_header_is_loopback, origin_is_this_server
-from email_to_disk.serve.importing import ImportRefused, run_workshop_import
+from email_to_disk.serve.import_jobs import JOBS
+from email_to_disk.serve.importing import (
+    ImportRefused,
+    import_request,
+    import_runs_here,
+    prepare_import,
+)
+from email_to_disk.serve.job_output import mark_server_thread
 from email_to_disk.serve.subsystem import (
     SUBSYSTEM_DIR_ENV,
     SUBSYSTEM_TLS_DIR,
@@ -1169,6 +1178,29 @@ _READ_ONLY_POSTS = frozenset({"/api/query", "/api/timeline"})
 #: started from Redo - makes the next write wait rather than race it.
 _WRITE_LOCK = threading.Lock()
 
+#: ``POST /jobs/{id}/stop`` changes no file of the archive that a request writes,
+#: and it must not wait behind an index build.
+JOB_STOP_PATH = re.compile(r"/jobs/(?P<id>[^/]+)/stop")
+JOB_PATH = re.compile(r"/jobs/(?P<id>[^/]+)")
+
+#: The writes that convert, summarize, move or file units, as the running import
+#: does (ADR-2026-12-22-yzx). Every other write stays open during an import.
+_WAITS_FOR_IMPORT = frozenset(
+    {"/api/reanalyze/convert", "/api/reanalyze/summarize", "/api/refile"}
+)
+
+
+def _waits_for_import(path: str) -> bool:
+    return path in _WAITS_FOR_IMPORT or IMPORT_DONE_PATH.fullmatch(path) is not None
+
+
+def _takes_write_lock(method: str, path: str) -> bool:
+    return (
+        method == "POST"
+        and path not in _READ_ONLY_POSTS
+        and JOB_STOP_PATH.fullmatch(path) is None
+    )
+
 
 def dispatch(
     root: Path,
@@ -1192,8 +1224,14 @@ def dispatch(
     path = parsed.path.rstrip("/") or "/"
     route = dict(near_miss_threshold=near_miss_threshold, settings=settings)
     try:
-        if routed == "POST" and path not in _READ_ONLY_POSTS:
+        if _takes_write_lock(routed, path):
             with _WRITE_LOCK:
+                if _waits_for_import(path) and JOBS.running() is not None:
+                    return _json_error(
+                        409,
+                        "An import runs. Try again when it has ended, or stop it on "
+                        "the page Import.",
+                    )
                 return _route(root, request, routed, parsed, path, **route)
         return _route(root, request, routed, parsed, path, **route)
     except Exception as exc:  # noqa: BLE001 - the connection must not just drop
@@ -1307,9 +1345,40 @@ def _query_post(call: _Call) -> ServeResponse:
 
 def _import_post(call: _Call) -> ServeResponse:
     try:
-        return _json_ok(run_workshop_import(call.root, call.payload, call.settings))
+        request = import_request(call.payload)
+        run_import = prepare_import(call.root, request, call.settings)
+        job = JOBS.start(call.root, request.process, run_import)
     except ImportRefused as refused:
         return _json_error(refused.status, refused.message)
+    return _json_ok({"id": job.id}, 202)
+
+
+def _import_get(call: _Call) -> ServeResponse:
+    """What the page Import needs to open: whether an import can run here, and the last job."""
+    job = JOBS.latest()
+    return _json_ok(
+        {"available": import_runs_here(), "job": job.id if job is not None else None}
+    )
+
+
+def _job_get(call: _Call) -> ServeResponse:
+    """``GET /jobs/{id}`` (rule 4 of rbe/orgme-contract)."""
+    match = JOB_PATH.fullmatch(call.path)
+    job = JOBS.find(match["id"]) if match else None
+    if job is None:
+        return _json_error(404, "This server knows no such job.")
+    return _json_ok(job.body())
+
+
+def _job_stop_post(call: _Call) -> ServeResponse:
+    """``POST /jobs/{id}/stop``: the job ends after the item in work. 409 when it is over."""
+    match = JOB_STOP_PATH.fullmatch(call.path)
+    job = JOBS.find(match["id"]) if match else None
+    if job is None:
+        return _json_error(404, "This server knows no such job.")
+    if not job.request_stop():
+        return _json_error(409, "This job has ended already.")
+    return _json_ok(job.body())
 
 
 def _subsystem_import_post(call: _Call) -> ServeResponse:
@@ -1494,7 +1563,10 @@ _ROUTES: tuple[_Route, ...] = (
         lambda call: _handle_index_post(call.root, call.settings),
         _paths("/api/index"),
     ),
+    _Route("GET", _import_get, _paths("/api/import")),
     _Route("POST", _import_post, _paths("/api/import"), reads_body=True),
+    _Route("GET", _job_get, prefixes=("/jobs/",)),
+    _Route("POST", _job_stop_post, prefixes=("/jobs/",)),
     _Route("POST", _subsystem_import_post, _paths("/import"), reads_body=True),
     _Route("POST", _subsystem_import_done, prefixes=("/import/",)),
     _Route(
@@ -1629,6 +1701,11 @@ def make_server(settings, host: str, port: int, tls_context, token: str = ""):
         allow_reuse_address = True
         address_family = socket.AF_INET6 if ":" in host else socket.AF_INET
 
+        def process_request_thread(self, request, client_address):
+            # What this thread prints is not the output of a running import.
+            mark_server_thread()
+            super().process_request_thread(request, client_address)
+
         def handle_error(self, request, client_address):
             # A client that speaks plain http, or does not trust the
             # certificate, ends in a failed handshake: one line, no traceback.
@@ -1721,5 +1798,7 @@ def run_serve(settings, args=None) -> None:
         httpd.serve_forever()
     except KeyboardInterrupt:
         print("\nStopped.")
+        if JOBS.running() is not None:
+            print("An import was running. Run it again to continue.")
     finally:
         httpd.server_close()

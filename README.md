@@ -661,6 +661,12 @@ entry back exactly, and holding a key down repeats nothing. Query's dates take `
 *unanswered* the form has **Grade** and **As of**, and the page prints the same statements as the
 command line: people coverage, the uncertain and overdue counts, *possibly answered*, and refusals.
 
+The page **Import** runs the same four imports as the command line, one at a time, as a job in the
+server. It shows the step and a progress bar, also after a reload, and **Stop the import** ends it
+after the item in work; the same import run again goes on from there. Notes, corrections, people and
+queries stay open meanwhile. Redo, refile and a second import are refused until it has ended. The
+container image runs no import ([ADR-2026-12-22-yzx](docs/adr/ADR-2026-12-22-yzx.md)).
+
 **Correcting what the model got wrong.** A record is corrected beside `analysis.json`, in the
 unit's `corrections.json`, never in it: every re-summarise rewrites `analysis.json`, and a
 correction it erased would be worse than none. `render`, `index`, the workshop and `report` show

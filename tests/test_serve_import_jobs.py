@@ -1,0 +1,364 @@
+"""An import of the workshop is a job: its state, its progress, and its stop. No socket, no IMAP."""
+
+from __future__ import annotations
+
+import threading
+
+import pytest
+
+from email_to_disk.acquire import importer
+from email_to_disk.archive import control
+from email_to_disk.convert import driver
+from email_to_disk.run_watch import STEP_ACQUIRE, STEP_CONVERT, STEP_SUMMARIZE
+from email_to_disk.serve import job_output as output_module
+from email_to_disk.serve.import_jobs import JOBS, ImportJob
+from email_to_disk.serve.job_output import job_output, mark_server_thread
+from tests.import_job import PATIENCE_SECONDS, call, ended_job, started_import
+
+EXPORT_EMAILS = "email_to_disk.acquire.mail_exporter.export_emails"
+CREATED = ["acct/folder/2024-01-15_0930_a_1001"]
+
+
+@pytest.fixture
+def archive(tmp_path):
+    root = tmp_path / "archive"
+    root.mkdir()
+    return root
+
+
+@pytest.fixture
+def scans(tmp_path):
+    """A folder of three example documents: three units."""
+    folder = tmp_path / "Scans"
+    folder.mkdir()
+    for name in ("a", "b", "c"):
+        (folder / f"{name}.txt").write_text(f"Example text {name}.", encoding="utf-8")
+    return folder
+
+
+class HeldExport:
+    """A mail export that reports 1 of 4 messages and waits until the test lets it end."""
+
+    def __init__(self) -> None:
+        self.reported = threading.Event()
+        self.may_end = threading.Event()
+
+    def __call__(self, settings, watch) -> list[str]:
+        print("Processed UID 1")
+        watch.report(STEP_ACQUIRE, 1, 4)
+        self.reported.set()
+        assert self.may_end.wait(PATIENCE_SECONDS)
+        return CREATED
+
+
+@pytest.fixture
+def held_import(archive, settings_for, monkeypatch):
+    """A running mail import: ``(id, export)``. It has ended when the test has."""
+    export = HeldExport()
+    monkeypatch.setattr(EXPORT_EMAILS, export)
+    job_id = started_import(
+        archive, {"kind": "imap", "process": False}, settings_for(archive)
+    )
+    assert export.reported.wait(PATIENCE_SECONDS)
+    yield job_id, export
+    export.may_end.set()
+    JOBS.wait(job_id, PATIENCE_SECONDS)
+
+
+def test_a_running_import_answers_its_progress_and_then_its_result(
+    archive, held_import
+):
+    """id: ADR-2026-12-22-yzx"""
+    job_id, export = held_import
+
+    status, running = call(archive, "GET", f"/jobs/{job_id}")
+
+    assert status == 200
+    assert running == {
+        "id": job_id,
+        "state": "running",
+        "progress": 0.25,
+        "result": None,
+        "error": None,
+        "step": {"name": "acquire", "done": 1, "total": 4},
+        "stopping": False,
+    }
+    export.may_end.set()
+    ended = ended_job(archive, job_id)
+    assert (ended["state"], ended["progress"], ended["error"]) == ("done", 1.0, None)
+    assert ended["result"] == {
+        "kind": "imap",
+        "created": CREATED,
+        "processed": False,
+        "stopped": False,
+        "log": "Processed UID 1\n",
+    }
+
+
+def test_the_page_finds_the_import_that_runs(archive, held_import):
+    """id: ADR-2026-12-22-yzx"""
+    assert call(archive, "GET", "/api/import") == (
+        200,
+        {"available": True, "job": held_import[0]},
+    )
+
+
+def test_a_second_import_is_refused_while_one_runs(archive, held_import, settings_for):
+    """id: ADR-2026-12-22-yzx"""
+    status, body = call(
+        archive, "POST", "/api/import", {"kind": "imap"}, settings=settings_for(archive)
+    )
+
+    assert status == 409
+    assert "An import runs already" in body["error"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/reanalyze/convert",
+        "/api/reanalyze/summarize",
+        "/api/refile",
+        "/import/0123456789abcdef/done",
+    ],
+)
+def test_a_write_that_works_on_units_is_refused_while_an_import_runs(
+    archive, held_import, settings_for, path
+):
+    """id: ADR-2026-12-22-yzx"""
+    job_id, export = held_import
+    settings = settings_for(archive)
+
+    status, body = call(archive, "POST", path, {"path": "x"}, settings=settings)
+
+    assert status == 409
+    assert "An import runs." in body["error"]
+    export.may_end.set()
+    ended_job(archive, job_id)
+    after, _ = call(archive, "POST", path, {"path": "x"}, settings=settings)
+    assert after != 409
+
+
+def test_a_saved_query_and_a_person_stay_writable_while_an_import_runs(
+    archive, held_import
+):
+    """id: ADR-2026-12-22-yzx"""
+    saved, _ = call(
+        archive, "POST", "/api/query/save", {"name": "letters", "spec": {"text": "x"}}
+    )
+
+    assert saved == 200
+    assert (archive / "queries.json").is_file()
+    marked, body = call(archive, "POST", "/api/annotate", {"path": "no/such/unit"})
+    assert marked != 409, body
+
+
+def test_a_stopped_files_import_keeps_what_it_wrote_and_goes_on_later(
+    archive, scans, settings_for, monkeypatch
+):
+    """The stop arrives while the first unit is written; two units are left for the next run.
+
+    id: ADR-2026-12-22-yzx
+    """
+    real = importer.import_unit
+    stops = []
+
+    def stopping_after_the_first(*args, **kwargs):
+        if not stops:
+            job = JOBS.running()
+            assert job is not None
+            stops.append(call(archive, "POST", f"/jobs/{job.id}/stop"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(importer, "import_unit", stopping_after_the_first)
+    payload = {"kind": "files", "source": str(scans), "process": True}
+    settings = settings_for(archive)
+
+    first = ended_job(archive, started_import(archive, payload, settings))
+
+    status, body = stops[0]
+    assert status == 200
+    assert body["stopping"] is True
+    assert first["state"] == "done"
+    assert first["result"]["stopped"] is True
+    assert first["result"]["processed"] is False
+    assert len(first["result"]["created"]) == 1
+    assert first["progress"] < 1
+    assert not control.control_path(archive).exists()
+
+    payload["process"] = False
+    second = ended_job(archive, started_import(archive, payload, settings))
+    assert len(second["result"]["created"]) == 2
+    assert second["result"]["stopped"] is False
+
+
+def test_a_stop_during_convert_runs_no_summarize(
+    archive, scans, settings_for, monkeypatch
+):
+    """``convert`` deletes the stop request it obeys; the job must not go on to the model.
+
+    id: ADR-2026-12-22-yzx
+    """
+    (scans / "table.csv").write_text("day,sum\n1,2\n", encoding="utf-8")
+    real = driver._extract_or_pass_over
+
+    def stopping(*args, **kwargs):
+        job = JOBS.running()
+        assert job is not None
+        job.request_stop()
+        return real(*args, **kwargs)
+
+    def no_model(*args, **kwargs):
+        raise AssertionError("summarize ran after the stop")
+
+    monkeypatch.setattr(driver, "_extract_or_pass_over", stopping)
+    monkeypatch.setattr(
+        "email_to_disk.acquire.process.process_mailbox_timeline", no_model
+    )
+
+    job = ended_job(
+        archive,
+        started_import(
+            archive,
+            {"kind": "files", "source": str(scans), "process": True},
+            settings_for(archive),
+        ),
+    )
+
+    assert job["state"] == "done", job["error"]
+    assert job["result"]["stopped"] is True
+    assert job["step"]["name"] == STEP_CONVERT
+    assert not control.control_path(archive).exists()
+
+
+def test_an_import_of_knowledge_reports_its_three_steps(archive, scans, settings_for):
+    """Knowledge needs no model, so all three steps run here as they do on the Mac.
+
+    id: ADR-2026-12-22-yzx
+    """
+    job = ended_job(
+        archive,
+        started_import(
+            archive,
+            {
+                "kind": "files",
+                "source": str(scans),
+                "knowledge": True,
+                "process": True,
+            },
+            settings_for(archive),
+        ),
+    )
+
+    assert job["state"] == "done", job["error"]
+    assert job["result"]["processed"] is True
+    assert job["step"] == {"name": STEP_SUMMARIZE, "done": 2, "total": 3}
+    assert job["progress"] == 1.0
+    assert (archive / "MASTER_TIMELINE.md").is_file()
+
+
+def test_an_unexpected_failure_names_its_type_and_not_its_message(
+    archive, settings_for, monkeypatch, capsys
+):
+    """id: ADR-2026-12-22-yzx"""
+
+    def broken(settings, watch):
+        raise OSError("mail of anna@example.test")
+
+    monkeypatch.setattr(EXPORT_EMAILS, broken)
+
+    job = ended_job(
+        archive, started_import(archive, {"kind": "imap"}, settings_for(archive))
+    )
+
+    assert (job["state"], job["result"]) == ("failed", None)
+    assert "The import failed (OSError)" in job["error"]
+    terminal = capsys.readouterr().out
+    assert "an import failed with OSError at test_serve_import_jobs.py:" in terminal
+    assert "anna@example.test" not in job["error"] + terminal
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [{"kind": "fax"}, {"kind": "files"}, {"kind": "chat"}, {"kind": "url"}],
+)
+def test_a_request_that_names_no_import_starts_no_job(archive, settings_for, payload):
+    """id: ADR-2026-12-22-yzx"""
+    before = JOBS.latest()
+
+    status, _ = call(
+        archive, "POST", "/api/import", payload, settings=settings_for(archive)
+    )
+
+    assert status == 400
+    assert JOBS.latest() is before
+
+
+def test_the_container_image_runs_no_import(archive, settings_for, monkeypatch):
+    """id: ADR-2026-12-22-yzx"""
+    monkeypatch.setenv("CORPUS_SERVE_CONTAINER", "1")
+
+    status, body = call(
+        archive, "POST", "/api/import", {"kind": "imap"}, settings=settings_for(archive)
+    )
+
+    assert status == 503
+    assert "Import with corpus on the Mac" in body["error"]
+    assert call(archive, "GET", "/api/import")[1]["available"] is False
+
+
+def test_an_unknown_job_is_not_found_and_an_ended_one_cannot_be_stopped(
+    archive, settings_for, monkeypatch
+):
+    """id: ADR-2026-12-22-yzx"""
+    assert call(archive, "GET", "/jobs/none")[0] == 404
+    assert call(archive, "POST", "/jobs/none/stop")[0] == 404
+    assert call(archive, "POST", "/jobs/none")[0] == 404
+    monkeypatch.setattr(EXPORT_EMAILS, lambda settings, watch: [])
+    job_id = started_import(archive, {"kind": "imap"}, settings_for(archive))
+    ended_job(archive, job_id)
+
+    assert call(archive, "POST", f"/jobs/{job_id}/stop")[0] == 409
+    assert not control.control_path(archive).exists()
+
+
+def test_the_progress_counts_steps_and_folders_and_never_goes_back(tmp_path):
+    """id: ADR-2026-12-22-yzx"""
+    job = ImportJob(tmp_path, (STEP_ACQUIRE, STEP_CONVERT))
+    job.report(STEP_ACQUIRE, 0, 0)
+    assert job.body()["progress"] is None
+
+    job.report(STEP_ACQUIRE, 1, 2, part=1, parts=2)
+    assert job.body()["progress"] == 0.375
+    job.report(STEP_ACQUIRE, 0, 2, part=1, parts=2)
+    assert job.body()["progress"] == 0.375
+    job.report(STEP_CONVERT, 1, 2)
+    assert job.body()["progress"] == 0.75
+
+
+def test_the_log_keeps_the_last_lines_and_leaves_the_server_its_terminal(
+    monkeypatch, capsys
+):
+    """id: ADR-2026-12-22-yzx"""
+    monkeypatch.setattr(output_module, "KEPT_LINES", 2)
+    logs = []
+
+    def request_thread():
+        mark_server_thread()
+        print("a line of the server")
+
+    def job_thread():
+        with job_output() as output:
+            for number in range(4):
+                print("message", number)
+            request = threading.Thread(target=request_thread)
+            request.start()
+            request.join()
+            logs.append(output.text())
+
+    job = threading.Thread(target=job_thread)
+    job.start()
+    job.join()
+
+    assert logs == ["message 2\nmessage 3\n"]
+    assert capsys.readouterr().out == "a line of the server\n"

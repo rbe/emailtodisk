@@ -76,6 +76,7 @@ from email_to_disk.archive.storage import (
     ArchiveStorage,
     UnitKind,
 )
+from email_to_disk.run_watch import STEP_ACQUIRE, UNWATCHED, RunWatch
 from email_to_disk.archive.units import (
     REGISTER_CORRESPONDENCE,
     REGISTER_KNOWLEDGE,
@@ -458,6 +459,7 @@ def run_import(
     dry_run: bool = False,
     max_files: int = MAX_FILES_PER_UNIT,
     register: str = REGISTER_CORRESPONDENCE,
+    watch: RunWatch = UNWATCHED,
 ) -> ImportPlan:
     """`corpus import-files --from DIR`. Reads DIR, writes only inside the archive.
 
@@ -513,6 +515,10 @@ def run_import(
     known = existing_identities(storage)
     imported = already = 0
     for sequence, unit in enumerate(plan.units, start=1):
+        if watch.stopped():
+            print("\n⏹  Stopped early. Import the folder again to continue.")
+            break
+        watch.report(STEP_ACQUIRE, sequence - 1, len(plan.units))
         status, unit_dir = import_unit(
             storage, unit, sequence, known, tree=tree, register=register
         )

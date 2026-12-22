@@ -1,8 +1,8 @@
 """The workshop's imports when an import refuses. No socket, no IMAP.
 
 Every archive the old layout rules wrote now meets the nest refusal on its
-next import, so the workshop has to say so: a conflict naming what is still to
-move and ``corpus nest``, not "IMAP is not configured" and not a dead request.
+next import, so the workshop has to say so: a failed job naming what is still to
+move and ``corpus nest``, not "IMAP is not configured" and not a dead job.
 """
 
 from __future__ import annotations
@@ -11,8 +11,7 @@ import json
 
 import pytest
 
-from email_to_disk.serve.http import dispatch
-from tests.test_serve import _req
+from tests.import_job import finished_import
 
 IMAP = {
     "imap.server": "imap.example.invalid",
@@ -21,7 +20,7 @@ IMAP = {
 }
 
 
-def test_an_archive_nest_mail_has_not_migrated_is_a_conflict_that_names_it(
+def test_an_archive_nest_mail_has_not_migrated_fails_the_job_and_names_it(
     tmp_path, settings_for, monkeypatch
 ):
     """id: ADR-0009"""
@@ -37,14 +36,12 @@ def test_an_archive_nest_mail_has_not_migrated_is_a_conflict_that_names_it(
     unit.mkdir(parents=True)
     (unit / "email.eml").write_bytes(b"From: a@example.invalid\n\nbody\n")
 
-    response = dispatch(
-        root,
-        _req("POST", "/api/import", {"kind": "imap", "process": False}),
-        settings=settings_for(root, **IMAP),
+    job = finished_import(
+        root, {"kind": "imap", "process": False}, settings_for(root, **IMAP)
     )
 
-    assert response.status == 409, response.body
-    error = json.loads(response.body)["error"]
+    assert job["state"] == "failed"
+    error = job["error"]
     assert "would relocate the mail already exported here" in error
     assert "Its stream's directory is: user-example.invalid/INBOX\n" in error
     assert str(root.resolve()) not in error
@@ -68,15 +65,13 @@ def test_a_configuration_with_no_folder_is_still_reported_as_one(
         },
     )
 
-    response = dispatch(
-        root, _req("POST", "/api/import", {"kind": "imap"}), settings=settings
-    )
+    job = finished_import(root, {"kind": "imap"}, settings)
 
-    assert response.status == 400
-    assert "IMAP is not configured" in json.loads(response.body)["error"]
+    assert job["state"] == "failed"
+    assert "IMAP is not configured" in job["error"]
 
 
-def test_a_document_waiting_at_the_archive_root_is_a_conflict_too(
+def test_a_document_waiting_at_the_archive_root_fails_the_job_too(
     tmp_path, settings_for, monkeypatch
 ):
     """No mail is pending; an imported document still sits in a dated folder at
@@ -99,14 +94,12 @@ def test_a_document_waiting_at_the_archive_root_is_a_conflict_too(
         encoding="utf-8",
     )
 
-    response = dispatch(
-        root,
-        _req("POST", "/api/import", {"kind": "imap", "process": False}),
-        settings=settings_for(root, **IMAP),
+    job = finished_import(
+        root, {"kind": "imap", "process": False}, settings_for(root, **IMAP)
     )
 
-    assert response.status == 409, response.body
-    error = json.loads(response.body)["error"]
+    assert job["state"] == "failed"
+    error = job["error"]
     assert "    files/Scans/: 1 unit(s)" in error
     assert "corpus nest --dry-run" in error
     assert str(root.resolve()) not in error
@@ -129,11 +122,11 @@ def test_a_document_waiting_at_the_archive_root_is_a_conflict_too(
         ),
     ],
 )
-def test_every_import_kind_answers_its_refusal_with_a_conflict(
+def test_every_import_kind_fails_with_the_words_of_its_refusal(
     tmp_path, settings_for, monkeypatch, kind, target, source
 ):
     """Each importer raises the same refusal once it runs the guard; the
-    workshop says 409 and the refusal's own words for every kind, not IMAP's.
+    job fails with the refusal's own words for every kind, not IMAP's.
 
     id: ADR-0009
     """
@@ -146,16 +139,10 @@ def test_every_import_kind_answers_its_refusal_with_a_conflict(
     root = tmp_path / "archive"
     root.mkdir()
 
-    response = dispatch(
-        root,
-        _req("POST", "/api/import", {"kind": kind, "source": source}),
-        settings=settings_for(root),
-    )
+    job = finished_import(root, {"kind": kind, "source": source}, settings_for(root))
 
-    assert response.status == 409, response.body
-    assert json.loads(response.body)["error"] == (
-        "ERROR: not nested yet. Run 'corpus nest --dry-run'."
-    )
+    assert job["state"] == "failed"
+    assert job["error"] == ("ERROR: not nested yet. Run 'corpus nest --dry-run'.")
 
 
 def test_a_files_import_in_the_workshop_meets_the_same_refusal(tmp_path, settings_for):
@@ -174,14 +161,12 @@ def test_a_files_import_in_the_workshop_meets_the_same_refusal(tmp_path, setting
     source.mkdir()
     (source / "bescheid.txt").write_text("Bescheid", encoding="utf-8")
 
-    response = dispatch(
-        root,
-        _req("POST", "/api/import", {"kind": "files", "source": str(source)}),
-        settings=settings_for(root),
+    job = finished_import(
+        root, {"kind": "files", "source": str(source)}, settings_for(root)
     )
 
-    assert response.status == 409, response.body
-    error = json.loads(response.body)["error"]
+    assert job["state"] == "failed"
+    error = job["error"]
     assert "    web/www.example.org/: 1 unit(s)" in error
     assert str(root.resolve()) not in error
     assert not (root / "files").exists()
@@ -190,7 +175,7 @@ def test_a_files_import_in_the_workshop_meets_the_same_refusal(tmp_path, setting
 def test_an_import_that_cannot_be_processed_still_gets_an_answer(
     tmp_path, settings_for
 ):
-    """An unknown speech engine stops --process; in a request that is a 400, not a dead socket.
+    """An unknown speech engine stops --process; the job fails and says what it imported.
 
     id: ADR-0009
     """
@@ -199,18 +184,14 @@ def test_an_import_that_cannot_be_processed_still_gets_an_answer(
     source.mkdir()
     (source / "bescheid.txt").write_text("Bescheid", encoding="utf-8")
 
-    response = dispatch(
+    job = finished_import(
         root,
-        _req(
-            "POST",
-            "/api/import",
-            {"kind": "files", "source": str(source), "process": True},
-        ),
-        settings=settings_for(root, **{"extraction.asr_engine": "nope"}),
+        {"kind": "files", "source": str(source), "process": True},
+        settings_for(root, **{"extraction.asr_engine": "nope"}),
     )
 
-    assert response.status == 400, response.body
-    error = json.loads(response.body)["error"]
+    assert job["state"] == "failed"
+    error = job["error"]
     assert "Unknown speech engine 'nope'" in error
     assert "1 unit was imported; nothing was converted or summarized." in error
     assert (root / "files").is_dir()

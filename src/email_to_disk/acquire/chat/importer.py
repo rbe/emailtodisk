@@ -162,6 +162,7 @@ from email_to_disk.archive.storage import (
     ArchiveStorage,
     UnitKind,
 )
+from email_to_disk.run_watch import STEP_ACQUIRE, UNWATCHED, RunWatch
 from email_to_disk.archive.units import atomic_write_text
 
 #: Messages of the previous segment carried into the next one for context.
@@ -2212,6 +2213,7 @@ def _import_segments(
     source_zone: tzinfo,
     tree: str,
     report: ImportReport,
+    watch: RunWatch,
 ) -> None:
     """Write each segment as a unit and count what became of it on the report."""
     owners = owners_by_message_id(conversation.name, parts)
@@ -2222,6 +2224,7 @@ def _import_segments(
         source_root if source_root.is_dir() else source_root.parent
     ).resolve()
     for index, (part, match) in enumerate(zip(parts, pairing.matches), 1):
+        watch.report(STEP_ACQUIRE, index - 1, len(parts))
         if settlement.refresh_first and match is None:
             # Stopping for nest below: the refresh stamps what it pairs, and
             # files nothing beside bursts still under chat/ or at the root.
@@ -2440,6 +2443,7 @@ def run_chat_import(
     date_order: str | None = None,
     zone: str | None = None,
     reparse: bool = False,
+    watch: RunWatch = UNWATCHED,
 ) -> ImportReport:
     """`corpus import-chat --from DIR`. Writes only inside the archive.
 
@@ -2590,6 +2594,7 @@ def run_chat_import(
         source_zone,
         tree,
         report,
+        watch,
     )
     if settlement.refresh_first:
         refuse_for_nest(storage, conversation.name, settlement, report)

@@ -3,7 +3,8 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiBase } from "../apiBase";
-import { fakeServer, json, later } from "../fakeServer";
+import { type ImportJob, WROTE_EVENT } from "../api";
+import { type Handler, fakeServer, json } from "../fakeServer";
 import type { Language } from "../language";
 import { ImportPage } from "./ImportPage";
 
@@ -13,7 +14,52 @@ const CREATED = [
 ];
 
 function answer(kind: string, created: string[] = CREATED, processed = true) {
-  return { kind, created, processed, log: "Wrote two units.\n" };
+  return {
+    kind,
+    created,
+    processed,
+    stopped: false,
+    log: "Wrote two units.\n",
+  };
+}
+
+const JOB = "/jobs/0a1b";
+// Longer than the wait between two questions of the page.
+const SLOW = { timeout: 3000 };
+
+function job(change: Partial<ImportJob>): ImportJob {
+  return {
+    id: "0a1b",
+    state: "running",
+    progress: null,
+    result: null,
+    error: null,
+    step: null,
+    stopping: false,
+    ...change,
+  };
+}
+
+function done(result: object) {
+  return job({
+    state: "done",
+    progress: 1,
+    result: result as ImportJob["result"],
+  });
+}
+
+// A server with no import yet. A start answers the job that `follow` reports.
+function importServer(follow: Handler, more: Record<string, Handler> = {}) {
+  return fakeServer({
+    "GET /api/import": () => ({ available: true, job: null }),
+    "POST /api/import": () => json(202, { id: "0a1b" }),
+    [`GET ${JOB}`]: follow,
+    ...more,
+  });
+}
+
+function clickImportMail() {
+  return userEvent.click(screen.getByRole("button", { name: "Import mail" }));
 }
 
 function renderPage(language: Language = "en", base = "") {
@@ -38,8 +84,8 @@ afterEach(() => {
 });
 
 describe("the page Import", () => {
-  it("shows the four cards, the warning of the Mail card, and sends no request on load", () => {
-    const api = fakeServer({});
+  it("shows the four cards, the warning of the Mail card, and starts no import on load", () => {
+    const api = importServer(() => done({}));
     renderPage();
 
     expect(
@@ -53,11 +99,11 @@ describe("the page Import", () => {
     );
     expect(card("Mail")).toHaveTextContent("config.json");
     expect(screen.getByText("Nothing imported this session.")).toBeVisible();
-    expect(api.calls).toEqual([]);
+    expect(api.to("POST", "/api/import")).toEqual([]);
   });
 
   it("ticks Convert and summarize and URL knowledge at the start, and the others not", () => {
-    fakeServer({});
+    importServer(() => done({}));
     renderPage();
 
     expect(
@@ -77,7 +123,7 @@ describe("the page Import", () => {
   });
 
   it("posts the mail import with process true", async () => {
-    const api = fakeServer({ "POST /api/import": () => answer("imap") });
+    const api = importServer(() => done(answer("imap")));
     renderPage();
 
     await userEvent.click(screen.getByRole("button", { name: "Import mail" }));
@@ -90,9 +136,7 @@ describe("the page Import", () => {
   });
 
   it("posts the documents import with its directory, knowledge, and process false when unticked", async () => {
-    const api = fakeServer({
-      "POST /api/import": () => answer("files", [], false),
-    });
+    const api = importServer(() => done(answer("files", [], false)));
     renderPage();
     await userEvent.click(
       screen.getByRole("checkbox", {
@@ -122,7 +166,7 @@ describe("the page Import", () => {
   });
 
   it("posts the chat import with its export and refresh", async () => {
-    const api = fakeServer({ "POST /api/import": () => answer("chat") });
+    const api = importServer(() => done(answer("chat")));
     renderPage();
     const chat = card("Chat");
     await userEvent.type(
@@ -147,7 +191,7 @@ describe("the page Import", () => {
   });
 
   it("posts the URL import with its page and knowledge", async () => {
-    const api = fakeServer({ "POST /api/import": () => answer("url") });
+    const api = importServer(() => done(answer("url")));
     renderPage();
     const url = card("URL");
     await userEvent.type(
@@ -169,7 +213,7 @@ describe("the page Import", () => {
   });
 
   it("shows the meta line, the created paths, and the log of the server", async () => {
-    fakeServer({ "POST /api/import": () => answer("imap") });
+    importServer(() => done(answer("imap")));
     renderPage();
 
     await userEvent.click(screen.getByRole("button", { name: "Import mail" }));
@@ -191,14 +235,7 @@ describe("the page Import", () => {
   });
 
   it("shows Done when the log is empty and says that nothing is new", async () => {
-    fakeServer({
-      "POST /api/import": () => ({
-        kind: "imap",
-        created: [],
-        processed: false,
-        log: "",
-      }),
-    });
+    importServer(() => done({ ...answer("imap", [], false), log: "" }));
     renderPage();
 
     await userEvent.click(screen.getByRole("button", { name: "Import mail" }));
@@ -207,33 +244,154 @@ describe("the page Import", () => {
     expect(screen.getByText("Done.")).toBeVisible();
   });
 
-  it("disables the button of a running import, shows Importing, and sends one request for two clicks", async () => {
-    const pending = later<object>();
-    const api = fakeServer({ "POST /api/import": () => pending.promise });
+  it("shows the step and the bar of a running import, blocks each other import, and shows the result at the end", async () => {
+    const answers = [
+      job({}),
+      job({
+        progress: 0.4,
+        step: { name: "convert", done: 1, total: 5 },
+      }),
+      done(answer("imap")),
+    ];
+    const api = importServer(() => answers.shift()!);
+    const wrote = vi.fn();
+    document.addEventListener(WROTE_EVENT, wrote);
     renderPage();
     const button = screen.getByRole("button", { name: "Import mail" });
 
     await userEvent.click(button);
     await userEvent.click(button);
 
-    expect(button).toBeDisabled();
-    expect(screen.getByText("Importing…")).toBeVisible();
+    expect(await screen.findByText("Importing…")).toBeVisible();
+    const bar = screen.getByRole("progressbar", {
+      name: "Progress of the import",
+    });
+    expect(bar).not.toHaveAttribute("value");
+    for (const name of ["Mail", "documents", "chat", "URL"]) {
+      expect(
+        screen.getByRole("button", {
+          name: new RegExp(`^Import ${name}$`, "i"),
+        }),
+      ).toBeDisabled();
+    }
     expect(
-      screen.getByRole("button", { name: "Import documents" }),
-    ).toBeEnabled();
-    expect(api.to("POST", "/api/import")).toHaveLength(1);
+      await screen.findByText("Converting: file 2 of 5", undefined, SLOW),
+    ).toBeVisible();
+    expect(bar).toHaveAttribute("value", "0.4");
 
-    pending.resolve(answer("imap"));
-
-    expect(await screen.findByText(/2 new unit\(s\)\./)).toBeVisible();
+    expect(
+      await screen.findByText(/2 new unit\(s\)\./, undefined, SLOW),
+    ).toBeVisible();
     expect(button).toBeEnabled();
-    expect(screen.queryByText("Importing…")).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(api.to("POST", "/api/import")).toHaveLength(1);
+    // Once for the start and once for the end.
+    expect(wrote).toHaveBeenCalledTimes(2);
+    document.removeEventListener(WROTE_EVENT, wrote);
+  });
+
+  it("finds the import that runs after a reload and stops it", async () => {
+    let stopped = false;
+    const api = importServer(
+      () =>
+        stopped
+          ? done({ ...answer("files", [CREATED[0]!], false), stopped: true })
+          : job({ step: { name: "summarize", done: 0, total: 3 } }),
+      {
+        "GET /api/import": () => ({ available: true, job: "0a1b" }),
+        [`POST ${JOB}/stop`]: () => {
+          stopped = true;
+          return job({ stopping: true });
+        },
+      },
+    );
+    renderPage();
+    expect(await screen.findByText("Summarizing: unit 1 of 3")).toBeVisible();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Stop the import" }),
+    );
+
+    expect(
+      await screen.findByText("Stopping after the item in work…"),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Stop the import" }),
+    ).toBeDisabled();
+    expect(
+      await screen.findByText(
+        /^Stopped\. Run the same import again to continue\. 1 new unit\(s\)\./,
+        undefined,
+        SLOW,
+      ),
+    ).toBeVisible();
+    expect(api.to("POST", "/api/import")).toEqual([]);
+  });
+
+  it("shows the text of a failed import without a status", async () => {
+    importServer(() =>
+      job({ state: "failed", error: "IMAP is not configured." }),
+    );
+    renderPage();
+
+    await clickImportMail();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The import failed");
+    expect(alert).toHaveTextContent("IMAP is not configured.");
+    expect(alert).not.toHaveTextContent("Status");
+    expect(alert).not.toHaveTextContent("did not answer");
+    expect(screen.getByRole("button", { name: "Import mail" })).toBeEnabled();
+  });
+
+  it("keeps asking when one answer is missing", async () => {
+    let asked = 0;
+    importServer(() => {
+      asked += 1;
+      if (asked === 1) throw new TypeError("offline");
+      return done(answer("imap"));
+    });
+    renderPage();
+
+    await clickImportMail();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The server did not answer.",
+    );
+    expect(
+      await screen.findByText(/2 new unit\(s\)\./, undefined, SLOW),
+    ).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("frees the page when the server started again and knows no such import", async () => {
+    importServer(() => json(404, { error: "This server knows no such job." }));
+    renderPage();
+
+    await clickImportMail();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This server knows no such job.",
+    );
+    expect(screen.getByRole("button", { name: "Import mail" })).toBeEnabled();
+  });
+
+  it("says that the container image runs no import and disables each button", async () => {
+    importServer(() => done({}), {
+      "GET /api/import": () => ({ available: false, job: null }),
+    });
+    renderPage();
+
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      "Start corpus serve on the Mac to import.",
+    );
+    expect(screen.getByRole("button", { name: "Import mail" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Import URL" })).toBeDisabled();
   });
 
   it("shows the status and the message of the server when the import fails, and enables the button again", async () => {
-    fakeServer({
-      "POST /api/import": () =>
-        json(409, { error: "corpus nest has something to move." }),
+    importServer(() => done({}), {
+      "POST /api/import": () => json(409, { error: "An import runs already." }),
     });
     renderPage();
     const button = screen.getByRole("button", { name: "Import mail" });
@@ -243,7 +401,7 @@ describe("the page Import", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("The import failed");
     expect(alert).toHaveTextContent("Status 409");
-    expect(alert).toHaveTextContent("corpus nest has something to move.");
+    expect(alert).toHaveTextContent("An import runs already.");
     expect(button).toBeEnabled();
   });
 
@@ -263,24 +421,24 @@ describe("the page Import", () => {
     );
   });
 
-  it("posts under apiBase inside OrgMe code paths too", async () => {
-    const fetchMock = vi.fn<typeof fetch>(async () =>
-      json(200, answer("imap")),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-    renderPage("en", "/api/subsystems/emailtodisk");
+  it("asks each route under apiBase", async () => {
+    const base = "/api/subsystems/emailtodisk";
+    const api = fakeServer({
+      [`GET ${base}/api/import`]: () => ({ available: true, job: null }),
+      [`POST ${base}/api/import`]: () => json(202, { id: "0a1b" }),
+      [`GET ${base}${JOB}`]: () => done(answer("imap")),
+    });
+    renderPage("en", base);
 
-    await userEvent.click(screen.getByRole("button", { name: "Import mail" }));
+    await clickImportMail();
 
     await screen.findByText(/2 new unit\(s\)\./);
-    expect(String(fetchMock.mock.calls[0]![0])).toBe(
-      "/api/subsystems/emailtodisk/api/import",
-    );
+    expect(api.calls.every((call) => call.path.startsWith(base))).toBe(true);
   });
 
   it("shows German texts", async () => {
     window.localStorage.setItem("corpus.language", "de");
-    fakeServer({ "POST /api/import": () => answer("imap") });
+    importServer(() => done(answer("imap")));
     renderPage("de");
 
     expect(
@@ -304,7 +462,7 @@ describe("the page Import", () => {
   });
 
   it("reaches each control of a card by the keyboard", async () => {
-    fakeServer({});
+    importServer(() => done({}));
     renderPage();
     const url = card("URL");
 
