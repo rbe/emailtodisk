@@ -12,7 +12,7 @@ proposals: []
 
 ## Plan
 
-Tenth slice of [W-25](../roadmap/W-25.md): the export of evidence, with the format that the owner chose in [P-10](../proposals/P-10.md). The agent chose the place of the file, the routes, and an own renderer of a Markdown subset, and recorded them in [ADR-2026-12-14-z4w](../adr/ADR-2026-12-14-z4w.md).
+Tenth slice of W-25: the export of evidence, with the format that the owner chose in [P-10](../proposals/P-10.md). The agent chose the place of the file, the routes, and an own renderer of a Markdown subset, and recorded them in [ADR-2026-12-14-z4w](../adr/ADR-2026-12-14-z4w.md).
 
 ## Develop
 

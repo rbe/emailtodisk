@@ -1,5 +1,5 @@
 // id: ADR-0014
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UnitFile } from "../api";
@@ -214,6 +214,35 @@ describe("the contents tab", () => {
     expect(document.querySelector("audio")).toHaveAttribute(
       "src",
       fileUrl(BASE, "call.mp3"),
+    );
+  });
+
+  it("offers a download for audio that the browser cannot play, and keeps the next player", async () => {
+    server(
+      unitRoutes(
+        unitOf({
+          body: "",
+          files: [file("broken.mp3", "audio"), file("voice.wav", "audio")],
+        }),
+      ),
+    );
+    renderPage();
+
+    await screen.findByRole("link", { name: "download" });
+    const broken = document.querySelector("audio")!;
+    fireEvent.error(broken);
+    expect(document.querySelector("audio")).toBeNull();
+    expect(screen.getByRole("link", { name: "download" })).toHaveAttribute(
+      "download",
+      "broken.mp3",
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "voice.wav" }));
+    // An error of the first player that arrives late does not reach the second.
+    fireEvent.error(broken);
+    expect(document.querySelector("audio")).toHaveAttribute(
+      "src",
+      fileUrl("", "voice.wav"),
     );
   });
 

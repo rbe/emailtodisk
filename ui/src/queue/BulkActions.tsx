@@ -5,7 +5,7 @@ import type { PeopleWrite } from "../people/usePeopleWrite";
 import type { Job } from "./useQueueJobs";
 
 // The two actions on the whole file: Ignore below this count takes the
-// mention count of the open card as the threshold, as the classic UI does.
+// mention count of the open card as the threshold.
 // Rebuild index reads the archive again and uses no model. Each runs only on
 // a click.
 export function BulkActions({

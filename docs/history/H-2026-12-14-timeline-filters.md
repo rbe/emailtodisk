@@ -12,7 +12,7 @@ proposals: []
 
 ## Plan
 
-Seventh slice of [W-25](../roadmap/W-25.md) after [P-10](../proposals/P-10.md): person filters and groups on the timeline. The owner said on 13 December 2026 to continue until done. The agent chose: a filter names people or one group; a record matches when one of them holds a role the reader ticks (said by, said to, about), with the role names of the query. `POST /api/timeline` takes the filter as optional fields.
+Seventh slice of W-25 after [P-10](../proposals/P-10.md): person filters and groups on the timeline. The owner said on 13 December 2026 to continue until done. The agent chose: a filter names people or one group; a record matches when one of them holds a role the reader ticks (said by, said to, about), with the role names of the query. `POST /api/timeline` takes the filter as optional fields.
 
 ## Develop
 

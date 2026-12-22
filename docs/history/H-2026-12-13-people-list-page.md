@@ -12,7 +12,7 @@ proposals: []
 
 ## Plan
 
-Fifth slice of [W-25](../roadmap/W-25.md) after [P-10](../proposals/P-10.md). The owner said on 13 December 2026 to continue the UI work until done. The List of `/classic` becomes the page `/people`: the directory of `people.json` and the editor of one person. It writes only `people.json`, so it is also a route of the UI package.
+Fifth slice of W-25 after [P-10](../proposals/P-10.md). The owner said on 13 December 2026 to continue the UI work until done. The List of `/classic` becomes the page `/people`: the directory of `people.json` and the editor of one person. It writes only `people.json`, so it is also a route of the UI package.
 
 ## Develop
 

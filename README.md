@@ -647,7 +647,7 @@ uv run corpus query --unresolved-people      # mention strings that couldn't be 
 uv run corpus people --draft                 # write people.json stubs; revise, then index
 uv run corpus people --counts                # mention buckets over those stubs (including after index)
 uv run corpus people --ignore-below 5        # move unedited low-count stubs to ignore
-uv run corpus serve                          # loopback: overview at /, and at /classic the people queue, list, query, import, redo
+uv run corpus serve                          # loopback: overview, queue, people, query, timeline, import, redo
 uv run corpus query --kind payment --save payments
 uv run corpus query --load payments
 uv run corpus query --list

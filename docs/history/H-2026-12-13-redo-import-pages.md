@@ -12,7 +12,7 @@ proposals: []
 
 ## Plan
 
-Fourth slice of [W-25](../roadmap/W-25.md) after [P-10](../proposals/P-10.md). The owner said on 13 December 2026 to continue the UI work until done. Import stays on the origin of `corpus serve` (owner, 13 December 2026). Redo stays there too, because Convert and Summarize need the local model and OCR, which the image in the OrgMe pod lacks.
+Fourth slice of W-25 after [P-10](../proposals/P-10.md). The owner said on 13 December 2026 to continue the UI work until done. Import stays on the origin of `corpus serve` (owner, 13 December 2026). Redo stays there too, because Convert and Summarize need the local model and OCR, which the image in the OrgMe pod lacks.
 
 ## Develop
 

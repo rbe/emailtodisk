@@ -36,16 +36,18 @@ from tests.test_index_query import event, unit
 from tests.test_serve import _archive, _req
 
 UNIT = "2024-01-15_0930_a_1001"
-PAGES = (
-    "/",
-    "/classic",
-    "/classic/people",
-    "/classic/query",
-    "/classic/list",
-    "/classic/import",
-    "/classic/redo",
-    "/classic/timeline",
-)
+ASSETS = ("index-abc.js", "index-abc.css")
+
+
+@pytest.fixture
+def built_page(tmp_path, monkeypatch):
+    """A small React page as `make build` would write it."""
+    app = tmp_path / "app"
+    (app / "assets").mkdir(parents=True)
+    (app / "index.html").write_text("<!doctype html><title>app</title>", "utf-8")
+    for asset in ASSETS:
+        (app / "assets" / asset).write_text("/* asset */", "utf-8")
+    monkeypatch.setattr(serve_http, "APP_DIR", app)
 
 
 @contextmanager
@@ -157,14 +159,14 @@ def test_a_body_within_the_cap_is_still_read(tmp_path, settings_for):
 # -- charset ------------------------------------------------------------------
 
 
-def test_every_page_and_asset_names_utf8(tmp_path):
+def test_every_page_and_asset_names_utf8(tmp_path, built_page):
     """id: ADR-0009"""
-    for page in PAGES:
+    for page in sorted(serve_http.APP_PAGES):
         served = dispatch(tmp_path, _req("GET", page))
         assert served.status == 200, page
         assert served.content_type == "text/html; charset=utf-8", page
-    for asset in ("app.js", "util.js", "app.css", "query.js"):
-        served = dispatch(tmp_path, _req("GET", f"/static/{asset}"))
+    for asset in ASSETS:
+        served = dispatch(tmp_path, _req("GET", f"/app/assets/{asset}"))
         assert served.status == 200, asset
         assert served.content_type.endswith("; charset=utf-8"), asset
     for api in ("/api/lookups", "/api/unit?path=missing", "/api/nowhere"):
@@ -308,9 +310,9 @@ def test_an_unforeseen_failure_answers_instead_of_dropping_the_connection(
 # -- HEAD -------------------------------------------------------------------------
 
 
-def test_head_answers_like_get(tmp_path):
+def test_head_answers_like_get(tmp_path, built_page):
     """id: ADR-0009"""
-    for page in ("/", "/classic/query", "/static/app.js", "/api/lookups"):
+    for page in ("/", "/query", f"/app/assets/{ASSETS[0]}", "/api/lookups"):
         got = dispatch(tmp_path, _req("GET", page))
         head = dispatch(tmp_path, _req("HEAD", page))
         assert head.status == got.status == 200, page
@@ -388,7 +390,7 @@ def test_a_port_in_use_exits_non_zero_with_a_message(tmp_path, settings_for, cap
 
 def test_every_workshop_page_refuses_to_be_framed(tmp_path):
     """id: ADR-0009"""
-    for page in PAGES:
+    for page in sorted(serve_http.APP_PAGES):
         sent = dict(response_headers(dispatch(tmp_path, _req("GET", page))))
         assert sent["Content-Security-Policy"] == "frame-ancestors 'none'", page
         assert sent["X-Frame-Options"] == "DENY", page

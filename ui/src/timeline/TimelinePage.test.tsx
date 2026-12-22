@@ -346,6 +346,67 @@ describe("the selected record", () => {
     ).toBeVisible();
   });
 
+  // id: ADR-0008
+  it("says how each edge is known, and never shows a refusal as an answer", async () => {
+    const edge = { ...CENTRE.edges[0]!, type: "fulfilment", description: "x" };
+    const edges = [
+      { ...edge, derivation: "reply-edge", outcome: "responded" },
+      { ...edge, derivation: "heuristic", outcome: "" },
+      { ...edge, derivation: "model", outcome: "refused" },
+    ];
+    server(
+      timelineBy(() => ({
+        ...CENTRED,
+        months: [{ ...MARCH, records: [{ ...CENTRE, edges }] }],
+      })),
+    );
+    renderPage();
+
+    const card = await centreCard();
+
+    for (const name of [
+      "fulfilment to · in a reply: x",
+      "fulfilment to · candidate, not adjudicated: x",
+      "refused to · confirmed by relate: x",
+    ]) {
+      expect(within(card).getByRole("button", { name })).toBeVisible();
+    }
+  });
+
+  // id: ADR-0009
+  it("shows a name, a note, and a copy that hold markup as text", async () => {
+    const markup = "<img src=x onerror=alert(1)>";
+    const hostile: TimelineRecord = {
+      ...CENTRE,
+      description: markup,
+      notes: [{ on: "", medium: "", note: markup, outcome: "refused" }],
+      roles: {
+        speaker: [{ person: markup, evidence: "header", resolved: true }],
+      },
+      copy_of: "2024-03-01_0800_a_2000#3",
+      span_kind: "document",
+    };
+    server(
+      timelineBy(() => ({
+        ...CENTRED,
+        months: [{ ...MARCH, records: [hostile] }],
+      })),
+    );
+    renderPage();
+
+    const card = await screen.findByRole("article", { name: markup });
+
+    expect(
+      within(card).getByText(markup, { selector: ".party" }),
+    ).toBeVisible();
+    expect(within(card).getByText(/^by/)).toHaveTextContent(
+      "copy of 2024-03-01_0800_a_2000, read from the same attachment",
+    );
+    expect(within(card).queryByText(/quoted copy/)).toBeNull();
+    expect(within(card).queryByText(/outcome not stated/)).toBeNull();
+    expect(card.querySelector("img")).toBeNull();
+  });
+
   // id: ADR-0014
   it("selects the target of an edge", async () => {
     const answers = server(

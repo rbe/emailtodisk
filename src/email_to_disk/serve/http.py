@@ -153,9 +153,8 @@ from email_to_disk.serve.chronologies import (
 )
 
 
-STATIC_DIR = Path(__file__).parent / "static"
 #: The React page that `make build` writes. Git does not hold it (ADR-0014).
-APP_DIR = STATIC_DIR / "app"
+APP_DIR = Path(__file__).parent / "static" / "app"
 #: The paths at which the server serves the React page.
 APP_PAGES = frozenset(
     {
@@ -173,25 +172,12 @@ APP_PAGES = frozenset(
         "/chronology",
     }
 )
-#: The pages of the UI that the React page replaces view by view.
-CLASSIC_PAGES = frozenset(
-    {
-        "/classic",
-        "/classic/people",
-        "/classic/query",
-        "/classic/list",
-        "/classic/import",
-        "/classic/redo",
-        "/classic/timeline",
-    }
-)
 _APP_NOT_BUILT = """<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>corpus serve</title></head>
 <body>
 <h1>The page is not built</h1>
 <p>Run <code>make build</code> in the repository, then reload this page.</p>
-<p><a href="/classic">Open the classic UI</a></p>
 </body>
 </html>
 """
@@ -1117,7 +1103,7 @@ def _handle_correct_post(root: Path, payload: dict, settings=None) -> ServeRespo
     return _json_ok(body)
 
 
-def _static(name: str, directory: Path = STATIC_DIR) -> ServeResponse:
+def _static(name: str, directory: Path) -> ServeResponse:
     raw = (name or "").strip()
     if not raw or "/" in raw or "\\" in raw or raw in {".", ".."} or ".." in raw:
         return _json_error(404, "Not found.")
@@ -1473,12 +1459,6 @@ _ROUTES: tuple[_Route, ...] = (
         "GET",
         lambda call: _static(call.path.rsplit("/", 1)[-1], APP_DIR / "assets"),
         prefixes=("/app/assets/",),
-    ),
-    _Route("GET", lambda call: _static("index.html"), paths=CLASSIC_PAGES),
-    _Route(
-        "GET",
-        lambda call: _static(call.path.rsplit("/", 1)[-1]),
-        prefixes=("/static/",),
     ),
     _Route(
         "GET", lambda call: _handle_overview_get(call.root), _paths("/api/overview")

@@ -12,7 +12,7 @@ proposals: []
 
 ## Plan
 
-Ninth slice of [W-25](../roadmap/W-25.md): groups in the query. A query names one group of `people.json`; a record matches when a member of the group holds one of the roles the reader ticks, with the rule of the timeline filter (`index/role_people.py`). The other filters of the query still apply.
+Ninth slice of W-25: groups in the query. A query names one group of `people.json`; a record matches when a member of the group holds one of the roles the reader ticks, with the rule of the timeline filter (`index/role_people.py`). The other filters of the query still apply.
 
 ## Develop
 

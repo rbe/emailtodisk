@@ -1,5 +1,5 @@
 // id: ADR-0014
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiBase } from "../apiBase";
@@ -781,6 +781,21 @@ describe("the page Queue, the keyboard", () => {
     await user.type(screen.getByRole("textbox", { name: "Address" }), "kid");
 
     expect(screen.getByRole("textbox", { name: "Address" })).toHaveValue("kid");
+    expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(0);
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Bernd Muster" }),
+    ).toBeVisible();
+  });
+
+  it("does nothing for the repeats of a held key", async () => {
+    const api = queueServer();
+    renderPage();
+    await openPage();
+
+    for (const key of ["k", "i", "ArrowRight"]) {
+      fireEvent.keyDown(window, { key, repeat: true });
+    }
+
     expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(0);
     expect(
       screen.getByRole("heading", { level: 2, name: "Bernd Muster" }),

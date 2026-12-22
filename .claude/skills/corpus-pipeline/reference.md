@@ -249,7 +249,7 @@ JSON, and `documents.transcribed = 2` (`TRANSCRIBED_MIXED`): test `== 1` for "is
 at most 18, else no range; the 416 carries the file's content type), and `_file_kind` knows `audio` (`AUDIO_TYPES`). The workshop shows the same
 from the index: Query takes Said
 by / Said to / About (names separated by `;`), Said since / until and "show
-quoted copies"; timeline cards and a unit's events carry the line; `who.js`
+quoted copies"; timeline cards and a unit's events carry the line; React
 escapes every value, since every name in it came from a stranger's file. The
 timeline still orders by event date, and the workshop shows no action items.
 

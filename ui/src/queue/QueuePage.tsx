@@ -13,7 +13,7 @@ import { useQueueCard } from "./useQueueCard";
 import { useRebuild } from "./useQueueJobs";
 import { useShortcuts } from "./useShortcuts";
 
-// The Queue of the classic UI: one card for each name that is still to sort
+// The queue: one card for each name that is still to sort
 // into people.json. The queue, the counts, and the evidence come from the
 // server. After each write the page reads the queue again and opens the next
 // card where the cursor stood.
