@@ -27,9 +27,7 @@ STATIC = (
 
 def request(method: str, path: str, body: dict | None = None) -> ServeRequest:
     raw = json.dumps(body).encode("utf-8") if body is not None else b""
-    return ServeRequest(
-        method, path, raw, {"Host": "127.0.0.1:8765"}, "127.0.0.1", 8765
-    )
+    return ServeRequest(method, path, raw, {"Host": "127.0.0.1:8765"})
 
 
 def archive(root: Path) -> Path:

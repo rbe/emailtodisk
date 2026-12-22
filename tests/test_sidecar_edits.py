@@ -417,8 +417,6 @@ def test_the_workshop_redo_convert_keeps_an_edited_sidecar_and_says_so(
             "/api/reanalyze/convert",
             json.dumps({"path": UNIT}).encode("utf-8"),
             {"Host": "127.0.0.1:8765"},
-            "127.0.0.1",
-            8765,
         ),
         settings=settings_for(tmp_path),
     )

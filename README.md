@@ -1677,24 +1677,30 @@ make install          # write the launcher ~/.local/bin/emailtodisk (PREFIX=... 
 emailtodisk           # run the image: serve at https://127.0.0.1:8447
 emailtodisk query --text WORD   # any other corpus command runs in the image the same way
 make uninstall        # remove the launcher
+make run              # build the image and start it at https://127.0.0.1:8447 with an empty archive
+make run ARCHIVE_DIR=/path/to/archive   # the same, over your archive
+make stop             # remove what make run started
 ```
+
+`make run` needs the output of `make build`. Its archive is `build/run-archive`, which is empty,
+unless the command line names `ARCHIVE_DIR`. It does not read `IMAP_OUTPUT_DIR` from your shell.
 
 The launcher mounts the archive at `/archive`. The archive is the folder of `--archive-dir DIR` (or
 `--dir DIR`) when you pass one, for example `emailtodisk serve --archive-dir ~/EmailToDisk`. The
 launcher then passes `--archive-dir /archive` to the image. Without that argument, the archive is
 `IMAP_OUTPUT_DIR` when that variable is set, else `Organized_Mailbox/` in the folder where you run
-the launcher. `corpus serve` listens on port 8447 with or without arguments, on the host and in the
-image. The launcher creates the
+the launcher. Without `--port`, `corpus serve` listens on port 8447 on the host. In the image it
+listens on `PORT`, which the launcher sets to 8443, else on 8443. The launcher creates the
 folder when it is missing. The launcher runs `localhost/emailtodisk:local` when `make image` built it
 on this machine, else `ghcr.io/rbe/emailtodisk:latest`. `EMAILTODISK_IMAGE` names another image.
 
 `corpus serve` binds loopback only ([ADR-0009](docs/adr/ADR-0009.md)). The one exception is the
 image, which sets `CORPUS_SERVE_CONTAINER=1` and so lets serve listen on `0.0.0.0` inside the
 container ([ADR-0019](docs/adr/ADR-0019.md)). Every other address stays refused, with or without
-that variable. The launcher publishes the port only on `127.0.0.1:8447` of the host, so the page
-opens from this machine and from no other. The port is the same on both sides, because serve
-checks the Origin of a request against the port that it listens on. Rootless Podman is the
-supported way to run the launcher.
+that variable. The launcher publishes port 8443 of the container only on `127.0.0.1:8447` of the
+host, so the page opens from this machine and from no other. serve accepts a write when its Origin,
+or the Origin of its Referer, is `https` and names the host and port of its `Host` header. That
+`Host` header must name loopback. Rootless Podman is the supported way to run the launcher.
 
 `corpus serve` speaks HTTPS only ([ADR-0020](docs/adr/ADR-0020.md)). It reads `cert.pem` and
 `key.pem` from `--tls-dir`, else from `CORPUS_SERVE_TLS_DIR`, else from
@@ -1722,7 +1728,7 @@ make quote-stall      # one nested-quote unit in .bench/quote-stall/ (not the te
 make test             # hermetic suite (pytest -q); no network, no model, no OCR
 make editorconfig format lint integration coverage   # the other five gates
 make test-ocr         # real Tesseract in the image
-make run ARGS="query --text WORD"   # Host: the CLI corpus with these arguments
+make corpus ARGS="query --text WORD"   # Host: the CLI corpus with these arguments
 make test-asr ASR_MODEL=~/models/ggml-large-v3-turbo.bin
                       # real whisper.cpp over speech synthesised here (say or espeak-ng)
 make test-model       # fact fixtures against a local model
