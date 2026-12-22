@@ -54,6 +54,7 @@ def test_health_names_the_subsystem_its_version_and_the_contract(tmp_path):
         "version": version("email-to-disk"),
         "contract": 4,
         "import": True,
+        "tools": True,
     }
 
 
