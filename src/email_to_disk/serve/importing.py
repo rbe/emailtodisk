@@ -4,19 +4,35 @@ Same writers as the CLI. ``process`` is convert-then-summarize of only the
 units this run wrote; the rest of the archive is not walked. ``prepare_import``
 refuses a request that cannot start; what it returns is the import itself,
 which runs as a job (``serve.import_jobs``).
+
+The container image imports too (ADR-2026-12-22-yzx). It reads documents and
+chats only below the folder of ``CORPUS_IMPORT_DIR``, which ``make run`` mounts
+read-only at the path that it has on the host. So the owner types the path of
+the host, and the archive records it.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+import os
 from pathlib import Path
 
 from email_to_disk.archive.units import REGISTER_CORRESPONDENCE, REGISTER_KNOWLEDGE
-from email_to_disk.run_watch import RunWatch
+from email_to_disk.run_watch import (
+    STEP_ACQUIRE,
+    STEP_CONVERT,
+    STEP_SUMMARIZE,
+    RunWatch,
+)
 from email_to_disk.serve.bind import container_bind_is_open
+from email_to_disk.serve.subsystem import SUBSYSTEM_DIR_ENV
 
 IMPORT_KINDS = frozenset({"imap", "files", "chat", "url"})
+#: The kinds that read a folder of the machine.
+_FOLDER_KINDS = frozenset({"files", "chat"})
+#: The folder that the container image may import from.
+IMPORT_DIR_ENV = "CORPUS_IMPORT_DIR"
 _SOURCE_MISSING = {
     "files": "A directory path is required.",
     "chat": "A chat export path is required.",
@@ -59,33 +75,99 @@ def import_request(payload: dict) -> ImportRequest:
     )
 
 
-def import_runs_here() -> bool:
-    """False in the container image, which has no model, no OCR, and no Keychain (ADR-0019)."""
-    return not container_bind_is_open()
+@dataclass(frozen=True)
+class ImportPlace:
+    """What this server can import, and from where."""
+
+    kinds: frozenset[str]
+    #: The one folder that documents and chats come from; None is the whole machine.
+    folder: Path | None = None
+    #: False in the image, whose gate does not reach the model server of the host yet (W-18).
+    summarizes: bool = True
+
+    def body(self) -> dict:
+        return {
+            "available": bool(self.kinds),
+            "kinds": sorted(self.kinds),
+            "folder": str(self.folder) if self.folder else None,
+            "summarizes": self.summarizes,
+        }
+
+
+def import_place() -> ImportPlace:
+    """The whole machine on the host; in the image the web and one mounted folder."""
+    if not container_bind_is_open():
+        return ImportPlace(IMPORT_KINDS)
+    if os.environ.get(SUBSYSTEM_DIR_ENV, "").strip():
+        # The pod of OrgMe has no page Import and mounts no folder.
+        return ImportPlace(frozenset(), summarizes=False)
+    folder = os.environ.get(IMPORT_DIR_ENV, "").strip()
+    if not folder:
+        return ImportPlace(frozenset({"url"}), summarizes=False)
+    return ImportPlace(_FOLDER_KINDS | {"url"}, Path(folder), summarizes=False)
 
 
 def prepare_import(
     root: Path, request: ImportRequest, settings
 ) -> Callable[[RunWatch], dict]:
-    """The import as a function of its watch. Raises ``ImportRefused`` when none can run here."""
-    if not import_runs_here():
-        raise ImportRefused(
-            503,
-            "This is the container image of corpus serve. It has no model, no OCR "
-            "and no Keychain, so it runs no import. Import with corpus on the Mac.",
-        )
+    """The import as a function of its watch. Raises ``ImportRefused`` when it cannot run here."""
+    place = import_place()
+    if request.kind not in place.kinds:
+        raise ImportRefused(503, _not_here(request.kind, place))
     if settings is None:
         raise ImportRefused(503, "corpus serve needs pipeline settings to import.")
+    here = _placed(request, place)
     job_settings = replace(settings, output_dir=Path(root))
-    return lambda watch: _run_import(job_settings, request, watch)
+    return lambda watch: _run_import(job_settings, here, place.summarizes, watch)
 
 
-def _run_import(settings, request: ImportRequest, watch: RunWatch) -> dict:
+def import_steps(request: ImportRequest) -> tuple[str, ...]:
+    """The steps that this import counts its progress in."""
+    if not request.process:
+        return (STEP_ACQUIRE,)
+    if not import_place().summarizes:
+        return (STEP_ACQUIRE, STEP_CONVERT)
+    return (STEP_ACQUIRE, STEP_CONVERT, STEP_SUMMARIZE)
+
+
+def _not_here(kind: str, place: ImportPlace) -> str:
+    if not place.kinds:
+        return "emailtodisk runs in the pod of OrgMe here and runs no import."
+    if kind == "imap":
+        return (
+            "The container cannot read the password of the mailbox from the "
+            'Keychain. Run make corpus ARGS="import-imap --archive-dir /path/to/archive" '
+            "in a terminal, with the ARCHIVE_DIR of this archive. It asks for the password."
+        )
+    return (
+        "The container sees no folder of this machine. Start it again with "
+        "make run IMPORT_DIR=/path/to/folder and the ARCHIVE_DIR of this archive."
+    )
+
+
+def _placed(request: ImportRequest, place: ImportPlace) -> ImportRequest:
+    """The request with a source below the folder of ``place``, or ``ImportRefused`` (400)."""
+    if place.folder is None or request.kind not in _FOLDER_KINDS:
+        return request
+    source = Path(os.path.normpath(place.folder / request.source))
+    # resolve() follows a link, which the import would follow too.
+    if not source.resolve().is_relative_to(place.folder.resolve()):
+        raise ImportRefused(
+            400, f"This container reads only {place.folder} and what is in it."
+        )
+    if not source.exists():
+        raise ImportRefused(400, f"{source} does not exist.")
+    return replace(request, source=str(source))
+
+
+def _run_import(
+    settings, request: ImportRequest, summarizes: bool, watch: RunWatch
+) -> dict:
     """Run one import and answer what it made. Raises ``ImportRefused`` with a text for a person."""
     created = _acquire(settings, request, watch)
     processed = request.process and not watch.stopped()
     if processed:
-        _process(settings, created, watch)
+        _process(settings, created, summarizes, watch)
     return {
         "kind": request.kind,
         "created": created,
@@ -115,12 +197,12 @@ def _acquire(settings, request: ImportRequest, watch: RunWatch) -> list[str]:
         raise ImportRefused(409, exc.message) from exc
 
 
-def _process(settings, created: list[str], watch: RunWatch) -> None:
+def _process(settings, created: list[str], summarizes: bool, watch: RunWatch) -> None:
     from email_to_disk.acquire.process import process_new_units
     from email_to_disk.convert.speech import UnknownEngine
 
     try:
-        process_new_units(settings, created, watch)
+        process_new_units(settings, created, watch, summarizes=summarizes)
     except UnknownEngine as exc:
         # The import is on disk; say so, since the answer is an error.
         units = "1 unit was" if len(created) == 1 else f"{len(created):,} units were"

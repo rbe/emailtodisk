@@ -129,8 +129,9 @@ from email_to_disk.serve.bind import (
 from email_to_disk.serve.import_jobs import JOBS
 from email_to_disk.serve.importing import (
     ImportRefused,
+    import_place,
     import_request,
-    import_runs_here,
+    import_steps,
     prepare_import,
 )
 from email_to_disk.serve.job_output import mark_server_thread
@@ -1362,17 +1363,17 @@ def _import_post(call: _Call) -> ServeResponse:
     try:
         request = import_request(call.payload)
         run_import = prepare_import(call.root, request, call.settings)
-        job = JOBS.start(call.root, request.process, run_import)
+        job = JOBS.start(call.root, import_steps(request), run_import)
     except ImportRefused as refused:
         return _json_error(refused.status, refused.message)
     return _json_ok({"id": job.id}, 202)
 
 
 def _import_get(call: _Call) -> ServeResponse:
-    """What the page Import needs to open: whether an import can run here, and the last job."""
+    """What the page Import needs to open: what can be imported here, and the last job."""
     job = JOBS.latest()
     return _json_ok(
-        {"available": import_runs_here(), "job": job.id if job is not None else None}
+        {**import_place().body(), "job": job.id if job is not None else None}
     )
 
 

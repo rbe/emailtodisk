@@ -668,7 +668,16 @@ const TEXTS = {
     importStopped:
       "Stopped. Run the same import again for the rest. The commands convert and summarize finish the units that are here already.",
     importNotHere:
-      "No import can run here: the container image has no model, no OCR, and no Keychain. Start corpus serve on the Mac to import.",
+      "emailtodisk runs in the pod of OrgMe here and runs no import. Start emailtodisk on its own to import.",
+    importFolder:
+      "This container reads documents and chats only in {folder} and the folders in it.",
+    importNoFolder:
+      "This container sees no folder of your machine. To import documents or chats, start it again with make run IMPORT_DIR=/path/to/folder and the ARCHIVE_DIR of this archive.",
+    importMailElsewhere:
+      'Mail: run make corpus ARGS="import-imap --archive-dir /path/to/archive" in a terminal, with the ARCHIVE_DIR of this archive. It asks for the password.',
+    importNoSummary: "The container does not summarize yet.",
+    importConvertOnly: "Convert only these new units",
+    importConverted: "Convert ran on those units only.",
     importFailed: "The import failed",
     importResult: "Result of the last import",
     importNothingYet: "Nothing imported this session.",
@@ -1392,7 +1401,16 @@ const TEXTS = {
     importStopped:
       "Angehalten. Starten Sie denselben Import für den Rest noch einmal. Die Befehle convert und summarize bearbeiten die schon importierten Einheiten zu Ende.",
     importNotHere:
-      "Hier läuft kein Import: Das Container-Image hat kein Modell, keine Texterkennung und keinen Schlüsselbund. Starten Sie corpus serve auf dem Mac, um zu importieren.",
+      "emailtodisk läuft hier im Pod von OrgMe und importiert nicht. Starten Sie emailtodisk allein, um zu importieren.",
+    importFolder:
+      "Dieser Container liest Dokumente und Chats nur in {folder} und den Ordnern darin.",
+    importNoFolder:
+      "Dieser Container sieht keinen Ordner Ihres Rechners. Starten Sie ihn für Dokumente oder Chats neu mit make run IMPORT_DIR=/pfad/zum/ordner und dem ARCHIVE_DIR dieses Archivs.",
+    importMailElsewhere:
+      'E-Mail: Rufen Sie make corpus ARGS="import-imap --archive-dir /pfad/zum/archiv" im Terminal auf, mit dem ARCHIVE_DIR dieses Archivs. Der Befehl fragt nach dem Passwort.',
+    importNoSummary: "Der Container fasst noch nicht zusammen.",
+    importConvertOnly: "Nur diese neuen Einheiten konvertieren",
+    importConverted: "Das Konvertieren lief nur für diese Einheiten.",
     importFailed: "Der Import ist fehlgeschlagen",
     importResult: "Ergebnis des letzten Imports",
     importNothingYet: "In dieser Sitzung wurde nichts importiert.",

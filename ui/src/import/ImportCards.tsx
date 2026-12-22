@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ImportBody } from "../api";
+import type { ImportBody, ImportKind } from "../api";
 import type { Translate } from "../language";
 import type { ImportControl } from "./useImport";
 
@@ -7,6 +7,10 @@ interface CardProps {
   control: ImportControl;
   process: boolean;
   t: Translate;
+}
+
+function canRun(control: ImportControl, kind: ImportKind): boolean {
+  return !control.blocked && control.place.kinds.includes(kind);
 }
 
 export function MailCard({ control, process, t }: CardProps) {
@@ -17,7 +21,7 @@ export function MailCard({ control, process, t }: CardProps) {
       <button
         type="button"
         className="keep"
-        disabled={control.blocked}
+        disabled={!canRun(control, "imap")}
         onClick={() => control.run({ kind: "imap", process })}
       >
         {t("importMailButton")}
@@ -50,7 +54,10 @@ function SourceCard({
   boxLabel: Parameters<Translate>[0];
   button: Parameters<Translate>[0];
 }) {
-  const [source, setSource] = useState("");
+  // Until the owner types, the field shows the folder that the container reads.
+  const [typed, setTyped] = useState<string | null>(null);
+  const start = kind === "url" ? null : control.place.folder;
+  const source = typed ?? start ?? "";
   const [ticked, setTicked] = useState(boxStart);
   const body: ImportBody = {
     kind,
@@ -68,7 +75,7 @@ function SourceCard({
           autoComplete="off"
           placeholder={t(example)}
           value={source}
-          onChange={(event) => setSource(event.target.value)}
+          onChange={(event) => setTyped(event.target.value)}
         />
       </label>
       <label className="row tight">
@@ -82,7 +89,7 @@ function SourceCard({
       <button
         type="button"
         className="keep"
-        disabled={control.blocked}
+        disabled={!canRun(control, kind)}
         onClick={() => control.run(body)}
       >
         {t(button)}

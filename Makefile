@@ -87,7 +87,7 @@ COVERAGE_CMD = set -eu; \
 COVERAGE_REPORTS = build/coverage/coverage.xml ui/coverage/lcov.info@ui
 
 # The targets that run a tool on the host (docs/adr/ADR-0013.md).
-HOST_TARGETS = corpus diag check-deps probe test-asr test-model test-relations host-setup install-omlx
+HOST_TARGETS = diag check-deps probe test-asr test-model test-relations host-setup install-omlx
 
 # The product image runs `corpus serve` (Containerfile, docs/adr/ADR-0014.md).
 # container.mk of r-github-pipeline supplies image, image-ci, publish-container,
@@ -99,8 +99,8 @@ HOST_TARGETS = corpus diag check-deps probe test-asr test-model test-relations h
 # image it listens on PORT, which container.mk passes, else 8443. The host
 # publishes HOST_PORT, 8447, on loopback. make run starts the image with the
 # folder ARCHIVE_DIR at /archive, and make stop removes it. The launcher that
-# make install writes runs the image too. The host target corpus below runs any
-# command of corpus.
+# make install writes runs the image too, and make corpus below runs any command
+# of corpus in it.
 PUBLISH_IMAGE = 1
 IMAGE ?= ghcr.io/rbe/emailtodisk
 HOST_PORT = 8447
@@ -113,8 +113,18 @@ RUN_BIND = 127.0.0.1
 # environment variable does not change it. Only the command line names another
 # folder: make run ARCHIVE_DIR=/path/to/archive.
 ARCHIVE_DIR = build/run-archive
-RUN_PREPARE = mkdir -p "$(ARCHIVE_DIR)"
-RUN_ARGS = -v "$$(cd "$(ARCHIVE_DIR)" && pwd):/archive:Z"
+# The folder that the page Import may read, mounted read-only at the path that
+# it has on the host. Empty: the container sees no folder of the host.
+IMPORT_DIR =
+# zsh, the shell of macOS, passes the ~ of ARCHIVE_DIR=~/folder as it stands.
+home_path = $(patsubst ~/%,$(HOME)/%,$(1))
+RUN_ARCHIVE = $(call home_path,$(ARCHIVE_DIR))
+RUN_IMPORT = $(call home_path,$(IMPORT_DIR))
+RUN_PREPARE = mkdir -p "$(RUN_ARCHIVE)"; \
+	if [ -n "$(RUN_IMPORT)" ] && [ ! -d "$(RUN_IMPORT)" ]; then echo "run: IMPORT_DIR $(RUN_IMPORT) is no folder." >&2; exit 1; fi
+RUN_ARGS = -v "$$(cd "$(RUN_ARCHIVE)" && pwd):/archive:Z" \
+	$(if $(RUN_IMPORT),-v "$$(cd "$(RUN_IMPORT)" && pwd):$$(cd "$(RUN_IMPORT)" && pwd):ro" -e "CORPUS_IMPORT_DIR=$$(cd "$(RUN_IMPORT)" && pwd)") \
+	$(if $(wildcard config.json),-v "$(CURDIR)/config.json:/app/config.json:ro")
 # An empty archive answers /api/overview with has_index false, and / is the
 # React page. serve speaks https only (docs/adr/ADR-0020.md), as the HTTP
 # smoke check of container.mk asks.
@@ -125,9 +135,9 @@ SMOKE_PAGE_NEEDLE = id="root"
 # into the image context.
 IMAGE_FROM_DIST = 1
 # The launcher mounts the archive at /archive: the folder of --archive-dir
-# (or its alias --dir) when an argument names one, else IMAP_OUTPUT_DIR as
-# the CLI reads it, else ./Organized_Mailbox of the folder where the launcher
-# runs. LAUNCH_PREPARE takes the folder out of the arguments and passes
+# (or its alias --dir) when an argument names one, else IMAP_OUTPUT_DIR, else
+# output_dir of config.json, as the CLI reads them, else ./Organized_Mailbox
+# of the folder where the launcher runs. LAUNCH_PREPARE takes the folder out of the arguments and passes
 # --archive-dir /archive in its place, because the path of the host does not
 # exist in the container.
 # --init lets Ctrl-C and podman stop end serve, which runs as process 1.
@@ -136,8 +146,44 @@ IMAGE_FROM_DIST = 1
 # are written as (pattern): bash 3.2, the sh of macOS, reads the ) of
 # pattern) inside $( ) as its end.
 INSTALL_LAUNCHER = 1
-LAUNCH_PREPARE = archive=; n=$$\#; while [ "$$n" -gt 0 ]; do a=$$1; shift; n=$$((n - 1)); case $$a in (--archive-dir|--dir) if [ "$$n" -gt 0 ]; then archive=$$1; shift; n=$$((n - 1)); set -- "$$@" "$$a" /archive; else set -- "$$@" "$$a"; fi ;; (--archive-dir=*|--dir=*) archive=$${a\#*=}; set -- "$$@" "$${a%%=*}=/archive" ;; (*) set -- "$$@" "$$a" ;; esac; done
-LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z"
+# import-files and import-chat read a folder of the host: the folder of --from
+# is mounted read-only at the path that it has on the host, so the archive
+# records that path. nest --exports and import-url --cookies work the same way.
+# A ~/ after = stays as typed in sh, so the lines replace it with HOME.
+# Podman copies the IMAP variables only when the host sets them. CORPUS_IMPORT_DIR names such a folder for the page Import.
+# None of these mounts has :Z, which would relabel the files of the owner.
+# config.json of the folder where the launcher runs is mounted too.
+LAUNCH_PREPARE = archive=; import=$${CORPUS_IMPORT_DIR:-}; config=; reads=; mail=; \
+	if [ -f config.json ]; then config=$$PWD/config.json; fi; \
+	case $${1:-} in \
+	(import-files|import|import-chat) reads=--from ;; \
+	(import-url) reads=--cookies ;; \
+	(nest) reads=--exports ;; \
+	(import-imap|export|all) mail=1 ;; \
+	(config) printf '%s\n' "emailtodisk: the container keeps no config.json. Run make config in the checkout." >&2; exit 1 ;; \
+	esac; \
+	n=$$\#; while [ "$$n" -gt 0 ]; do a=$$1; shift; n=$$((n - 1)); \
+	if [ -n "$$reads" ]; then case $$a in ("$$reads="*) set -- "$${a\#*=}" "$$@"; n=$$((n + 1)); a=$$reads ;; esac; fi; \
+	if [ "$$a" = "$$reads" ] && [ "$$n" -gt 0 ]; then \
+	from=$$1; shift; n=$$((n - 1)); \
+	case $$from in ("~/"*) from=$$HOME/$${from\#??} ;; esac; \
+	if [ -d "$$from" ]; then import=$$(cd "$$from" && pwd); from=$$import; \
+	elif [ -f "$$from" ]; then import=$$(cd "$$(dirname "$$from")" && pwd); from=$$import/$$(basename "$$from"); \
+	if [ "$$reads" = --cookies ]; then import=$$from; fi; \
+	else printf '%s\n' "emailtodisk: $$from does not exist." >&2; exit 1; fi; \
+	set -- "$$@" "$$a" "$$from"; continue; fi; \
+	case $$a in \
+	(--archive-dir|--dir) if [ "$$n" -gt 0 ]; then archive=$$1; shift; n=$$((n - 1)); set -- "$$@" "$$a" /archive; else set -- "$$@" "$$a"; fi ;; \
+	(--archive-dir=*|--dir=*) archive=$${a\#*=}; set -- "$$@" "$${a%%=*}=/archive" ;; \
+	(*) set -- "$$@" "$$a" ;; \
+	esac; done; \
+	if [ -z "$$archive$${IMAP_OUTPUT_DIR:-}" ] && [ -n "$$config" ]; then \
+	archive=$$(sed -n 's/.*"output_dir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' config.json); fi; \
+	case $$archive in ("~/"*) archive=$$HOME/$${archive\#??} ;; esac; \
+	if [ -n "$$import" ]; then \
+	if [ -d "$$import" ]; then import=$$(cd "$$import" && pwd); \
+	elif [ ! -f "$$import" ]; then printf '%s\n' "emailtodisk: $$import does not exist." >&2; exit 1; fi; fi
+LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z" $${import:+-v "$$import:$$import:ro" -e "CORPUS_IMPORT_DIR=$$import"} $${config:+-v "$$config:/app/config.json:ro"} $${mail:+-e IMAP_PASS -e IMAP_USER -e IMAP_SERVER -e IMAP_FOLDER}
 
 include .claude/skills/r-github-pipeline/sdlc.mk
 # The target python-tooling comes from python.mk of the r-python skill.
@@ -181,6 +227,26 @@ clean: ## Remove build artifacts, caches, and the host virtual environment
 	@rm -rf .venv build dist *.egg-info src/*.egg-info
 	@find . -type d -name "__pycache__" -exec rm -rf {} +
 
+.PHONY: corpus
+
+# The folders of the host come in as LAUNCH_PREPARE says. Only serve publishes
+# a port. A terminal is passed on, because import-imap asks for the password,
+# and without one the password would show while it is typed.
+# Without Podman (TOOLS=host) uv runs corpus on this machine.
+corpus: ## Run a command of corpus in the image. Set ARGS to the command and its options
+ifeq ($(value TOOLS),host)
+	uv run corpus $(ARGS)
+else
+	@set -eu; \
+	podman image exists "$(LOCAL_IMAGE)" || { echo "corpus: the image is missing. Run make build and make image." >&2; exit 1; }; \
+	CORPUS_IMPORT_DIR="$(RUN_IMPORT)"; \
+	set -- $(ARGS); \
+	$(LAUNCH_PREPARE); \
+	tty=-i; if [ -t 0 ] && { [ -t 1 ] || [ -n "$$mail" ]; }; then tty=-it; fi; \
+	port=; if [ "$${1:-serve}" = serve ]; then port="-p $(RUN_BIND):$(HOST_PORT):$(PORT)"; fi; \
+	podman run --rm --quiet $$tty $$port -e "PORT=$(PORT)" $(LAUNCH_ARGS) "$(LOCAL_IMAGE)" "$$@"
+endif
+
 .PHONY: contract-check
 
 # make test runs the same check (docs/adr/ADR-2026-12-13-r22.md).
@@ -192,7 +258,7 @@ contract-check: ## Check shared/openapi.json against the OrgMe subsystem contrac
 # make host-setup creates the virtual environment that they use. HOST_TARGETS
 # above the include names them.
 
-.PHONY: host-setup check-deps corpus diag probe test-asr test-model test-relations
+.PHONY: host-setup check-deps diag probe test-asr test-model test-relations
 
 host-setup: ## Host: create .venv with uv for the host targets
 	uv sync
@@ -201,9 +267,6 @@ check-deps: ## Host: say which of ffmpeg, whisper-cli, ollama, tesseract, pdftop
 	@for tool in ffmpeg whisper-cli ollama tesseract pdftoppm; do \
 	  if command -v "$$tool" > /dev/null 2>&1; then printf '  ok       %s\n' "$$tool"; else printf '  missing  %s\n' "$$tool"; fi; \
 	done
-
-corpus: ## Host: run corpus. Set ARGS to the command and its options
-	uv run corpus $(ARGS)
 
 diag: ## Host: write the redacted diagnostic bundle of this machine
 	uv run corpus diag $(ARGS)
