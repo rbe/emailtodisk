@@ -17,6 +17,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+import itertools
 from pathlib import Path
 
 from email_to_disk.archive import control
@@ -42,6 +43,7 @@ from email_to_disk.archive.provenance import (
 from email_to_disk.convert import speech
 from email_to_disk.convert.speech import base as speech_base
 from email_to_disk.convert.speech import state as speech_state
+from email_to_disk.run_watch import STEP_CONVERT, UNWATCHED, RunWatch, must_stop
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.storage import (
@@ -238,10 +240,12 @@ def _convert_all(
     target_set: set[Path],
     keep_transcripts: bool,
     discard_edits: bool,
+    watch: RunWatch,
 ) -> tuple[dict[Path, tuple[str, Path, ConversionResult | None, str]], bool]:
     """Convert every file, in one thread or a pool; return the outcomes and whether a stop cut the run short."""
     workers = max(1, settings.extraction.workers)
     stopped_early = False
+    started = itertools.count()
 
     def process_with_control(path):
         """One file, unless the run has been paused or stopped meanwhile.
@@ -254,9 +258,10 @@ def _convert_all(
         """
         nonlocal stopped_early
         state = control.wait_while_paused(settings.output_dir)
-        if state.is_stopping:
+        if must_stop(state, watch):
             stopped_early = True
             return ("skipped", ArchiveStorage.sidecar_path_for(path), None, "")
+        watch.report(STEP_CONVERT, next(started), len(all_files))
         return _extract_or_pass_over(
             path,
             settings,
@@ -560,6 +565,7 @@ def run_extraction(
     only_units: tuple[str, ...] = (),
     discard_edits: bool = False,
     keep_transcripts: bool = False,
+    watch: RunWatch = UNWATCHED,
 ) -> ConversionHistory:
     """Convert every convertible attachment under ``settings.output_dir``.
 
@@ -622,6 +628,7 @@ def run_extraction(
         set(targets),
         keep_transcripts,
         discard_edits,
+        watch,
     )
     if stopped_early:
         _acknowledge_stop(settings)

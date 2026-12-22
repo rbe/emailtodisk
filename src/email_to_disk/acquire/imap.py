@@ -49,6 +49,7 @@ from email_to_disk.acquire.mime import (
 from email_to_disk.archive.body_outcome import ALARMING, BodyOutcome, parse_outcome
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
+from email_to_disk.run_watch import STEP_ACQUIRE, UNWATCHED, RunWatch, must_stop
 from email_to_disk.secrets import get_imap_password
 from email_to_disk.settings import (
     DEFAULT_CONFIG_FILE,
@@ -840,7 +841,7 @@ def refuse_relocating_existing_mail(settings: PipelineSettings) -> None:
     refuse_until_nested(settings)
 
 
-def export_emails(settings: PipelineSettings) -> list[str]:
+def export_emails(settings: PipelineSettings, watch: RunWatch = UNWATCHED) -> list[str]:
     """Export every configured account, and every *named* folder within each.
 
     Returns archive-relative paths of units this run wrote, for ``--process``.
@@ -869,13 +870,33 @@ def export_emails(settings: PipelineSettings) -> list[str]:
 
     created: list[str] = []
     for index, (account, folder) in enumerate(streams, 1):
+        if watch.stopped():
+            break
         if len(streams) > 1:
             print(f"\n=== [{index}/{len(streams)}] {account.name} / {folder} ===")
-        created.extend(export_one_stream(settings, account, folder))
+        created.extend(
+            export_one_stream(
+                settings,
+                account,
+                folder,
+                watch=watch,
+                part=index - 1,
+                parts=len(streams),
+            )
+        )
     return created
 
 
-def export_one_stream(settings: PipelineSettings, account, folder: str) -> list[str]:
+def export_one_stream(
+    settings: PipelineSettings,
+    account,
+    folder: str,
+    *,
+    watch: RunWatch = UNWATCHED,
+    part: int = 0,
+    parts: int = 1,
+) -> list[str]:
+    """Export one named folder. ``watch`` hears it as round ``part`` of ``parts``."""
     storage = ArchiveStorage(
         settings.tree_for(account, folder),
         zone=settings.time_zone,
@@ -967,8 +988,9 @@ def export_one_stream(settings: PipelineSettings, account, folder: str) -> list[
     archive = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
 
     try:
-        for uid in uids:
-            if control.wait_while_paused(settings.output_dir).is_stopping:
+        for handled, uid in enumerate(uids):
+            watch.report(STEP_ACQUIRE, handled, len(uids), part, parts)
+            if must_stop(control.wait_while_paused(settings.output_dir), watch):
                 print("\n⏹  Stopped early. Export state is saved; re-run to continue.")
                 control.clear(settings.output_dir)
                 interrupted = True

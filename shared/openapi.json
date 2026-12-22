@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "corpus serve",
-    "version": "0.5.0",
-    "description": "The HTTP API of corpus serve, the OrgMe subsystem emailtodisk (docs/adr/ADR-2026-12-13-r22.md). It listens on loopback only. With ORGME_TOKEN_FILE set, every route needs the bearer token. Each answer of 400 or more has the body {\"error\"}. One lock holds each write request for its whole duration. A write with an Origin or a Referer of another site answers 403. The HTML pages at /, /groups, /notes, and /classic and their assets are not part of this file."
+    "version": "0.6.0",
+    "description": "The HTTP API of corpus serve, the OrgMe subsystem emailtodisk (docs/adr/ADR-2026-12-13-r22.md). It listens on loopback only. With ORGME_TOKEN_FILE set, every route needs the bearer token. Each answer of 400 or more has the body {\"error\"}. One lock holds each write request for its whole duration. An import is a job and does not hold it; a write that converts, summarizes, or files units answers 409 while an import runs. A write with an Origin or a Referer of another site answers 403. The HTML pages at /, /groups, /notes, and /classic and their assets are not part of this file."
   },
   "servers": [{ "url": "http://127.0.0.1:8447" }],
   "security": [{ "bearer": [] }],
@@ -825,13 +825,61 @@
         }
       }
     },
-    "/api/import": {
+    "/jobs/{id}": {
+      "get": {
+        "tags": ["subsystem"],
+        "summary": "Rule 4: the state and the progress of one import job. The server knows its last 20 jobs until it ends.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "The job.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Job" } } }
+          },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/jobs/{id}/stop": {
       "post": {
         "tags": ["work"],
-        "summary": "Run one import inside this request. Body: kind (imap, files, chat, url), source, process, knowledge, refresh. W-66 asks whether this becomes a job.",
-        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "summary": "Ask a running import to end after the item in work. What it wrote stays. Answers 409 when the job has ended.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "The job, with stopping true.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Job" } } }
+          },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/import": {
+      "get": {
+        "tags": ["work"],
+        "summary": "available: whether an import can run on this server. job: the id of the running or the last import, or null.",
         "responses": {
           "200": { "$ref": "#/components/responses/Json" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "500": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "tags": ["work"],
+        "summary": "Start one import as a job. Body: kind (imap, files, chat, url), source, process, knowledge, refresh. Answers 409 while an import runs, and 503 in the container image.",
+        "requestBody": { "$ref": "#/components/requestBodies/Action" },
+        "responses": {
+          "202": {
+            "description": "The import runs. GET /jobs/{id} reports it.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/JobStarted" } } }
+          },
           "400": { "$ref": "#/components/responses/Error" },
           "401": { "$ref": "#/components/responses/Error" },
           "403": { "$ref": "#/components/responses/Error" },
@@ -1075,6 +1123,37 @@
         "type": "object",
         "required": ["title", "href"],
         "properties": { "title": { "type": "string" }, "href": { "type": "string" } }
+      },
+      "JobStarted": {
+        "type": "object",
+        "required": ["id"],
+        "properties": { "id": { "type": "string" } }
+      },
+      "Job": {
+        "type": "object",
+        "required": ["id", "state", "progress", "result", "error"],
+        "properties": {
+          "id": { "type": "string" },
+          "state": { "type": "string", "enum": ["queued", "running", "done", "failed"] },
+          "progress": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+          "result": {
+            "type": ["object", "null"],
+            "description": "kind, created (the paths of the new units), processed, and stopped."
+          },
+          "error": { "type": ["string", "null"] },
+          "step": {
+            "type": ["object", "null"],
+            "description": "The step in work: name (acquire, convert, summarize) and how many of its items are done.",
+            "required": ["name", "done", "total"],
+            "properties": {
+              "name": { "type": "string", "enum": ["acquire", "convert", "summarize"] },
+              "done": { "type": "integer", "minimum": 0 },
+              "total": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "stopping": { "type": "boolean" },
+          "log": { "type": "string", "description": "The last 2,000 lines that the import printed. Empty until it ends." }
+        }
       },
       "Error": {
         "type": "object",

@@ -22,6 +22,7 @@ Each row is one term that the user and the agents use for one thing. `r-record` 
 | group | A named set of people, an entry of the key `groups` in `people.json`. | `src/email_to_disk/index/people_groups.py` |
 | history file | The file in `docs/history/` that records the facts of one started slice. | `docs/README.md` |
 | host target | A `make` target that runs on the host and not in Podman, because it needs the Keychain, the local model, or whisper.cpp. | `docs/adr/ADR-0013.md` |
+| import job | One import that `corpus serve` runs beside its requests, with a state, a progress, and a result. | `src/email_to_disk/serve/import_jobs.py` |
 | index | The derived SQLite database `.index.sqlite3` that `corpus index` builds by reading the archive. | `src/email_to_disk/index/build.py` |
 | knowledge | The register of a unit that holds reference text, which `summarize` keeps searchable without a model call. | `src/email_to_disk/analysis/knowledge.py` |
 | local model | The language model that runs on the machine of the operator, by default through Ollama on localhost. | `src/email_to_disk/llm/factory.py` |

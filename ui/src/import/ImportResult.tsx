@@ -5,9 +5,10 @@ import type { ImportControl } from "./useImport";
 function metaText(result: ImportAnswer, t: Translate): string {
   const count = result.created.length;
   const processed = result.processed ? ` ${t("importProcessed")}` : "";
+  const stopped = result.stopped ? `${t("importStopped")} ` : "";
   return count
-    ? `${t("importNew", { count })}${processed} ${t("importRebuildHint")}`
-    : `${t("importNothingNew")}${processed}`;
+    ? `${stopped}${t("importNew", { count })}${processed} ${t("importRebuildHint")}`
+    : `${stopped}${t("importNothingNew")}${processed}`;
 }
 
 // What the last import did: the paths of the new units and the log of the
@@ -19,22 +20,21 @@ export function ImportResult({
   control: ImportControl;
   t: Translate;
 }) {
-  const { result, failure, running } = control;
+  const { failure, running } = control;
+  const result = control.job?.result ?? null;
+  const log = control.job?.log.trim() ?? "";
   return (
     <>
-      {running ? (
-        <p className="saved" role="status">
-          {t("importing")}
-        </p>
-      ) : null}
       {failure ? (
         <section className="notice" role="alert">
-          <h2>{t("importFailed")}</h2>
-          <p>
-            {failure.status
-              ? t("errorStatus", { status: failure.status })
-              : t("errorNoAnswer")}
-          </p>
+          {running ? null : <h2>{t("importFailed")}</h2>}
+          {failure.status === null ? null : (
+            <p>
+              {failure.status
+                ? t("errorStatus", { status: failure.status })
+                : t("errorNoAnswer")}
+            </p>
+          )}
           {failure.message ? <p>{failure.message}</p> : null}
         </section>
       ) : null}
@@ -43,18 +43,16 @@ export function ImportResult({
           {result ? metaText(result, t) : t("importNothingYet")}
         </p>
         {result ? (
-          <>
-            <ul className="files">
-              {result.created.map((path) => (
-                <li key={path} className="path">
-                  {path}
-                </li>
-              ))}
-            </ul>
-            <pre className="excerpt">
-              {String(result.log ?? "").trim() || t("importDone")}
-            </pre>
-          </>
+          <ul className="files">
+            {result.created.map((path) => (
+              <li key={path} className="path">
+                {path}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {result || log ? (
+          <pre className="excerpt">{log || t("importDone")}</pre>
         ) : null}
       </section>
     </>

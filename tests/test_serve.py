@@ -12,6 +12,7 @@ from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
 from email_to_disk.analysis.schema import Participant
 from email_to_disk.serve.bind import BindNotAllowed, listen_address
 from email_to_disk.serve.http import ServeRequest, dispatch
+from tests.import_job import finished_import
 from tests.test_index_query import event, unit
 
 
@@ -311,22 +312,16 @@ def test_workshop_import_files_writes_only_inside_the_archive(tmp_path, settings
     (source / "hours.txt").write_text(
         "Opening hours eight to sixteen.", encoding="utf-8"
     )
-    response = dispatch(
+    body = finished_import(
         root,
-        _req(
-            "POST",
-            "/api/import",
-            {
-                "kind": "files",
-                "source": str(source),
-                "knowledge": True,
-                "process": False,
-            },
-        ),
-        settings=settings_for(root),
-    )
-    assert response.status == 200, response.body
-    body = json.loads(response.body)
+        {
+            "kind": "files",
+            "source": str(source),
+            "knowledge": True,
+            "process": False,
+        },
+        settings_for(root),
+    )["result"]
     assert body["kind"] == "files"
     assert len(body["created"]) == 1
     assert not body["processed"]
@@ -342,7 +337,7 @@ def test_workshop_import_imap_uses_the_exporter(tmp_path, settings_for, monkeypa
     """id: ADR-0009"""
     seen: list[str] = []
 
-    def fake_export(settings):
+    def fake_export(settings, watch):
         seen.append(str(settings.output_dir))
         return ["acct/folder/2024-01-15_0930_a_1001"]
 
@@ -352,13 +347,9 @@ def test_workshop_import_imap_uses_the_exporter(tmp_path, settings_for, monkeypa
     )
     root = tmp_path / "archive"
     root.mkdir()
-    response = dispatch(
-        root,
-        _req("POST", "/api/import", {"kind": "imap", "process": False}),
-        settings=settings_for(root),
-    )
-    assert response.status == 200, response.body
-    body = json.loads(response.body)
+    body = finished_import(
+        root, {"kind": "imap", "process": False}, settings_for(root)
+    )["result"]
     assert body["created"] == ["acct/folder/2024-01-15_0930_a_1001"]
     assert seen
 

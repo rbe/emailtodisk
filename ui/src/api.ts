@@ -1134,22 +1134,75 @@ export interface ImportBody {
   refresh?: boolean;
 }
 
-// What POST /api/import answers: the paths of the new units, whether convert
-// and summarize ran on them, and the log of the import.
+// The result of an import job: the paths of the new units, whether convert and
+// summarize ran on them, and whether the owner stopped it.
 export interface ImportAnswer {
   kind: ImportKind;
   created: string[];
   processed: boolean;
+  stopped: boolean;
+}
+
+export interface ImportStep {
+  name: "acquire" | "convert" | "summarize";
+  done: number;
+  total: number;
+}
+
+// What GET /jobs/{id} answers. `progress` goes from 0 to 1, or is null when
+// the server cannot count yet.
+export interface ImportJob {
+  id: string;
+  state: "queued" | "running" | "done" | "failed";
+  progress: number | null;
+  result: ImportAnswer | null;
+  error: string | null;
+  step: ImportStep | null;
+  stopping: boolean;
+  // The end of what the import printed. Empty until it ends.
   log: string;
 }
 
-// Runs one import. It reaches the mailbox, the network, or the disk, and with
-// `process` it also uses the local model.
-export function runImport(
+// What GET /api/import answers. `available` is false in the container image.
+// `job` is the import that runs, or the last one of this server.
+export interface ImportState {
+  available: boolean;
+  job: string | null;
+}
+
+export function fetchImportState(
+  apiBase: string,
+  signal?: AbortSignal,
+): Promise<ImportState> {
+  return request<ImportState>(apiBase, "/api/import", { signal });
+}
+
+// Starts one import and answers the id of its job. It reaches the mailbox, the
+// network, or the disk, and with `process` it also uses the local model.
+export function startImport(
   apiBase: string,
   body: ImportBody,
-): Promise<ImportAnswer> {
-  return postJson<ImportAnswer>(apiBase, "/api/import", body);
+): Promise<{ id: string }> {
+  return postJson<{ id: string }>(apiBase, "/api/import", body);
+}
+
+export function fetchJob(
+  apiBase: string,
+  id: string,
+  signal?: AbortSignal,
+): Promise<ImportJob> {
+  return request<ImportJob>(apiBase, `/jobs/${encodeURIComponent(id)}`, {
+    signal,
+  });
+}
+
+// Asks the job to end after the item in work. What it wrote stays.
+export function stopJob(apiBase: string, id: string): Promise<ImportJob> {
+  return postJson<ImportJob>(
+    apiBase,
+    `/jobs/${encodeURIComponent(id)}/stop`,
+    {},
+  );
 }
 
 // One file of `chronologies/`. `kind` is "person" or "dispute". `title` is the

@@ -74,6 +74,7 @@ from email_to_disk.analysis.verify import summary_line, verify_analysis
 from email_to_disk.archive import control
 from email_to_disk.archive.display import shown_path
 from email_to_disk.llm import create_provider
+from email_to_disk.run_watch import STEP_SUMMARIZE, UNWATCHED, RunWatch, must_stop
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.archive.annotations import (
     AnnotationError,
@@ -479,6 +480,7 @@ def process_mailbox_timeline(
     only_kinds: tuple[str, ...] = (),
     only_repair: bool = False,
     only_units: tuple[str, ...] = (),
+    watch: RunWatch = UNWATCHED,
 ) -> None:
     """Analyze every exported email, then write the master timeline once.
 
@@ -529,10 +531,11 @@ def process_mailbox_timeline(
 
     stopped_early = False
     for idx, unit_dir in enumerate(unit_dirs, 1):
+        watch.report(STEP_SUMMARIZE, idx - 1, len(unit_dirs))
         # Checked between messages, which is the only place it can be: a model
         # call is a blocking HTTP request that cannot be suspended part-way.
         state = control.wait_while_paused(settings.output_dir, model_backed=True)
-        if state.is_stopping or _interrupted():
+        if must_stop(state, watch) or _interrupted():
             stopped_early = True
             break
 

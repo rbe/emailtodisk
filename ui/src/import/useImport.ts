@@ -1,51 +1,160 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  type ImportAnswer,
   type ImportBody,
-  type ImportKind,
+  type ImportJob,
+  WROTE_EVENT,
   asRequestFailed,
-  runImport,
+  fetchImportState,
+  fetchJob,
+  startImport,
+  stopJob,
 } from "../api";
 
+// `status` is null when the import itself failed: the server did answer.
 export interface ImportFailure {
-  status: number;
+  status: number | null;
   message: string;
 }
 
 export interface ImportControl {
-  // The kind that runs now, or null.
-  running: ImportKind | null;
-  result: ImportAnswer | null;
+  // False in the container image, which has no tools to import.
+  available: boolean;
+  // The import that runs, or the last one of this server.
+  job: ImportJob | null;
+  running: boolean;
+  // No import can start: one runs, or none can run here.
+  blocked: boolean;
   failure: ImportFailure | null;
   run: (body: ImportBody) => void;
+  stop: () => void;
+}
+
+// How long the page waits before it asks again how far the import is.
+export const POLL_MILLISECONDS = 1000;
+
+function isOver(job: ImportJob): boolean {
+  return job.state === "done" || job.state === "failed";
+}
+
+function failureOf(cause: unknown): ImportFailure {
+  const { status, message } = asRequestFailed(cause);
+  return { status, message };
 }
 
 // The state of the page Import. An import runs only after a click, and one
-// import runs at a time: each one can reach the mailbox or use the model.
+// import runs at a time. It runs in the server, so a reload of the page finds
+// it again.
 export function useImport(apiBase: string): ImportControl {
-  const [running, setRunning] = useState<ImportKind | null>(null);
-  const [result, setResult] = useState<ImportAnswer | null>(null);
+  const [available, setAvailable] = useState(true);
+  const [followed, setFollowed] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [job, setJob] = useState<ImportJob | null>(null);
   const [failure, setFailure] = useState<ImportFailure | null>(null);
-  const started = useRef(new Set<ImportKind>());
+  const clicked = useRef(false);
+  // The job that this page started: it can end before the first question.
+  const own = useRef<string | null>(null);
+
+  const fail = useCallback((cause: unknown) => {
+    setFailure(failureOf(cause));
+  }, []);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    fetchImportState(apiBase, abort.signal).then(
+      (state) => {
+        setAvailable(state.available);
+        // A click before this answer follows its own job.
+        setFollowed((current) => current ?? state.job);
+      },
+      (cause: unknown) => {
+        if (!abort.signal.aborted) fail(cause);
+      },
+    );
+    return () => abort.abort();
+  }, [apiBase, fail]);
+
+  useEffect(() => {
+    if (!followed) return;
+    const abort = new AbortController();
+    let timer: number | undefined;
+    let sawItRun = own.current === followed;
+    const askAgain = () => {
+      timer = window.setTimeout(ask, POLL_MILLISECONDS);
+    };
+    const ask = () => {
+      fetchJob(apiBase, followed, abort.signal).then(
+        (answer) => {
+          setJob(answer);
+          setFailure(
+            answer.error ? { status: null, message: answer.error } : null,
+          );
+          if (!isOver(answer)) {
+            sawItRun = true;
+            askAgain();
+          } else if (sawItRun) {
+            // The import wrote units: the notice of a stale index asks again.
+            document.dispatchEvent(
+              new CustomEvent(WROTE_EVENT, { detail: { path: "/api/import" } }),
+            );
+          }
+        },
+        (cause: unknown) => {
+          if (abort.signal.aborted) return;
+          fail(cause);
+          // Only 404 ends it: the server started again and knows no such job.
+          // Any other failure says nothing about the import.
+          if (asRequestFailed(cause).status === 404) setFollowed(null);
+          else askAgain();
+        },
+      );
+    };
+    ask();
+    return () => {
+      abort.abort();
+      window.clearTimeout(timer);
+    };
+  }, [apiBase, followed, fail]);
 
   const run = useCallback(
     (body: ImportBody) => {
-      if (started.current.has(body.kind)) return;
-      started.current.add(body.kind);
-      setRunning(body.kind);
+      if (clicked.current) return;
+      clicked.current = true;
+      setStarting(true);
       setFailure(null);
-      runImport(apiBase, body)
-        .then(setResult, (cause: unknown) => {
-          const failed = asRequestFailed(cause);
-          setFailure({ status: failed.status, message: failed.message });
-        })
+      startImport(apiBase, body)
+        .then(({ id }) => {
+          own.current = id;
+          setJob(null);
+          setFollowed(id);
+        }, fail)
         .finally(() => {
-          started.current.delete(body.kind);
-          setRunning(null);
+          clicked.current = false;
+          setStarting(false);
         });
     },
-    [apiBase],
+    [apiBase, fail],
   );
 
-  return { running, result, failure, run };
+  const stop = useCallback(() => {
+    if (!followed) return;
+    const showStop = (answer: ImportJob) =>
+      // The import can end before this answer arrives.
+      setJob((current) => (current && isOver(current) ? current : answer));
+    stopJob(apiBase, followed).then(showStop, (cause: unknown) => {
+      // 409: the import ended before the click arrived. The next answer says so.
+      if (asRequestFailed(cause).status !== 409) fail(cause);
+    });
+  }, [apiBase, followed, fail]);
+
+  const running =
+    starting || (followed !== null && (job === null || !isOver(job)));
+  return {
+    available,
+    job,
+    running,
+    blocked: running || !available,
+    failure,
+    run,
+    stop,
+  };
 }

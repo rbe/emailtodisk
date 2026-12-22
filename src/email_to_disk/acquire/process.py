@@ -8,6 +8,7 @@ from pathlib import Path
 from email_to_disk.analysis.pipeline import process_mailbox_timeline
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.convert.driver import run_extraction
+from email_to_disk.run_watch import UNWATCHED, RunWatch
 from email_to_disk.settings import PipelineSettings
 
 
@@ -34,6 +35,7 @@ def _tokens(
 def process_new_units(
     settings: PipelineSettings,
     unit_dirs: Sequence[str | Path | None],
+    watch: RunWatch = UNWATCHED,
 ) -> None:
     """Convert then summarize the named units; do not walk the rest of the archive.
 
@@ -50,14 +52,20 @@ def process_new_units(
     # Raises `speech.UnknownEngine` before anything is converted, and so before
     # anything is summarized: an analysis made now would lack its attachments'
     # text. The CLI prints it and exits; the workshop answers its request.
-    history = run_extraction(settings, only_units=only)
+    history = run_extraction(settings, only_units=only, watch=watch)
     heard = sum(record.heard_files for record in history.records)
     if heard:
         files = "audio file" if heard == 1 else "audio files"
         print(f"Transcribed {heard:,} {files} of these units, on this machine.")
+    if watch.stopped():
+        # `convert` has read the stop request and deleted it, so `summarize`
+        # would run to its end.
+        print("Stopped before summarize.")
+        return
     process_mailbox_timeline(
         settings,
         only_units=only,
         redo_changed_sources=True,
+        watch=watch,
     )
     print("Next: 'index' if you query this archive.")
