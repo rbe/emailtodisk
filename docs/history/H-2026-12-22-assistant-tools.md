@@ -1,7 +1,7 @@
 ---
 id: H-2026-12-22-assistant-tools
 title: The OrgMe assistant reads the archive and changes notes, corrections, people, and groups
-status: started
+status: closed
 adrs: [ADR-0001, ADR-2026-12-22-z3g]
 skills: [r-plan, r-develop, r-review, r-record, r-python, r-security, r-privacy, r-api-design, r-observability, r-performance, r-ux-ui-design]
 roadmap: []
