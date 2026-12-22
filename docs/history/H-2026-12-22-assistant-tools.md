@@ -24,8 +24,8 @@ python: the language skill for the Python files. `GET /tools` lists 20 tools, an
 
 ## Review
 
-`r-security-check` and `r-reviewer` found 14 faults, and all are fixed: `read_unit` could exceed the limit and drop its records, an undo ran twice, an address made a second person, a start place of many digits answered 500, and a note took values that are no text. privacy: the owner chose the provider, no log line holds archive text. ux-ui-design: no screen. observability: each refusal says why.
+`r-security-check` and `r-reviewer` found 14 faults, and all are fixed: `read_unit` could exceed the limit and drop its records, an undo ran twice, an address made a second person, a start place of many digits answered 500, and a note took values that are no text. privacy: the owner chose the provider, no log line holds archive text. ux-ui-design: no screen. observability: each refusal says why. The image build, a real archive, and a real model did not run here.
 
 ## Release
 
-Not invoked yet.
+The owner merges the pull request and tests on the Mac.
