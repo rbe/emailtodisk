@@ -407,7 +407,9 @@ describe("the page Import", () => {
 
     const note = await screen.findByRole("note");
     expect(note).toHaveTextContent("only in /home/example/Akten");
-    expect(note).toHaveTextContent('make corpus ARGS="import-imap --archive-dir');
+    expect(note).toHaveTextContent(
+      'make corpus ARGS="import-imap --archive-dir',
+    );
     expect(note).toHaveTextContent("does not summarize yet");
     expect(screen.getByRole("button", { name: "Import mail" })).toBeDisabled();
     expect(
