@@ -20,7 +20,7 @@ proposals: []
 
 ## Review
 
-`r-reviewer` and `r-security-check` found 9 faults, and all are fixed. The gate no longer trusts DNS. An import and a redo without a model server now fail with the reason. Podman, the image build, and a real model did not run here.
+`r-reviewer` and `r-security-check` found 9 faults, and all are fixed. The gate no longer trusts DNS. The first test of the owner failed: Podman refuses `--add-host` in the pod of `make run`, so a variable replaces it. An import and a redo without a model server now fail with the reason. Podman, the image build, and a real model did not run here.
 
 ## Release
 

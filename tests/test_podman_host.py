@@ -16,6 +16,7 @@ def podman(monkeypatch, tmp_path):
     marker = tmp_path / "containerenv"
     marker.touch()
     monkeypatch.setattr(podman_host, "CONTAINER_MARKER", marker)
+    monkeypatch.delenv("CORPUS_PODMAN_MACHINE", raising=False)
 
     def container(hosts: str):
         hosts_file = tmp_path / "hosts"
@@ -70,6 +71,32 @@ def test_a_name_that_podman_did_not_write_is_refused(podman, hosts):
         create_provider(LLMSettings(host=f"http://{PODMAN_HOST}:11434"))
     built = create_provider(LLMSettings(host="http://localhost:11434"))
     assert built.inference_host == "http://localhost:11434"
+
+
+@pytest.mark.parametrize("name", ["localhost", PODMAN_HOST])
+def test_a_container_on_a_mac_uses_the_address_of_its_podman_machine(
+    podman, monkeypatch, name
+):
+    """Podman before 5.6 writes no entry there.
+
+    id: ADR-0001
+    """
+    podman("127.0.0.1 localhost\n")
+    monkeypatch.setenv("CORPUS_PODMAN_MACHINE", "1")
+
+    built = create_provider(LLMSettings(host=f"http://{name}:11434"))
+
+    assert built.inference_host == "http://192.168.127.254:11434"
+    assert built.inference_local is True
+
+
+def test_the_variable_of_a_mac_opens_nothing_outside_podman(podman, monkeypatch):
+    """id: ADR-0001"""
+    podman("127.0.0.1 localhost\n").unlink()
+    monkeypatch.setenv("CORPUS_PODMAN_MACHINE", "1")
+
+    with pytest.raises(RemoteProviderNotAllowedError):
+        create_provider(LLMSettings(host=f"http://{PODMAN_HOST}:11434"))
 
 
 def test_a_port_that_is_no_number_stays_as_typed(podman):

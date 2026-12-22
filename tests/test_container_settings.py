@@ -51,13 +51,25 @@ def test_make_run_publishes_on_loopback_whatever_the_environment_says():
     assert "\nRUN_BIND = 127.0.0.1\n" in makefile
 
 
+@pytest.mark.parametrize("option", ["--add-host", "--network", "--dns", "-p "])
+def test_make_run_passes_no_network_option_to_its_pod_member(option):
+    """Podman stops with an error when a container in a pod gets one.
+
+    id: ADR-0019
+    """
+    makefile = (PROJECT / "Makefile").read_text(encoding="utf-8")
+    joined = makefile.replace("\\\n", " ")
+    names = "RUN_ARGS|LLM_ENV|MAC_ENV|ON_MAC"
+    values = re.findall(rf"^(?:{names}) = (.*)$", joined, re.MULTILINE)
+    assert len(values) == 4
+    assert not any(option in value for value in values)
+
+
 def _recipe_text(name: str) -> str:
     """The value of a Makefile variable as the shell reads it."""
     text = (PROJECT / "Makefile").read_text(encoding="utf-8").replace("\\\n", " ")
     (value,) = re.findall(rf"^{name} = (.*)$", text, re.MULTILINE)
-    value = re.sub(
-        r"\$\((MACHINE_HOST|LLM_ENV)\)", lambda name: _recipe_text(name[1]), value
-    )
+    value = re.sub(r"\$\((ON_MAC|LLM_ENV)\)", lambda name: _recipe_text(name[1]), value)
     return value.replace("$$", "$").replace("\\#", "#")
 
 
@@ -230,13 +242,10 @@ def test_the_key_of_the_model_server_is_named_and_not_shown(launched):
 
 
 @pytest.mark.parametrize("system, passed", [("Darwin", True), ("Linux", False)])
-def test_a_mac_gets_the_address_of_the_podman_machine(
+def test_a_container_on_a_mac_knows_that_it_runs_there(
     launched, tmp_path, system, passed
 ):
-    """Podman writes the name itself on Linux.
-
-    id: ADR-0001
-    """
+    """id: ADR-0001"""
     uname = tmp_path / "bin" / "uname"
     uname.parent.mkdir()
     uname.write_text(f"#!/bin/sh\necho {system}\n", encoding="utf-8")
@@ -246,7 +255,7 @@ def test_a_mac_gets_the_address_of_the_podman_machine(
         "summarize", PATH=f"{uname.parent}:{os.environ['PATH']}"
     ).stdout.splitlines()
 
-    assert ("host.containers.internal:192.168.127.254" in words) is passed
+    assert ("CORPUS_PODMAN_MACHINE=1" in words) is passed
 
 
 def test_config_is_refused_because_the_container_would_lose_the_file(launched):

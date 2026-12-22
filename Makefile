@@ -122,18 +122,18 @@ RUN_ARCHIVE = $(call home_path,$(ARCHIVE_DIR))
 RUN_IMPORT = $(call home_path,$(IMPORT_DIR))
 RUN_PREPARE = mkdir -p "$(RUN_ARCHIVE)"; \
 	if [ -n "$(RUN_IMPORT)" ] && [ ! -d "$(RUN_IMPORT)" ]; then echo "run: IMPORT_DIR $(RUN_IMPORT) is no folder." >&2; exit 1; fi
-# The model server of this machine (docs/adr/ADR-0001.md). Podman writes the
-# name host.containers.internal into /etc/hosts of the container, but some
-# versions do not on a Mac. There the Podman machine forwards this address to
-# 127.0.0.1 of the Mac. LAUNCH_ARGS holds the same entry for the launcher.
-MACHINE_HOST = --add-host host.containers.internal:192.168.127.254
-MACHINE_ENTRY = $(if $(filter Darwin,$(shell uname -s)),$(MACHINE_HOST))
+# The model server of this machine (docs/adr/ADR-0001.md). On a Mac this
+# variable tells the container that it runs in the Podman machine of the Mac.
+# make run starts a pod, so no option of the network, such as --add-host, can
+# stand here: Podman refuses it for a container in a pod.
+ON_MAC = -e CORPUS_PODMAN_MACHINE=1
+MAC_ENV = $(if $(filter Darwin,$(shell uname -s)),$(ON_MAC))
 # Podman copies a variable only when the host sets it.
 LLM_ENV = -e EMAIL_TO_DISK_LLM_PROVIDER -e EMAIL_TO_DISK_LLM_MODEL -e EMAIL_TO_DISK_LLM_HOST -e EMAIL_TO_DISK_LLM_API_KEY
 RUN_ARGS = -v "$$(cd "$(RUN_ARCHIVE)" && pwd):/archive:Z" \
 	$(if $(RUN_IMPORT),-v "$$(cd "$(RUN_IMPORT)" && pwd):$$(cd "$(RUN_IMPORT)" && pwd):ro" -e "CORPUS_IMPORT_DIR=$$(cd "$(RUN_IMPORT)" && pwd)") \
 	$(if $(wildcard config.json),-v "$(CURDIR)/config.json:/app/config.json:ro") \
-	$(MACHINE_ENTRY) $(LLM_ENV)
+	$(MAC_ENV) $(LLM_ENV)
 # An empty archive answers /api/overview with has_index false, and / is the
 # React page. serve speaks https only (docs/adr/ADR-0020.md), as the HTTP
 # smoke check of container.mk asks.
@@ -193,7 +193,7 @@ LAUNCH_PREPARE = archive=; import=$${CORPUS_IMPORT_DIR:-}; config=; reads=; mail
 	if [ -n "$$import" ]; then \
 	if [ -d "$$import" ]; then import=$$(cd "$$import" && pwd); \
 	elif [ ! -f "$$import" ]; then printf '%s\n' "emailtodisk: $$import does not exist." >&2; exit 1; fi; fi
-LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z" $${import:+-v "$$import:$$import:ro" -e "CORPUS_IMPORT_DIR=$$import"} $${config:+-v "$$config:/app/config.json:ro"} $${mac:+$(MACHINE_HOST)} $(LLM_ENV) $${mail:+-e IMAP_PASS -e IMAP_USER -e IMAP_SERVER -e IMAP_FOLDER}
+LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z" $${import:+-v "$$import:$$import:ro" -e "CORPUS_IMPORT_DIR=$$import"} $${config:+-v "$$config:/app/config.json:ro"} $${mac:+$(ON_MAC)} $(LLM_ENV) $${mail:+-e IMAP_PASS -e IMAP_USER -e IMAP_SERVER -e IMAP_FOLDER}
 
 include .claude/skills/r-github-pipeline/sdlc.mk
 # The target python-tooling comes from python.mk of the r-python skill.
@@ -234,7 +234,7 @@ test-ocr: ## Run the Tesseract tests over a rendered page
 	$(DEV) -m pytest -q -p no:cacheprovider -m ocr --run-ocr
 
 # The model server of this machine answers these two (docs/adr/ADR-0001.md).
-test-model test-relations: PYTHON_RUN_ARGS += $(MACHINE_ENTRY) $(LLM_ENV)
+test-model test-relations: PYTHON_RUN_ARGS += $(MAC_ENV) $(LLM_ENV)
 
 test-model: ## Check what the local model extracts from the fact fixtures
 	$(DEV) -m pytest -q -p no:cacheprovider -m extraction_facts --run-model
