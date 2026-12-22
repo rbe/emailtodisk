@@ -20,9 +20,6 @@ from email_to_disk.serve.http import ServeRequest, dispatch
 from tests.test_index_query import event, unit
 
 NAMES = [f"Person {n}" for n in range(8)]
-STATIC = (
-    Path(__file__).resolve().parents[1] / "src" / "email_to_disk" / "serve" / "static"
-)
 
 
 def request(method: str, path: str, body: dict | None = None) -> ServeRequest:
@@ -101,16 +98,3 @@ def test_a_query_is_not_made_to_wait_for_a_writer(tmp_path):
     with http._WRITE_LOCK:  # a long write in progress
         answered = dispatch(root, request("POST", "/api/query", {}))
     assert answered.status == 200
-
-
-def test_a_write_button_is_disabled_while_its_request_is_in_flight():
-    """id: ADR-0009"""
-    util = (STATIC / "util.js").read_text(encoding="utf-8")
-    assert "export function whileBusy(button, work)" in util
-    assert "button.disabled = true" in util
-    timeline = (STATIC / "timeline.js").read_text(encoding="utf-8")
-    assert "whileBusy(save, () => saveNote(form))" in timeline
-    redo = (STATIC / "redo.js").read_text(encoding="utf-8")
-    assert "whileBusy(button, () => redoAction(" in redo
-    imports = (STATIC / "import.js").read_text(encoding="utf-8")
-    assert imports.count("whileBusy(event.currentTarget") == 4

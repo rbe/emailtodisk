@@ -8,7 +8,7 @@ import type { WriteLabel } from "./UndoBar";
 
 // The editor of one entry of people.json. It starts from the file each time
 // the page opens it or reloads the directory, so an edit that was not saved
-// is gone then (as in the classic UI). A write that fails keeps the form.
+// is gone then. A write that fails keeps the form.
 export function PersonEditor({
   row,
   rows,

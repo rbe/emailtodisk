@@ -23,7 +23,6 @@ from email_to_disk.index.timeline import timeline_window
 from email_to_disk.index.unit_view import unit_detail
 from tests.test_index_record_roles import event, save
 from tests.test_passages import SAID, indexed, mail, needs_fts, sidecar
-from tests.test_transcript_marks import _js
 
 MARK = "— may be a machine transcript (audio inside `voices.zip`)"
 HEARD = (TranscriptRecord(engine="whisper.cpp", member="voice.ogg"),)
@@ -134,27 +133,6 @@ def test_query_marks_the_record_and_the_passage_of_such_a_sidecar(tmp_path):
         for line in lines[:passage]
     )
     assert "from a transcript" not in text.replace("may be from a transcript", "")
-
-
-def test_the_workshop_says_may_be_from_a_transcript():
-    """id: ADR-0007"""
-    out = _js(
-        "corrections.js",
-        {
-            "record": ["reviewBadges", [{"may_be_transcript": True}]],
-            "sure": [
-                "reviewBadges",
-                [{"from_transcript": True, "may_be_transcript": True}],
-            ],
-            "passage": ["passageBadges", [{"may_be_transcript": True}]],
-        },
-    )
-    assert "may be from a transcript" in out["record"]
-    assert (
-        "may be from a transcript" not in out["sure"]
-        and "from a transcript" in out["sure"]
-    )
-    assert "may be from a transcript" in out["passage"]
 
 
 def test_report_says_the_zip_note_only_when_a_counted_record_cites_such_a_sidecar(

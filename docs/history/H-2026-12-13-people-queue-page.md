@@ -12,7 +12,7 @@ proposals: []
 
 ## Plan
 
-Sixth slice of [W-25](../roadmap/W-25.md) after [P-10](../proposals/P-10.md). The owner said on 13 December 2026 to continue the UI work until done. The Queue of `/classic` becomes the page `/queue`: one card for each name still to sort, with Keep, two different people, Ignore, collectives, Merge, and Re-analyze. It writes `people.json`, the redo list, and the index, and needs no model, so it is also a route of the UI package.
+Sixth slice of W-25 after [P-10](../proposals/P-10.md). The owner said on 13 December 2026 to continue the UI work until done. The Queue of `/classic` becomes the page `/queue`: one card for each name still to sort, with Keep, two different people, Ignore, collectives, Merge, and Re-analyze. It writes `people.json`, the redo list, and the index, and needs no model, so it is also a route of the UI package.
 
 ## Develop
 

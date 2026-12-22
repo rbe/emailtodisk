@@ -331,25 +331,20 @@ def test_the_degraded_path_without_the_tokenizer_says_so_and_keeps_the_first_pas
         conn.close()
 
 
-def test_the_workshop_labels_a_second_pass_blurb(tmp_path):
+def test_the_answer_marks_a_second_pass_passage_for_the_page(tmp_path):
     """id: ADR-0008"""
-    from tests.test_query_page_statements import _js
-
     mail(tmp_path, "2018-06-08_0900_a_0001", body="Die Mietzahlung ist da.\n")
     mail(tmp_path, "2018-06-09_0900_b_0002", body="Die Zahlung ist da.\n")
     fts(tmp_path)
     _, payload = answer(tmp_path, text="Zahlung")
-    by_path = {u["path"]: u for u in payload["units"]}
 
-    out = _js(
-        {
-            "weak": ["passageWho", [by_path["2018-06-08_0900_a_0001"]]],
-            "plain": ["passageWho", [by_path["2018-06-09_0900_b_0002"]]],
-        }
-    )
-
-    assert HEADING in out["weak"]
-    assert HEADING not in out["plain"]
+    marked = {
+        u["path"]: u["passages"][0]["inside_a_longer_word"] for u in payload["units"]
+    }
+    assert marked == {
+        "2018-06-08_0900_a_0001": True,
+        "2018-06-09_0900_b_0002": False,
+    }
 
 
 # Review fixes after module 8.

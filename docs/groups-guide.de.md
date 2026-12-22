@@ -133,12 +133,12 @@ Ein Mitglied ist der Name der Person, wie er unter `people` steht. Der Schlüsse
 
 ## Die Schritte in der Oberfläche
 
-Sie brauchen drei Seiten der Oberfläche: die Warteschlange der Personen unter `/classic/people`, die Seite Gruppen unter `/groups` und die Seite Übersicht unter `/`.
+Sie brauchen drei Seiten der Oberfläche: die Warteschlange der Personen unter `/queue`, die Seite Gruppen unter `/groups` und die Seite Übersicht unter `/`.
 
 Voraussetzung: Das Archiv hat einen Index, Sie haben `make build` ausgeführt, und `corpus serve` läuft.
 
-1. **Personen übernehmen.** Öffnen Sie `/classic/people`. Wählen Sie jede der 16 Personen, ordnen Sie ihre Adressen zu und drücken Sie „Keep“. Diese Seite ist noch Teil der klassischen Oberfläche und hat nur englische Texte.
-2. **Index neu erstellen.** Die klassische Oberfläche meldet nach Schritt 1, dass `people.json` neuer ist als der Index. Erstellen Sie den Index dort neu oder mit `corpus index`. Ohne diesen Schritt zählt die Übersicht für eine neu übernommene Person keine Einträge.
+1. **Personen übernehmen.** Öffnen Sie `/queue`. Wählen Sie jede der 16 Personen, ordnen Sie ihre Adressen zu und drücken Sie „Übernehmen“.
+2. **Index neu erstellen.** Nach Schritt 1 meldet jede Seite, dass sich `people.json` nach dem Index geändert hat. Drücken Sie dort „Index neu aufbauen“ oder führen Sie `corpus index` aus. Ohne diesen Schritt zählt die Übersicht für eine neu übernommene Person keine Einträge.
 3. **Streitpunkte anlegen.** Öffnen Sie `/groups`. Der Abschnitt „Streitpunkte“ steht über den Gruppen. Schreiben Sie „Wohnort“ in das Feld „Name des neuen Streitpunkts“ und drücken Sie „Streitpunkt anlegen“. Legen Sie danach „Umgang“ an. Schreiben Sie die Beschreibung in das Feld „Beschreibung des Streitpunkts …“ und drücken Sie „Beschreibung speichern“.
 4. **Gruppen anlegen.** Schreiben Sie den Namen in das Feld „Name der neuen Gruppe“ und drücken Sie „Gruppe anlegen“. Eine neue Gruppe steht am Ende der Liste.
 5. **Streitpunkt und Farbe wählen.** Jede Gruppe hat die Auswahl „Streitpunkt der Gruppe …“ und „Farbe der Gruppe …“. Die Seite speichert die Wahl sofort. Für „Wohnort: Seite Mutter“ wählen Sie „Wohnort“ und „Rot“. Für einen Kreis und eine Stelle wählen Sie „Kein Streitpunkt“.
@@ -246,4 +246,4 @@ Claude hat diesen Leitfaden am 26. November 2026 als Bericht geschrieben und am 
 - Claude hat die Regeln und die Zählregeln im Code gelesen und die Tests dazu ausgeführt: `src/email_to_disk/index/people_groups.py`, `src/email_to_disk/index/disputes.py`, `src/email_to_disk/index/overview.py`, `tests/test_people_groups.py`, `tests/test_serve_groups.py`, `tests/test_disputes.py`, `tests/test_serve_disputes.py`.
 - Claude hat die Schritte auf den Seiten Gruppen und Übersicht in einem Browser ausgeführt, auf einem erzeugten Archiv mit 4 Personen und 2 Gruppen.
 - Claude hat das Beispiel mit 16 Personen und 11 Gruppen nicht ausgeführt.
-- Claude hat die Schritte in der Warteschlange `/classic/people` und die Regel für `corpus people --ignore-below` im Code gelesen und nicht ausgeführt.
+- Claude hat die Schritte in der Warteschlange `/queue` und die Regel für `corpus people --ignore-below` im Code gelesen und nicht ausgeführt.

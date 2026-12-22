@@ -9,8 +9,8 @@ export function useApiBase(): string {
   return useContext(ApiBase);
 }
 
-// The classic UI at /classic exists only on the origin of corpus serve. Its
-// scripts call /api of that origin, so OrgMe cannot show it (ADR-2026-12-13-r22).
-export function useClassicLinks(): boolean {
+// The page Redo exists only on the origin of corpus serve and not in the UI
+// package, so a page links to it only there (ADR-2026-12-13-r22).
+export function useRedoLinks(): boolean {
   return useApiBase() === "";
 }

@@ -12,7 +12,7 @@ proposals: []
 
 ## Plan
 
-Slice of [W-25](../roadmap/W-25.md). The owner asked on 14 December 2026 to fill the gaps to `/classic` and to keep it. A review of both found: the notice that `people.json` changed after the index, `?person=` on the query, the picks of the merge panel, the help of the timeline, the queue link of Groups, and the marks of an action item.
+Slice of W-25. The owner asked on 14 December 2026 to fill the gaps to `/classic` and to keep it. A review of both found: the notice that `people.json` changed after the index, `?person=` on the query, the picks of the merge panel, the help of the timeline, the queue link of Groups, and the marks of an action item.
 
 ## Develop
 

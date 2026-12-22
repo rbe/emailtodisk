@@ -239,6 +239,24 @@ describe("the query page: the first answer", () => {
     ).toBeVisible();
   });
 
+  it("says when a passage matched only inside a longer word, and when it may be from a transcript", async () => {
+    const passage = {
+      file: "voices.zip.md",
+      snippet: "die Mietzahlung",
+      inside_a_longer_word: true,
+      may_be_transcript: true,
+    };
+    server({
+      "POST /api/query": () => answerOf([{ ...MAIL, passages: [passage] }]),
+    });
+
+    renderPage();
+
+    expect(await screen.findByText("inside a longer word")).toBeVisible();
+    expect(screen.getByText("may be from a transcript")).toBeVisible();
+    expect(screen.queryByText("from a transcript")).toBeNull();
+  });
+
   it("lists the records of a unit only when the question asks for records", async () => {
     server({});
 

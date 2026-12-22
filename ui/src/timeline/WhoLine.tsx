@@ -252,7 +252,7 @@ function Source({
 
 // Who said a record, to whom, about whom, and when, as the index states it.
 // The units of copies and quotes are links on the selected record of the
-// timeline, as in the classic timeline, and on each record of a unit page. A
+// timeline and on each record of a unit page. A
 // record that is itself a button holds no link.
 export function WhoLine({
   record,

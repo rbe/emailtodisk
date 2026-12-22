@@ -206,7 +206,7 @@ uv run corpus serve
 
 Open the page Notes at `/notes`. It lists each note without an outcome, with the quote and the records that cite the quote. Choose the outcome of each note. The page saves each choice at once in `annotations.json`. When you are done, press "Build the index", so that the timeline and the query show the outcomes.
 
-The timeline of the old page at `/classic` also has a choice for the outcome of each note. It builds the index after each choice.
+The page Timeline at `/timeline` also has a choice for the outcome of each note of the selected record.
 
 On the command line, list the obligations, then set the outcome of each note. The `--quote` is the quote of the note as stored:
 

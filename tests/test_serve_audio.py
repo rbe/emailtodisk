@@ -154,19 +154,6 @@ def test_a_range_cannot_leave_the_unit(served_dir):
     assert served.status == 400
 
 
-def test_the_workshop_plays_audio_and_falls_back_to_a_download():
-    """id: ADR-0009"""
-    from pathlib import Path
-
-    import email_to_disk.serve as serve
-
-    js = (Path(serve.__file__).parent / "static" / "query.js").read_text(
-        encoding="utf-8"
-    )
-    assert 'kind === "audio"' in js and "<audio" in js and "controls" in js
-    assert 'addEventListener("error"' in js and "download" in js
-
-
 @pytest.mark.parametrize(
     "header",
     [
@@ -188,72 +175,3 @@ def test_an_overlong_or_non_ascii_range_is_no_range_and_never_a_500(served_dir, 
 def test_tab_is_allowed_whitespace_in_a_range(served_dir):
     """id: ADR-0009"""
     assert _get(served_dir, "\tbytes=1-2\t").status == 206
-
-
-_RACE = """
-// A document stub just big enough for showFile: the stage rebuilds its audio
-// and note on every innerHTML write, and a replaced player is disconnected.
-const nodes = {};
-class Player {
-  constructor() { this.isConnected = true; this.handlers = {}; }
-  addEventListener(name, fn) { this.handlers[name] = fn; }
-  remove() { this.isConnected = false; }
-}
-class Note {
-  constructor() { this.text = ""; }
-  insertAdjacentText(_where, text) { this.text = text + this.text; }
-}
-const stage = {
-  player: null, note: null,
-  set innerHTML(html) {
-    if (this.player) this.player.isConnected = false;
-    const audio = html.includes("<audio");
-    this.player = audio ? new Player() : null;
-    this.note = audio ? new Note() : null;
-  },
-  querySelector(sel) { return sel === "audio" ? this.player : sel === ".preview-audio-note" ? this.note : null; },
-};
-nodes["viewer-stage"] = stage;
-nodes["unit-detail"] = { querySelectorAll: () => [] };
-globalThis.document = { getElementById: (id) => nodes[id] };
-globalThis.location = { pathname: "/classic/query", search: "" };
-const q = await import(process.argv[1]);
-q.showFile({ path: "u/broken.mp3", filename: "broken.mp3", kind: "audio" });
-const broken = stage.player;
-const brokenNote = stage.note;
-q.showFile({ path: "u/voice.wav", filename: "voice.wav", kind: "audio" });
-const good = stage.player;
-const goodNote = stage.note;
-broken.handlers.error();
-console.log(JSON.stringify({
-  goodStillThere: good.isConnected && stage.player === good,
-  goodNote: goodNote.text,
-  brokenNote: brokenNote.text,
-}));
-"""
-
-
-def test_a_late_audio_error_does_not_mark_the_next_file_unplayable():
-    """id: ADR-0009"""
-    import json
-    import shutil
-    import subprocess
-
-    from email_to_disk.serve.http import STATIC_DIR
-
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip(
-            "node is not installed; the workshop is checked in a browser instead"
-        )
-    done = subprocess.run(
-        [node, "--input-type=module", "-e", _RACE, (STATIC_DIR / "query.js").as_uri()],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr
-    shown = json.loads(done.stdout)
-    assert shown["goodStillThere"] is True
-    assert shown["goodNote"] == ""

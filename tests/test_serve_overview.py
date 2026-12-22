@@ -1,4 +1,4 @@
-"""The page Overview: its route, the built React page at `/`, and the classic UI at `/classic`."""
+"""The page Overview: its route, and the built React page at `/`."""
 
 from __future__ import annotations
 
@@ -124,7 +124,7 @@ def test_the_root_page_names_make_build_when_the_react_page_is_not_built(
     assert response.status == 200
     assert response.content_type.startswith("text/html")
     assert b"make build" in response.body
-    assert b'href="/classic"' in response.body
+    assert b"href=" not in response.body
 
 
 def test_the_root_page_is_the_built_react_page_with_its_assets(tmp_path, monkeypatch):
@@ -155,27 +155,7 @@ def test_an_asset_path_cannot_leave_the_assets_folder(tmp_path, monkeypatch):
     assert dispatch(tmp_path, _req("GET", "/app/assets/missing.js")).status == 404
 
 
-def test_the_classic_ui_is_served_under_classic_and_not_under_its_old_paths(tmp_path):
+def test_the_paths_of_the_deleted_ui_answer_404(tmp_path):
     """id: ADR-0009"""
-    for path in sorted(http.CLASSIC_PAGES):
-        page = dispatch(tmp_path, _req("GET", path))
-        assert page.status == 200, path
-        assert b'href="/classic/query"' in page.body
-    # /timeline, /query, /unit, /redo, /import and /people are pages of the React app since their slices (ADR-0014).
-    for old in ("/list",):
+    for old in ("/classic", "/classic/query", "/list", "/static/app.js"):
         assert dispatch(tmp_path, _req("GET", old)).status == 404, old
-
-
-def test_the_classic_query_view_takes_a_person_from_the_address(tmp_path):
-    """id: ADR-0009"""
-    script = dispatch(tmp_path, _req("GET", "/static/app.js")).body.decode("utf-8")
-
-    assert 'new URLSearchParams(location.search).get("person")' in script
-
-
-def test_the_classic_query_view_opens_a_unit_from_the_address(tmp_path):
-    """id: ADR-0014"""
-    script = dispatch(tmp_path, _req("GET", "/static/app.js")).body.decode("utf-8")
-
-    assert 'new URLSearchParams(location.search).get("unit")' in script
-    assert "await openUnit(unit)" in script

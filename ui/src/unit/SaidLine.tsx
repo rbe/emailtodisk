@@ -1,5 +1,5 @@
 import type { Translate } from "../language";
-import { useClassicLinks } from "../apiBase";
+import { useRedoLinks } from "../apiBase";
 import type { Said } from "./useUnit";
 
 function saidText(said: Said, t: Translate): string {
@@ -30,11 +30,11 @@ function saidText(said: Said, t: Translate): string {
 // What the server took last. After Re-analyze the line links to the Redo list
 // where corpus serve runs on its own origin.
 export function SaidLine({ said, t }: { said: Said; t: Translate }) {
-  const classic = useClassicLinks();
+  const redoLinks = useRedoLinks();
   return (
     <p className="saved" role="status">
       {saidText(said, t)}
-      {said.kind === "queued" && classic ? (
+      {said.kind === "queued" && redoLinks ? (
         <>
           {" "}
           <a href="/redo">{t("openRedoList")}</a>

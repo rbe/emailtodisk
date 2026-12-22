@@ -12,7 +12,7 @@ proposals: []
 
 ## Plan
 
-Second slice of [W-25](../roadmap/W-25.md) after [P-10](../proposals/P-10.md). The owner chose on 13 December 2026 the query (search) page. This slice ports the form, the three grains, the results, the pager, and saved queries. A hit opens the unit on `/classic/query?unit=`; the unit viewer stays in [W-25](../roadmap/W-25.md).
+Second slice of W-25 after [P-10](../proposals/P-10.md). The owner chose on 13 December 2026 the query (search) page. This slice ports the form, the three grains, the results, the pager, and saved queries. A hit opens the unit on `/classic/query?unit=`; the unit viewer stays in W-25.
 
 ## Develop
 

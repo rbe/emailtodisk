@@ -12,7 +12,7 @@ proposals: []
 
 ## Plan
 
-Third slice of [W-25](../roadmap/W-25.md) after [P-10](../proposals/P-10.md). The owner chose on 13 December 2026 the unit viewer. It becomes the page `/unit?path=`, not a dialog, so that a hit of the query and a record of the timeline can link to it, also inside OrgMe.
+Third slice of W-25 after [P-10](../proposals/P-10.md). The owner chose on 13 December 2026 the unit viewer. It becomes the page `/unit?path=`, not a dialog, so that a hit of the query and a record of the timeline can link to it, also inside OrgMe.
 
 ## Develop
 

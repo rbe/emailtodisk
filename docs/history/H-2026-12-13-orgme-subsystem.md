@@ -12,7 +12,7 @@ proposals: []
 
 ## Plan
 
-The owner chose on 13 December 2026: implement health, token file, contract file, and UI package; port 8447 (rbe/orgme-contract version 4); imports stay on the Mac. [W-68](../roadmap/W-68.md) holds import jobs, and [W-25](../roadmap/W-25.md) the React pages of `/classic`.
+The owner chose on 13 December 2026: implement health, token file, contract file, and UI package; port 8447 (rbe/orgme-contract version 4); imports stay on the Mac. [W-68](../roadmap/W-68.md) holds import jobs, and W-25 the React pages of `/classic`.
 
 ## Develop
 

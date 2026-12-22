@@ -2,7 +2,7 @@
 
 The index compares dates as text, so ``05.03.2024`` as ``--since`` kept every
 unit and ``2024-02-30`` as ``--until`` kept every unit, with no note. The page
-refused these since wave 114's module 6 work (``badQueryDate`` in query.js);
+refused these since wave 114's module 6 work (now ``ui/src/query/form.ts``);
 the server and ``corpus query`` now refuse them by the same rule, and run
 nothing.
 """

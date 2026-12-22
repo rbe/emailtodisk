@@ -126,7 +126,6 @@ export function App() {
           <a href={IMPORT_PATH} aria-current={onImport ? "page" : undefined}>
             {t("import")}
           </a>
-          <a href="/classic">{t("classicUi")}</a>
         </nav>
         <LanguageSwitch language={language} choose={choose} t={t} />
       </header>

@@ -44,7 +44,6 @@ from email_to_disk.index.schema import INDEX_VERSION, index_path
 from email_to_disk.index.stated import stated_columns
 from tests.test_index_query import ask
 from tests.test_index_relations import BODY, event, unit
-from tests.test_query_page_statements import _js
 from tests.test_relations_phase2 import ANNA, BOB, ZOE, headers
 
 OWNER = (ANNA,)
@@ -374,21 +373,6 @@ def test_without_an_owner_address_no_payment_names_a_side(tmp_path):
 
     assert {r["owner_side"] for u in payload["units"] for r in u["records"]} == {""}
     assert "you owe" not in text and "owed to you" not in text
-
-
-def test_the_query_page_says_what_the_text_says(tmp_path):
-    """id: ADR-0008"""
-    _directions(tmp_path)
-    build(tmp_path, owner_addresses=OWNER)
-    _, text, payload = unanswered(tmp_path)
-
-    records = {r["description"]: r for u in payload["units"] for r in u["records"]}
-    out = _js({name: ["obligationLines", [record]] for name, record in records.items()})
-
-    for description, html in out.items():
-        line = next(line for line in text.splitlines() if description in line)
-        for words in ("you owe", "owed to you"):
-            assert (words in html) == (f"· {words}" in line), (description, words)
 
 
 # ---------------------------------------------------------------------------

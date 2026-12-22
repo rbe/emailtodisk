@@ -1,5 +1,5 @@
 // An ISO day or instant as "YYYY-MM-DD" or "YYYY-MM-DD HH:MM". A text that
-// is no date stays as it is. The classic timeline shows the same text.
+// is no date stays as it is.
 export function formatWhen(value: string | undefined): string {
   const text = (value ?? "").trim();
   const match = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}))?/.exec(text);

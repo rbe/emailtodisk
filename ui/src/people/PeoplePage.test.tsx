@@ -221,7 +221,7 @@ describe("the page People, the editor", () => {
     ).toContain("two different people");
   });
 
-  it("drops an edit that was not saved when the reader picks another entry (as the classic UI)", async () => {
+  it("drops an edit that was not saved when the reader picks another entry", async () => {
     peopleServer(DIRECTORY);
     renderPage();
     const user = await openEditor("Anna Beispiel");

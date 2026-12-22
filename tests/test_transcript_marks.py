@@ -1,20 +1,15 @@
-"""Where a sentence came from, in query and the workshop (feature 42 §6).
+"""Where a sentence came from, in query and the browser's JSON (feature 42 §6).
 
 A record whose quote lies in a machine transcript says so beside "from
-hand-corrected text": in the unit view's and the timeline's JSON, in the
-query's text output and in the workshop's JavaScript. A passage found by
-``--text`` carries its own mark, and a transcript's passage the manifest
-flags is marked as possibly not speech.
+hand-corrected text": in the unit view's and the timeline's JSON, and in the
+query's text output. A passage found by ``--text`` carries its own mark, and
+a transcript's passage the manifest flags is marked as possibly not speech.
+The tests of the page in ``ui/src`` check how it shows these marks.
 """
 
 from __future__ import annotations
 
-import json
-import shutil
-import subprocess
 from pathlib import Path
-
-import pytest
 
 from email_to_disk.acquire.chat.importer import run_chat_import
 from email_to_disk.archive.storage import ArchiveStorage
@@ -24,7 +19,6 @@ from email_to_disk.index.query_spec import QuerySpec
 from email_to_disk.index.query_text import render_text
 from email_to_disk.index.timeline import timeline_window
 from email_to_disk.index.unit_view import unit_detail
-from email_to_disk.serve.http import STATIC_DIR
 from tests.fixtures.chat import (
     WHATSAPP_VOICE_FILE,
     whatsapp_voice_note,
@@ -32,38 +26,6 @@ from tests.fixtures.chat import (
 )
 from tests.test_passages import SAID, indexed, needs_fts, sidecar
 from tests.test_index_record_roles import event, item, mail, save
-
-_RUN = """
-const c = await import(process.argv[1]);
-const cases = JSON.parse(process.argv[2]);
-const out = {};
-for (const [name, [fn, args]] of Object.entries(cases)) out[name] = c[fn](...args);
-console.log(JSON.stringify(out));
-"""
-
-
-def _js(module: str, cases: dict) -> dict:
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip(
-            "node is not installed; the workshop is checked in a browser instead"
-        )
-    done = subprocess.run(
-        [
-            node,
-            "--input-type=module",
-            "-e",
-            _RUN,
-            (STATIC_DIR / module).as_uri(),
-            json.dumps(cases),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr
-    return json.loads(done.stdout)
 
 
 def _voice_archive(
@@ -191,88 +153,3 @@ def test_a_passage_of_a_mail_body_carries_no_transcript_mark(tmp_path):
         conn.close()
 
     assert "from a transcript" not in text.replace("from a transcript flagged", "")
-
-
-def test_the_workshop_badges_say_from_a_transcript_beside_hand_corrected_text():
-    """id: ADR-0008"""
-    out = _js(
-        "corrections.js",
-        {
-            "both": [
-                "reviewBadges",
-                [{"from_transcript": True, "from_edited_text": True}],
-            ],
-            "neither": ["reviewBadges", [{}]],
-        },
-    )
-
-    assert (
-        "from a transcript" in out["both"] and "from hand-corrected text" in out["both"]
-    )
-    assert out["neither"] == ""
-
-
-def test_a_query_hit_passage_gets_its_own_badge_in_the_workshop():
-    """id: ADR-0008"""
-    hit = {
-        "passages": [
-            {
-                "snippet": "Hallo",
-                "file": "a.ogg.md",
-                "from_transcript": True,
-                "suspect": True,
-                "roles": {},
-            }
-        ]
-    }
-    plain = {"passages": [{"snippet": "Hallo", "file": "a.md", "roles": {}}]}
-
-    out = _js(
-        "query.js",
-        {"marked": ["passageWho", [hit]], "plain": ["passageWho", [plain]]},
-    )
-
-    assert (
-        "from a transcript" in out["marked"] and "possibly not speech" in out["marked"]
-    )
-    assert (
-        "from a transcript" not in out["plain"]
-        and "possibly not speech" not in out["plain"]
-    )
-
-
-def test_the_workshop_record_lists_carry_the_review_badges():
-    """id: ADR-0008"""
-    record = {
-        "kind": "event",
-        "description": "Unterlagen",
-        "quote": "Ich bringe die Unterlagen morgen vorbei",
-        "from_transcript": True,
-        # The key the query's JSON uses; the unit view and timeline say from_edited_text.
-        "from_hand_corrected_text": True,
-        "date": "2024-01-15",
-    }
-    hit = {"path": "u1", "records": [record]}
-    shown = _js(
-        "query.js",
-        {
-            "records": ["renderRecordHits", [[hit], True]],
-            "matched": ["matchedRecords", [hit]],
-            "plain": [
-                "renderRecordHits",
-                [
-                    [
-                        {
-                            "path": "u2",
-                            "records": [{"kind": "event", "description": "x"}],
-                        }
-                    ],
-                    True,
-                ],
-            ],
-        },
-    )
-    for name in ("records", "matched"):
-        assert "from a transcript" in shown[name], name
-        assert "from hand-corrected text" in shown[name], name
-    assert "review-line" not in shown["plain"]

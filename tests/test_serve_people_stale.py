@@ -140,19 +140,3 @@ def test_the_rebuild_holds_the_write_lock(tmp_path, monkeypatch):
 
     assert dispatch(tmp_path, _req("POST", "/api/index", {})).status == 200
     assert held == [True]
-
-
-def test_the_shell_shows_the_banner_on_every_page(tmp_path):
-    """id: ADR-0009"""
-    page = dispatch(tmp_path, _req("GET", "/classic")).body.decode("utf-8")
-    assert 'id="index-stale"' in page
-    assert "people.json changed after this index was built" in page
-    assert "answers may name people as they were" in page
-    assert 'id="index-rebuild"' in page
-    app = dispatch(tmp_path, _req("GET", "/static/app.js")).body.decode("utf-8")
-    assert "/api/index/state" in app
-    assert '"/api/index"' in app
-    assert "people_changed === true" in app
-    util = dispatch(tmp_path, _req("GET", "/static/util.js")).body.decode("utf-8")
-    # Every write a page makes asks the shell to look again.
-    assert "WROTE_EVENT" in util and "dispatchEvent" in util
