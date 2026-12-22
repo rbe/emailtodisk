@@ -394,7 +394,11 @@ def unit_file_target(
         target.relative_to(root)
     except ValueError:
         return root, root, outside
-    if not target.is_file():
+    try:
+        found = target.is_file()
+    except OSError:  # A name longer than the file system allows.
+        found = False
+    if not found:
         return root, root, {"error": f"No file at {relative!r}.", "status": 404}
     if _unit_dir_for(root, target) is None:
         return root, root, {"error": "File is not inside a unit.", "status": 404}

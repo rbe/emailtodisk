@@ -150,6 +150,26 @@ from email_to_disk.serve.subsystem_import import (
     receive_file,
     start_import,
 )
+from email_to_disk.serve.assistant_changes import (
+    address_problem,
+    change_answer,
+    forget_undo,
+    is_person,
+    note_for_record,
+    note_number,
+    outcome_for_note,
+    stored_undo,
+    undo_problem,
+)
+from email_to_disk.serve.assistant_reads import (
+    groups_answer as assistant_groups_answer,
+    people_answer,
+    records_answer,
+    text_answer,
+    unanswered_answer,
+    unit_answer,
+)
+from email_to_disk.serve.assistant_tools import tool_list
 from email_to_disk.serve.lookups import workshop_lookups
 from email_to_disk.serve.groups import (
     PEOPLE_UNREADABLE,
@@ -1278,7 +1298,11 @@ class _Call:
     payload: dict = field(default_factory=dict)
 
     def query_value(self, name: str) -> str:
-        return (parse_qs(self.parsed.query).get(name) or [""])[0]
+        return self.query_values().get(name, "")
+
+    def query_values(self) -> dict[str, str]:
+        """Each query parameter with its first value."""
+        return {name: values[0] for name, values in parse_qs(self.parsed.query).items()}
 
 
 @dataclass(frozen=True)
@@ -1333,6 +1357,86 @@ def _groups_post(call: _Call) -> ServeResponse:
     if call.path.startswith("/api/disputes/"):
         return _answer(change_disputes(call.root, call.path, call.payload))
     return _answer(change_groups(call.root, call.path, call.payload))
+
+
+def _assistant_records_get(call: _Call) -> ServeResponse:
+    word_list = call.settings.search.word_list if call.settings is not None else ""
+    return _answer(records_answer(call.root, call.query_values(), word_list=word_list))
+
+
+def _assistant_people_change(call: _Call, path: str, payload: dict) -> ServeResponse:
+    """A change of people.json as the page People makes it, then the short answer.
+
+    An index that can be read takes the change over at once, so the next search
+    of the assistant knows it. Without one, no tool call builds the whole index.
+    """
+    conn = open_index(call.root, quiet=True)
+    if conn is not None:
+        conn.close()
+    response = _handle_people_post_undoable(
+        call.root,
+        call.parsed._replace(path=path),
+        {**payload, "reindex": conn is not None},
+        call.settings,
+    )
+    return _answer(change_answer(response.status, json.loads(response.body)))
+
+
+def _assistant_people_post(call: _Call) -> ServeResponse:
+    """A change of people. An address goes to the person of that name, not to a second one."""
+    path = call.path.replace("/assistant/", "/", 1)
+    if path in ("/api/people/keep", "/api/people/attach"):
+        document, error = _load_people(call.root)
+        if error is not None:
+            return error
+        assert document is not None
+        problem = address_problem(document, call.payload)
+        if problem:
+            return _json_error(400, problem)
+        if not str(call.payload.get("address") or "") and path != "/api/people/keep":
+            return _json_error(400, "address is required.")
+        if is_person(document, call.payload.get("name")):
+            path = "/api/people/keep"
+    return _assistant_people_change(call, path, call.payload)
+
+
+def _assistant_groups_post(call: _Call) -> ServeResponse:
+    path = call.path.replace("/assistant/", "/", 1)
+    return _answer(change_answer(*change_groups(call.root, path, call.payload)))
+
+
+def _assistant_note_post(call: _Call) -> ServeResponse:
+    storage = _archive(call.root, call.settings)
+    named = note_for_record if call.path == "/api/assistant/note" else outcome_for_note
+    status, body = named(storage, call.payload)
+    if status != 200:
+        return _json_ok(body, status)
+    response = _handle_annotate_post(call.root, body, call.settings)
+    if response.status != 200:
+        return response
+    written = json.loads(response.body)
+    return _json_ok({"done": True, "number": note_number(storage, written)})
+
+
+def _assistant_undo_post(call: _Call) -> ServeResponse:
+    undo_id = str(call.payload.get("undo_id") or "")
+    undo = stored_undo(undo_id)
+    if undo is None:
+        return _json_error(
+            404,
+            "No such change, or it is undone. corpus serve knows its last 20 until it ends.",
+        )
+    document, error = _load_people(call.root)
+    if error is not None:
+        return error
+    assert document is not None
+    problem = undo_problem(document, undo)
+    if problem:
+        return _json_error(409, problem)
+    response = _assistant_people_change(call, "/api/people/restore", {"undo": undo})
+    if response.status == 200:
+        forget_undo(undo_id)
+    return response
 
 
 def _notes_outcome_post(call: _Call) -> ServeResponse:
@@ -1506,6 +1610,71 @@ def _paths(*paths: str) -> frozenset[str]:
 #: answers every path under it, so an exact route of the same method comes first.
 _ROUTES: tuple[_Route, ...] = (
     _Route("GET", lambda call: _json_ok(health_body()), _paths("/health")),
+    _Route("GET", lambda call: _json_ok(tool_list()), _paths("/tools")),
+    _Route("GET", _assistant_records_get, _paths("/api/assistant/records")),
+    _Route(
+        "GET",
+        lambda call: _answer(unanswered_answer(call.root, call.query_values())),
+        _paths("/api/assistant/unanswered"),
+    ),
+    _Route(
+        "GET",
+        lambda call: _answer(
+            unit_answer(_archive(call.root, call.settings), call.query_values())
+        ),
+        _paths("/api/assistant/unit"),
+    ),
+    _Route(
+        "GET",
+        lambda call: _answer(
+            text_answer(_archive(call.root, call.settings), call.query_values())
+        ),
+        _paths("/api/assistant/text"),
+    ),
+    _Route(
+        "GET",
+        lambda call: _answer(people_answer(call.root, call.query_values())),
+        _paths("/api/assistant/people"),
+    ),
+    _Route(
+        "GET",
+        lambda call: _answer(assistant_groups_answer(call.root, call.query_values())),
+        _paths("/api/assistant/groups"),
+    ),
+    _Route(
+        "POST",
+        _assistant_people_post,
+        _paths(
+            "/api/assistant/people/keep",
+            "/api/assistant/people/ignore",
+            "/api/assistant/people/merge",
+            "/api/assistant/people/attach",
+            "/api/assistant/people/detach",
+        ),
+        reads_body=True,
+    ),
+    _Route(
+        "POST",
+        _assistant_groups_post,
+        _paths(
+            "/api/assistant/groups/create",
+            "/api/assistant/groups/delete",
+            "/api/assistant/groups/member",
+        ),
+        reads_body=True,
+    ),
+    _Route(
+        "POST",
+        _assistant_note_post,
+        _paths("/api/assistant/note", "/api/assistant/note-outcome"),
+        reads_body=True,
+    ),
+    _Route(
+        "POST",
+        _assistant_undo_post,
+        _paths("/api/assistant/undo"),
+        reads_body=True,
+    ),
     _Route("GET", lambda call: _app_page(), paths=APP_PAGES),
     _Route(
         "GET", lambda call: _answer(groups_answer(call.root)), _paths("/api/groups")
