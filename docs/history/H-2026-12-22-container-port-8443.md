@@ -1,7 +1,7 @@
 ---
 id: H-2026-12-22-container-port-8443
 title: The container listens on 8443, the host publishes 8447, and make run starts the image
-status: started
+status: closed
 adrs: [ADR-0013, ADR-0019, ADR-0020, ADR-2026-12-13-r22]
 skills: [r-develop, r-review, r-python, r-shell, r-security, r-record]
 roadmap: [W-2026-12-22-548]
@@ -24,4 +24,4 @@ The Origin check compares with the `Host` header, not with the listen port ([ADR
 
 ## Release
 
-Not invoked yet.
+The merge of the branch `claude/project-thread-4ocdh8` into `main` ships this slice.
