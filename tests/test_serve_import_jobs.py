@@ -394,7 +394,7 @@ def test_the_host_imports_every_kind_from_the_whole_machine(archive, monkeypatch
 @pytest.mark.parametrize(
     "kind, words",
     [
-        ("imap", 'make corpus ARGS="import-imap"'),
+        ("imap", 'make corpus ARGS="import-imap --archive-dir'),
         ("files", "make run IMPORT_DIR="),
         ("chat", "make run IMPORT_DIR="),
     ],
@@ -453,6 +453,7 @@ def test_the_container_imports_and_converts_from_its_folder(
         ("/etc", "reads only"),
         ("../other", "reads only"),
         ("missing", "does not exist"),
+        ("link", "reads only"),
     ],
 )
 def test_the_container_refuses_a_source_that_is_not_in_its_folder(
@@ -462,6 +463,7 @@ def test_the_container_refuses_a_source_that_is_not_in_its_folder(
     folder = tmp_path / "Akten"
     folder.mkdir()
     (tmp_path / "other").mkdir()
+    (folder / "link").symlink_to(tmp_path / "other")
     container.setenv("CORPUS_IMPORT_DIR", str(folder))
 
     status, body = call(

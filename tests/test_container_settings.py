@@ -85,9 +85,10 @@ def launched(tmp_path):
     return launch
 
 
+@pytest.mark.parametrize("command_name", ["import-files", "import"])
 @pytest.mark.parametrize("form", ["--from {}", "--from={}"])
 def test_an_import_command_mounts_its_folder_read_only_at_the_same_path(
-    launched, tmp_path, form
+    launched, tmp_path, form, command_name
 ):
     """id: ADR-0019"""
     folder = tmp_path / "Meine Akten"
@@ -96,13 +97,13 @@ def test_an_import_command_mounts_its_folder_read_only_at_the_same_path(
     arguments = [part.format(folder) for part in option]
 
     words = launched(
-        "import-files", *arguments, "--dir", str(tmp_path / "archive")
+        command_name, *arguments, "--dir", str(tmp_path / "archive")
     ).stdout.splitlines()
 
     options, command = words[: words.index("IMAGE")], words[words.index("IMAGE") + 1 :]
     assert f"{folder}:{folder}:ro" in options
     assert f"{tmp_path / 'archive'}:/archive:Z" in options
-    assert command == ["import-files", "--from", str(folder), "--dir", "/archive"]
+    assert command == [command_name, "--from", str(folder), "--dir", "/archive"]
 
 
 def test_a_chat_export_mounts_the_folder_that_holds_it(launched, tmp_path):
@@ -147,3 +148,79 @@ def test_serve_gets_the_import_folder_and_the_config_file(launched, tmp_path):
     assert f"CORPUS_IMPORT_DIR={tmp_path}" in words
     assert f"{tmp_path}:{tmp_path}:ro" in words
     assert f"{config}:/app/config.json:ro" in words
+
+
+def test_a_home_path_after_an_equals_sign_is_the_home_folder(launched, tmp_path):
+    """sh passes ``--archive-dir=~/x`` as it stands.
+
+    id: ADR-0019
+    """
+    (tmp_path / "Docs").mkdir()
+
+    words = launched(
+        "import-files", "--from=~/Docs", "--archive-dir=~/arch", HOME=str(tmp_path)
+    ).stdout.splitlines()
+
+    assert f"{tmp_path}/arch:/archive:Z" in words
+    assert f"{tmp_path}/Docs:{tmp_path}/Docs:ro" in words
+    assert not (tmp_path / "work" / "~").exists()
+
+
+def test_the_archive_is_output_dir_of_the_config_file(launched, tmp_path):
+    """An argument and ``IMAP_OUTPUT_DIR`` win over it, as in the CLI.
+
+    id: ADR-0019
+    """
+    config = tmp_path / "work" / "config.json"
+    config.write_text('{\n  "output_dir": "~/Mein Archiv"\n}\n', encoding="utf-8")
+    home = str(tmp_path)
+
+    assert f"{home}/Mein Archiv:/archive:Z" in launched("query", HOME=home).stdout
+    named = launched("query", HOME=home, IMAP_OUTPUT_DIR=f"{home}/other").stdout
+    assert f"{home}/other:/archive:Z" in named
+
+
+def test_an_import_folder_of_the_page_is_made_absolute_or_refused(launched, tmp_path):
+    """Podman reads a relative source as the name of a volume.
+
+    id: ADR-0019
+    """
+    letters = tmp_path / "work" / "letters"
+    letters.mkdir()
+
+    words = launched("serve", CORPUS_IMPORT_DIR="letters").stdout.splitlines()
+    refused = launched("serve", CORPUS_IMPORT_DIR="missing")
+
+    assert f"{letters}:{letters}:ro" in words
+    assert refused.returncode == 1
+    assert "missing does not exist" in refused.stderr
+
+
+def test_a_cookie_file_is_mounted_without_the_files_beside_it(launched, tmp_path):
+    """id: ADR-0019"""
+    cookies = tmp_path / "cookies.txt"
+    cookies.touch()
+
+    words = launched("import-url", "--cookies", str(cookies)).stdout.splitlines()
+
+    assert f"{cookies}:{cookies}:ro" in words
+
+
+def test_only_a_mail_import_gets_the_password_variable(launched):
+    """The arguments name the variable and hold no value.
+
+    id: ADR-0019
+    """
+    mail = launched("import-imap", IMAP_PASS="synthetic").stdout.splitlines()
+
+    assert "IMAP_PASS" in mail
+    assert not any("synthetic" in word for word in mail)
+    assert "IMAP_PASS" not in launched("query").stdout.splitlines()
+
+
+def test_config_is_refused_because_the_container_would_lose_the_file(launched):
+    """id: ADR-0019"""
+    done = launched("config")
+
+    assert done.returncode == 1
+    assert "make config" in done.stderr

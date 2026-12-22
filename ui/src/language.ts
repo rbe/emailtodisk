@@ -674,7 +674,7 @@ const TEXTS = {
     importNoFolder:
       "This container sees no folder of your machine. To import documents or chats, start it again with make run IMPORT_DIR=/path/to/folder and the ARCHIVE_DIR of this archive.",
     importMailElsewhere:
-      'Mail: run make corpus ARGS="import-imap" in a terminal. It asks for the password.',
+      'Mail: run make corpus ARGS="import-imap --archive-dir /path/to/archive" in a terminal, with the ARCHIVE_DIR of this archive. It asks for the password.',
     importNoSummary: "The container does not summarize yet.",
     importConvertOnly: "Convert only these new units",
     importConverted: "Convert ran on those units only.",
@@ -1407,7 +1407,7 @@ const TEXTS = {
     importNoFolder:
       "Dieser Container sieht keinen Ordner Ihres Rechners. Starten Sie ihn für Dokumente oder Chats neu mit make run IMPORT_DIR=/pfad/zum/ordner und dem ARCHIVE_DIR dieses Archivs.",
     importMailElsewhere:
-      'E-Mail: Rufen Sie make corpus ARGS="import-imap" im Terminal auf. Der Befehl fragt nach dem Passwort.',
+      'E-Mail: Rufen Sie make corpus ARGS="import-imap --archive-dir /pfad/zum/archiv" im Terminal auf, mit dem ARCHIVE_DIR dieses Archivs. Der Befehl fragt nach dem Passwort.',
     importNoSummary: "Der Container fasst noch nicht zusammen.",
     importConvertOnly: "Nur diese neuen Einheiten konvertieren",
     importConverted: "Das Konvertieren lief nur für diese Einheiten.",

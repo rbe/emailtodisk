@@ -166,9 +166,9 @@ IMAGE_PREPARE = test -f build/dist/requirements.txt || { echo "image: build/dist
 	cp -R build/dist build/image-context/dist
 PUBLISH_PREPARE = $(THIS_MAKE) --no-print-directory image
 # The launcher mounts the archive at /archive: the folder of --archive-dir
-# (or its alias --dir) when an argument names one, else IMAP_OUTPUT_DIR as
-# the CLI reads it, else ./Organized_Mailbox of the folder where the launcher
-# runs. LAUNCH_PREPARE takes the folder out of the arguments and passes
+# (or its alias --dir) when an argument names one, else IMAP_OUTPUT_DIR, else
+# output_dir of config.json, as the CLI reads them, else ./Organized_Mailbox
+# of the folder where the launcher runs. LAUNCH_PREPARE takes the folder out of the arguments and passes
 # --archive-dir /archive in its place, because the path of the host does not
 # exist in the container.
 # --init lets Ctrl-C and podman stop end serve, which runs as process 1.
@@ -179,27 +179,42 @@ PUBLISH_PREPARE = $(THIS_MAKE) --no-print-directory image
 INSTALL_LAUNCHER = 1
 # import-files and import-chat read a folder of the host: the folder of --from
 # is mounted read-only at the path that it has on the host, so the archive
-# records that path. CORPUS_IMPORT_DIR names such a folder for the page Import.
+# records that path. nest --exports and import-url --cookies work the same way.
+# A ~/ after = stays as typed in sh, so the lines replace it with HOME.
+# Podman copies the IMAP variables only when the host sets them. CORPUS_IMPORT_DIR names such a folder for the page Import.
 # None of these mounts has :Z, which would relabel the files of the owner.
 # config.json of the folder where the launcher runs is mounted too.
-LAUNCH_PREPARE = archive=; import=$${CORPUS_IMPORT_DIR:-}; config=; \
+LAUNCH_PREPARE = archive=; import=$${CORPUS_IMPORT_DIR:-}; config=; reads=; mail=; \
 	if [ -f config.json ]; then config=$$PWD/config.json; fi; \
-	reads=; case $${1:-} in (import-files|import-chat) reads=1 ;; esac; \
+	case $${1:-} in \
+	(import-files|import|import-chat) reads=--from ;; \
+	(import-url) reads=--cookies ;; \
+	(nest) reads=--exports ;; \
+	(import-imap|export|all) mail=1 ;; \
+	(config) printf '%s\n' "emailtodisk: the container keeps no config.json. Run make config in the checkout." >&2; exit 1 ;; \
+	esac; \
 	n=$$\#; while [ "$$n" -gt 0 ]; do a=$$1; shift; n=$$((n - 1)); \
-	case $$a in (--from=*) if [ -n "$$reads" ]; then set -- "$${a\#*=}" "$$@"; n=$$((n + 1)); a=--from; fi ;; esac; \
+	if [ -n "$$reads" ]; then case $$a in ("$$reads="*) set -- "$${a\#*=}" "$$@"; n=$$((n + 1)); a=$$reads ;; esac; fi; \
+	if [ "$$a" = "$$reads" ] && [ "$$n" -gt 0 ]; then \
+	from=$$1; shift; n=$$((n - 1)); \
+	case $$from in ("~/"*) from=$$HOME/$${from\#??} ;; esac; \
+	if [ -d "$$from" ]; then import=$$(cd "$$from" && pwd); from=$$import; \
+	elif [ -f "$$from" ]; then import=$$(cd "$$(dirname "$$from")" && pwd); from=$$import/$$(basename "$$from"); \
+	if [ "$$reads" = --cookies ]; then import=$$from; fi; \
+	else printf '%s\n' "emailtodisk: $$from does not exist." >&2; exit 1; fi; \
+	set -- "$$@" "$$a" "$$from"; continue; fi; \
 	case $$a in \
 	(--archive-dir|--dir) if [ "$$n" -gt 0 ]; then archive=$$1; shift; n=$$((n - 1)); set -- "$$@" "$$a" /archive; else set -- "$$@" "$$a"; fi ;; \
 	(--archive-dir=*|--dir=*) archive=$${a\#*=}; set -- "$$@" "$${a%%=*}=/archive" ;; \
-	(--from) if [ -n "$$reads" ] && [ "$$n" -gt 0 ]; then \
-	from=$$1; shift; n=$$((n - 1)); \
-	if [ -d "$$from" ]; then import=$$(cd "$$from" && pwd); from=$$import; \
-	elif [ -f "$$from" ]; then import=$$(cd "$$(dirname "$$from")" && pwd); from=$$import/$$(basename "$$from"); \
-	else printf '%s\n' "emailtodisk: $$from does not exist." >&2; exit 1; fi; \
-	set -- "$$@" --from "$$from"; \
-	else set -- "$$@" "$$a"; fi ;; \
 	(*) set -- "$$@" "$$a" ;; \
-	esac; done
-LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z" $${import:+-v "$$import:$$import:ro" -e "CORPUS_IMPORT_DIR=$$import"} $${config:+-v "$$config:/app/config.json:ro"}
+	esac; done; \
+	if [ -z "$$archive$${IMAP_OUTPUT_DIR:-}" ] && [ -n "$$config" ]; then \
+	archive=$$(sed -n 's/.*"output_dir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' config.json); fi; \
+	case $$archive in ("~/"*) archive=$$HOME/$${archive\#??} ;; esac; \
+	if [ -n "$$import" ]; then \
+	if [ -d "$$import" ]; then import=$$(cd "$$import" && pwd); \
+	elif [ ! -f "$$import" ]; then printf '%s\n' "emailtodisk: $$import does not exist." >&2; exit 1; fi; fi
+LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z" $${import:+-v "$$import:$$import:ro" -e "CORPUS_IMPORT_DIR=$$import"} $${config:+-v "$$config:/app/config.json:ro"} $${mail:+-e IMAP_PASS -e IMAP_USER -e IMAP_SERVER -e IMAP_FOLDER}
 
 include .claude/skills/r-github-pipeline/sdlc.mk
 # The target python-tooling comes from python.mk of the r-python skill.
@@ -246,7 +261,8 @@ clean: ## Remove build artifacts, caches, and the host virtual environment
 .PHONY: corpus
 
 # The folders of the host come in as LAUNCH_PREPARE says. Only serve publishes
-# a port. A terminal is passed on, because import-imap asks for the password.
+# a port. A terminal is passed on, because import-imap asks for the password,
+# and without one the password would show while it is typed.
 # Without Podman (TOOLS=host) uv runs corpus on this machine.
 corpus: ## Run a command of corpus in the image. Set ARGS to the command and its options
 ifeq ($(value TOOLS),host)
@@ -257,7 +273,7 @@ else
 	CORPUS_IMPORT_DIR="$(RUN_IMPORT)"; \
 	set -- $(ARGS); \
 	$(LAUNCH_PREPARE); \
-	tty=-i; if [ -t 0 ] && [ -t 1 ]; then tty=-it; fi; \
+	tty=-i; if [ -t 0 ] && { [ -t 1 ] || [ -n "$$mail" ]; }; then tty=-it; fi; \
 	port=; if [ "$${1:-serve}" = serve ]; then port="-p $(RUN_BIND):$(HOST_PORT):$(PORT)"; fi; \
 	podman run --rm --quiet $$tty $$port -e "PORT=$(PORT)" $(LAUNCH_ARGS) "$(LOCAL_IMAGE)" "$$@"
 endif

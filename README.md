@@ -1708,7 +1708,11 @@ make corpus ARGS="index --archive-dir ~/EmailToDisk"
 make corpus ARGS="import-imap --archive-dir ~/EmailToDisk"   # asks for the password; your real mailbox
 ```
 
-Each command reads `config.json` of the folder where you run it. The container has no Keychain.
+Each command reads `config.json` of the folder where you run it, and `output_dir` in it names the
+archive when no `--archive-dir` does. The container has no Keychain. It sees only the archive,
+`config.json`, and the path of `--from`, of `nest --exports`, or of `import-url --cookies`. An option
+that names another path of this machine, such as `--asr-model`, does not work there. `corpus config`
+does not either: use `make config`.
 
 `make run` needs the output of `make build`. Its archive is `build/run-archive`, which is empty,
 unless the command line names `ARCHIVE_DIR`. It does not read `IMAP_OUTPUT_DIR` from your shell.
@@ -1716,8 +1720,8 @@ unless the command line names `ARCHIVE_DIR`. It does not read `IMAP_OUTPUT_DIR` 
 The launcher mounts the archive at `/archive`. The archive is the folder of `--archive-dir DIR` (or
 `--dir DIR`) when you pass one, for example `emailtodisk serve --archive-dir ~/EmailToDisk`. The
 launcher then passes `--archive-dir /archive` to the image. Without that argument, the archive is
-`IMAP_OUTPUT_DIR` when that variable is set, else `Organized_Mailbox/` in the folder where you run
-the launcher. Without `--port`, `corpus serve` listens on port 8447 on the host. In the image it
+`IMAP_OUTPUT_DIR` when that variable is set, else `output_dir` of `config.json`, else
+`Organized_Mailbox/`, both in the folder where you run the launcher. Without `--port`, `corpus serve` listens on port 8447 on the host. In the image it
 listens on `PORT`, which the launcher sets to 8443, else on 8443. The launcher creates the
 folder when it is missing. The launcher runs `localhost/emailtodisk:local` when `make image` built it
 on this machine, else `ghcr.io/rbe/emailtodisk:latest`. `EMAILTODISK_IMAGE` names another image.

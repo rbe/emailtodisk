@@ -1,7 +1,7 @@
 ---
 id: H-2026-12-22-container-import
 title: The container image imports and converts, with only Make and Podman on the host
-status: started
+status: closed
 adrs: [ADR-0001, ADR-0013, ADR-0019, ADR-2026-12-13-r22, ADR-2026-12-22-yzx]
 skills: [r-develop, r-review, r-record, r-python, r-node, r-shell]
 roadmap: []
@@ -20,8 +20,8 @@ The image holds Tesseract and Poppler. `make run` takes `IMPORT_DIR`, and `make 
 
 ## Review
 
-Not invoked yet.
+`r-reviewer` and `r-security-check` found 9 faults, and all are fixed. A link could leave the import folder, `--archive-dir=~/x` made a folder `~`, and the alias `import` mounted nothing. The launcher lines also ran under bash 3.2. The image build and Podman did not run here.
 
 ## Release
 
-Not invoked yet.
+The owner merges the pull request and tests on the Mac.

@@ -136,7 +136,8 @@ def _not_here(kind: str, place: ImportPlace) -> str:
     if kind == "imap":
         return (
             "The container cannot read the password of the mailbox from the "
-            'Keychain. Run make corpus ARGS="import-imap" in a terminal, which asks for it.'
+            'Keychain. Run make corpus ARGS="import-imap --archive-dir /path/to/archive" '
+            "in a terminal, with the ARCHIVE_DIR of this archive. It asks for the password."
         )
     return (
         "The container sees no folder of this machine. Start it again with "
@@ -149,7 +150,8 @@ def _placed(request: ImportRequest, place: ImportPlace) -> ImportRequest:
     if place.folder is None or request.kind not in _FOLDER_KINDS:
         return request
     source = Path(os.path.normpath(place.folder / request.source))
-    if not source.is_relative_to(place.folder):
+    # resolve() follows a link, which the import would follow too.
+    if not source.resolve().is_relative_to(place.folder.resolve()):
         raise ImportRefused(
             400, f"This container reads only {place.folder} and what is in it."
         )
