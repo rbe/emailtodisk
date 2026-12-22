@@ -20,11 +20,11 @@ security: the token and the host check of `corpus serve` hold for each new route
 
 ## Develop
 
-python: the language skill for the Python files. `GET /tools` lists 20 tools, and `/api/assistant` answers them. Version 0.8.0. The page packages pin `rbe/orgme-contract` `v0.9.0`, whose check reads rule 17. The tool code of OrgMe called a running `corpus serve` over HTTPS with the token, on a made-up archive: 9 calls answered as expected.
+python: the language skill for the Python files. `GET /tools` lists 20 tools, and `/api/assistant` answers them. Version 0.8.0. The check of `rbe/orgme-contract` `v0.9.0`, which reads rule 17, passed on `shared/openapi.json`. The pin of `ui/` stays at `v0.7.0`, because the type check of `ui/` refuses line 212 of `contract.ts` of `v0.9.0`. The tool code of OrgMe called a running `corpus serve` over HTTPS with the token, on a made-up archive: 9 calls answered as expected.
 
 ## Review
 
-Not invoked yet.
+`r-security-check` and `r-reviewer` found 14 faults, and all are fixed: `read_unit` could exceed the limit and drop its records, an undo ran twice, an address made a second person, a start place of many digits answered 500, and a note took values that are no text. privacy: the owner chose the provider, no log line holds archive text. ux-ui-design: no screen. observability: each refusal says why.
 
 ## Release
 

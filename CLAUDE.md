@@ -30,7 +30,9 @@ The general rules, the Agents section, and the communication contract stand once
 > **Local by default; remote only on an explicit, per-run request.** No cloud OCR and no telemetry,
 > ever. A hosted model may be used when the operator asks for it by flag (`--remote PROVIDER`),
 > never as a fallback and never from a config default. Every analysis records where it was
-> computed (since schema 6), so the archive can always answer which of its contents left the machine.
+> computed (since schema 6), so the archive can answer which of its contents a `corpus` run sent out.
+> The second way out is the assistant of OrgMe: when the owner turns on its switch there, it passes what
+> the tools of `corpus serve` answer to the AI provider of OrgMe, and `corpus` does not record it.
 > Tests remain hermetic and offline unconditionally. ([ADR-0001](docs/adr/ADR-0001.md))
 - **Do not run these unless asked:** `all`, `import-imap` (alias `export`), `import-files` (alias `import`),
   `import-chat`, `import-url`, `convert`, `summarize`, `translate`, `relate`, and any import with `--process`.

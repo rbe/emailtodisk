@@ -151,10 +151,15 @@ from email_to_disk.serve.subsystem_import import (
     start_import,
 )
 from email_to_disk.serve.assistant_changes import (
+    address_problem,
     change_answer,
+    forget_undo,
+    is_person,
     note_for_record,
+    note_number,
     outcome_for_note,
     stored_undo,
+    undo_problem,
 )
 from email_to_disk.serve.assistant_reads import (
     groups_answer as assistant_groups_answer,
@@ -1378,7 +1383,20 @@ def _assistant_people_change(call: _Call, path: str, payload: dict) -> ServeResp
 
 
 def _assistant_people_post(call: _Call) -> ServeResponse:
+    """A change of people. An address goes to the person of that name, not to a second one."""
     path = call.path.replace("/assistant/", "/", 1)
+    if path in ("/api/people/keep", "/api/people/attach"):
+        document, error = _load_people(call.root)
+        if error is not None:
+            return error
+        assert document is not None
+        problem = address_problem(document, call.payload)
+        if problem:
+            return _json_error(400, problem)
+        if not str(call.payload.get("address") or "") and path != "/api/people/keep":
+            return _json_error(400, "address is required.")
+        if is_person(document, call.payload.get("name")):
+            path = "/api/people/keep"
     return _assistant_people_change(call, path, call.payload)
 
 
@@ -1393,16 +1411,32 @@ def _assistant_note_post(call: _Call) -> ServeResponse:
     status, body = named(storage, call.payload)
     if status != 200:
         return _json_ok(body, status)
-    return _handle_annotate_post(call.root, body, call.settings)
+    response = _handle_annotate_post(call.root, body, call.settings)
+    if response.status != 200:
+        return response
+    written = json.loads(response.body)
+    return _json_ok({"done": True, "number": note_number(storage, written)})
 
 
 def _assistant_undo_post(call: _Call) -> ServeResponse:
-    undo = stored_undo(str(call.payload.get("undo_id") or ""))
+    undo_id = str(call.payload.get("undo_id") or "")
+    undo = stored_undo(undo_id)
     if undo is None:
         return _json_error(
-            404, "No such change. corpus serve knows its last 20 until it ends."
+            404,
+            "No such change, or it is undone. corpus serve knows its last 20 until it ends.",
         )
-    return _assistant_people_change(call, "/api/people/restore", {"undo": undo})
+    document, error = _load_people(call.root)
+    if error is not None:
+        return error
+    assert document is not None
+    problem = undo_problem(document, undo)
+    if problem:
+        return _json_error(409, problem)
+    response = _assistant_people_change(call, "/api/people/restore", {"undo": undo})
+    if response.status == 200:
+        forget_undo(undo_id)
+    return response
 
 
 def _notes_outcome_post(call: _Call) -> ServeResponse:
@@ -1604,7 +1638,7 @@ _ROUTES: tuple[_Route, ...] = (
     ),
     _Route(
         "GET",
-        lambda call: _answer(assistant_groups_answer(call.root)),
+        lambda call: _answer(assistant_groups_answer(call.root, call.query_values())),
         _paths("/api/assistant/groups"),
     ),
     _Route(

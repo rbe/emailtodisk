@@ -2464,6 +2464,16 @@
               "minimum": 0
             },
             "description": "next_records_from of the last answer. Leave out for the first records."
+          },
+          {
+            "name": "files_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "next_files_from of the last answer."
           }
         ],
         "responses": {
@@ -2548,6 +2558,16 @@
               "type": "string"
             },
             "description": "A part of the name or of the address."
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "next_offset of the last answer."
           }
         ],
         "responses": {
@@ -2580,6 +2600,9 @@
           "200": {
             "$ref": "#/components/responses/Json"
           },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
           "401": {
             "$ref": "#/components/responses/Error"
           },
@@ -2592,13 +2615,25 @@
           "500": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "next_offset of the last answer."
+          }
+        ]
       }
     },
     "/api/assistant/note": {
       "post": {
         "tags": ["assistant"],
-        "summary": "Write a note of the owner on the record at a position. Body: path, position, note, on, medium, with, outcome.",
+        "summary": "Write a note of the owner on the record at a position. Body: path, position, note, on, medium, with, outcome. Answers done and number.",
         "requestBody": {
           "$ref": "#/components/requestBodies/Action"
         },
@@ -2633,7 +2668,7 @@
     "/api/assistant/note-outcome": {
       "post": {
         "tags": ["assistant"],
-        "summary": "Set or clear the outcome of a stored note. Body: path, number, outcome.",
+        "summary": "Set or clear the outcome of a stored note. Body: path, number, outcome. Answers done and number.",
         "requestBody": {
           "$ref": "#/components/requestBodies/Action"
         },

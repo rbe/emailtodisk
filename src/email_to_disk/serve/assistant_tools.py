@@ -114,12 +114,15 @@ _READS: list[dict[str, Any]] = [
         "read",
         "/api/assistant/unit",
         "Reads one mail, chat, or document: who, when, the start of its text, its "
-        "records with position, file, and quote, its notes, its corrections, and its "
-        "files. Read the whole text with read_text and text_file." + FOREIGN_TEXT,
+        "records with position, file, and quote, the newest notes and corrections, and "
+        "its files. Read the whole text with read_text and text_file." + FOREIGN_TEXT,
         {
             "path": _UNIT,
             "records_from": _place(
                 "next_records_from of the last answer. Leave out for the first records."
+            ),
+            "files_from": _place(
+                "next_files_from of the last answer. Leave out for the first files."
             ),
         },
         ("path",),
@@ -145,8 +148,9 @@ _READS: list[dict[str, Any]] = [
         "/api/assistant/people",
         "Finds people of the archive by a part of a name, another spelling, or an "
         "address. Answers at most 20 with status, address, other spellings, mentions, "
-        "and groups. The status kept means that the owner confirmed the person.",
-        {"q": _text("A part of the name or of the address.")},
+        "and groups. The status kept means that the owner confirmed the person."
+        + FOREIGN_TEXT,
+        {"q": _text("A part of the name or of the address."), "offset": _NEXT},
         ("q",),
     ),
     _tool(
@@ -154,7 +158,8 @@ _READS: list[dict[str, Any]] = [
         "read",
         "/api/assistant/groups",
         "Lists the groups of people with their members and the dispute that each is "
-        "a side of.",
+        "a side of." + FOREIGN_TEXT,
+        {"offset": _NEXT},
     ),
 ]
 
@@ -164,7 +169,8 @@ _RECORD_CHANGES: list[dict[str, Any]] = [
         "write",
         "/api/assistant/note",
         "Adds a note of the owner to a record, such as a phone call that answered a "
-        "request. Changes no original file. No tool deletes a note.",
+        "request. The record needs a quote. Changes no original file. No tool deletes "
+        "a note. Answers the number of the note.",
         {
             "path": _UNIT,
             "position": _POSITION,
@@ -293,7 +299,7 @@ _PEOPLE_CHANGES: list[dict[str, Any]] = [
         "add_address",
         "write",
         "/api/assistant/people/attach",
-        "Says that a name and a mail address are one person. Answers undo_id for "
+        "Adds a mail address to a person. Refused when it belongs to another person. Answers undo_id for "
         "undo_change.",
         {"name": _PERSON, "address": _text("The mail address.")},
         ("name", "address"),

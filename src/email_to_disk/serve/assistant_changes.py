@@ -18,6 +18,10 @@ import secrets
 
 from email_to_disk.archive import annotations
 from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.index.people import normalise
+from email_to_disk.index.people_groups import group_entries
+from email_to_disk.index.people_queue import list_entries
+from email_to_disk.index.people_undo import apply_undo
 from email_to_disk.index.unit_view import unit_detail
 
 KEPT_UNDOS = 20
@@ -48,6 +52,55 @@ def stored_undo(undo_id: str) -> dict | None:
     return _UNDOS.get(undo_id)
 
 
+def forget_undo(undo_id: str) -> None:
+    """An undo that ran is spent: a second one would put a deleted group back twice."""
+    _UNDOS.pop(undo_id, None)
+
+
+def undo_problem(document: dict, undo: dict) -> str:
+    """Why ``undo`` would give two groups one name, which ADR-0016 forbids, or ''."""
+    restored, message = apply_undo(document, undo)
+    if message:
+        return message
+    names = [normalise(group["name"]) for group in group_entries(restored)]
+    if len(set(names)) < len(names):
+        return "A group of that name exists again. Nothing was undone."
+    return ""
+
+
+def address_problem(document: dict, payload: dict) -> str:
+    """Why the address cannot be added: it is that of another person. '' when it can."""
+    address = normalise(str(payload.get("address") or ""))
+    wanted = normalise(str(payload.get("name") or ""))
+    for entry in list_entries(document, {}):
+        known = {normalise(text) for text in (entry["name"], *entry["aliases"])}
+        if address and address in known and wanted not in known:
+            return (
+                f"That address belongs to {entry['name']}. "
+                "Use merge_people when both names are one person."
+            )
+    return ""
+
+
+def is_person(document: dict, name: object) -> bool:
+    wanted = normalise(str(name or ""))
+    return any(
+        entry["kind"] == "person" and normalise(entry["name"]) == wanted
+        for entry in list_entries(document, {})
+    )
+
+
+def _note_problem(payload: dict) -> str:
+    """Why a field of a note cannot be stored, or ''. No tool deletes a note."""
+    for name in ("note", "on", "medium", "outcome"):
+        if not isinstance(payload.get(name, ""), str):
+            return f"{name} must be text."
+    people = payload.get("with", [])
+    if not isinstance(people, list) or not all(isinstance(p, str) for p in people):
+        return "with must be a list of text."
+    return ""
+
+
 def _numbered(items: list, number: object, first: int) -> object | None:
     """The item of ``items`` that ``number`` names, counted from ``first``."""
     if isinstance(number, bool) or not isinstance(number, int):
@@ -58,6 +111,9 @@ def _numbered(items: list, number: object, first: int) -> object | None:
 
 def note_for_record(storage: ArchiveStorage, payload: dict) -> tuple[int, dict]:
     """``payload`` of ``/api/annotate`` for the record at ``position``, or the refusal."""
+    problem = _note_problem(payload)
+    if problem:
+        return 400, {"error": problem}
     detail = unit_detail(storage, str(payload.get("path") or ""))
     if detail.get("error"):
         return int(detail.get("status") or 404), {"error": str(detail["error"])}
@@ -71,6 +127,16 @@ def note_for_record(storage: ArchiveStorage, payload: dict) -> tuple[int, dict]:
         "quote": record["source"]["quote"],
         **{name: payload[name] for name in fields if name in payload},
     }
+
+
+def note_number(storage: ArchiveStorage, written: dict) -> int | None:
+    """The number of the note that ``/api/annotate`` answered, for ``set_note_outcome``."""
+    stored = annotations.load_silently(Path(storage.base_path) / written["path"])
+    fields = ("source_file", "quote", "note", "on")
+    for number, note in enumerate(stored, start=1):
+        if all(getattr(note, name) == written[name] for name in fields):
+            return number
+    return None
 
 
 def outcome_for_note(storage: ArchiveStorage, payload: dict) -> tuple[int, dict]:
