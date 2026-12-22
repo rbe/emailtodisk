@@ -10,7 +10,7 @@ The rules of the pipeline stand once, in the skills `r-project-setup` (the Make 
 | Toolchain | The tests run in the tool image `localhost/emailtodisk-tools:CHECKSUM` (`TOOL_IMAGE`), which `tool-image.mk` of `r-project-setup` builds from `tools/Containerfile` ([ADR-0013](adr/ADR-0013.md)). Ruff runs in its own image. The tools of the React page in `ui/` run in the image `node` of `r-node` ([ADR-0014](adr/ADR-0014.md)). |
 | Jobs | `setup`, `build`, `test`, `publish-container` (manual), `report`, and `skills-update` (nightly) |
 | Delivery | The container image `ghcr.io/rbe/emailtodisk` from the `Containerfile`, with a manual publish. The launcher that `make install` writes runs it. The repository has no package and no release. |
-| Image | `corpus serve` on `0.0.0.0:8443` inside the container ([ADR-0019](adr/ADR-0019.md)), published on `127.0.0.1:8447` of the host by the launcher and `make run`, the archive at `/archive`. The `Containerfile` compiles nothing. `make build` writes the wheel with the React page inside and `requirements.txt` (locked runtime dependencies with hashes) to `build/dist`. `IMAGE_PREPARE` copies them with the `Containerfile` to `build/image-context`. The image installs `requirements.txt` with `--require-hashes` and the wheel with `--no-deps`. `make build` then runs `make image-ci`: it builds the image, runs the smoke check, and saves the tar. |
+| Image | `corpus serve` on `0.0.0.0:8443` inside the container ([ADR-0019](adr/ADR-0019.md)), published on `127.0.0.1:8447` of the host by the launcher and `make run`, the archive at `/archive`. The `Containerfile` compiles nothing. `make build` writes the wheel with the React page inside and `requirements.txt` (locked runtime dependencies with hashes) to `build/dist`. `IMAGE_FROM_DIST` of `container.mk` copies them with the `Containerfile` to `build/image-context`. The image installs `requirements.txt` with `--require-hashes` and the wheel with `--no-deps`. `make build` then runs `make image-ci`: it builds the image and runs the smoke check. |
 
 `setup` runs `make setup`. `build` runs `make build`, which writes the React page, the wheel, and `requirements.txt`, and then runs `make image-ci`. `publish-container` runs only when a person starts it with `workflow_dispatch`, because `AUTO_PUBLISH` stays unset. `test` runs `make editorconfig`, `make format`, `make lint`, `make test`, `make integration`, and `make coverage`. `make integration` is `true`, because the tests of the pipeline are pytest functions that `make test` runs. `report` is the last job.
 
@@ -18,8 +18,8 @@ No job calls a target that reaches a mailbox, the network, or the local model. T
 
 The artifact `deps` holds `node_modules.tar`. `make setup` writes it only when the variable `CI` is set, because a job on another machine does not have the packages that `make setup` installs. On a laptop the tar would only waste disk. The tool image is no part of the artifact: CI caches it as `TOOL_IMAGE_TAR`.
 
+Eight targets run on the host, and no job calls them. `HOST_TARGETS` in the `Makefile` names them, and [ADR-0013](adr/ADR-0013.md) says why.
+
 ## Divergences
 
-Each entry names the shared rule, what differs, and why. A toolchain difference belongs here.
-
-- Rule: every Make target runs in a job or on a laptop in Podman. Here: eight targets run on the host (`diag`, `check-deps`, `probe`, `test-asr`, `test-model`, `test-relations`, `host-setup`, `install-omlx`), and no job calls them. Why: they need the local model, whisper.cpp, Homebrew, or the files of the machine of the owner ([ADR-0013](adr/ADR-0013.md)).
+None.

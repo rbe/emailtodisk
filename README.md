@@ -1681,7 +1681,7 @@ not summarize yet, because it cannot reach the model server of the host
 
 ```bash
 make image            # build localhost/emailtodisk:local from the Containerfile and the tested build/dist output
-make image-ci         # build, run the smoke check against an empty archive, save build/image/emailtodisk-image.tar
+make image-ci         # build, and run the smoke check against an empty archive
 make install          # write the launcher ~/.local/bin/emailtodisk (PREFIX=... changes the folder)
 emailtodisk           # run the image: serve at https://127.0.0.1:8447
 emailtodisk query --text WORD   # any other corpus command runs in the image the same way
