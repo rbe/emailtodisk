@@ -194,15 +194,22 @@ def _process(settings, created: list[str], watch: RunWatch) -> None:
     from email_to_disk.acquire.process import process_new_units
     from email_to_disk.convert.speech import UnknownEngine
 
+    # The import is on disk when a later step fails; each error says so.
+    units = "1 unit was" if len(created) == 1 else f"{len(created):,} units were"
     try:
-        process_new_units(settings, created, watch)
+        no_model = process_new_units(settings, created, watch)
     except UnknownEngine as exc:
-        # The import is on disk; say so, since the answer is an error.
-        units = "1 unit was" if len(created) == 1 else f"{len(created):,} units were"
         raise ImportRefused(
             400,
             f"{exc}. {units} imported; nothing was converted or summarized.",
         ) from exc
+    if no_model:
+        raise ImportRefused(
+            503,
+            f"{units} imported and converted, and not summarized. {no_model}\n"
+            "Start the model server, then run make corpus "
+            'ARGS="summarize --archive-dir /path/to/archive".',
+        )
 
 
 def _import_imap(settings, watch: RunWatch) -> list[str]:

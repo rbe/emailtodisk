@@ -1,7 +1,7 @@
 ---
 id: H-2026-12-22-container-summaries
 title: The container summarizes with the model server of the machine that runs it
-status: started
+status: closed
 adrs: [ADR-0001, ADR-0013, ADR-0019, ADR-2026-12-22-yzx]
 skills: [r-develop, r-review, r-record, r-python, r-node, r-shell]
 roadmap: [W-18]
@@ -20,8 +20,8 @@ proposals: []
 
 ## Review
 
-Not invoked yet.
+`r-reviewer` and `r-security-check` found 9 faults, and all are fixed. The gate no longer trusts DNS. An import and a redo without a model server now fail with the reason. Podman, the image build, and a real model did not run here.
 
 ## Release
 
-Not invoked yet.
+The owner merges the pull request and tests on the Mac.

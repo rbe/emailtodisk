@@ -552,3 +552,35 @@ def test_the_log_keeps_the_last_lines_and_leaves_the_server_its_terminal(
 
     assert logs == ["message 2\nmessage 3\n"]
     assert capsys.readouterr().out == "a line of the server\n"
+
+
+def test_an_import_without_a_model_server_says_what_is_missing(
+    archive, tmp_path, settings_for
+):
+    """The import is not reported as summarized.
+
+    id: ADR-2026-12-22-yzx
+    """
+    scans = tmp_path / "scans"
+    scans.mkdir()
+    (scans / "note.txt").write_text("Example text", encoding="utf-8")
+    # Port 9 is the discard port: no model server answers there.
+    settings = settings_for(archive, **{"llm.host": "http://127.0.0.1:9"})
+    payload = {"kind": "files", "source": str(scans), "process": True}
+
+    job = ended_job(archive, started_import(archive, payload, settings))
+
+    assert (job["state"], job["result"]) == ("failed", None)
+    assert "1 unit was imported and converted, and not summarized." in job["error"]
+    assert "Is Ollama running?" in job["error"]
+    assert "summarize --archive-dir" in job["error"]
+    (unit,) = archive.rglob("note.txt")
+    status, body = call(
+        archive,
+        "POST",
+        "/api/reanalyze/summarize",
+        {"path": str(unit.parent.relative_to(archive))},
+        settings=settings,
+    )
+    assert status == 503
+    assert "Nothing was summarized." in body["error"]

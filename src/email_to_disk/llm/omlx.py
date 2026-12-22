@@ -305,7 +305,7 @@ class OMLXProvider(BaseLLMProvider):
                     f"{self.host} rejected the API key ({e.code}).\n"
                     f"Set it with:  export {API_KEY_ENV}=...\n"
                     f"or store it in the Keychain under service 'email-to-disk', "
-                    f"account '{KEYCHAIN_ACCOUNT}'."
+                    f"account '{KEYCHAIN_ACCOUNT}'. A container reads only the variable."
                 ) from e
             raise RuntimeError(f"HTTP {e.code} from {url}: {_error_body(e)}") from e
         except urllib.error.URLError as e:

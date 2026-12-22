@@ -55,6 +55,9 @@ def _recipe_text(name: str) -> str:
     """The value of a Makefile variable as the shell reads it."""
     text = (PROJECT / "Makefile").read_text(encoding="utf-8").replace("\\\n", " ")
     (value,) = re.findall(rf"^{name} = (.*)$", text, re.MULTILINE)
+    value = re.sub(
+        r"\$\((MACHINE_HOST|LLM_ENV)\)", lambda name: _recipe_text(name[1]), value
+    )
     return value.replace("$$", "$").replace("\\#", "#")
 
 
@@ -224,6 +227,26 @@ def test_the_key_of_the_model_server_is_named_and_not_shown(launched):
 
     assert "EMAIL_TO_DISK_LLM_API_KEY" in done.stdout.splitlines()
     assert "synthetic" not in done.stdout
+
+
+@pytest.mark.parametrize("system, passed", [("Darwin", True), ("Linux", False)])
+def test_a_mac_gets_the_address_of_the_podman_machine(
+    launched, tmp_path, system, passed
+):
+    """Podman writes the name itself on Linux.
+
+    id: ADR-0001
+    """
+    uname = tmp_path / "bin" / "uname"
+    uname.parent.mkdir()
+    uname.write_text(f"#!/bin/sh\necho {system}\n", encoding="utf-8")
+    uname.chmod(0o755)
+
+    words = launched(
+        "summarize", PATH=f"{uname.parent}:{os.environ['PATH']}"
+    ).stdout.splitlines()
+
+    assert ("host.containers.internal:192.168.127.254" in words) is passed
 
 
 def test_config_is_refused_because_the_container_would_lose_the_file(launched):

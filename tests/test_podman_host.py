@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import socket
-
 import pytest
 
 from email_to_disk.llm import podman_host
 from email_to_disk.llm.factory import RemoteProviderNotAllowedError, create_provider
-from email_to_disk.llm.podman_host import MACHINE_HOST_ADDRESS, PODMAN_HOST
+from email_to_disk.llm.podman_host import PODMAN_HOST
 from email_to_disk.settings import LLMSettings
 
 
@@ -19,28 +17,18 @@ def podman(monkeypatch, tmp_path):
     marker.touch()
     monkeypatch.setattr(podman_host, "CONTAINER_MARKER", marker)
 
-    def container(hosts: str = "127.0.0.1 localhost\n", dns: tuple[str, ...] = ()):
+    def container(hosts: str):
         hosts_file = tmp_path / "hosts"
         hosts_file.write_text(hosts, encoding="utf-8")
         monkeypatch.setattr(podman_host, "HOSTS_FILE", hosts_file)
-
-        def getaddrinfo(name, port, **_):
-            assert name == PODMAN_HOST
-            if not dns:
-                raise socket.gaierror("name not known")
-            return [(2, 1, 6, "", (address, 0)) for address in dns]
-
-        monkeypatch.setattr(podman_host.socket, "getaddrinfo", getaddrinfo)
         return marker
 
     return container
 
 
-HOSTS_ENTRY = {"hosts": f"169.254.1.2 {PODMAN_HOST} host.docker.internal\n"}
-MACHINE_DNS = {"dns": (MACHINE_HOST_ADDRESS,)}
+HOSTS_ENTRY = f"127.0.0.1 localhost\n169.254.1.2 {PODMAN_HOST} host.docker.internal\n"
 
 
-@pytest.mark.parametrize("named_by", [HOSTS_ENTRY, MACHINE_DNS])
 @pytest.mark.parametrize(
     "provider, configured, called",
     [
@@ -50,13 +38,13 @@ MACHINE_DNS = {"dns": (MACHINE_HOST_ADDRESS,)}
     ],
 )
 def test_the_model_server_of_the_machine_is_local_in_podman(
-    podman, named_by, provider, configured, called
+    podman, provider, configured, called
 ):
     """config.json of the machine works in the container as it stands.
 
     id: ADR-0001
     """
-    podman(**named_by)
+    podman(HOSTS_ENTRY)
 
     built = create_provider(LLMSettings(provider=provider, host=configured))
 
@@ -64,26 +52,36 @@ def test_the_model_server_of_the_machine_is_local_in_podman(
 
 
 @pytest.mark.parametrize(
-    "names",
+    "hosts",
     [
-        {},
-        {"dns": ("203.0.113.7",)},
-        {"dns": (MACHINE_HOST_ADDRESS, "203.0.113.7")},
-        {"hosts": f"# 169.254.1.2 {PODMAN_HOST}\n"},
-        {"hosts": f"169.254.1.2 other.{PODMAN_HOST}\n"},
+        "127.0.0.1 localhost\n",
+        f"# 169.254.1.2 {PODMAN_HOST}\n",
+        f"169.254.1.2 other.{PODMAN_HOST}\n",
     ],
 )
-def test_a_name_that_podman_did_not_give_is_refused(podman, names):
-    """id: ADR-0001"""
-    podman(**names)
+def test_a_name_that_podman_did_not_write_is_refused(podman, hosts):
+    """Only DNS could answer it, and any DNS server of the network might.
+
+    id: ADR-0001
+    """
+    podman(hosts)
 
     with pytest.raises(RemoteProviderNotAllowedError):
         create_provider(LLMSettings(host=f"http://{PODMAN_HOST}:11434"))
+    built = create_provider(LLMSettings(host="http://localhost:11434"))
+    assert built.inference_host == "http://localhost:11434"
+
+
+def test_a_port_that_is_no_number_stays_as_typed(podman):
+    """id: ADR-0001"""
+    podman(HOSTS_ENTRY)
+
+    assert podman_host.url_from_here("http://localhost:abc") == "http://localhost:abc"
 
 
 def test_the_name_is_refused_outside_a_podman_container(podman):
     """id: ADR-0001"""
-    podman(**HOSTS_ENTRY).unlink()
+    podman(HOSTS_ENTRY).unlink()
 
     with pytest.raises(RemoteProviderNotAllowedError):
         create_provider(LLMSettings(host=f"http://{PODMAN_HOST}:11434"))
@@ -101,7 +99,7 @@ def test_the_name_is_refused_outside_a_podman_container(podman):
 )
 def test_another_machine_is_refused_in_podman(podman, host):
     """id: ADR-0001"""
-    podman(**HOSTS_ENTRY)
+    podman(HOSTS_ENTRY)
 
     with pytest.raises(RemoteProviderNotAllowedError):
         create_provider(LLMSettings(host=host))

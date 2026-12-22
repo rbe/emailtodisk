@@ -6,7 +6,7 @@ records and a chronological timeline.
 
 **Local by default.** Inference runs against Ollama on localhost, and the
 provider layer refuses by construction to send message content anywhere else —
-including a non-loopback Ollama host — unless this run passed `--remote PROVIDER`.
+including an Ollama host on another machine — unless this run passed `--remote PROVIDER`.
 That flag is not a default and will not stick; a config.json value cannot open
 the gate. Every `analysis.json`, relation verdict and translation records where it was
 computed, so `report` can answer which of the archive left the machine. A loopback name is not enough:
@@ -1675,9 +1675,8 @@ not measured. A transcript is a machine's hearing; read the ones that matter.
 
 The image `ghcr.io/rbe/emailtodisk` runs `corpus serve`: the browser page and the timeline over an
 archive. It holds the package, the built React page, Tesseract with German and English, and Poppler,
-so it also imports and converts. It holds no ffmpeg and no whisper.cpp, so it reads no audio. It does
-not summarize yet, because it cannot reach the model server of the host
-([ADR-0019](docs/adr/ADR-0019.md)). `--process` on an import therefore fails at summarize.
+so it also imports and converts. It holds no ffmpeg and no whisper.cpp, so it reads no audio. It
+summarizes with the model server of this machine ([ADR-0019](docs/adr/ADR-0019.md)).
 
 ```bash
 make image            # build localhost/emailtodisk:local from the Containerfile and the tested build/dist output
@@ -1716,8 +1715,9 @@ does not either: use `make config`.
 
 **Summaries in the container.** The container uses the model server of this machine, such as Ollama or
 oMLX. Start the server first. The `llm` section of `config.json` stays as it is: the container reads
-`localhost` in `host` as this machine. An oMLX server that needs a key gets it from the variable
-`EMAIL_TO_DISK_LLM_API_KEY`. The page Import converts and summarizes the new units. In the terminal:
+`localhost` in `host` as this machine. The variables
+`EMAIL_TO_DISK_LLM_PROVIDER`, `_MODEL`, `_HOST`, and `_API_KEY` of your shell go into the container, and
+no other setting of the shell does. An oMLX server that needs a key gets it from the last one. The page Import converts and summarizes the new units. In the terminal:
 
 ```bash
 make corpus ARGS="summarize --archive-dir ~/EmailToDisk"

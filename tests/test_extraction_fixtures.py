@@ -4,7 +4,7 @@ Everything here except the last class runs in the normal suite and touches no
 model. The fact checks need inference, so they are marked and skipped by
 default - run them deliberately, the way --explain is run deliberately:
 
-    uv run pytest -m extraction_facts --run-model
+    make test-model
 """
 
 from __future__ import annotations
@@ -148,7 +148,7 @@ class TestWholeCorpusStillBuilds:
 class TestExtractedFacts:
     """What the model actually gets out of each fixture. Needs a local model.
 
-        uv run pytest -m extraction_facts --run-model -q
+        make test-model
 
     These assert facts, never prose. A golden ``analysis.json`` per fixture
     would pin the model's wording, so every prompt change would rewrite every

@@ -146,10 +146,18 @@ RUN_ARCHIVE = $(call home_path,$(ARCHIVE_DIR))
 RUN_IMPORT = $(call home_path,$(IMPORT_DIR))
 RUN_PREPARE = mkdir -p "$(RUN_ARCHIVE)"; \
 	if [ -n "$(RUN_IMPORT)" ] && [ ! -d "$(RUN_IMPORT)" ]; then echo "run: IMPORT_DIR $(RUN_IMPORT) is no folder." >&2; exit 1; fi
+# The model server of this machine (docs/adr/ADR-0001.md). Podman writes the
+# name host.containers.internal into /etc/hosts of the container, but some
+# versions do not on a Mac. There the Podman machine forwards this address to
+# 127.0.0.1 of the Mac. LAUNCH_ARGS holds the same entry for the launcher.
+MACHINE_HOST = --add-host host.containers.internal:192.168.127.254
+MACHINE_ENTRY = $(if $(filter Darwin,$(shell uname -s)),$(MACHINE_HOST))
+# Podman copies a variable only when the host sets it.
+LLM_ENV = -e EMAIL_TO_DISK_LLM_PROVIDER -e EMAIL_TO_DISK_LLM_MODEL -e EMAIL_TO_DISK_LLM_HOST -e EMAIL_TO_DISK_LLM_API_KEY
 RUN_ARGS = -v "$$(cd "$(RUN_ARCHIVE)" && pwd):/archive:Z" \
 	$(if $(RUN_IMPORT),-v "$$(cd "$(RUN_IMPORT)" && pwd):$$(cd "$(RUN_IMPORT)" && pwd):ro" -e "CORPUS_IMPORT_DIR=$$(cd "$(RUN_IMPORT)" && pwd)") \
 	$(if $(wildcard config.json),-v "$(CURDIR)/config.json:/app/config.json:ro") \
-	-e EMAIL_TO_DISK_LLM_API_KEY
+	$(MACHINE_ENTRY) $(LLM_ENV)
 # An empty archive answers /api/overview with has_index false, and / is the
 # React page. serve speaks https only (docs/adr/ADR-0020.md), as the HTTP
 # smoke check of container.mk asks.
@@ -182,11 +190,11 @@ INSTALL_LAUNCHER = 1
 # is mounted read-only at the path that it has on the host, so the archive
 # records that path. nest --exports and import-url --cookies work the same way.
 # A ~/ after = stays as typed in sh, so the lines replace it with HOME.
-# Podman copies the IMAP variables and the key of the model server only when
-# the host sets them. CORPUS_IMPORT_DIR names such a folder for the page Import.
+# Podman copies the IMAP variables only when the host sets them. CORPUS_IMPORT_DIR names such a folder for the page Import.
 # None of these mounts has :Z, which would relabel the files of the owner.
 # config.json of the folder where the launcher runs is mounted too.
-LAUNCH_PREPARE = archive=; import=$${CORPUS_IMPORT_DIR:-}; config=; reads=; mail=; \
+LAUNCH_PREPARE = archive=; import=$${CORPUS_IMPORT_DIR:-}; config=; reads=; mail=; mac=; \
+	if [ "$$(uname -s)" = Darwin ]; then mac=1; fi; \
 	if [ -f config.json ]; then config=$$PWD/config.json; fi; \
 	case $${1:-} in \
 	(import-files|import|import-chat) reads=--from ;; \
@@ -216,7 +224,7 @@ LAUNCH_PREPARE = archive=; import=$${CORPUS_IMPORT_DIR:-}; config=; reads=; mail
 	if [ -n "$$import" ]; then \
 	if [ -d "$$import" ]; then import=$$(cd "$$import" && pwd); \
 	elif [ ! -f "$$import" ]; then printf '%s\n' "emailtodisk: $$import does not exist." >&2; exit 1; fi; fi
-LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z" $${import:+-v "$$import:$$import:ro" -e "CORPUS_IMPORT_DIR=$$import"} $${config:+-v "$$config:/app/config.json:ro"} -e EMAIL_TO_DISK_LLM_API_KEY $${mail:+-e IMAP_PASS -e IMAP_USER -e IMAP_SERVER -e IMAP_FOLDER}
+LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z" $${import:+-v "$$import:$$import:ro" -e "CORPUS_IMPORT_DIR=$$import"} $${config:+-v "$$config:/app/config.json:ro"} $${mac:+$(MACHINE_HOST)} $(LLM_ENV) $${mail:+-e IMAP_PASS -e IMAP_USER -e IMAP_SERVER -e IMAP_FOLDER}
 
 include .claude/skills/r-github-pipeline/sdlc.mk
 # The target python-tooling comes from python.mk of the r-python skill.
@@ -232,9 +240,9 @@ include .claude/skills/r-node/node.mk
 .PHONY: config testdata quote-stall test-ocr test-model test-relations clean
 
 # The tool image is PYTHON_IMAGE, so every $(PYTHON) of the skills needs it.
-# The contract targets build or load it themselves. toon and check-docs are
-# no contract targets, so they depend on tool-image. Host mode has no image.
-toon check-docs: tool-image
+# The contract targets build or load it themselves. The targets of the
+# next line are no contract targets, so they depend on tool-image. Host mode has no image.
+toon check-docs test-ocr test-model test-relations: tool-image
 
 # The CLI renders config.json from the settings defaults themselves. A
 # template written out here would be a second copy of those defaults.
@@ -257,7 +265,7 @@ test-ocr: ## Run the Tesseract tests over a rendered page
 	$(DEV) -m pytest -q -p no:cacheprovider -m ocr --run-ocr
 
 # The model server of this machine answers these two (docs/adr/ADR-0001.md).
-test-model test-relations: PYTHON_RUN_ARGS += -e EMAIL_TO_DISK_LLM_API_KEY
+test-model test-relations: PYTHON_RUN_ARGS += $(MACHINE_ENTRY) $(LLM_ENV)
 
 test-model: ## Check what the local model extracts from the fact fixtures
 	$(DEV) -m pytest -q -p no:cacheprovider -m extraction_facts --run-model
