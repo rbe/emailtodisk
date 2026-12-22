@@ -36,22 +36,19 @@ def process_new_units(
     settings: PipelineSettings,
     unit_dirs: Sequence[str | Path | None],
     watch: RunWatch = UNWATCHED,
-    summarizes: bool = True,
 ) -> None:
     """Convert then summarize the named units; do not walk the rest of the archive.
 
     Empty means this import wrote nothing new, so both stages are skipped
     rather than falling through to a full walk. ``--redo-changed-sources`` is
     on so a chat ``--refresh`` that rewrote a body is re-analysed; a brand-new
-    unit has no analysis yet, so the flag is a no-op there. Without
-    ``summarizes`` the units are only converted.
+    unit has no analysis yet, so the flag is a no-op there.
     """
     only = _tokens(settings, unit_dirs)
     if not only:
         print("No new units to convert or summarize.")
         return
-    steps = "Convert and summarize" if summarizes else "Convert"
-    print(f"\n{steps} {len(only)} new unit(s) only.")
+    print(f"\nConvert and summarize {len(only)} new unit(s) only.")
     # Raises `speech.UnknownEngine` before anything is converted, and so before
     # anything is summarized: an analysis made now would lack its attachments'
     # text. The CLI prints it and exits; the workshop answers its request.
@@ -64,9 +61,6 @@ def process_new_units(
         # `convert` has read the stop request and deleted it, so `summarize`
         # would run to its end.
         print("Stopped before summarize.")
-        return
-    if not summarizes:
-        print("Next: 'summarize', when a model server is in reach.")
         return
     process_mailbox_timeline(
         settings,

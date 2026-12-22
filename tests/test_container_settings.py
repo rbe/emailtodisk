@@ -218,6 +218,14 @@ def test_only_a_mail_import_gets_the_password_variable(launched):
     assert "IMAP_PASS" not in launched("query").stdout.splitlines()
 
 
+def test_the_key_of_the_model_server_is_named_and_not_shown(launched):
+    """id: ADR-0019"""
+    done = launched("summarize", EMAIL_TO_DISK_LLM_API_KEY="synthetic")
+
+    assert "EMAIL_TO_DISK_LLM_API_KEY" in done.stdout.splitlines()
+    assert "synthetic" not in done.stdout
+
+
 def test_config_is_refused_because_the_container_would_lose_the_file(launched):
     """id: ADR-0019"""
     done = launched("config")

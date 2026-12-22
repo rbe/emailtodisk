@@ -1714,6 +1714,15 @@ archive when no `--archive-dir` does. The container has no Keychain. It sees onl
 that names another path of this machine, such as `--asr-model`, does not work there. `corpus config`
 does not either: use `make config`.
 
+**Summaries in the container.** The container uses the model server of this machine, such as Ollama or
+oMLX. Start the server first. The `llm` section of `config.json` stays as it is: the container reads
+`localhost` in `host` as this machine. An oMLX server that needs a key gets it from the variable
+`EMAIL_TO_DISK_LLM_API_KEY`. The page Import converts and summarizes the new units. In the terminal:
+
+```bash
+make corpus ARGS="summarize --archive-dir ~/EmailToDisk"
+```
+
 `make run` needs the output of `make build`. Its archive is `build/run-archive`, which is empty,
 unless the command line names `ARCHIVE_DIR`. It does not read `IMAP_OUTPUT_DIR` from your shell.
 

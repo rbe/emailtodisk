@@ -130,7 +130,7 @@ class BaseLLMProvider(ABC):
 
     #: The privacy gate's verdict for the settings this was built from, or None
     #: when nothing recorded one. Deliberately the gate's own answer rather than
-    #: a stronger claim: it means "the host was loopback", which a loopback
+    #: a stronger claim: it means "the host was this machine", which a loopback
     #: proxy forwarding to a hosted API would also satisfy. ``inference_host``
     #: is stored beside it so a reader can judge rather than take it on trust.
     inference_local: bool | None = None
@@ -201,7 +201,7 @@ class BaseLLMProvider(ABC):
 
         Default just returns the class-level ``is_local`` flag. Override this
         when locality depends on settings (see OllamaProvider, which is only
-        local when ``settings.host`` is a loopback address).
+        local when ``settings.host`` is this machine).
         """
         return cls.is_local
 

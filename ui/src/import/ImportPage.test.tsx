@@ -26,9 +26,8 @@ const HOST = {
   available: true,
   kinds: ["chat", "files", "imap", "url"],
   folder: null,
-  summarizes: true,
 };
-const CONTAINER = { ...HOST, kinds: ["url"], summarizes: false };
+const CONTAINER = { ...HOST, kinds: ["url"] };
 
 const JOB = "/jobs/0a1b";
 // Longer than the wait between two questions of the page.
@@ -410,10 +409,11 @@ describe("the page Import", () => {
     expect(note).toHaveTextContent(
       'make corpus ARGS="import-imap --archive-dir',
     );
-    expect(note).toHaveTextContent("does not summarize yet");
     expect(screen.getByRole("button", { name: "Import mail" })).toBeDisabled();
     expect(
-      screen.getByRole("checkbox", { name: "Convert only these new units" }),
+      screen.getByRole("checkbox", {
+        name: "Convert and summarize only these new units",
+      }),
     ).toBeChecked();
     const field = within(card("Documents")).getByRole("textbox");
     expect(field).toHaveValue("/home/example/Akten");
@@ -424,7 +424,9 @@ describe("the page Import", () => {
     );
 
     expect(
-      await screen.findByText(/Convert ran on those units only\./),
+      await screen.findByText(
+        /Convert and summarize ran on those units only\./,
+      ),
     ).toBeVisible();
     expect(api.to("POST", "/api/import")[0]).toMatchObject({
       body: { kind: "files", source: "/home/example/Akten/2024" },

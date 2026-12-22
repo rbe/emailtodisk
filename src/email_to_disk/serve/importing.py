@@ -82,15 +82,12 @@ class ImportPlace:
     kinds: frozenset[str]
     #: The one folder that documents and chats come from; None is the whole machine.
     folder: Path | None = None
-    #: False in the image, whose gate does not reach the model server of the host yet (W-18).
-    summarizes: bool = True
 
     def body(self) -> dict:
         return {
             "available": bool(self.kinds),
             "kinds": sorted(self.kinds),
             "folder": str(self.folder) if self.folder else None,
-            "summarizes": self.summarizes,
         }
 
 
@@ -100,11 +97,11 @@ def import_place() -> ImportPlace:
         return ImportPlace(IMPORT_KINDS)
     if os.environ.get(SUBSYSTEM_DIR_ENV, "").strip():
         # The pod of OrgMe has no page Import and mounts no folder.
-        return ImportPlace(frozenset(), summarizes=False)
+        return ImportPlace(frozenset())
     folder = os.environ.get(IMPORT_DIR_ENV, "").strip()
     if not folder:
-        return ImportPlace(frozenset({"url"}), summarizes=False)
-    return ImportPlace(_FOLDER_KINDS | {"url"}, Path(folder), summarizes=False)
+        return ImportPlace(frozenset({"url"}))
+    return ImportPlace(_FOLDER_KINDS | {"url"}, Path(folder))
 
 
 def prepare_import(
@@ -118,15 +115,13 @@ def prepare_import(
         raise ImportRefused(503, "corpus serve needs pipeline settings to import.")
     here = _placed(request, place)
     job_settings = replace(settings, output_dir=Path(root))
-    return lambda watch: _run_import(job_settings, here, place.summarizes, watch)
+    return lambda watch: _run_import(job_settings, here, watch)
 
 
 def import_steps(request: ImportRequest) -> tuple[str, ...]:
     """The steps that this import counts its progress in."""
     if not request.process:
         return (STEP_ACQUIRE,)
-    if not import_place().summarizes:
-        return (STEP_ACQUIRE, STEP_CONVERT)
     return (STEP_ACQUIRE, STEP_CONVERT, STEP_SUMMARIZE)
 
 
@@ -160,14 +155,12 @@ def _placed(request: ImportRequest, place: ImportPlace) -> ImportRequest:
     return replace(request, source=str(source))
 
 
-def _run_import(
-    settings, request: ImportRequest, summarizes: bool, watch: RunWatch
-) -> dict:
+def _run_import(settings, request: ImportRequest, watch: RunWatch) -> dict:
     """Run one import and answer what it made. Raises ``ImportRefused`` with a text for a person."""
     created = _acquire(settings, request, watch)
     processed = request.process and not watch.stopped()
     if processed:
-        _process(settings, created, summarizes, watch)
+        _process(settings, created, watch)
     return {
         "kind": request.kind,
         "created": created,
@@ -197,12 +190,12 @@ def _acquire(settings, request: ImportRequest, watch: RunWatch) -> list[str]:
         raise ImportRefused(409, exc.message) from exc
 
 
-def _process(settings, created: list[str], summarizes: bool, watch: RunWatch) -> None:
+def _process(settings, created: list[str], watch: RunWatch) -> None:
     from email_to_disk.acquire.process import process_new_units
     from email_to_disk.convert.speech import UnknownEngine
 
     try:
-        process_new_units(settings, created, watch, summarizes=summarizes)
+        process_new_units(settings, created, watch)
     except UnknownEngine as exc:
         # The import is on disk; say so, since the answer is an error.
         units = "1 unit was" if len(created) == 1 else f"{len(created):,} units were"

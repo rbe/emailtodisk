@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING
 
 from .base import BaseLLMProvider, parse_object
 from .debug import describe_payload
-from .transport import is_loopback_host, urlopen
+from .podman_host import is_this_machine
+from .transport import urlopen
 
 if TYPE_CHECKING:
     from email_to_disk.settings import LLMSettings
@@ -267,7 +268,7 @@ class OllamaProvider(BaseLLMProvider):
 
     @classmethod
     def is_local_for(cls, settings: "LLMSettings") -> bool:
-        return is_loopback_host(settings.host)
+        return is_this_machine(settings.host)
 
     @classmethod
     def from_settings(cls, settings: "LLMSettings") -> "OllamaProvider":

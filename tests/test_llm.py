@@ -14,8 +14,8 @@ from email_to_disk.llm.ollama import (
     OllamaProvider,
     ResponseTruncated,
     _backoff_delay,
-    is_loopback_host,
 )
+from email_to_disk.llm.transport import is_loopback_host
 from email_to_disk.llm.openai_provider import OpenAIProvider
 from email_to_disk.settings import LLMSettings
 

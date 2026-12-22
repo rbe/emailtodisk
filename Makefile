@@ -148,7 +148,8 @@ RUN_PREPARE = mkdir -p "$(RUN_ARCHIVE)"; \
 	if [ -n "$(RUN_IMPORT)" ] && [ ! -d "$(RUN_IMPORT)" ]; then echo "run: IMPORT_DIR $(RUN_IMPORT) is no folder." >&2; exit 1; fi
 RUN_ARGS = -v "$$(cd "$(RUN_ARCHIVE)" && pwd):/archive:Z" \
 	$(if $(RUN_IMPORT),-v "$$(cd "$(RUN_IMPORT)" && pwd):$$(cd "$(RUN_IMPORT)" && pwd):ro" -e "CORPUS_IMPORT_DIR=$$(cd "$(RUN_IMPORT)" && pwd)") \
-	$(if $(wildcard config.json),-v "$(CURDIR)/config.json:/app/config.json:ro")
+	$(if $(wildcard config.json),-v "$(CURDIR)/config.json:/app/config.json:ro") \
+	-e EMAIL_TO_DISK_LLM_API_KEY
 # An empty archive answers /api/overview with has_index false, and / is the
 # React page. serve speaks https only (docs/adr/ADR-0020.md), as the HTTP
 # smoke check of container.mk asks.
@@ -181,7 +182,8 @@ INSTALL_LAUNCHER = 1
 # is mounted read-only at the path that it has on the host, so the archive
 # records that path. nest --exports and import-url --cookies work the same way.
 # A ~/ after = stays as typed in sh, so the lines replace it with HOME.
-# Podman copies the IMAP variables only when the host sets them. CORPUS_IMPORT_DIR names such a folder for the page Import.
+# Podman copies the IMAP variables and the key of the model server only when
+# the host sets them. CORPUS_IMPORT_DIR names such a folder for the page Import.
 # None of these mounts has :Z, which would relabel the files of the owner.
 # config.json of the folder where the launcher runs is mounted too.
 LAUNCH_PREPARE = archive=; import=$${CORPUS_IMPORT_DIR:-}; config=; reads=; mail=; \
@@ -214,7 +216,7 @@ LAUNCH_PREPARE = archive=; import=$${CORPUS_IMPORT_DIR:-}; config=; reads=; mail
 	if [ -n "$$import" ]; then \
 	if [ -d "$$import" ]; then import=$$(cd "$$import" && pwd); \
 	elif [ ! -f "$$import" ]; then printf '%s\n' "emailtodisk: $$import does not exist." >&2; exit 1; fi; fi
-LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z" $${import:+-v "$$import:$$import:ro" -e "CORPUS_IMPORT_DIR=$$import"} $${config:+-v "$$config:/app/config.json:ro"} $${mail:+-e IMAP_PASS -e IMAP_USER -e IMAP_SERVER -e IMAP_FOLDER}
+LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z" $${import:+-v "$$import:$$import:ro" -e "CORPUS_IMPORT_DIR=$$import"} $${config:+-v "$$config:/app/config.json:ro"} -e EMAIL_TO_DISK_LLM_API_KEY $${mail:+-e IMAP_PASS -e IMAP_USER -e IMAP_SERVER -e IMAP_FOLDER}
 
 include .claude/skills/r-github-pipeline/sdlc.mk
 # The target python-tooling comes from python.mk of the r-python skill.
@@ -227,7 +229,7 @@ include .claude/skills/r-node/node.mk
 
 # Project targets in Podman.
 
-.PHONY: config testdata quote-stall test-ocr clean
+.PHONY: config testdata quote-stall test-ocr test-model test-relations clean
 
 # The tool image is PYTHON_IMAGE, so every $(PYTHON) of the skills needs it.
 # The contract targets build or load it themselves. toon and check-docs are
@@ -253,6 +255,15 @@ quote-stall: ## Build one nested-quote unit into .bench/quote-stall/
 
 test-ocr: ## Run the Tesseract tests over a rendered page
 	$(DEV) -m pytest -q -p no:cacheprovider -m ocr --run-ocr
+
+# The model server of this machine answers these two (docs/adr/ADR-0001.md).
+test-model test-relations: PYTHON_RUN_ARGS += -e EMAIL_TO_DISK_LLM_API_KEY
+
+test-model: ## Check what the local model extracts from the fact fixtures
+	$(DEV) -m pytest -q -p no:cacheprovider -m extraction_facts --run-model
+
+test-relations: ## Check whether the local model confirms a known relation
+	$(DEV) -m pytest -q -p no:cacheprovider -m relation_facts --run-model
 
 clean: ## Remove build artifacts, caches, and the host virtual environment
 	@rm -rf .venv build dist *.egg-info src/*.egg-info
@@ -284,11 +295,10 @@ endif
 contract-check: ## Check shared/openapi.json against the OrgMe subsystem contract
 	@set -eu; $(NODE_DEPS); $(CONTRACT_CHECK_CMD)
 
-# Host targets. Each one needs the Keychain, the local model, whisper.cpp,
-# or the files of the owner's machine, which a container does not reach.
+# Host targets. Each one needs the Keychain, whisper.cpp, or the files of the owner's machine, which a container does not reach.
 # make host-setup creates the virtual environment that they use.
 
-.PHONY: host-setup check-deps diag probe test-asr test-model test-relations
+.PHONY: host-setup check-deps diag probe test-asr
 
 host-setup: ## Host: create .venv with uv for the host targets
 	uv sync
@@ -306,12 +316,6 @@ probe: ## Host: run a throwaway script against this project. Set F
 
 test-asr: ## Host: transcribe synthesised speech. Set ASR_MODEL to a file or hf:ORG/NAME/FILE
 	uv run pytest -q -rs -m asr --run-asr --asr-model="$(ASR_MODEL)"
-
-test-model: ## Host: check what the local model extracts from the fact fixtures
-	uv run pytest -q -m extraction_facts --run-model
-
-test-relations: ## Host: check whether the local model confirms a known relation
-	uv run pytest -q -m relation_facts --run-model
 
 # oMLX, the model server for Apple silicon, from the Homebrew tap of its
 # project. --with-grammar adds xgrammar. Without a working xgrammar, oMLX

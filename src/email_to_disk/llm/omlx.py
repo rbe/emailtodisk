@@ -10,7 +10,7 @@ is precisely the flag that also permits a hosted API. The gate stays on; this
 class satisfies it honestly, by host.
 
 So locality is decided the same way Ollama decides it: ``is_local_for`` returns
-whether the configured host is a loopback address. A misconfigured host still
+whether the configured host is this machine (``podman_host.py``). A misconfigured host still
 fails closed, and nothing about that check is weakened by this file existing.
 
 The API key is read from the environment or the Keychain and never from
@@ -39,7 +39,8 @@ from .ollama import (
     token_usage_fields,
     truncated_payload_report,
 )
-from .transport import is_loopback_host, urlopen
+from .podman_host import is_this_machine
+from .transport import urlopen
 
 if TYPE_CHECKING:
     from email_to_disk.settings import LLMSettings
@@ -174,7 +175,7 @@ class OMLXProvider(BaseLLMProvider):
 
     @classmethod
     def is_local_for(cls, settings: "LLMSettings") -> bool:
-        return is_loopback_host(settings.host)
+        return is_this_machine(settings.host)
 
     @classmethod
     def from_settings(cls, settings: "LLMSettings") -> "OMLXProvider":
