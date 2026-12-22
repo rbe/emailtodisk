@@ -101,11 +101,6 @@ def bind_failure(host: str, port: int, exc: OSError) -> str:
     return f"Cannot listen on {shown}: {exc.strerror or exc}. Pass --port N to try another port."
 
 
-def host_header_is_loopback(value: str) -> bool:
-    """True when the Host header names this machine, with no DNS."""
-    return is_loopback_host((value or "").strip())
-
-
 # serve speaks HTTPS only (ADR-0020), so this is the port that a URL leaves out.
 _HTTPS_PORT = 443
 # A host name, an IPv4 address or a bracketed IPv6 address, and an optional
@@ -124,6 +119,12 @@ def _authority(value: str) -> tuple[str, int] | None:
     if port > 65535:
         return None
     return match["name"].lower(), port
+
+
+def host_header_is_loopback(value: str) -> bool:
+    """True when the Host header is well formed and names this machine, with no DNS."""
+    host = (value or "").strip()
+    return _authority(host) is not None and is_loopback_host(host)
 
 
 def referer_origin(referer: str) -> str:

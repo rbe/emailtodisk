@@ -129,6 +129,9 @@ IMAGE ?= ghcr.io/rbe/emailtodisk
 SDLC_JOBS = setup build test publish-container
 HOST_PORT = 8447
 RUN_IMAGE = 1
+# Set with = for the same reason: an exported RUN_BIND must not publish the
+# archive on the network, because serve has no login.
+RUN_BIND = 127.0.0.1
 # The archive of make run. The default is an empty folder below build/, so make
 # run reads no real mail by surprise. It is set with = and not ?=, so an
 # environment variable does not change it. Only the command line names another

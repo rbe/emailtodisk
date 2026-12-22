@@ -35,3 +35,12 @@ def test_make_run_mounts_an_archive_that_no_environment_variable_names():
     assert "\nARCHIVE_DIR = build/run-archive\n" in makefile
     assert "IMAP_OUTPUT_DIR" not in _makefile_value("RUN_ARGS")[0]
     assert ':/archive:Z"' in _makefile_value("RUN_ARGS")[0]
+
+
+def test_make_run_publishes_on_loopback_whatever_the_environment_says():
+    """``=`` and not ``?=``: an exported RUN_BIND does not open the archive.
+
+    id: ADR-0019
+    """
+    makefile = (PROJECT / "Makefile").read_text(encoding="utf-8")
+    assert "\nRUN_BIND = 127.0.0.1\n" in makefile
