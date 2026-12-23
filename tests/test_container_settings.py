@@ -333,3 +333,78 @@ def test_the_programs_that_transcribe_are_in_the_image():
 
     assert f"COPY --from=ffmpeg /{decode.FFMPEG} /usr/local/bin/" in image
     assert f"/usr/local/bin/{whisper_cpp.BINARY}" in image
+
+
+def test_the_model_cache_with_the_first_name_wins_and_a_tilde_is_the_home_folder(
+    launched, monkeypatch, tmp_path
+):
+    """id: ADR-0019"""
+    environment = {"HOME": str(tmp_path)}
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for variable, below in [
+        ("XDG_CACHE_HOME", "huggingface/hub"),
+        ("HF_HOME", "hub"),
+        ("HUGGINGFACE_HUB_CACHE", ""),
+        ("HF_HUB_CACHE", ""),
+    ]:
+        hub = tmp_path / variable / below
+        hub.mkdir(parents=True)
+        environment[variable] = f"~/{variable}"
+
+        words = launched("convert", **environment).stdout.splitlines()
+
+        assert cache_root(environment) == hub
+        assert f"{hub}:{_image_hub_cache()}:ro" in words
+
+
+def _download_models(models: str, home: Path) -> subprocess.CompletedProcess:
+    """Runs the recipe of ``make speech-model`` with ``echo`` for the container."""
+    text = (PROJECT / "Makefile").read_text(encoding="utf-8")
+    (recipe,) = re.findall(r"^speech-model: ## .*\n((?:\t.*\n)+)", text, re.MULTILINE)
+    recipe = recipe.replace("$(HUB_PATH)", _recipe_text("HUB_PATH"))
+    for name, value in {
+        "SPEECH_MODELS": models,
+        "PYTHON_RUN": "echo",
+        "SPEECH_HUB": "/hub",
+        "HUGGINGFACE_HUB_VERSION": "1",
+    }.items():
+        recipe = recipe.replace(f"$({name})", value)
+    script = recipe.lstrip("\t@").replace("$$", "$").replace(" > /dev/null;", ";")
+    return subprocess.run(
+        ["sh", "-c", script],
+        env={"PATH": os.environ["PATH"], "HOME": str(home)},
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_a_model_name_is_split_into_repository_and_file(tmp_path):
+    """id: ADR-0006"""
+    done = _download_models("hf:org/repo/sub/m.bin", tmp_path)
+
+    assert done.returncode == 0
+    assert "HF_HUB_CACHE=/hub" in done.stdout
+    assert "hf download org/repo sub/m.bin\n" in done.stdout
+    assert (tmp_path / ".cache" / "huggingface" / "hub").is_dir()
+
+
+@pytest.mark.parametrize("name", ["org/repo/m.bin", "hf:org/m.bin", "https://x/y/z"])
+def test_a_name_that_is_no_model_reference_downloads_nothing(tmp_path, name):
+    """id: ADR-0006"""
+    done = _download_models(name, tmp_path)
+
+    assert done.returncode == 1
+    assert "is not hf:ORG/NAME/FILE" in done.stderr
+    assert "download" not in done.stdout
+
+
+def test_no_other_target_downloads_the_speech_models():
+    """Only the owner starts the download.
+
+    id: ADR-0006
+    """
+    makefile = (PROJECT / "Makefile").read_text(encoding="utf-8")
+    rules = re.findall(r"^([\w -]+):(?!.*=)([^#\n]*)", makefile, re.MULTILINE)
+
+    assert not [target for target, needs in rules if "speech-model" in needs.split()]
+    assert "$(THIS_MAKE) speech-model" not in makefile

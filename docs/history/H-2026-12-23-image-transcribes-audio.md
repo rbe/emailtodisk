@@ -2,8 +2,8 @@
 id: H-2026-12-23-image-transcribes-audio
 title: The container image transcribes audio with whisper.cpp
 status: started
-adrs: [ADR-0006, ADR-0019]
-skills: [r-develop, r-review, r-record, r-python, r-shell]
+adrs: [ADR-0006, ADR-0013, ADR-0019]
+skills: [r-develop, r-review, r-record, r-python, r-shell, r-security]
 roadmap: []
 proposals: []
 ---
@@ -20,7 +20,7 @@ The image compiles whisper.cpp 1.9.6 and holds a static ffmpeg. The launcher, `m
 
 ## Review
 
-Not invoked yet.
+`r-security-check` found no fault. `r-reviewer` found 5: missing tests, an outdated sentence in [ADR-0013](../adr/ADR-0013.md), and two limits that the documents did not name. All are fixed. The image transcribed a synthetic voice message and a video on x86. No Mac and no `linux/arm64` build ran here. The Debian packages came from an Ubuntu mirror for that test.
 
 ## Release
 

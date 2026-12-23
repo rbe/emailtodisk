@@ -1738,7 +1738,8 @@ Then name them in `config.json` (`make config` writes that file when it is missi
 Start the container again after that. It mounts the cache read-only and downloads nothing itself. The
 page Import and `make corpus ARGS="convert --archive-dir ~/EmailToDisk"` then transcribe voice messages
 and the sound of videos. For audio that failed before, add `--retry-failed`. A path such as
-`~/models/model.bin` does not work in the container, only an `hf:` name does.
+`~/models/model.bin` does not work in the container, only an `hf:` name does. When `HF_HOME` or
+`HF_HUB_CACHE` names a folder on another disk, the Podman machine must share that disk.
 
 whisper.cpp runs on the processor, because a container on a Mac cannot use its graphics chip. On 4
 cores of an x86 cloud machine, 44 seconds of synthetic German speech took 55 seconds. A Mac was not

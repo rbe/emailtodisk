@@ -121,7 +121,8 @@ home_path = $(patsubst ~/%,$(HOME)/%,$(1))
 RUN_ARCHIVE = $(call home_path,$(ARCHIVE_DIR))
 RUN_IMPORT = $(call home_path,$(IMPORT_DIR))
 # The Hugging Face cache of this machine, found as convert/speech/hub_cache.py
-# finds it. The shell variable hub holds its path. HUB_FIND leaves it empty when
+# finds it, except that a variable of spaces only counts as set here. The shell
+# variable hub holds its path. HUB_FIND leaves it empty when
 # no such folder exists: then nothing is mounted. make speech-model fills it.
 HUB_PATH = hub=$${HF_HUB_CACHE:-$${HUGGINGFACE_HUB_CACHE:-$${HF_HOME:-$${XDG_CACHE_HOME:-$${HOME:-}/.cache}/huggingface}/hub}}; \
 	case $$hub in ("~/"*) hub=$$HOME/$${hub\#??} ;; esac
@@ -303,7 +304,7 @@ endif
 contract-check: ## Check shared/openapi.json against the OrgMe subsystem contract
 	@set -eu; $(NODE_DEPS); $(CONTRACT_CHECK_CMD)
 
-# Host targets. Each one needs the Keychain, whisper.cpp, or the files of the
+# Host targets. Each one needs the Keychain, the whisper.cpp of the host, or the files of the
 # owner's machine, which a container does not reach. make host-setup creates
 # the virtual environment that they use. HOST_TARGETS above the include names
 # them.
