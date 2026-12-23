@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from .base import BaseLLMProvider
 from .ollama import OllamaProvider
 from .omlx import OMLXProvider
 from .openai_provider import OpenAIProvider
+from .podman_host import url_from_here
 
 if TYPE_CHECKING:
     from email_to_disk.settings import LLMSettings
@@ -39,7 +41,7 @@ def create_provider(settings: "LLMSettings") -> BaseLLMProvider:
 
     Refuses to construct any provider that isn't local for these settings
     (either the provider class itself is inherently remote, like OpenAI, or -
-    for Ollama - the configured host isn't loopback) unless
+    for Ollama - the configured host isn't this machine) unless
     ``settings.allow_remote_providers`` is explicitly True. That flag is set
     only by ``--remote`` for a single invocation: it is not a default, not a
     config.json value, and not an environment variable.
@@ -69,6 +71,8 @@ def create_provider(settings: "LLMSettings") -> BaseLLMProvider:
             "value cannot open this gate."
         )
 
+    if is_local:
+        settings = replace(settings, host=url_from_here(settings.host))
     provider = provider_cls.from_settings(settings)
     # Stamped here rather than recomputed at analysis time, so what lands in
     # analysis.json is the verdict this gate actually reached for the settings

@@ -978,7 +978,9 @@ def _handle_reanalyze_job(
         )
     from email_to_disk.analysis.pipeline import process_mailbox_timeline
 
-    process_mailbox_timeline(job, only_units=(normalised,))
+    no_model = process_mailbox_timeline(job, only_units=(normalised,))
+    if no_model:
+        return _json_error(503, f"Nothing was summarized. {no_model}")
     return _json_ok({"path": normalised, "action": "summarize"})
 
 

@@ -12,7 +12,7 @@ proposals: []
 
 ## Plan
 
-`r-plan` was not invoked. The owner wants no `uv` on the host and chose on 22 December 2026 that the container imports, on the page and by command. The summaries follow with [W-18](../roadmap/W-18.md).
+`r-plan` was not invoked. The owner wants no `uv` on the host and chose on 22 December 2026 that the container imports, on the page and by command. The summaries follow with W-18.
 
 ## Develop
 

@@ -19,7 +19,8 @@ from .factory import (
     UnknownProviderError,
     create_provider,
 )
-from .ollama import OllamaProvider, is_loopback_host
+from .ollama import OllamaProvider
+from .transport import is_loopback_host
 from .omlx import OMLXProvider
 from .openai_provider import OpenAIProvider
 

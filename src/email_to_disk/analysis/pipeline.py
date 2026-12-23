@@ -481,26 +481,29 @@ def process_mailbox_timeline(
     only_repair: bool = False,
     only_units: tuple[str, ...] = (),
     watch: RunWatch = UNWATCHED,
-) -> None:
+) -> str:
     """Analyze every exported email, then write the master timeline once.
 
     ``only_units`` is a restriction like ``--only-kind``, not a fifth
     staleness axis: it names which folders may be re-analysed. A missing
     folder is a refusal; the rest of the archive is not walked. Units this
     run does not touch still reach the timeline from disk.
+
+    Answers why the model server could not be used, or an empty text. A page
+    shows it, because nobody reads the terminal of a server.
     """
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     root = storage.archive_root
     unit_dirs = select_unit_dirs(storage, only_units)
     if unit_dirs is None:
-        return
+        return ""
     languages = _translation_languages(settings)
 
     try:
         analyzer = get_analyzer(settings.analysis.strategy)
     except ValueError as e:
         print(f"❌ {e}")
-        return
+        return ""
 
     print(f"Found {len(unit_dirs)} unit folders.\n")
     if settings.show_output:
@@ -530,6 +533,7 @@ def process_mailbox_timeline(
     remodelled = restricted = repair_waiting = 0
 
     stopped_early = False
+    no_model = ""
     for idx, unit_dir in enumerate(unit_dirs, 1):
         watch.report(STEP_SUMMARIZE, idx - 1, len(unit_dirs))
         # Checked between messages, which is the only place it can be: a model
@@ -630,6 +634,7 @@ def process_mailbox_timeline(
                         f"any correspondence: {e}"
                     )
                     stopped_early = True
+                    no_model = str(e)
                     break
             if members is None:
                 members = conversation_members(storage)
@@ -732,6 +737,7 @@ def process_mailbox_timeline(
         f"{changed_note}{prompt_note}{model_note}."
         f" Timeline written with {len(analyses)} message(s)."
     )
+    return no_model
 
 
 def _analyze_knowledge(ctx: AnalysisUnit, settings: PipelineSettings) -> EmailAnalysis:

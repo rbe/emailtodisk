@@ -56,6 +56,21 @@ def _hub_cache_is_empty(request, monkeypatch, tmp_path_factory):
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path_factory.mktemp("empty-hub-cache")))
 
 
+@pytest.fixture(autouse=True)
+def _model_server_of_the_host_is_out_of_reach(request, monkeypatch, tmp_path_factory):
+    """``make test`` runs in Podman, where the gate would point localhost at the host.
+
+    A test that wants the container sets the marker itself. The opt-in model
+    tests are the exception: they call the model server of the host.
+    """
+    if {"extraction_facts", "relation_facts"} & set(request.keywords):
+        return
+    from email_to_disk.llm import podman_host
+
+    absent = tmp_path_factory.mktemp("no-podman") / "containerenv"
+    monkeypatch.setattr(podman_host, "CONTAINER_MARKER", absent)
+
+
 @pytest.fixture
 def synthetic_mailbox(tmp_path: Path) -> Path:
     """The default synthetic mailbox corpus, exported into tmp_path."""

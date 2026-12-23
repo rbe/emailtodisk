@@ -26,9 +26,7 @@ export function ImportPage({ language }: { language: Language }) {
           checked={process}
           onChange={(event) => setProcess(event.target.checked)}
         />
-        <label htmlFor={processId}>
-          {t(control.place.summarizes ? "importProcess" : "importConvertOnly")}
-        </label>
+        <label htmlFor={processId}>{t("importProcess")}</label>
       </div>
       <MailCard {...card} />
       <DocumentsCard {...card} />

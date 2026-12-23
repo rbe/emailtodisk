@@ -693,7 +693,7 @@ class EmailAnalysis:
     # re-run; getting this wrong costs a disclosure that cannot be enumerated.
     #
     # ``inference_local`` is the privacy gate's verdict, not a stronger claim -
-    # it means the host was loopback. ``inference_host`` is kept beside it so
+    # it means the host was this machine. ``inference_host`` is kept beside it so
     # the claim can be judged rather than trusted. None means no value was
     # recorded (schema 5 and earlier), which is not the same as False.
     inference_provider: str = ""

@@ -379,7 +379,7 @@ def container(monkeypatch):
 
 def _place(root):
     body = call(root, "GET", "/api/import")[1]
-    return body["available"], body["kinds"], body["folder"], body["summarizes"]
+    return body["available"], body["kinds"], body["folder"]
 
 
 def test_the_host_imports_every_kind_from_the_whole_machine(archive, monkeypatch):
@@ -388,7 +388,7 @@ def test_the_host_imports_every_kind_from_the_whole_machine(archive, monkeypatch
     # The folder is a setting of the image only.
     monkeypatch.setenv("CORPUS_IMPORT_DIR", "/somewhere")
 
-    assert _place(archive) == (True, ["chat", "files", "imap", "url"], None, True)
+    assert _place(archive) == (True, ["chat", "files", "imap", "url"], None)
 
 
 @pytest.mark.parametrize(
@@ -416,16 +416,18 @@ def test_the_container_without_a_folder_imports_only_web_pages(
 
     assert status == 503
     assert words in body["error"]
-    assert _place(archive) == (True, ["url"], None, False)
+    assert _place(archive) == (True, ["url"], None)
 
 
-def test_the_container_imports_and_converts_from_its_folder(
+def test_the_container_imports_converts_and_summarizes_from_its_folder(
     archive, tmp_path, settings_for, container
 ):
-    """No model is in reach, so the job ends after convert.
-
-    id: ADR-2026-12-22-yzx
-    """
+    """id: ADR-2026-12-22-yzx"""
+    summarized = []
+    container.setattr(
+        "email_to_disk.acquire.process.process_mailbox_timeline",
+        lambda settings, only_units, **_: summarized.extend(only_units),
+    )
     folder = tmp_path / "Akten"
     (folder / "2024").mkdir(parents=True)
     (folder / "2024" / "note.txt").write_text("Example text", encoding="utf-8")
@@ -439,12 +441,11 @@ def test_the_container_imports_and_converts_from_its_folder(
 
     assert job["state"] == "done", job
     assert job["progress"] == 1.0
-    assert job["step"]["name"] == "convert"
     (unit,) = job["result"]["created"]
     assert (archive / unit / "note.txt").is_file()
-    assert not (archive / unit / "analysis.json").exists()
-    assert "Convert 1 new unit(s) only." in job["log"]
-    assert _place(archive) == (True, ["chat", "files", "url"], str(folder), False)
+    assert summarized == [unit]
+    assert "Convert and summarize 1 new unit(s) only." in job["log"]
+    assert _place(archive) == (True, ["chat", "files", "url"], str(folder))
 
 
 @pytest.mark.parametrize(
@@ -493,7 +494,7 @@ def test_the_pod_of_orgme_runs_no_import(archive, settings_for, container):
 
     assert status == 503
     assert "pod of OrgMe" in body["error"]
-    assert _place(archive) == (False, [], None, False)
+    assert _place(archive) == (False, [], None)
 
 
 def test_an_unknown_job_is_not_found_and_an_ended_one_cannot_be_stopped(
@@ -551,3 +552,35 @@ def test_the_log_keeps_the_last_lines_and_leaves_the_server_its_terminal(
 
     assert logs == ["message 2\nmessage 3\n"]
     assert capsys.readouterr().out == "a line of the server\n"
+
+
+def test_an_import_without_a_model_server_says_what_is_missing(
+    archive, tmp_path, settings_for
+):
+    """The import is not reported as summarized.
+
+    id: ADR-2026-12-22-yzx
+    """
+    scans = tmp_path / "scans"
+    scans.mkdir()
+    (scans / "note.txt").write_text("Example text", encoding="utf-8")
+    # Port 9 is the discard port: no model server answers there.
+    settings = settings_for(archive, **{"llm.host": "http://127.0.0.1:9"})
+    payload = {"kind": "files", "source": str(scans), "process": True}
+
+    job = ended_job(archive, started_import(archive, payload, settings))
+
+    assert (job["state"], job["result"]) == ("failed", None)
+    assert "1 unit was imported and converted, and not summarized." in job["error"]
+    assert "Is Ollama running?" in job["error"]
+    assert "summarize --archive-dir" in job["error"]
+    (unit,) = archive.rglob("note.txt")
+    status, body = call(
+        archive,
+        "POST",
+        "/api/reanalyze/summarize",
+        {"path": str(unit.parent.relative_to(archive))},
+        settings=settings,
+    )
+    assert status == 503
+    assert "Nothing was summarized." in body["error"]

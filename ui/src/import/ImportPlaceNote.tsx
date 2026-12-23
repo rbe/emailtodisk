@@ -21,7 +21,6 @@ export function ImportPlaceNote({
               : t("importNoFolder")}
           </p>
           <p>{t("importMailElsewhere")}</p>
-          {place.summarizes ? null : <p>{t("importNoSummary")}</p>}
         </>
       ) : (
         <p>{t("importNotHere")}</p>

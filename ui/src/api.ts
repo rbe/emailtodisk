@@ -1164,13 +1164,12 @@ export interface ImportJob {
 }
 
 // What GET /api/import answers. `available` is false when no kind can run, as in
-// the pod of OrgMe. The container image reads files and chats only in `folder`,
-// and `summarizes` is false there. `job` is the import that runs, or the last one of this server.
+// the pod of OrgMe. The container image reads files and chats only in `folder`.
+// `job` is the import that runs, or the last one of this server.
 export interface ImportState {
   available: boolean;
   kinds: ImportKind[];
   folder: string | null;
-  summarizes: boolean;
   job: string | null;
 }
 

@@ -24,7 +24,6 @@ const WHOLE_MACHINE: ImportPlace = {
   available: true,
   kinds: ["imap", "files", "chat", "url"],
   folder: null,
-  summarizes: true,
 };
 
 export interface ImportControl {
