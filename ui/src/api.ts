@@ -943,6 +943,8 @@ export interface UnitDetail {
   date_shown: string;
   subject: string;
   source_kind: string;
+  // Where a record that another subsystem handed over comes from.
+  origin?: { url?: string; author?: string; published?: string };
   register: string;
   gist: string;
   gist_review?: string;

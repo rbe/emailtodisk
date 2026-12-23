@@ -156,7 +156,7 @@ AUDIO_SUFFIXES = (
 #: Video files. The audio converter transcribes their sound track and reads
 #: no picture. A chat sends a video, a round video message, or a screen
 #: recording in these containers.
-VIDEO_SUFFIXES = (".mp4", ".mov")
+VIDEO_SUFFIXES = (".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi")
 
 #: The suffixes the audio converter reads: its sidecar is a transcript.
 HEARD_SUFFIXES = AUDIO_SUFFIXES + VIDEO_SUFFIXES

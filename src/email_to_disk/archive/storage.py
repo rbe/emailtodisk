@@ -90,6 +90,7 @@ from email_to_disk.archive.units import (  # noqa: F401
     _sidecar_sources,
     _split_address,
     recorded_header_participants,
+    recorded_transcripts,
 )
 from email_to_disk.archive.conversion import (  # noqa: F401
     HISTORY_FILENAME,
@@ -704,6 +705,22 @@ class ArchiveStorage:
         """
         return recorded_input_names(ArchiveStorage.load_unit_metadata(Path(unit_dir)))
 
+    @staticmethod
+    def given_transcript(recording: Path) -> Path | None:
+        """The text file that arrived as the transcript of ``recording``, or None.
+
+        Only a ``.txt`` counts. A ``.vtt`` says the same words again.
+        """
+        recording = Path(recording)
+        named = recorded_transcripts(
+            ArchiveStorage.load_unit_metadata(recording.parent)
+        )
+        for text, heard in named.items():
+            path = recording.with_name(text)
+            if heard == recording.name and path.suffix.lower() == ".txt":
+                return path if path.is_file() else None
+        return None
+
     # ── Conversion discovery ──────────────────────────────────────────
 
     def find_convertible_attachments(
@@ -795,18 +812,29 @@ class ArchiveStorage:
         return {s.lower() for s in suffixes}
 
     def _attachment_candidates(self, unit_dirs: Iterable[Path] | None) -> list[Path]:
-        """Every file in the units that is not pipeline output, whatever its format."""
+        """Every file in the units that is not pipeline output, whatever its format.
+
+        A transcript that arrived with its recording is left out: ``convert``
+        reads it as the text of that recording (``given_transcript``).
+        """
         scan = list(unit_dirs) if unit_dirs is not None else self.list_unit_dirs()
         return [
             _stable_path(p)
             for unit_dir in scan
+            for transcripts in (self._transcript_files(unit_dir),)
             for p in unit_dir.rglob("*")
             if _is_convertible_entry(p)
+            and p not in transcripts
             and not is_pipeline_output(p)
             # A hidden *directory* hides its contents too, which is what keeps a
             # superseded export from being converted a second time.
             and not self._is_hidden(p)
         ]
+
+    @staticmethod
+    def _transcript_files(unit_dir: Path) -> frozenset[Path]:
+        names = recorded_transcripts(ArchiveStorage.load_unit_metadata(unit_dir))
+        return frozenset(unit_dir / name for name in names)
 
     def find_pdf_attachments(self) -> list[Path]:
         """Deprecated: use ``find_convertible_attachments``. PDFs only."""

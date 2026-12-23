@@ -98,6 +98,7 @@ from email_to_disk.archive.units import (
     UnitMetadata,
     _header_addresses,
     _read_recorded_participants,
+    recorded_origin,
     read_unit_kind,
     _split_address,
 )
@@ -867,6 +868,9 @@ def _sent_at(metadata: Mapping | None, analysis: EmailAnalysis | None) -> Moment
     )
     if not stamp:
         return None
+    # A record of another subsystem can name only the day of its post.
+    if len(recorded_origin(data).get("published", "")) == len("2026-01-31"):
+        return Moment(stamp=stamp[:10], precision="day", evidence=_HEADERS)
     return Moment(stamp=stamp, precision="second", evidence=_HEADERS)
 
 

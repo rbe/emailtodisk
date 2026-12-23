@@ -1,6 +1,6 @@
 """Audio attachments: a voice message becomes text, on this machine.
 
-A video (``.mp4``, ``.mov``) goes the same way: ffmpeg takes its first sound
+A video (``VIDEO_SUFFIXES``) goes the same way: ffmpeg takes its first sound
 track, and nothing reads the picture. A video with no sound track is a counted
 failure with its own reason (``decode.NO_SOUND_TRACK``).
 
@@ -14,6 +14,10 @@ The sidecar holds the words and nothing else; which engine and model heard
 them goes into the folder's manifest row (``ConversionResult.transcript``). A
 transcript is a machine's reading, like OCR: "verified" against it means "the
 transcript says this", not "this was said".
+
+A recording that arrived with its transcript from another OrgMe subsystem is
+not transcribed again: the sidecar holds the words of that transcript
+(``read_given_transcript``).
 
 The converter is always registered. On a machine with no engine or no model an
 audio file is a counted failure whose one reason names every missing piece, so
@@ -29,9 +33,16 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 import tempfile
+import unicodedata
 from typing import TYPE_CHECKING
 
-from email_to_disk.archive.provenance import HEARD_SUFFIXES, ONLY_SILENCE_PHRASES
+from email_to_disk.archive.provenance import (
+    HEARD_SUFFIXES,
+    ONLY_SILENCE_PHRASES,
+    TranscriptRecord,
+)
+from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.archive.text_decoding import decode_text
 from email_to_disk.convert import speech
 from email_to_disk.convert.base import ConversionResult, Converter, display_path, emit
 from email_to_disk.convert.speech import decode, phantoms, state
@@ -41,6 +52,8 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from email_to_disk.settings import PipelineSettings
 
 ONLY_PHANTOMS = ONLY_SILENCE_PHRASES
+#: The extractor of a sidecar whose words came with the recording.
+GIVEN_TRANSCRIPT = "given transcript"
 
 _NO_VAD_NOTICE = (
     "ℹ️ No VAD model is set (extraction.asr_vad_model), so silence can be"
@@ -53,6 +66,9 @@ class AudioConverter(Converter):
     suffixes = HEARD_SUFFIXES
 
     def to_markdown(self, path: Path, settings: "PipelineSettings") -> ConversionResult:
+        given = ArchiveStorage.given_transcript(path)
+        if given is not None:
+            return read_given_transcript(given)
         try:
             engine = speech.engine_for(settings)
         except speech.UnknownEngine as e:
@@ -145,6 +161,43 @@ class AudioConverter(Converter):
             ),
             transcript=record,
         )
+
+
+def read_given_transcript(given: Path) -> ConversionResult:
+    """The words of a transcript that arrived with its recording; no engine runs.
+
+    The record names no engine and no model, because the sender does not say
+    which ones it used.
+    """
+    try:
+        lines = given_lines(given)
+    except OSError as e:
+        return ConversionResult.failure(
+            GIVEN_TRANSCRIPT, f"transcript not readable ({type(e).__name__})"
+        )
+    if not lines:
+        return ConversionResult.failure(GIVEN_TRANSCRIPT, decode.NOTHING_HEARD)
+    if all(phantoms.is_certain(line) for line in lines):
+        return ConversionResult.failure(GIVEN_TRANSCRIPT, ONLY_PHANTOMS)
+    suspect = tuple(line for line in lines if phantoms.is_suspect(line))
+    return replace(
+        ConversionResult.success(
+            given_text(lines),
+            GIVEN_TRANSCRIPT,
+            detail="the transcript that came with it",
+        ),
+        transcript=TranscriptRecord(suspect=suspect),
+    )
+
+
+def given_lines(given: Path) -> list[str]:
+    decoded = decode_text(given.read_bytes()).text
+    words = (" ".join(line.split()) for line in decoded.splitlines())
+    return [line for line in words if line]
+
+
+def given_text(lines: list[str]) -> str:
+    return unicodedata.normalize("NFC", "\n".join(lines)) + "\n"
 
 
 def _checks(engine: Transcriber, settings: "PipelineSettings") -> tuple[str, ...]:

@@ -377,6 +377,7 @@ const TEXTS = {
     unitErrorTitle: "The unit did not load",
     unitNotFoundTitle: "The unit does not exist",
     unitNotFoundText: "The archive holds no unit at this path.",
+    unitOriginal: "Open the original",
     personNoNameTitle: "No person chosen",
     personNoNameText:
       "Open a person from the overview or from the groups of the overview.",
@@ -1100,6 +1101,7 @@ const TEXTS = {
     unitErrorTitle: "Die Einheit wurde nicht geladen",
     unitNotFoundTitle: "Die Einheit existiert nicht",
     unitNotFoundText: "Das Archiv enthält unter diesem Pfad keine Einheit.",
+    unitOriginal: "Original öffnen",
     personNoNameTitle: "Keine Person gewählt",
     personNoNameText:
       "Öffnen Sie eine Person über die Übersicht oder über die Gruppen der Übersicht.",
