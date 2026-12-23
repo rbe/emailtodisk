@@ -163,7 +163,7 @@ def reason(located: Located, setting: str) -> str:
 
 
 def _reason(problem: str, setting: str, org: str, name: str, file: str) -> str:
-    fetch = f"fetch it yourself: hf download {org}/{name} {file}"
+    fetch = f"fetch it yourself: make speech-model SPEECH_MODELS=hf:{org}/{name}/{file}"
     if problem == NOT_CACHED:
         return f"{setting}: hf:{org}/{name}/{file} is not in the local Hugging Face cache ({fetch})"
     if problem == NOT_IN_MAIN:

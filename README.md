@@ -1399,6 +1399,10 @@ Optional. Voice messages, other audio attachments, and the sound track of a vide
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp), on this machine. Nothing is sent
 anywhere, and the pipeline never downloads a model: that step is yours.
 
+The container image holds whisper.cpp and ffmpeg, so there you need only Make and Podman: see
+*Audio in the container* under [Container image](#container-image). Without the container, install both
+programs:
+
 ```bash
 brew install whisper.cpp ffmpeg
 ```
@@ -1427,7 +1431,7 @@ is refused.
   `$XDG_CACHE_HOME/huggingface/hub`, else `~/.cache/huggingface/hub` (a leading `~` is expanded,
   `$VAR` inside the value is not, and a blank variable counts as unset). **Nothing is downloaded**:
   a file that is not in the cache is a counted failure whose reason names the command to run
-  yourself, `hf download ORG/NAME FILE`. If `refs/main` is missing, or its snapshot lacks the file,
+  yourself, `make speech-model SPEECH_MODELS=hf:ORG/NAME/FILE`. If `refs/main` is missing, or its snapshot lacks the file,
   that fails too (the hub library would look for a folder literally named `main`; this does not);
   no other snapshot is tried. `FILE` may name a file in a subfolder; `..`, absolute and backslash
   parts, control characters, and `--` in `ORG` or `NAME` are refused. A value that begins with
@@ -1572,7 +1576,7 @@ snapshot id:
 ```
 
 A reference the cache cannot answer is counted as failed with a reason that says so and names the
-`hf download` command; the pipeline does not fetch it.
+`make speech-model` command; the pipeline does not fetch it.
 
 **4. Check the install on one synthesised sentence.**
 
@@ -1675,8 +1679,9 @@ not measured. A transcript is a machine's hearing; read the ones that matter.
 
 The image `ghcr.io/rbe/emailtodisk` runs `corpus serve`: the browser page and the timeline over an
 archive. It holds the package, the built React page, Tesseract with German and English, and Poppler,
-so it also imports and converts. It holds no ffmpeg and no whisper.cpp, so it reads no audio. It
-summarizes with the model server of this machine ([ADR-0019](docs/adr/ADR-0019.md)).
+so it also imports and converts. It holds ffmpeg and whisper.cpp, so it transcribes audio with a speech
+model of this machine. It summarizes with the model server of this machine
+([ADR-0019](docs/adr/ADR-0019.md)).
 
 ```bash
 make image            # build localhost/emailtodisk:local from the Containerfile and the tested build/dist output
@@ -1712,6 +1717,32 @@ archive when no `--archive-dir` does. The container has no Keychain. It sees onl
 `config.json`, and the path of `--from`, of `nest --exports`, or of `import-url --cookies`. An option
 that names another path of this machine, such as `--asr-model`, does not work there. `corpus config`
 does not either: use `make config`.
+
+**Audio in the container.** Download the speech models once. The command loads about 1.6 GB from
+`huggingface.co` into the Hugging Face cache of this machine, `~/.cache/huggingface/hub`:
+
+```bash
+make speech-model
+```
+
+Then name them in `config.json` (`make config` writes that file when it is missing):
+
+```json
+"extraction": {
+  "asr_model": "hf:ggerganov/whisper.cpp/ggml-large-v3-turbo.bin",
+  "asr_vad_model": "hf:ggml-org/whisper-vad/ggml-silero-v6.2.0.bin",
+  "asr_lang": "auto"
+}
+```
+
+Start the container again after that. It mounts the cache read-only and downloads nothing itself. The
+page Import and `make corpus ARGS="convert --archive-dir ~/EmailToDisk"` then transcribe voice messages
+and the sound of videos. For audio that failed before, add `--retry-failed`. A path such as
+`~/models/model.bin` does not work in the container, only an `hf:` name does.
+
+whisper.cpp runs on the processor, because a container on a Mac cannot use its graphics chip. On 4
+cores of an x86 cloud machine, 44 seconds of synthetic German speech took 55 seconds. A Mac was not
+measured. `make build` compiles whisper.cpp the first time, which took about 4 minutes there.
 
 **Summaries in the container.** The container uses the model server of this machine, such as Ollama or
 oMLX. Start the server first. The `llm` section of `config.json` stays as it is: the container reads
@@ -1774,6 +1805,7 @@ make test-asr ASR_MODEL=~/models/ggml-large-v3-turbo.bin
                       # real whisper.cpp over speech synthesised here (say or espeak-ng)
 make test-model       # fact fixtures against a local model
 make test-relations   # known answer-relation fixture against a local model
+make speech-model     # download the speech models from huggingface.co (1.6 GB)
 make install-omlx     # Host: install oMLX with xgrammar through Homebrew when missing, then test xgrammar
 ```
 

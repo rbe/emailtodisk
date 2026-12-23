@@ -9,9 +9,18 @@ import subprocess
 
 import pytest
 
+from email_to_disk.convert.speech import decode, whisper_cpp
+from email_to_disk.convert.speech.hub_cache import cache_root
 from email_to_disk.serve.bind import DEFAULT_PORT, IMAGE_PORT
 
 PROJECT = Path(__file__).resolve().parents[1]
+
+
+def _image_hub_cache() -> str:
+    """HF_HUB_CACHE in the image, where ``corpus`` looks for a speech model."""
+    containerfile = (PROJECT / "Containerfile").read_text(encoding="utf-8")
+    (folder,) = re.findall(r"HF_HUB_CACHE=(\S+)", containerfile)
+    return folder
 
 
 def _makefile_value(name: str) -> list[str]:
@@ -69,7 +78,11 @@ def _recipe_text(name: str) -> str:
     """The value of a Makefile variable as the shell reads it."""
     text = (PROJECT / "Makefile").read_text(encoding="utf-8").replace("\\\n", " ")
     (value,) = re.findall(rf"^{name} = (.*)$", text, re.MULTILINE)
-    value = re.sub(r"\$\((ON_MAC|LLM_ENV)\)", lambda name: _recipe_text(name[1]), value)
+    value = re.sub(
+        r"\$\((ON_MAC|LLM_ENV|HUB_FIND|HUB_PATH|HUB_MOUNT)\)",
+        lambda name: _recipe_text(name[1]),
+        value,
+    )
     return value.replace("$$", "$").replace("\\#", "#")
 
 
@@ -264,3 +277,59 @@ def test_config_is_refused_because_the_container_would_lose_the_file(launched):
 
     assert done.returncode == 1
     assert "make config" in done.stderr
+
+
+@pytest.mark.parametrize(
+    "variable, folder",
+    [
+        ("HF_HUB_CACHE", ""),
+        ("HUGGINGFACE_HUB_CACHE", ""),
+        ("HF_HOME", "hub"),
+        ("XDG_CACHE_HOME", "huggingface/hub"),
+        ("HOME", ".cache/huggingface/hub"),
+    ],
+)
+def test_the_speech_models_are_mounted_where_corpus_looks_for_them(
+    launched, monkeypatch, tmp_path, variable, folder
+):
+    """The launcher finds the cache as ``hub_cache.cache_root`` finds it.
+
+    id: ADR-0019
+    """
+    environment = {variable: str(tmp_path / "models")}
+    hub = tmp_path / "models" / folder
+    hub.mkdir(parents=True)
+
+    words = launched("convert", **environment).stdout.splitlines()
+
+    monkeypatch.setenv("HOME", environment.get("HOME", "/nowhere"))
+    assert cache_root(environment) == hub
+    assert f"{hub}:{_image_hub_cache()}:ro" in words
+
+
+def test_without_a_model_cache_nothing_is_mounted_and_no_folder_is_made(
+    launched, tmp_path
+):
+    """id: ADR-0019"""
+    words = launched("convert", HOME=str(tmp_path)).stdout.splitlines()
+
+    assert not any(_image_hub_cache() in word for word in words)
+    assert not (tmp_path / ".cache").exists()
+
+
+def test_make_run_mounts_the_speech_models_as_the_launcher_does():
+    """id: ADR-0019"""
+    makefile = (PROJECT / "Makefile").read_text(encoding="utf-8")
+    joined = makefile.replace("\\\n", " ")
+
+    assert re.search(r"^RUN_PREPARE = \$\(HUB_FIND\);", joined, re.MULTILINE)
+    assert re.search(r"^RUN_ARGS = .*\$\(HUB_MOUNT\)", joined, re.MULTILINE)
+
+
+def test_the_programs_that_transcribe_are_in_the_image():
+    """id: ADR-0019"""
+    containerfile = (PROJECT / "Containerfile").read_text(encoding="utf-8")
+    image = containerfile.rsplit("\nFROM ", 1)[1]
+
+    assert f"COPY --from=ffmpeg /{decode.FFMPEG} /usr/local/bin/" in image
+    assert f"/usr/local/bin/{whisper_cpp.BINARY}" in image
