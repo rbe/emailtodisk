@@ -328,7 +328,7 @@ def test_a_failed_reference_is_not_a_path_in_the_working_directory(
 
     assert model_reasons_for(tmp_path, cache, model="hf:org/repo/m.bin") == [
         "extraction.asr_model: hf:org/repo/m.bin is not in the local Hugging Face cache"
-        " (fetch it yourself: hf download org/repo m.bin)"
+        " (fetch it yourself: make speech-model SPEECH_MODELS=hf:org/repo/m.bin)"
     ]
 
 
@@ -363,9 +363,9 @@ def test_reasons_for_references_that_are_not_cached_name_the_command(tmp_path, c
 
     assert reasons == [
         "extraction.asr_model: hf:ggerganov/whisper.cpp/ggml-large-v3-turbo.bin is not in the local"
-        " Hugging Face cache (fetch it yourself: hf download ggerganov/whisper.cpp ggml-large-v3-turbo.bin)",
+        " Hugging Face cache (fetch it yourself: make speech-model SPEECH_MODELS=hf:ggerganov/whisper.cpp/ggml-large-v3-turbo.bin)",
         "extraction.asr_vad_model: hf:ggml-org/whisper-vad/ggml-silero-v6.2.0.bin is not in the local"
-        " Hugging Face cache (fetch it yourself: hf download ggml-org/whisper-vad ggml-silero-v6.2.0.bin)",
+        " Hugging Face cache (fetch it yourself: make speech-model SPEECH_MODELS=hf:ggml-org/whisper-vad/ggml-silero-v6.2.0.bin)",
     ]
     assert str(cache) not in "".join(reasons) and str(tmp_path) not in "".join(reasons)
 
@@ -375,7 +375,7 @@ def test_reason_when_main_lacks_the_file(tmp_path, cache):
     make_repo(cache, "org", "repo", {"other.bin": b"x"})
     assert model_reasons_for(tmp_path, cache, model="hf:org/repo/m.bin") == [
         "extraction.asr_model: the local Hugging Face cache has no m.bin at revision main of org/repo"
-        " (fetch it yourself: hf download org/repo m.bin)"
+        " (fetch it yourself: make speech-model SPEECH_MODELS=hf:org/repo/m.bin)"
     ]
 
 

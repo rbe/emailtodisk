@@ -120,7 +120,16 @@ IMPORT_DIR =
 home_path = $(patsubst ~/%,$(HOME)/%,$(1))
 RUN_ARCHIVE = $(call home_path,$(ARCHIVE_DIR))
 RUN_IMPORT = $(call home_path,$(IMPORT_DIR))
-RUN_PREPARE = mkdir -p "$(RUN_ARCHIVE)"; \
+# The Hugging Face cache of this machine, found as convert/speech/hub_cache.py
+# finds it, except that a variable of spaces only counts as set here. The shell
+# variable hub holds its path. HUB_FIND leaves it empty when
+# no such folder exists: then nothing is mounted. make speech-model fills it.
+HUB_PATH = hub=$${HF_HUB_CACHE:-$${HUGGINGFACE_HUB_CACHE:-$${HF_HOME:-$${XDG_CACHE_HOME:-$${HOME:-}/.cache}/huggingface}/hub}}; \
+	case $$hub in ("~/"*) hub=$$HOME/$${hub\#??} ;; esac
+HUB_FIND = $(HUB_PATH); if [ -d "$$hub" ]; then hub=$$(cd "$$hub" && pwd); else hub=; fi
+# The speech models go in read-only, at HF_HUB_CACHE of the Containerfile.
+HUB_MOUNT = $${hub:+-v "$$hub:/var/cache/huggingface/hub:ro"}
+RUN_PREPARE = $(HUB_FIND); mkdir -p "$(RUN_ARCHIVE)"; \
 	if [ -n "$(RUN_IMPORT)" ] && [ ! -d "$(RUN_IMPORT)" ]; then echo "run: IMPORT_DIR $(RUN_IMPORT) is no folder." >&2; exit 1; fi
 # The model server of this machine (docs/adr/ADR-0001.md). On a Mac this
 # variable tells the container that it runs in the Podman machine of the Mac.
@@ -133,14 +142,14 @@ LLM_ENV = -e EMAIL_TO_DISK_LLM_PROVIDER -e EMAIL_TO_DISK_LLM_MODEL -e EMAIL_TO_D
 RUN_ARGS = -v "$$(cd "$(RUN_ARCHIVE)" && pwd):/archive:Z" \
 	$(if $(RUN_IMPORT),-v "$$(cd "$(RUN_IMPORT)" && pwd):$$(cd "$(RUN_IMPORT)" && pwd):ro" -e "CORPUS_IMPORT_DIR=$$(cd "$(RUN_IMPORT)" && pwd)") \
 	$(if $(wildcard config.json),-v "$(CURDIR)/config.json:/app/config.json:ro") \
-	$(MAC_ENV) $(LLM_ENV)
+	$(HUB_MOUNT) $(MAC_ENV) $(LLM_ENV)
 # An empty archive answers /api/overview with has_index false, and / is the
 # React page. serve speaks https only (docs/adr/ADR-0020.md), as the HTTP
 # smoke check of container.mk asks.
 SMOKE_PATH = /api/overview
 SMOKE_NEEDLE = has_index
 SMOKE_PAGE_NEEDLE = id="root"
-# The Containerfile compiles nothing. container.mk copies it and build/dist
+# The Containerfile compiles nothing of the project. container.mk copies it and build/dist
 # into the image context.
 IMAGE_FROM_DIST = 1
 # The launcher mounts the archive at /archive: the folder of --archive-dir
@@ -162,7 +171,7 @@ INSTALL_LAUNCHER = 1
 # Podman copies the IMAP variables only when the host sets them. CORPUS_IMPORT_DIR names such a folder for the page Import.
 # None of these mounts has :Z, which would relabel the files of the owner.
 # config.json of the folder where the launcher runs is mounted too.
-LAUNCH_PREPARE = archive=; import=$${CORPUS_IMPORT_DIR:-}; config=; reads=; mail=; mac=; \
+LAUNCH_PREPARE = $(HUB_FIND); archive=; import=$${CORPUS_IMPORT_DIR:-}; config=; reads=; mail=; mac=; \
 	if [ "$$(uname -s)" = Darwin ]; then mac=1; fi; \
 	if [ -f config.json ]; then config=$$PWD/config.json; fi; \
 	case $${1:-} in \
@@ -193,7 +202,7 @@ LAUNCH_PREPARE = archive=; import=$${CORPUS_IMPORT_DIR:-}; config=; reads=; mail
 	if [ -n "$$import" ]; then \
 	if [ -d "$$import" ]; then import=$$(cd "$$import" && pwd); \
 	elif [ ! -f "$$import" ]; then printf '%s\n' "emailtodisk: $$import does not exist." >&2; exit 1; fi; fi
-LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z" $${import:+-v "$$import:$$import:ro" -e "CORPUS_IMPORT_DIR=$$import"} $${config:+-v "$$config:/app/config.json:ro"} $${mac:+$(ON_MAC)} $(LLM_ENV) $${mail:+-e IMAP_PASS -e IMAP_USER -e IMAP_SERVER -e IMAP_FOLDER}
+LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z" $${import:+-v "$$import:$$import:ro" -e "CORPUS_IMPORT_DIR=$$import"} $${config:+-v "$$config:/app/config.json:ro"} $(HUB_MOUNT) $${mac:+$(ON_MAC)} $(LLM_ENV) $${mail:+-e IMAP_PASS -e IMAP_USER -e IMAP_SERVER -e IMAP_FOLDER}
 
 include .claude/skills/r-github-pipeline/sdlc.mk
 # The target python-tooling comes from python.mk of the r-python skill.
@@ -242,6 +251,29 @@ test-model: ## Check what the local model extracts from the fact fixtures
 test-relations: ## Check whether the local model confirms a known relation
 	$(DEV) -m pytest -q -p no:cacheprovider -m relation_facts --run-model
 
+# corpus downloads no model (docs/adr/ADR-0006.md). This target does, when the
+# owner types it: from huggingface.co into the cache of this machine, which
+# rbe/reelbox uses too. A file that the cache holds is not loaded again.
+SPEECH_MODELS = hf:ggerganov/whisper.cpp/ggml-large-v3-turbo.bin hf:ggml-org/whisper-vad/ggml-silero-v6.2.0.bin
+HUGGINGFACE_HUB_VERSION = 2.8.0
+# In Podman the cache is mounted at /hub. In host mode uv writes to it directly.
+SPEECH_HUB = $(if $(filter host,$(value TOOLS)),$$hub,/hub)
+
+.PHONY: speech-model
+
+speech-model: tool-image
+speech-model: PYTHON_RUN_ARGS += -v "$$hub:/hub"
+speech-model: ## Download the speech models from huggingface.co (1.6 GB). SPEECH_MODELS names others
+	@set -eu; $(HUB_PATH); mkdir -p "$$hub"; hub=$$(cd "$$hub" && pwd); \
+	for model in $(SPEECH_MODELS); do \
+	  case $$model in (hf:?*/?*/?*) ;; (*) printf '%s\n' "speech-model: $$model is not hf:ORG/NAME/FILE." >&2; exit 1 ;; esac; \
+	  file=$${model#hf:}; org=$${file%%/*}; file=$${file#*/}; name=$${file%%/*}; file=$${file#*/}; \
+	  printf '%s\n' "speech-model: $$file of $$org/$$name from huggingface.co"; \
+	  $(PYTHON_RUN) env HF_HUB_CACHE="$(SPEECH_HUB)" HF_HUB_DISABLE_TELEMETRY=1 \
+	    uv tool run --quiet --from "huggingface_hub==$(HUGGINGFACE_HUB_VERSION)" hf download "$$org/$$name" "$$file" > /dev/null; \
+	done; \
+	printf '%s\n' "speech-model: done. Name the models in the section extraction of config.json (README.md, Transcribing audio)."
+
 clean: ## Remove build artifacts, caches, and the host virtual environment
 	@rm -rf .venv build dist *.egg-info src/*.egg-info
 	@find . -type d -name "__pycache__" -exec rm -rf {} +
@@ -272,7 +304,7 @@ endif
 contract-check: ## Check shared/openapi.json against the OrgMe subsystem contract
 	@set -eu; $(NODE_DEPS); $(CONTRACT_CHECK_CMD)
 
-# Host targets. Each one needs the Keychain, whisper.cpp, or the files of the
+# Host targets. Each one needs the Keychain, the whisper.cpp of the host, or the files of the
 # owner's machine, which a container does not reach. make host-setup creates
 # the virtual environment that they use. HOST_TARGETS above the include names
 # them.
