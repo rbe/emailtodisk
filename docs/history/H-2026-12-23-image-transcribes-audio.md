@@ -1,7 +1,7 @@
 ---
 id: H-2026-12-23-image-transcribes-audio
 title: The container image transcribes audio with whisper.cpp
-status: started
+status: closed
 adrs: [ADR-0006, ADR-0013, ADR-0019]
 skills: [r-develop, r-review, r-record, r-python, r-shell, r-security]
 roadmap: []
@@ -24,4 +24,4 @@ The image compiles whisper.cpp 1.9.6 and holds a static ffmpeg. The launcher, `m
 
 ## Release
 
-Not invoked yet.
+The merge of the branch `feature/project-thread-04nzx9` into `main` ships this slice.
