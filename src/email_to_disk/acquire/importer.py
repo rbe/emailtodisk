@@ -96,6 +96,17 @@ class UnitPlan:
     title: str
     source: Path
     files: list[Path] = field(default_factory=list)
+    #: When the record was published, or None when only the files have a time.
+    published: datetime | None = None
+    #: ``url``, ``author``, and ``published`` as the giving subsystem names them.
+    origin: dict[str, str] = field(default_factory=dict)
+    #: Name of a transcript in ``files`` -> name of its recording in ``files``.
+    transcript_of: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def moment(self) -> datetime:
+        """The publication, else the newest file time, which states nothing about the record."""
+        return self.published or self.newest_mtime
 
     @property
     def newest_mtime(self) -> datetime:
@@ -324,13 +335,11 @@ def _fresh_unit_dir(
     folder is not.
     """
     token = identity[7:15] if identity.startswith("sha256:") else f"{sequence:04d}"
-    candidate = storage.create_unit_dir(
-        unit.newest_mtime, unit.title, f"i{token}", tree=tree
-    )
+    candidate = storage.create_unit_dir(unit.moment, unit.title, f"i{token}", tree=tree)
     suffix = 2
     while any(candidate.iterdir()):
         candidate = storage.create_unit_dir(
-            unit.newest_mtime, unit.title, f"i{token}-{suffix}", tree=tree
+            unit.moment, unit.title, f"i{token}-{suffix}", tree=tree
         )
         suffix += 1
     return candidate
@@ -424,7 +433,7 @@ def write_unit_metadata(
     n-th copied name; a key and its copied name differ where ``_safe_name`` or
     ``unique_path`` renamed the copy.
 
-    ``date_synthesised`` is True without exception. A file's mtime says when its
+    ``date_synthesised`` is True unless the unit names its publication. A file's mtime says when its
     bytes were last written, which is not when anything described inside it
     happened, and the archive already has a field that means precisely "this
     timestamp is ours, not the world's". It is written in ``zone``, the
@@ -433,8 +442,8 @@ def write_unit_metadata(
     metadata = {
         "kind": UnitKind.DOCUMENT.value,
         "title": unit.title,
-        "date": time_frame.stamp_in(unit.newest_mtime, zone),
-        "date_synthesised": True,
+        "date": time_frame.stamp_in(unit.moment, zone),
+        "date_synthesised": unit.published is None,
         "subject": unit.title,
         # Where it came from, so derived output can be traced back to a document
         # on the user's own disk that this pipeline does not own and never writes to.
@@ -446,10 +455,33 @@ def write_unit_metadata(
         "document_digests": {name: digests.get(name, "") for name in digests},
         "message_identity": identity,
         "content_digest": identity[7:] if identity.startswith("sha256:") else "",
+        **origin_fields(unit.origin),
+        **transcript_fields(unit, copied),
     }
     (unit_dir / UNIT_METADATA_FILENAME).write_text(
         json.dumps(metadata, indent=2), encoding="utf-8"
     )
+
+
+def origin_fields(origin: dict[str, str]) -> dict:
+    """``origin``, and its author as the one recorded participant; nothing when it is not known."""
+    if not origin:
+        return {}
+    author = origin.get("author")
+    return {"origin": origin, **({"participants": [author]} if author else {})}
+
+
+def transcript_fields(unit: UnitPlan, copied: list[str]) -> dict:
+    """``transcripts``: the copied name of each transcript -> that of its recording."""
+    if not unit.transcript_of:
+        return {}
+    names = dict(zip((path.name for path in unit.files), copied))
+    return {
+        "transcripts": {
+            names[text]: names[recording]
+            for text, recording in unit.transcript_of.items()
+        }
+    }
 
 
 def run_import(

@@ -452,7 +452,8 @@ uv run corpus convert --force --only pdf
 uv run corpus convert --force --only pdf --workers 4
 
 # Audio attachments (voice messages: .opus .ogg .oga .m4a .mp3 .wav .aac .amr .caf
-# .flac) and the sound track of a video (.mp4 .mov; the picture is not read)
+# .flac) and the sound track of a video (.mp4 .mov .m4v .webm
+# .mkv .avi; the picture is not read)
 # are transcribed on this machine by whisper.cpp, once a model is set - see
 # "Transcribing audio" under Requirements. The transcript is note.ogg.md: the words,
 # no timestamps. Without a model or the engine each one is a counted failure whose
@@ -1395,9 +1396,11 @@ Start the server with `omlx serve` (port 8000), and set `"provider": "omlx"` and
 ### Transcribing audio
 
 Optional. Voice messages, other audio attachments, and the sound track of a video
-(`.mp4`, `.mov`) are transcribed by
+(`.mp4`, `.mov`, `.m4v`, `.webm`, `.mkv`, `.avi`) are transcribed by
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp), on this machine. Nothing is sent
-anywhere, and the pipeline never downloads a model: that step is yours.
+anywhere, and the pipeline never downloads a model: that step is yours. A recording that
+another OrgMe subsystem sent with its transcript, such as a video of reelbox, is not transcribed
+again: its text is that transcript.
 
 The container image holds whisper.cpp and ffmpeg, so there you need only Make and Podman: see
 *Audio in the container* under [Container image](#container-image). Without the container, install both

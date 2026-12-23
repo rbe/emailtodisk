@@ -100,7 +100,11 @@ from email_to_disk.archive.storage import (
     recorded_header_participants,
     unit_register,
 )
-from email_to_disk.archive.units import CORRECTIONS_FILENAME, recorded_input_names
+from email_to_disk.archive.units import (
+    CORRECTIONS_FILENAME,
+    recorded_input_names,
+    recorded_origin,
+)
 from email_to_disk.analysis.threads import build_thread_graph, load_thread_messages
 from email_to_disk.archive import time_frame, timestamps
 
@@ -308,7 +312,8 @@ def _source_of(metadata: dict | None, kind: UnitKind) -> tuple[str, str]:
     data = metadata or {}
     if kind is UnitKind.MAIL:
         return kind.value, str(data.get("account") or "")
-    return kind.value, str(data.get("source_url") or data.get("source_path") or "")
+    place = data.get("source_url") or recorded_origin(data).get("url")
+    return kind.value, str(place or data.get("source_path") or "")
 
 
 def _attachment_claim_columns(

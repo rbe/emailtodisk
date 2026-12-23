@@ -24,6 +24,7 @@ from email_to_disk.archive import control
 from email_to_disk.archive.annotations import AnnotationError, resolve_unit_dirs
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import normalise_filename
+from email_to_disk.convert.audio import given_lines, given_text
 from email_to_disk.convert.base import ConversionResult, emit
 from email_to_disk.convert.registry import ConverterRegistry, default_registry
 from email_to_disk.archive.provenance import (
@@ -176,7 +177,12 @@ def _extract_or_pass_over(
     overwrite = settings.force
     retry_failed_only = settings.retry_failed
     kept_transcript = keep_transcripts and _holds_transcript(path, storage)
-    nothing = None if overwrite else storage.recorded_nothing_found(path)
+    # A transcript that arrives later is news about a file that was read before.
+    given = storage.given_transcript(path)
+    nothing = (
+        None if overwrite or given is not None else storage.recorded_nothing_found(path)
+    )
+    renewed = given is not None and _given_transcript_changed(path, given, storage)
     if nothing is not None:
         # Read before, and it held no text: reading it again gives the
         # same answer, so only --force does (ADR-0006).
@@ -188,12 +194,12 @@ def _extract_or_pass_over(
             ),
             "",
         )
-    if (path in target_set or overwrite) and not kept_transcript:
+    if (path in target_set or overwrite or renewed) and not kept_transcript:
         status, sidecar, result = convert_file(
             path,
             settings,
             registry=registry,
-            overwrite=(overwrite or retry_failed_only),
+            overwrite=(overwrite or retry_failed_only or renewed),
             discard_edits=discard_edits,
             accept=_heard_members_guard(path, storage),
         )
@@ -642,6 +648,24 @@ def run_extraction(
 
     print_stats_summary(history, storage=storage, verbose=verbose)
     return history
+
+
+def _given_transcript_changed(path: Path, given: Path, storage: ArchiveStorage) -> bool:
+    """Whether the sidecar of ``path`` holds an older text of the transcript that came with it.
+
+    A sidecar that an engine of this pipeline wrote is no such text and stays:
+    its row names the engine.
+    """
+    existing = storage.existing_sidecar_for(path)
+    if existing is None:
+        return False
+    row = read_manifest(existing.parent).get(normalise_filename(existing.name))
+    if row is None or not row.transcribed or row.engine:
+        return False
+    try:
+        return existing.read_text(encoding="utf-8") != given_text(given_lines(given))
+    except (OSError, ValueError):
+        return False
 
 
 def _holds_transcript(path: Path, storage: ArchiveStorage) -> bool:

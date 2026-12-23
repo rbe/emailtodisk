@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "corpus serve",
-    "version": "0.9.0",
+    "version": "0.10.0",
     "description": "The HTTP API of corpus serve, the OrgMe subsystem emailtodisk (docs/adr/ADR-2026-12-13-r22.md). It listens on loopback only. With ORGME_TOKEN_FILE set, every route needs the bearer token. Each answer of 400 or more has the body {\"error\"}. One lock holds each write request for its whole duration. An import is a job and does not hold it; a write that converts, summarizes, or files units answers 409 while an import runs. A write with an Origin or a Referer of another site answers 403. The HTML pages at /, /groups, /notes, and /classic and their assets are not part of this file."
   },
   "servers": [
@@ -3164,6 +3164,27 @@
           "title": {
             "type": "string"
           },
+          "origin": {
+            "type": "object",
+            "description": "Where the record comes from. Each field is left out when it is not known.",
+            "properties": {
+              "url": {
+                "type": "string",
+                "maxLength": 2000,
+                "description": "The web address of the original, http or https, without a user name."
+              },
+              "author": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "published": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "The day (YYYY-MM-DD) or the moment with an offset (RFC 3339) of the publication."
+              }
+            }
+          },
           "files": {
             "type": "array",
             "minItems": 1,
@@ -3178,6 +3199,10 @@
                 "size": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "transcriptOf": {
+                  "type": "string",
+                  "description": "The name of the recording of this record that this file is the transcript of."
                 }
               }
             }

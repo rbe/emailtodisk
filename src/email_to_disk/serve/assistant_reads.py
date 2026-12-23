@@ -333,6 +333,7 @@ def _unit_head(detail: dict) -> dict:
             "date": detail["date_shown"] or detail["date"],
             "subject": shortened(detail["subject"], 200),
             "source_kind": detail["source_kind"],
+            "source_url": detail["origin"].get("url", ""),
             "register": detail["register"],
             "gist": shortened(detail["gist"], 500),
             "participants": _fitting(

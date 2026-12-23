@@ -69,6 +69,7 @@ from email_to_disk.archive.units import (
     CORRECTIONS_FILENAME,
     LEGACY_EMAIL_SUMMARY_FILENAME,
     recorded_input_names,
+    recorded_origin,
     unit_register,
 )
 from email_to_disk.index.build import _document_role
@@ -225,6 +226,7 @@ def _unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dic
         "date_shown": time_frame.shown(recorded, zone) if recorded else "",
         "subject": str((metadata or {}).get("subject") or ""),
         "source_kind": read_unit_kind(metadata).value,
+        "origin": recorded_origin(metadata),
         "register": unit_register(metadata),
         "gist": "",
         "events": [],

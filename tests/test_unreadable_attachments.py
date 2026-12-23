@@ -149,7 +149,7 @@ def test_a_forwarded_message_is_still_read_into_the_body_and_not_written_twice(
 UNREADABLE = (
     "Tabelle.xls",
     "IMG_0001.heic",
-    "Videonachricht.mkv",
+    "Videonachricht.wmv",
     "archiv.7z",
     "winmail.dat",
 )
@@ -176,7 +176,7 @@ def test_convert_counts_every_attachment_no_extractor_reads(
     assert sorted(Path(name).name for name in history.unreadable) == sorted(UNREADABLE)
     assert history.total_found == 1 and history.converted == 1
     assert (
-        " No Extractor For Format  : 5 (.7z 1, .dat 1, .heic 1, .mkv 1, .xls 1)"
+        " No Extractor For Format  : 5 (.7z 1, .dat 1, .heic 1, .wmv 1, .xls 1)"
         in capsys.readouterr().out
     )
 
@@ -216,7 +216,7 @@ def test_stats_reads_the_same_count_from_the_archive(tmp_path):
         ".7z": 1,
         ".dat": 1,
         ".heic": 1,
-        ".mkv": 1,
+        ".wmv": 1,
         ".xls": 1,
     }
 
@@ -244,7 +244,7 @@ def test_a_signature_an_icon_and_a_sticker_are_counted_as_not_documents_not_as_g
     ]
     out = capsys.readouterr().out
     assert (
-        " No Extractor For Format  : 6 (.7z 1, .dat 1, .heic 1, .mkv 1, .p7m 1, .xls 1)"
+        " No Extractor For Format  : 6 (.7z 1, .dat 1, .heic 1, .p7m 1, .wmv 1, .xls 1)"
         in out
     )
     assert " Not A Document           : 3 (.ico 1, .p7s 1, .tgs 1)" in out

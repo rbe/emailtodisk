@@ -613,6 +613,43 @@ def _identify_message(
 RECORDED_INPUT_KEYS = ("documents", "attachments")
 
 
+def recorded_transcripts(metadata: dict | None) -> dict[str, str]:
+    """Transcript file -> the audio or video file of this unit that it is the text of.
+
+    Written by ``serve.subsystem_import`` when another subsystem hands a
+    recording over with its transcript (ADR-2026-12-18-65v). An entry counts
+    only when ``convert`` transcribes the named file: the text of any other
+    file has no other way to be read.
+    """
+    found = (metadata or {}).get("transcripts")
+    if not isinstance(found, dict):
+        return {}
+    return {
+        text: recording
+        for text, recording in found.items()
+        if isinstance(recording, str)
+        and is_heard_name(recording)
+        # Both are plain file names; a person can edit the file.
+        and Path(text).name == text
+    }
+
+
+def recorded_origin(metadata: dict | None) -> dict[str, str]:
+    """Where a record that a subsystem handed over comes from: ``url``, ``author``, ``published``."""
+    found = (metadata or {}).get("origin")
+    if not isinstance(found, dict):
+        return {}
+    origin = {
+        key: found[key]
+        for key in ("url", "author", "published")
+        if isinstance(found.get(key), str) and found[key]
+    }
+    # The page links to it, and a person can edit the file.
+    if not origin.get("url", "").startswith(("http://", "https://")):
+        origin.pop("url", None)
+    return origin
+
+
 def recorded_input_names(metadata: dict | None) -> frozenset[str]:
     """Files acquisition recorded as documents it brought into this unit.
 
