@@ -10,7 +10,10 @@ against a real producer's output, not against our own idea of the format.
 | `letter.doc` | `letter.fodt` saved by LibreOffice 24.2 as Word 97-2003. |
 | `letter.rtf` | `letter.fodt` saved by LibreOffice 24.2 as RTF. |
 
-To regenerate, with LibreOffice Writer installed:
+`demo-voice.opus` and `demo-kitchen.jpg` belong to `make demo-data`. A program made both: the
+voice is espeak-ng (`-v de`), the picture is drawn with ffmpeg. No person was recorded.
+
+To regenerate the letters, with LibreOffice Writer installed:
 
 ```sh
 soffice --headless --convert-to 'doc:MS Word 97' letter.fodt

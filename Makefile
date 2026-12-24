@@ -116,6 +116,25 @@ ARCHIVE_DIR = build/run-archive
 # The folder that the page Import may read, mounted read-only at the path that
 # it has on the host. Empty: the container sees no folder of the host.
 IMPORT_DIR =
+# The settings of make run, when the file exists.
+CONFIG_FILE = config.json
+# make run DEMO=1 starts the invented archive of make demo-data, with its files
+# to import and its settings (docs/adr/ADR-0002.md). DEMO counts only on the
+# command line. DEMO_DIR is the demo folder of rbe/finanzdesk or build/demo here.
+DEMO =
+DEMO_DIR ?= build/demo
+DEMO_PATH = $(abspath $(DEMO_DIR))
+ifeq ($(DEMO),1)
+ARCHIVE_DIR = $(DEMO_PATH)/orgme/emailtodisk
+IMPORT_DIR = $(DEMO_PATH)/to-import/emailtodisk
+CONFIG_FILE = $(DEMO_PATH)/emailtodisk-config.json
+# Only the first Make checks, and make demo-data itself needs no demo data.
+ifeq ($(MAKELEVEL)$(filter demo-data,$(MAKECMDGOALS)),0)
+ifneq ($(shell test -f "$(CONFIG_FILE)" && echo yes),yes)
+$(error The demo data is missing in $(DEMO_PATH). Run make demo-data first)
+endif
+endif
+endif
 # zsh, the shell of macOS, passes the ~ of ARCHIVE_DIR=~/folder as it stands.
 home_path = $(patsubst ~/%,$(HOME)/%,$(1))
 RUN_ARCHIVE = $(call home_path,$(ARCHIVE_DIR))
@@ -141,7 +160,7 @@ MAC_ENV = $(if $(filter Darwin,$(shell uname -s)),$(ON_MAC))
 LLM_ENV = -e EMAIL_TO_DISK_LLM_PROVIDER -e EMAIL_TO_DISK_LLM_MODEL -e EMAIL_TO_DISK_LLM_HOST -e EMAIL_TO_DISK_LLM_API_KEY
 RUN_ARGS = -v "$$(cd "$(RUN_ARCHIVE)" && pwd):/archive:Z" \
 	$(if $(RUN_IMPORT),-v "$$(cd "$(RUN_IMPORT)" && pwd):$$(cd "$(RUN_IMPORT)" && pwd):ro" -e "CORPUS_IMPORT_DIR=$$(cd "$(RUN_IMPORT)" && pwd)") \
-	$(if $(wildcard config.json),-v "$(CURDIR)/config.json:/app/config.json:ro") \
+	$(if $(wildcard $(CONFIG_FILE)),-v "$(abspath $(CONFIG_FILE)):/app/config.json:ro") \
 	$(HUB_MOUNT) $(MAC_ENV) $(LLM_ENV)
 # An empty archive answers /api/overview with has_index false, and / is the
 # React page. serve speaks https only (docs/adr/ADR-0020.md), as the HTTP
@@ -215,7 +234,7 @@ include .claude/skills/r-node/node.mk
 
 # Project targets in Podman.
 
-.PHONY: config testdata quote-stall test-ocr test-model test-relations clean
+.PHONY: config testdata demo-data _demo-data quote-stall test-ocr test-model test-relations clean
 
 # The tool image is PYTHON_IMAGE, so every $(PYTHON) of the skills needs it.
 # The contract targets build or load it themselves. The targets of the
@@ -233,6 +252,18 @@ testdata: ## Build a synthetic mailbox into .bench/mailbox/ (no network, no real
 	@rm -rf .bench/mailbox
 	@mkdir -p .bench
 	$(DEV) -c "from pathlib import Path; from tests.fixtures import build_mailbox; build_mailbox(Path('.bench/mailbox'))"
+
+# The demo folder is /demo in Podman and has its own path in host mode. make
+# demo-data of rbe/finanzdesk calls this target with its own DEMO_DIR.
+DEMO_TARGET = $(if $(filter host,$(value TOOLS)),$(DEMO_PATH),/demo)
+_demo-data: tool-image
+_demo-data: PYTHON_RUN_ARGS += -v "$(DEMO_PATH)":/demo:Z
+_demo-data:
+	@mkdir -p "$(DEMO_PATH)"
+	@$(DEV) -m tests.fixtures.demo_data "$(DEMO_TARGET)"
+
+demo-data: ## Write an invented archive to DEMO_DIR (default build/demo). Then: make run DEMO=1
+	@$(THIS_MAKE) --no-print-directory _demo-data
 
 quote-stall: ## Build one nested-quote unit into .bench/quote-stall/
 	@rm -rf .bench/quote-stall

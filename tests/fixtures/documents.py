@@ -26,7 +26,7 @@ import re
 import zipfile
 from typing import Iterable
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 # Text over this many characters is a reasonable proxy for "this should be
 # chunked before being handed to an LLM with a small context window". The
@@ -192,18 +192,23 @@ def make_corrupt_pdf() -> bytes:
     return b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R\n"
 
 
-def make_scanned_pdf(text: str, size: tuple[int, int] = (1240, 1754)) -> bytes:
+def make_scanned_pdf(
+    text: str, size: tuple[int, int] = (1240, 1754), font_size: int | None = None
+) -> bytes:
     """An image-only "scanned" PDF: text is rendered into a raster image, not a text layer.
 
     MarkItDown/pdfminer find no extractable text in this file, which is what
-    triggers the convert stage's Tesseract OCR fallback path.
+    triggers the convert stage's Tesseract OCR fallback path. ``font_size``
+    writes the text as large as a real letter at this resolution.
     """
+    font = ImageFont.load_default(font_size) if font_size else None
+    step = font_size * 3 // 2 if font_size else 24
     image = Image.new("RGB", size, color="white")
     draw = ImageDraw.Draw(image)
     y = 60
     for line in text.split("\n"):
-        draw.text((60, y), line, fill="black")
-        y += 24
+        draw.text((60, y), line, fill="black", font=font)
+        y += step
     buf = io.BytesIO()
     image.save(buf, format="PDF")
     return buf.getvalue()
