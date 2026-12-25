@@ -53,6 +53,7 @@ from email_to_disk.convert.base import (
     emit,
 )
 from email_to_disk.convert.engine import markitdown_engine
+from email_to_disk.convert.underline import remove_underlines, without_underline
 from pdf2image import convert_from_path, pdfinfo_from_path
 from pdf2image.exceptions import PopplerNotInstalledError
 from pytesseract import TesseractNotFoundError
@@ -210,9 +211,22 @@ def _anchor_from_words(
 def _page_words(page) -> list[dict]:
     """Per-word boxes, or empty when there is no text layer (a scan)."""
     try:
-        return list(page.extract_words() or [])
+        words = page.extract_words(return_chars=True) or []
+        return [{**word, "text": without_underline(word)} for word in words]
     except Exception:
         return []
+
+
+def _without_underlines(text_layer: str, pdf_path: Path, shown: str) -> str:
+    """The text layer without underlines mixed in, or as it is when that fails."""
+    try:
+        return remove_underlines(text_layer, pdf_path)
+    except Exception as e:
+        emit(
+            f"⚠️ Could not check {shown} for underlined text ({e}); keeping the"
+            " text layer as it is."
+        )
+        return text_layer
 
 
 def _format_comment(who: str, index: int, body: str, anchor: str) -> str:
@@ -520,6 +534,7 @@ class PdfConverter(Converter):
         # reported as MarkItDown failing, nor throw the text layer away for a
         # whole-document OCR.
         if text_layer.strip():
+            text_layer = _without_underlines(text_layer, path, shown)
             return self._text_layer_result(text_layer, path, settings, shown)
 
         # Attempt 2: OCR Fallback for scanned/image PDFs

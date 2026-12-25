@@ -72,11 +72,40 @@ def make_pdf(pages: Iterable[str]) -> bytes:
     """Build a minimal, valid, multi-page PDF with a genuine extractable text layer.
 
     Each element of ``pages`` is the full text of one page; ``\\n`` starts a
-    new line within that page. Uses the base-14 Helvetica font (no font
-    embedding), so no external font files or libraries are required.
+    new line within that page.
     """
-    pages = list(pages)
-    n_pages = len(pages)
+    streams = []
+    for text in pages:
+        stream_parts = [b"BT /F1 10 Tf 50 750 Td 12 TL"]
+        for i, line in enumerate(text.split("\n")):
+            if i > 0:
+                stream_parts.append(b"T*")
+            stream_parts.append(b"(" + _pdf_escape(line) + b") Tj")
+        stream_parts.append(b"ET")
+        streams.append(b"\n".join(stream_parts))
+    return _pdf_of_streams(streams)
+
+
+def make_placed_pdf(pages: Iterable[Iterable[tuple[float, float, str]]]) -> bytes:
+    """A PDF with each ``(x, y, text)`` of a page at its place, so texts can overlap."""
+    return _pdf_of_streams(
+        [
+            b"\n".join(
+                f"BT /F1 10 Tf {x} {y} Td (".encode() + _pdf_escape(text) + b") Tj ET"
+                for x, y, text in page
+            )
+            for page in pages
+        ]
+    )
+
+
+def _pdf_of_streams(streams: list[bytes]) -> bytes:
+    """One page for each content stream.
+
+    Uses the base-14 Helvetica font (no font embedding), so no external font
+    files or libraries are required.
+    """
+    n_pages = len(streams)
     pages_num = 2
     font_num = 3
     page_obj_nums = [4 + i for i in range(n_pages)]
@@ -98,15 +127,7 @@ def make_pdf(pages: Iterable[str]) -> bytes:
             ).encode()
         )
 
-    for text in pages:
-        lines = text.split("\n")
-        stream_parts = [b"BT /F1 10 Tf 50 750 Td 12 TL"]
-        for i, line in enumerate(lines):
-            if i > 0:
-                stream_parts.append(b"T*")
-            stream_parts.append(b"(" + _pdf_escape(line) + b") Tj")
-        stream_parts.append(b"ET")
-        stream = b"\n".join(stream_parts)
+    for stream in streams:
         objects.append(
             b"<< /Length "
             + str(len(stream)).encode()
