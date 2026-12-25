@@ -45,6 +45,7 @@ Each row is one term that the user and the agents use for one thing. `r-record` 
 | sidecar | The Markdown file `<attachment>.<ext>.md` that holds the text that `convert` extracted from one attachment. | `src/email_to_disk/convert/sidecar.py` |
 | stream | One source below a source folder, for example one mail account and folder, with its own tree of units. | `src/email_to_disk/archive/layout.py` |
 | summarize | The pipeline stage that extracts typed records from each unit with the local model and writes `analysis.json`. | `src/email_to_disk/analysis/pipeline.py` |
+| demo archive | The invented archive that `make demo-data` writes and `make run DEMO=1` starts, with files to import by hand. | `tests/fixtures/demo_data.py` |
 | synthetic mailbox | A mailbox of invented messages that `make testdata` builds into `.bench/mailbox/`, so no real mail is used. | `tests/fixtures/mailbox.py` |
 | thread | The messages that headers such as `In-Reply-To` and `References` join into one conversation. | `src/email_to_disk/analysis/threads.py` |
 | timeline | The Markdown files per month and the index that `render` writes, ordered by the date of each event. | `src/email_to_disk/analysis/shards.py` |

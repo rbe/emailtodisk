@@ -1698,6 +1698,23 @@ make run ARCHIVE_DIR=/path/to/archive   # the same, over your archive
 make stop             # remove what make run started
 ```
 
+<a id="demo-data"></a>**A test without your own mail.** `make demo-data` writes an invented archive to
+`build/demo`, with dates around today: mails with attachments, a WhatsApp chat, a Telegram group, one
+handbook page, and analyses for most of them. Four units have no analysis, so a model run has work to
+do. `make run DEMO=1` then starts that archive in place of yours:
+
+```bash
+make demo-data
+make run DEMO=1
+```
+
+The page Import then reads `build/demo/to-import/emailtodisk`: a WhatsApp chat with a voice message
+and a photo, and three documents, one of them a scan. The settings are in
+`build/demo/emailtodisk-config.json`, with the speech models of `make speech-model`. Another
+`make demo-data` deletes every change. It refuses a folder that has files and no marker file
+`.demo-data`, so it never writes into an archive of yours. In a checkout of `rbe/finanzdesk`, the same
+command writes this archive together with the demo data of OrgMe.
+
 **Import with only Make and Podman.** Name your archive and the folder to import from, and open
 `https://127.0.0.1:8447/import`:
 
@@ -1800,6 +1817,7 @@ make build            # build the React page, the wheel and requirements.txt in 
 make image            # build the product image of `corpus serve` from build/dist ([Container image](#container-image))
 make host-setup       # Host: create the virtual environment for the host targets (uv sync)
 make testdata         # build a synthetic mailbox in .bench/mailbox/
+make demo-data        # write an invented archive to build/demo ([below](#demo-data)); then: make run DEMO=1
 make quote-stall      # one nested-quote unit in .bench/quote-stall/ (not the testdata corpus)
 make test             # hermetic suite (pytest -q); no network, no model, no OCR
 make editorconfig format lint integration coverage   # the other five gates
