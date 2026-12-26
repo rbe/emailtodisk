@@ -1311,6 +1311,33 @@ boundary is a place where a fact spanning it can be lost or double-counted. A
 at `32k` — where the merge step disappears entirely. Raise it as far as your RAM
 allows.
 
+**Your own prompts.** Each instruction to the model is a text file in
+[`src/email_to_disk/prompts/`](src/email_to_disk/prompts/):
+
+| File | Used for |
+| --- | --- |
+| `structured_system.md`, `structured_extraction.md` | the rules of `summarize`, and the frame around each document |
+| `event_kinds.md` | what each event kind means, one `kind: definition` line for each |
+| `shared_language_rule.md` | the rule to keep the source language |
+| `earlier_context.md` | the frame around an earlier message that is only background |
+| `relation_adjudication.md` | the question of `relate` |
+| `translation_*.md` | `translate` |
+| `prose_*.md` | `summarize --strategy prose` |
+
+To try a variant, copy the files you want to change into a folder and name it. A
+file that is not in the folder stays the packaged one:
+
+```bash
+mkdir my-prompts
+cp src/email_to_disk/prompts/event_kinds.md my-prompts/   # edit the copy
+uv run corpus summarize --prompt-dir my-prompts --explain 1 --unit 2024-01-15_0930_a_1001
+```
+
+`relate` and `translate` take `--prompt-dir` too, and `analysis.prompt_dir` in
+`config.json` sets it for every run. `--explain` shows one unit and changes no stored
+analysis. A changed `summarize` prompt makes every stored analysis stale; the changed
+units run again with `--redo-changed-prompt`.
+
 Set `--strategy prose` to fall back to the original free-text summarizer.
 
 **`analysis.json` is a versioned artifact, not a cache.** It carries a

@@ -12,10 +12,10 @@ written the way it will be read. A literal ``$`` would need doubling, and
 ``load_prompt`` says so when it meets one it cannot resolve.
 
 What did NOT change is the property that made the old f-string worth keeping:
-the kind vocabulary and the capacity limits are still substituted from
-``EVENT_KIND_DEFINITIONS``, ``MAX_EVENTS`` and ``MAX_ACTION_ITEMS`` rather than
-typed into the file, so a kind added or reworded in the schema still reaches the
-prompt automatically and the two cannot drift apart.
+the kind vocabulary and the capacity limits are still substituted, from
+``event_kinds.md``, ``MAX_EVENTS`` and ``MAX_ACTION_ITEMS``, rather than typed
+into the prompt. ``schema.py`` reads the same file, and a kind without a
+definition there is refused, so the prompt and the schema cannot drift apart.
 
 ``prompt_dir`` lets a variant be tried without touching the repo, which is the
 other half of what those twelve iterations needed.
@@ -31,11 +31,8 @@ from string import Template
 from typing import TYPE_CHECKING
 
 from email_to_disk.analysis import extraction_schema as _extraction_schema
-from email_to_disk.analysis.schema import (
-    MAX_ACTION_ITEMS,
-    MAX_EVENTS,
-    event_kind_vocabulary_lines,
-)
+from email_to_disk.analysis.event_kind_text import EVENT_KINDS, parse_event_kinds
+from email_to_disk.analysis.schema import MAX_ACTION_ITEMS, MAX_EVENTS, EventKind
 from email_to_disk.settings import AnalysisSettings, LLMSettings
 
 if TYPE_CHECKING:
@@ -61,6 +58,20 @@ class PromptPlaceholderError(ValueError):
 #: substituted into the two system prompts rather than sent on its own.
 SHARED_LANGUAGE_RULE = "shared_language_rule"
 
+#: The background block a chat burst or a quoted history carries, with its rule.
+EARLIER_CONTEXT = "earlier_context"
+
+
+def kind_vocabulary(prompt_dir: str | None = None) -> str:
+    """The event kinds as the list the system prompts show, one line each."""
+    text, source = load_template(EVENT_KINDS, prompt_dir)
+    definitions = parse_event_kinds(
+        text, [kind.value for kind in EventKind], source=source
+    )
+    return "\n".join(
+        f"   - {kind}: {definition}" for kind, definition in definitions.items()
+    )
+
 
 def substitutions(prompt_dir: str | None = None) -> dict[str, str]:
     """Values every prompt may reference, derived from the schema and shared files.
@@ -79,9 +90,7 @@ def substitutions(prompt_dir: str | None = None) -> dict[str, str]:
     """
     rule, _source = load_template(SHARED_LANGUAGE_RULE, prompt_dir)
     return {
-        "kind_vocabulary": "\n".join(
-            f"   - {line}" for line in event_kind_vocabulary_lines()
-        ),
+        "kind_vocabulary": kind_vocabulary(prompt_dir),
         "max_events": str(MAX_EVENTS),
         "max_action_items": str(MAX_ACTION_ITEMS),
         "language_rule": rule.strip(),
@@ -201,18 +210,9 @@ def template_id(prompt_dir: str | None = None) -> str:
 # The earlier-context section
 #
 # ``structured_extraction.md`` names this section as a bare ``${context}``, so
-# ``template_id`` sees a placeholder and nothing of what fills it. The wrapper
-# lives here, next to the digest that covers it, rather than in the analyzer
-# where inverting it moved no hash at all (audit A5).
+# ``template_id`` sees a placeholder and nothing of what fills it. The wrapper is
+# ``earlier_context.md``, and ``context_instruction_id`` digests it (audit A5).
 # ---------------------------------------------------------------------------
-
-#: The instruction that makes the carried block background rather than source.
-#: A module global, so a test can invert it and watch the fingerprint move.
-CONTEXT_RULE = (
-    "The block above is for resolving references such as 'wie besprochen'. "
-    "Extract NOTHING from it: no events, no action items, no participants, "
-    "no quotes. It has already been recorded elsewhere.\n"
-)
 
 #: Stands in for a unit's carried text when the wrapper is digested. The
 #: instruction is what the fingerprint is about; hashing a real body would give
@@ -220,24 +220,17 @@ CONTEXT_RULE = (
 _CONTEXT_SENTINEL = "<earlier-context>"
 
 
-def wrap_earlier_context(context: str) -> str:
+def wrap_earlier_context(context: str, prompt_dir: str | None = None) -> str:
     """Background, stated as background. Empty when the document carries none."""
     if not context.strip():
         return ""
-    return (
-        "\n--- EARLIER CONTEXT (background only) ---\n"
-        f"{context}\n"
-        "--- END EARLIER CONTEXT ---\n" + CONTEXT_RULE
-    )
+    wrapped = render_prompt(EARLIER_CONTEXT, prompt_dir, context=context)
+    return f"\n{wrapped.rstrip()}\n"
 
 
-def context_instruction_id() -> str:
-    """A digest of the wrapping instruction, over a sentinel body.
-
-    Not cached: ``CONTEXT_RULE`` is a module global precisely so it can be
-    swapped, and a cache keyed on nothing would hide the swap.
-    """
-    wrapped = wrap_earlier_context(_CONTEXT_SENTINEL)
+def context_instruction_id(prompt_dir: str | None = None) -> str:
+    """A digest of the wrapping instruction, over a sentinel body."""
+    wrapped = wrap_earlier_context(_CONTEXT_SENTINEL, prompt_dir)
     return hashlib.sha256(wrapped.encode("utf-8")).hexdigest()[:12]
 
 
@@ -299,7 +292,7 @@ def prompt_id(
       of stored files, not re-analysis.
     - ``template_id(prompt_dir)`` - the extraction template before
       substitution. Missing it was bug 55, the same bug one file over.
-    - ``context_instruction_id()`` - what fills the template's ``${context}``
+    - ``context_instruction_id(prompt_dir)`` - what fills the template's ``${context}``
       placeholder. The template is hashed *before* substitution, so the
       instruction attached to a carried block was invisible: inverting "Extract
       NOTHING from it" to its opposite left the digest byte-identical (audit
@@ -329,7 +322,7 @@ def prompt_id(
     parts = (
         extraction_schema_id(),
         template_id(prompt_dir),
-        context_instruction_id(),
+        context_instruction_id(prompt_dir),
         question_settings_id(settings),
         text,
     )

@@ -1,0 +1,8 @@
+appointment: a meeting, call or visit scheduled for a specific time or day, past or future
+deadline: a date that is itself the fact being recorded - a limitation period running out, an offer or entitlement lapsing, a cutoff after which something is no longer possible. Not every dated sentence: something asked for by a date is a request, and money falling due is a payment
+payment: an invoice, a fee, a charge or an amount owed, paid or falling due - any sum of money the text names. An invoice with a due date is a payment, not a deadline, and a charge already calculated is still a payment
+decision: an outcome that was settled and communicated - an approval, a refusal, a cancellation, a choice made between options
+request: someone asking another person or organisation to do, provide, answer or confirm something - and it stays a request when it names a date by which to do it: 'please return it by the 12th' is a request, not a deadline
+commitment: someone undertaking to do something themselves - a promise, an offer made, an obligation accepted
+statement: someone's position, asserted so that they can be held to it or another can rely on it - a confirmation, a denial, a correction, a refusal. An occurrence is not a statement: something that merely happened was described, not asserted, however factual the report
+other: last resort, for an event that genuinely fits none of the above; requires a short 'subtype' naming what sort of event it is. An unfamiliar name is not a reason to choose it - classify by what the event is, not by what the text calls it. An occurrence reported for the record does belong here - an outage, a disruption, an incident

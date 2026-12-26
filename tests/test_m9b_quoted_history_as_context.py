@@ -31,7 +31,7 @@ from email_to_disk.analysis.context_block import (
     with_context,
 )
 from email_to_disk.analysis.pipeline import process_mailbox_timeline
-from email_to_disk.analysis.prompts import CONTEXT_RULE, prompt_id
+from email_to_disk.analysis.prompts import prompt_id
 from email_to_disk.analysis.analyzers.structured import system_prompt_for
 from email_to_disk.analysis.quoted_readings import (
     QuotedOriginals,
@@ -154,8 +154,10 @@ def test_quoted_history_whose_original_is_here_is_context_the_model_may_not_extr
         "> Die Miete ist seit März offen.\n"
         "> Bitte zahlen Sie bis Freitag.\n"
         "--- END EARLIER CONTEXT ---\n"
-        + CONTEXT_RULE
-        + "\n--- BEGIN message_body.txt ---\n"
+        "The block above is for resolving references such as 'wie besprochen'. "
+        "Extract NOTHING from it: no events, no action items, no participants, "
+        "no quotes. It has already been recorded elsewhere.\n"
+        "\n--- BEGIN message_body.txt ---\n"
         "Hallo Anna,\n"
         "ich habe die Rechnung am Montag bezahlt.\n"
         "\n"
