@@ -20,4 +20,8 @@ python: the language skill. `llm/thinking.py` holds the rule for both providers:
 
 ## Review
 
-Not invoked yet.
+`make gates TOOLS=host` passed on the commit of the change, with no gate skipped. The check agents and `r-reviewer` were not started: the author read the diff alone.
+
+Tried on real servers with synthetic text. Ollama 0.40.9 with Gemma 4 E4B, and oMLX 0.8.9 with Qwen 3.5 0.8B and the parser `qwen_3_5`: both reasoned and then answered with the right JSON. oMLX without the parser: the run was refused with the message that names the setting. Not tried: Gemma 4 on oMLX, Qwen on Ollama with the new check, and a Mac.
+
+security: no new address and no new secret. privacy: the check sends a fixed text and no content of the archive. ux-ui-design: does not apply, no screen. api-design: does not apply, no route. observability: a refused run says what to change, and a question asked again prints a line. performance: with the switch off, nothing changes. With it on, a run asks one more question, and each answer takes more tokens.
