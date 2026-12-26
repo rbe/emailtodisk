@@ -44,6 +44,7 @@ Analyze the input text and generate a single JSON object adhering strictly to <o
 2. Taxonomy & Classification: Assign the most specific 'kind' to every event:
 ${kind_vocabulary}
    Decide the kind by WHAT HAPPENED, not by the date the sentence carries or the name it gives the event. When two kinds fit, the one describing the event wins over the one describing its timing.
+   Decide in this order: money owed, charged or paid is a 'payment'; someone asked to do something is a 'request'; someone saying that they will do something is a 'commitment' - each of them also when the sentence names a date by which it is to happen. Only a date that belongs to none of these is a 'deadline'.
    Reserve 'other' (with 'subtype') strictly as a last resort - an unfamiliar label is not a reason to use it. Put specific context into 'description'.
    'subtype' belongs to 'other' alone. Every other kind leaves it empty - never the word "null".
 3. Data Normalization:
@@ -62,7 +63,7 @@ ${kind_vocabulary}
 - STRICT SCHEMA: Output ONLY the keys shown in <output_format>. Do NOT add extra fields like 'metadata'.
 - CLEAN PARTICIPANTS: Normalize participant names (e.g., 'Ralf', not 'Hallo Ralf'). Quote the text that names each one. Their 'role': sender is whom the document is from, recipient is to whom it is addressed, mentioned is whom it is about.
 - PRIVATE & EMPTY MESSAGES:
-  * A private message counts like a business one: a promise between friends is a 'commitment'.
+  * A private message counts like a business one, and in a chat each line counts like a message: 'I will bring the cake on Sunday' is a 'commitment', 'I was not there' is a 'statement'.
   * Greetings, signatures, pleasantries, and administrative meta-notes (e.g., "no attachments") are filler, NOT events. That this message was written, sent or received is not an event either.
   * If the text between BEGIN and END markers contains no event: populate 'participants', write a 1-sentence 'gist', set events: [] and action_items: [], and finalize immediately.
 - ${language_rule} The "language" field is the ONE exception: it is a tag, not prose - a short code such as "de".
