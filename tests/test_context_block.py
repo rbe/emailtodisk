@@ -24,6 +24,8 @@ class Ctx:
     subject = "Chat"
     sent_at = "2018-11-21T16:17:00"
     date_str = ""
+    sender = ""
+    recipients = ()
 
     def __init__(self, documents=None):
         self._documents = documents or {}

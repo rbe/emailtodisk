@@ -491,7 +491,7 @@ INTACT_PHRASES = {
     "shared_language_rule": "Never translate anything",
     "prose_system": "meticulous communications analyst",
     "prose_analysis": "ANALYZE THE FOLLOWING EMAIL COMMUNICATION IN ITS ORIGINAL LANGUAGE:",
-    "translation_system": "professional translator specializing in technical and corporate documents",
+    "translation_system": "professional translator of letters, mails, chats and documents",
     "translation_chunk": "TRANSLATE THE FOLLOWING MARKDOWN CONTENT FROM",
     "translation_chunk_part": "do not summarise it, do not continue",
     "relation_adjudication": "Say false when you are unsure",
@@ -515,7 +515,9 @@ def test_the_extraction_prompt_still_frames_the_source_boundaries():
 
     from email_to_disk.analysis.analyzers.structured import build_extraction_prompt
 
-    ctx = SimpleNamespace(subject="s", sent_at="t", date_str="")
+    ctx = SimpleNamespace(
+        subject="s", sent_at="t", date_str="", sender="", recipients=()
+    )
     out = build_extraction_prompt(ctx, "body.txt", "CONTENT")
     assert "--- BEGIN body.txt ---" in out
     assert "--- END body.txt ---" in out
@@ -532,7 +534,9 @@ def test_a_value_containing_a_dollar_sign_is_inserted_verbatim():
 
     from email_to_disk.analysis.analyzers.structured import build_extraction_prompt
 
-    ctx = SimpleNamespace(subject="Kosten $500", sent_at="t", date_str="")
+    ctx = SimpleNamespace(
+        subject="Kosten $500", sent_at="t", date_str="", sender="", recipients=()
+    )
     out = build_extraction_prompt(ctx, "f.txt", "Betrag: $chunk und ${max_events}")
     assert "Kosten $500" in out
     assert "Betrag: $chunk und ${max_events}" in out
@@ -1030,7 +1034,9 @@ def test_the_carried_block_of_a_message_uses_the_override(tmp_path: Path):
     from email_to_disk.analysis.analyzers.structured import build_extraction_prompt
 
     out = build_extraction_prompt(
-        SimpleNamespace(subject="s", sent_at="t", date_str=""),
+        SimpleNamespace(
+            subject="s", sent_at="t", date_str="", sender="", recipients=()
+        ),
         "body.txt",
         "CONTENT",
         prompt_dir=_inverted_context_rule(tmp_path),
@@ -1101,3 +1107,62 @@ def test_each_command_that_asks_the_model_takes_a_prompt_dir(command):
     args = build_parser().parse_args([command, "--prompt-dir", "/tmp/variant"])
 
     assert args.prompt_dir == "/tmp/variant"
+
+
+# ---------------------------------------------------------------------------
+# What the extraction prompt says about the message
+# ---------------------------------------------------------------------------
+
+
+def _extraction_prompt(sender: str, recipients: tuple[str, ...]) -> str:
+    from types import SimpleNamespace
+
+    from email_to_disk.analysis.analyzers.structured import build_extraction_prompt
+
+    ctx = SimpleNamespace(
+        subject="s", sent_at="t", date_str="", sender=sender, recipients=recipients
+    )
+    return build_extraction_prompt(ctx, "body.txt", "CONTENT")
+
+
+def test_the_prompt_says_who_wrote_to_whom():
+    """A body without a greeting names nobody, so "ich" has no name in it.
+
+    id: ADR-0007
+    """
+    prompt = _extraction_prompt("Anna <anna@example.test>", ("Bob", "Cem"))
+
+    before_the_text = prompt.split("--- BEGIN")[0]
+    assert "Message from: Anna <anna@example.test>\n" in before_the_text
+    assert "Message to: Bob; Cem\n" in before_the_text
+
+
+def test_a_unit_without_an_envelope_says_so():
+    """id: ADR-0007"""
+    prompt = _extraction_prompt("", ())
+
+    assert "Message from: not stated\nMessage to: not stated\n" in prompt
+
+
+def test_a_long_list_of_recipients_does_not_fill_the_prompt():
+    """id: ADR-0007"""
+    prompt = _extraction_prompt("Anna", tuple(f"P{n}" for n in range(200)))
+
+    assert "Message to: P0; P1; P2; P3; P4; and 195 more\n" in prompt
+
+
+def test_a_refusal_is_defined_by_one_kind_only():
+    """Two definitions named it, and the model had to choose.
+
+    id: ADR-0007
+    """
+    assert "a request turned down" in EVENT_KIND_DEFINITIONS[EventKind.DECISION]
+    assert "refusal" not in EVENT_KIND_DEFINITIONS[EventKind.STATEMENT]
+
+
+def test_the_model_gives_its_reason_before_its_verdict():
+    """id: ADR-0007"""
+    from email_to_disk.index.adjudicate import ADJUDICATION_SCHEMA
+
+    assert next(iter(ADJUDICATION_SCHEMA["properties"])) == "reason"
+    assert ADJUDICATION_SCHEMA["required"][0] == "reason"

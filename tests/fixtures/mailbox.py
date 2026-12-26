@@ -1036,6 +1036,18 @@ def _b_refund_sent(seed: int) -> _BuilderResult:
     return [(_dt(2024, 4, 3, 16, 20), raw, "a refund the sender has already paid")]
 
 
+def _b_unsigned_payment(seed: int) -> _BuilderResult:
+    """A payment reported without a greeting or a signature: only the headers name anyone."""
+    raw = build_eml(
+        subject="Fahrrad",
+        sender="Miriam Lenz <miriam@lenz.example.test>",
+        message_id="<synth-unsigned-payment@fixtures.email-to-disk.test>",
+        date=_dt_tz(2024, 4, 8, 18, 40),
+        body_text="hab dir gerade die 1.350 EUR fuer das Rad ueberwiesen.",
+    )
+    return [(_dt(2024, 4, 8, 18, 40), raw, "a payment whose payer only From: names")]
+
+
 def _b_decision_refused(seed: int) -> _BuilderResult:
     """A decision that refuses what it decides on."""
     raw = build_eml(
@@ -1198,6 +1210,7 @@ ALL_GROUPS: tuple[str, ...] = (
     "decision_accepted",
     "quoted_original_in_archive",
     "quoted_original_absent",
+    "unsigned_payment",
 )
 
 _BUILDERS: dict[str, Callable[[int], _BuilderResult]] = {
@@ -1239,6 +1252,7 @@ _BUILDERS: dict[str, Callable[[int], _BuilderResult]] = {
     "decision_accepted": _b_decision_accepted,
     "quoted_original_in_archive": _b_quoted_original_in_archive,
     "quoted_original_absent": _b_quoted_original_absent,
+    "unsigned_payment": _b_unsigned_payment,
 }
 
 assert set(_BUILDERS) == set(ALL_GROUPS)  # keep the two in lockstep

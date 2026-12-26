@@ -107,6 +107,8 @@ SUBJECT_FOR: dict[str, str] = {
     "quoted_original_in_archive": "Re_Wasserschaden_Kueche",
     "quoted_original_absent": "Re_Storage_unit_rent",
     "document_mentioned_person": "Import_Mieterwechsel",
+    "private_chat": "Chat_Wochenende",
+    "unsigned_payment": "Fahrrad",
 }
 
 #: Payment and decision fields module 9 adds, and the values each may take.
@@ -368,6 +370,29 @@ EXPECTATIONS: tuple[FactExpectation, ...] = (
         ),
         mentioned=frozenset({"Aydin"}),
         never_sender=frozenset({"Aydin"}),
+    ),
+    FactExpectation(
+        group="private_chat",
+        source=WHATSAPP,
+        why=(
+            "The prompt used to call every message without 'business events' "
+            "empty. A promise and a denial between two private persons are a "
+            "commitment and a statement like any other."
+        ),
+        kinds=frozenset({"commitment", "statement"}),
+    ),
+    FactExpectation(
+        group="unsigned_payment",
+        why=(
+            "The body names nobody, so only the headers say who paid whom. "
+            "'1.350 EUR' also has a German thousands point and no decimals: "
+            "read as a decimal point it is 1.35."
+        ),
+        kinds=frozenset({"payment"}),
+        amounts=frozenset({1350.00}),
+        currencies=frozenset({"EUR"}),
+        payment_direction="sender_pays",
+        payment_state="paid",
     ),
 )
 

@@ -27,4 +27,5 @@ When the answer is false, the outcome is "none".
 Say false when you are unsure. An obligation left open is a question the reader
 can still look at; one closed wrongly is a question they will never ask again.
 
-Answer in the source language of the records where a reason is given.
+First write "reason": one sentence, in the language of the records, that says what
+the first record called for and what the second one does about it. Decide after that.
