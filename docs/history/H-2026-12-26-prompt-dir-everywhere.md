@@ -20,4 +20,8 @@ python: the language skill. `event_kinds.md` holds the definitions of the event 
 
 ## Review
 
-Not invoked yet.
+`make gates TOOLS=host` passed on the commit of the change, with no gate skipped. The check agents and `r-reviewer` were not started: the author read the diff alone, because the change moves text and adds one flag.
+
+security: the folder comes from the operator, and only names that the program asks for are read. privacy: no new data is stored or sent. ux-ui-design: does not apply, no screen. api-design: does not apply, no route. observability: a wrong `event_kinds.md` names its file and line. performance: prompt files are read once for each run.
+
+[ADR-0007](../adr/ADR-0007.md) said that `prompt_id` has three inputs. The code has five, and the rule now says so. Left alone: a `--prompt-dir` that does not exist falls back to the packaged prompts without a message, as before.
