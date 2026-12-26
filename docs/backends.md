@@ -47,13 +47,12 @@ usually called *thinking* or *reasoning*, and this project's setting for it is
 
 It genuinely helps on hard questions. It also produces a lot of text that is **not** the answer.
 
-Now the important part: **where does the scribbling go?** Two designs exist, and this project's two
-local backends differ:
+Now the important part: **where does the scribbling go?** Both local backends hand back two separate
+things, scrap paper and exam sheet:
 
-- **Ollama** hands back two separate things: a `thinking` field and a `response` field. Scrap paper
-  and exam sheet.
-- **oMLX** has only one channel. The deliberation and the answer come back in the same stream,
-  one after the other. Scribbling on the exam sheet.
+- **Ollama** returns a `thinking` field and a `response` field.
+- **oMLX** returns `reasoning_content` and `content`, when the model has a *reasoning parser* in the
+  settings of oMLX. Without one it knows only one stream.
 
 The third backend, **`openai`**, is hosted, and used only when a run passes `--remote openai`. It
 never asks for thinking: it always sends thinking off, whatever `llm.enable_thinking` says, and
@@ -61,58 +60,55 @@ never asks for thinking: it always sends thinking off, whatever `llm.enable_thin
 schema as `json_schema`, which some hosted models honour and some ignore, and the parser's fallbacks
 handle both.
 
-## 4. Why the two settings cancel out on one backend
-
-Put sections 2 and 3 together and the collision is obvious.
+## 4. How thinking and the grammar work together
 
 The grammar's job is to make anything that isn't valid JSON impossible. Thinking's job is to write
-several paragraphs of ordinary prose before the JSON starts.
+several paragraphs of ordinary prose before the JSON starts. Both work in one call only when the
+server knows where the thinking ends, and applies the grammar from there on.
 
-On **Ollama** they need not collide, because the prose has a field of its own: the grammar can
-govern `response` while the scribbling goes on `thinking`. When this project measured it, though,
-the grammar applied from the first token, so the model wrote no scribbling at all (section 5 says
-what changed in Ollama since, and what this project sends).
+| backend | what it needs | what happens without it |
+|---|---|---|
+| **Ollama** | version 0.34.4 or newer | the grammar applies from the first token, so there is no thinking, and the answer comes back in the wrong field |
+| **oMLX** | a *Reasoning Parser* for the model | the grammar applies from the first token, so there is no thinking |
 
-On **oMLX** they collide head-on: there is one channel, so a grammar allowing only JSON would
-forbid the deliberation from ever being written. Faced with that, the server does not report a
-conflict — **it accepts the format and quietly stops applying it.** You asked for a fence and got
-the sign on the grass, with nothing saying so.
+Neither server reports that as an error. That is why this project checks it: with
+`llm.enable_thinking` on, `summarize`, `relate`, `translate`, and `budget` first ask the model one
+small question. The run stops when the reply has no reasoning, or no JSON after it, and the message
+says what to change.
 
-That is not a hypothetical. It ran for an hour over a real archive
-([bug 49](bugs/llm.md)) and cost, in the first 41 messages:
-
-- two messages where the model returned a bare list instead of the required object. Under a grammar
-  this is impossible — the fence has no gate for it. Both produced nothing.
-- one message that spent its entire token budget deliberating and never finished its JSON.
-- roughly eight minutes each, so about 25 of the run's first 64 minutes bought nothing at all.
+An older oMLX did worse: it accepted the format and quietly stopped applying it. That ran for an
+hour over a real archive and cost about 25 of the first 64 minutes. The same check finds it.
 
 ## 5. So what should I set?
 
 | backend | `llm.enable_thinking` | what you get |
 |---|---|---|
-| **oMLX** | `false` | Grammar in force. Malformed output impossible. **Use this.** |
-| **oMLX** | `true` | No grammar at all, silently. Deliberation can eat the whole budget. |
-| **Ollama** | `false` | Grammar in force. This project sends `"think": false` explicitly. |
-| **Ollama** | `true` | The same as `false`: the Ollama provider never receives the setting, still sends `"think": false`, and `budget` lists it as ignored. It does change `prompt_id`, so `--redo-changed-prompt` then reads every stored analysis as stale. |
-| **openai** (`--remote`) | either | Best effort: the schema is sent, and whether it binds depends on the hosted model. Thinking is always sent off; `budget` lists `true` as ignored and does not fail the grammar check over it. |
+| **oMLX**, **Ollama** | `false` | Grammar in force, and thinking is switched off in each request. The default. |
+| **oMLX**, **Ollama** | `true` | The model thinks first, and the grammar is in force for the answer. |
+| **openai** (`--remote`) | either | Best effort: the schema is sent, and whether it binds depends on the hosted model. Thinking is always sent off; `budget` lists `true` as ignored. |
 
-Ollama itself can think: the `think` field asks for it, and the deliberation comes back in a
-`thinking` field of its own. What this project measured with thinking on *and* a schema
-([bug 40](bugs/llm.md), [feature 20](features/20-reading-the-models-reasoning.md)) was no
-deliberation at all: the answer was the whole output, filed under `thinking`, with `response`
-empty. Ollama's [PR #18479](https://github.com/ollama/ollama/pull/18479), merged on 22 September
-2026, applies the schema only to what follows the thinking, in one pass, on both endpoints. Which
-release carries it, and what it does to extraction here, has not been measured. Wiring
-`enable_thinking` into the Ollama provider waits on that measurement.
+The switch is the same for both local backends, in `config.json`:
 
-The short version: **on oMLX, keep `enable_thinking` off.** You are not choosing between "thinking"
-and "no thinking" — you are choosing between "a fence" and "no fence", and the fence is worth more
-than the scribbling.
+```json
+{ "llm": { "enable_thinking": true } }
+```
 
-There is a real cost, and it is written down rather than glossed over: thinking off measurably
-changes what the model extracts on the test corpus (see [bug 42](bugs/analysis.md)). The trade is
-still worth taking, because a shifted result is something you can see and re-run, and a message
-that produced nothing is not.
+oMLX needs one setting for each model, once: open the admin page of oMLX, open the settings of the
+model, and choose its **Reasoning Parser**, such as `qwen_3_5` or `gemma_4`. Then restart oMLX. The
+parser cannot be sent with a request.
+
+What it costs:
+
+- **Tokens.** On one synthetic message, Gemma 4 E4B on Ollama wrote 282 tokens with thinking off
+  and 1,000 with it on. An archive takes that much longer.
+- **Room.** Thinking and answer share `num_predict`. When the thinking leaves no room for the
+  answer, the run asks that question once more with thinking off, and prints a line that says so.
+  If you see that line often, raise `num_predict`, and `analysis.response_reserve_tokens` with it.
+- **A new run.** The switch is part of `prompt_id`, so after a change `--redo-changed-prompt` reads
+  every stored analysis as stale.
+
+Whether thinking improves the extraction on your model is a question for the bench
+([`corpus-measure`](../.claude/skills/corpus-measure/SKILL.md)), not for this page.
 
 ## 6. How to check what you are actually getting
 
@@ -123,28 +119,20 @@ uv run corpus budget
 uv run corpus diag
 ```
 
-`budget` answers whether constrained decoding is actually on. `diag` records which
-binary version produced that answer — the one of provider, model, and version that
-the archive cannot recover after the fact.
-
-The second line answers it directly:
+`diag` records which binary version produced an answer — the one of provider, model, and version
+that the archive cannot recover after the fact. The second line of `budget` says what the backend
+can do and what the switch says:
 
 ```
-Backend     constrained decoding: grammar, thinking channel: in_content
+Backend     constrained decoding: grammar, thinking: on
 ```
 
-and if a setting is defeating the grammar, it says so as a failure with the fix:
+With thinking on, `budget` also asks the small question of section 4. If the server or the model
+does not do both, it says so with the fix, as `summarize` does:
 
 ```
-❌ constrained decoding is in force
-   the schema is NOT being applied - llm.enable_thinking is on, and deliberation
-   defeats xgrammar on this backend: response_format is accepted and not applied
-   → set llm.enable_thinking to false
+llm.enable_thinking is on, but the model returned no reasoning.
 ```
-
-That check exists because for a while `budget` printed *"constrained decoding: grammar"* during a
-run that had none: it was reporting what the backend is **capable** of rather than what the current
-settings **deliver**. Those are different claims, and only the second one is any use to you.
 
 When a unit then fails at the token cap, the error itself is the next instrument: it names
 characters of JSON *and* of reasoning, the tokens-per-character ratio, and a bounded copy of

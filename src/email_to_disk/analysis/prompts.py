@@ -244,9 +244,7 @@ def context_instruction_id() -> str:
 #: Settings that decide what the model is asked, in the order they are digested.
 #: The first four set the chunk count - one chunk sees the document, four see
 #: four disjoint windows with the schema's caps applying to each - and the rest
-#: decide what the model may emit into it. ``enable_thinking`` earns its place
-#: on its own: on oMLX it silently drops the sampling grammar
-#: ([docs/backends.md](../../../docs/backends.md)).
+#: decide what the model may emit into it.
 _QUESTION_SETTINGS = (
     ("llm", "num_ctx"),
     ("analysis", "prompt_overhead_tokens"),
@@ -307,8 +305,7 @@ def prompt_id(
     - ``question_settings_id(settings)`` - the four chunking inputs and the
       decoding switches. Chunk count is not cosmetic (one chunk sees the
       document, four see four windows, and the schema's caps apply to each),
-      and ``enable_thinking`` is documented as defeating constrained decoding
-      outright, yet none of them sat on any staleness axis at all, because
+      and ``enable_thinking`` changes what the model extracts, yet none of them sat on any staleness axis at all, because
       ``--redo-changed-model`` compares the model *name* (audit A6).
     - ``text`` - the rendered system prompt the caller passes in.
 

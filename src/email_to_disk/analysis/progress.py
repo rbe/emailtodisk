@@ -2,10 +2,8 @@
 
 Why a line per call. A unit with several chunks can hold the terminal for ten
 minutes, and the per-unit lines say only that it started and, at the end, how
-long it took in all. Every call is ``stream: False``, and under the schema
-grammar the model does not deliberate at all (bug 40, feature 20), so on the
-production path there is no thinking to stream. What a run can show is that
-each call came back, how many tokens it was charged and how fast they came.
+long it took in all. Every call is ``stream: False``, so what a run can show is
+that each call came back, how many tokens it was charged and how fast they came.
 
 Why the line carries no text. Model output is derived from the
 correspondence, and a terminal is a log somebody keeps. The rule

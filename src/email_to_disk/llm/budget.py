@@ -245,7 +245,10 @@ class Throughput:
 
 
 class _capped:
-    """Cap a provider's output for a probe, then put its setting back.
+    """Cap a provider's output for a probe, then put its settings back.
+
+    Thinking is off for the probe too. The rate is the same, and reasoning that
+    fills the cap would make the provider ask a second time.
 
     The probe exists to be *timed*, not read, and it inherits
     ``llm.num_predict`` - 8192 here. With deliberation on that is not a short
@@ -258,8 +261,10 @@ class _capped:
         self.provider = provider
         self.max_tokens = max_tokens
         self.original = getattr(provider, "num_predict", 0)
+        self.thinks = getattr(provider, "enable_thinking", False)
 
     def __enter__(self) -> BaseLLMProvider:
+        self.provider.enable_thinking = False
         if self.original:
             self.provider.num_predict = min(self.original, self.max_tokens)
         else:
@@ -268,6 +273,7 @@ class _capped:
 
     def __exit__(self, *exc) -> None:
         self.provider.num_predict = self.original
+        self.provider.enable_thinking = self.thinks
 
 
 @dataclass(frozen=True)
@@ -363,23 +369,6 @@ def build_checks(
     )
     budget = settings.llm.num_predict
     checks: list[Check] = []
-
-    provider_cls = PROVIDER_REGISTRY.get(settings.llm.provider, BaseLLMProvider)
-    mode, defeated = provider_cls.effective_constrained_decoding(settings.llm)
-    if defeated:
-        checks.append(
-            Check(
-                "constrained decoding is in force",
-                False,
-                # Reported as a check rather than a note because it has a
-                # remedy and a consequence: without the grammar the top-level
-                # shape is unconstrained, so a response can be a bare array
-                # that parses and satisfies nothing, and deliberation can spend
-                # the whole budget before any JSON appears.
-                f"the schema is NOT being applied - {defeated}",
-                "set llm.enable_thinking to false",
-            )
-        )
 
     fits = bool(budget) and budget >= needed
     checks.append(
@@ -482,6 +471,12 @@ def _round_up(tokens: int) -> int:
     return ((tokens // 1024) + 1) * 1024
 
 
+def _thinks(settings: PipelineSettings) -> bool:
+    """Whether the calls of a run ask the model for reasoning first."""
+    provider_cls = PROVIDER_REGISTRY.get(settings.llm.provider, BaseLLMProvider)
+    return settings.llm.enable_thinking and provider_cls.thinking_channel != "none"
+
+
 def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
     """Print the capacity report. Returns an exit code: 1 if any check failed."""
     prompt_tokens = estimate_tokens(system_prompt_for(settings))
@@ -490,15 +485,10 @@ def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
     print(
         f"Provider    {settings.llm.provider} ({settings.llm.model}) at {settings.llm.host}"
     )
-    mode, defeated = provider_cls.effective_constrained_decoding(settings.llm)
-    declared = provider_cls.constrained_decoding
-    # The effective mode, not the declared one. Printing the class's capability
-    # while a setting defeats it is how a whole run went out under no grammar
-    # with this line saying "grammar".
-    shown = mode if mode == declared else f"{mode} (backend can do {declared})"
+    thinks = _thinks(settings)
     print(
-        f"Backend     constrained decoding: {shown}, "
-        f"thinking channel: {provider_cls.thinking_channel}"
+        f"Backend     constrained decoding: {provider_cls.constrained_decoding}, "
+        f"thinking: {'on' if thinks else 'off'}"
     )
     print(
         f"Context     num_ctx {settings.llm.num_ctx}, system prompt {prompt_tokens} tokens"
@@ -622,10 +612,9 @@ def _print_estimate(
     the thing that varies most between messages, and a single figure would be
     read as a promise.
 
-    The bracket is scaled by the deliberation measured above, because that is
-    generated at the same rate and charged the same way - an estimate built
-    from the answer alone silently drops the larger half of the work whenever
-    ``llm.enable_thinking`` is on.
+    With ``llm.enable_thinking`` on, reasoning is generated at the same rate and
+    can fill ``num_predict``, so the upper figure is taken from there, and a line
+    says that the lower one leaves it out.
     """
     from email_to_disk.archive.storage import ArchiveStorage
 
@@ -635,13 +624,9 @@ def _print_estimate(
     if not count:
         return
     rate = throughput.tokens_per_second
-    # The probe generates freely; the run generates under a grammar. Measured
-    # on this archive's model, that is the whole difference: unconstrained, one
-    # short answer cost 3202 tokens of deliberation, while the same message
-    # under the extraction schema cost 705 with thinking on and 782 with it off
-    # - the grammar leaves no room to deliberate in. So the probe's overhead is
-    # applied only where sampling is not actually constrained; on a grammar
-    # backend it would inflate this figure fourfold.
+    # The probe asks with thinking off. Tokens that still never reached the
+    # answer are the reasoning of a server that cannot switch it off. A grammar
+    # leaves no room for that, so the overhead counts only without one.
     constrained = PROVIDER_REGISTRY.get(
         settings.llm.provider, BaseLLMProvider
     ).constrained_decoding
@@ -649,12 +634,19 @@ def _print_estimate(
     if constrained != "grammar" and throughput.hidden_share < 0.95:
         overhead = 1 / (1 - throughput.hidden_share)
     typical = TYPICAL_ANSWER_TOKENS * overhead / rate
-    worst = min(settings.llm.num_predict, needed) / rate
+    thinks = _thinks(settings)
+    longest = settings.llm.num_predict if thinks else needed
+    worst = min(settings.llm.num_predict, longest) / rate
     print(
         f"\n{count} message(s): roughly {count * typical / 3600:.1f}h at a typical "
         f"{TYPICAL_ANSWER_TOKENS}-token answer, {count * worst / 3600:.1f}h if every "
         f"message filled the budget. Real runs land between the two, nearer the first."
     )
+    if thinks:
+        print(
+            "            llm.enable_thinking is on: the first figure leaves the "
+            "reasoning out, which can take several times the tokens of the answer."
+        )
     if overhead > 1.25:
         without = count * TYPICAL_ANSWER_TOKENS / rate / 3600
         print(

@@ -76,9 +76,10 @@ exit 1 (the workshop answers 409). `reorganize` has its own check and refuses on
 (its dry run prints the plan and exits 0); `import-chat --backfill-fingerprints` is not refused. A
 platform is never guessed from a conversation's name. old wave 99.
 
-`budget` is also how you check that constrained decoding is actually on
-([docs/backends.md](../../../docs/backends.md)). On oMLX, `llm.enable_thinking`
-silently drops the grammar.
+`llm.enable_thinking` works the same on Ollama and on oMLX: the model reasons, then
+answers under the grammar. `check_health` asks one small question when it is on and
+refuses the run if the server does not do both (`llm/thinking.py`,
+[docs/backends.md](../../../docs/backends.md)).
 
 `summarize --only-kind K` and `summarize --only-repair` are *restrictions*, not
 a fifth staleness axis: they narrow what `--force` applies to. They **reuse**

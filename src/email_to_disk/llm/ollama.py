@@ -9,9 +9,10 @@ import urllib.request
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .base import BaseLLMProvider, parse_object
+from .base import BaseLLMProvider, SchemaFormatUnsupported, parse_object
 from .debug import describe_payload
 from .podman_host import is_this_machine
+from .thinking import ask_as_configured, check_thinking, hit_the_cap
 from .transport import urlopen
 
 if TYPE_CHECKING:
@@ -55,10 +56,6 @@ def _lenient_json_parse(raw: str, *, backend: str) -> dict:
         ) from e
 
 
-class _SchemaFormatUnsupported(Exception):
-    """Raised internally when the server rejects a JSON-Schema 'format' payload."""
-
-
 class ResponseTruncated(RuntimeError):
     """Generation stopped because it hit ``num_predict``, not because it finished.
 
@@ -80,9 +77,9 @@ class Completion:
     """One /api/generate response, both channels kept apart.
 
     ``thinking`` exists because Ollama splits a thinking model's output in two
-    and we spent a run reading only half of it. Production ignores it - the
-    provider asks for ``think: false`` - but the field is here so that reading
-    only ``text`` is a visible choice rather than an invisible assumption.
+    and we spent a run reading only half of it. Only ``text`` is parsed; the
+    field is here so that this is a visible choice rather than an invisible
+    assumption.
 
     ``field_lengths`` and ``usage_counts`` are the rest of the payload we were
     given, as numbers: every string (and nested) key's character length, and
@@ -223,10 +220,7 @@ class OllamaProvider(BaseLLMProvider):
     is_local = True
     # GBNF compiled from the `format` field.
     constrained_decoding = "grammar"
-    # Ollama splits a thinking model's output into a separate "thinking" field
-    # and leaves "response" empty until deliberation ends - bug 40, measured as
-    # 4096 tokens producing zero characters. enable_thinking cannot be honoured
-    # here without reading that field, so it is refused rather than ignored.
+    # The reasoning arrives in "thinking" and the answer in "response".
     thinking_channel = "separate_channel"
 
     def __init__(
@@ -242,6 +236,7 @@ class OllamaProvider(BaseLLMProvider):
         seed: int | None = 0,
         num_predict: int = 8192,
         debug_payloads: bool = False,
+        enable_thinking: bool = False,
     ):
         self.model = model
         self.host = host.rstrip("/")
@@ -254,12 +249,11 @@ class OllamaProvider(BaseLLMProvider):
         self.seed = seed
         self.num_predict = num_predict
         self.debug_payloads = debug_payloads
-        # Ollama routes a thinking model's chain-of-thought into a separate
-        # "thinking" field and leaves "response" empty until the thinking ends.
-        # qwen3.5 thinks by default, so an extraction call would spend its whole
-        # num_predict budget reasoning and hand back zero characters of JSON.
-        # We ask for the answer, not the deliberation. Cleared on the first
-        # server that rejects the field, for models that have no thinking mode.
+        self.enable_thinking = enable_thinking
+        # `think` is always stated, never left to the model: qwen3.5 reasons by
+        # default and can spend the whole num_predict budget on it. Cleared on
+        # the first server that rejects the field, for models that have no
+        # thinking mode.
         self._send_think = True
         # Same memory as oMLX: a server that cannot take a JSON-Schema
         # `format` will keep rejecting it, and re-learning that on every
@@ -284,12 +278,13 @@ class OllamaProvider(BaseLLMProvider):
             seed=settings.seed,
             num_predict=settings.num_predict,
             debug_payloads=settings.debug_payloads,
+            enable_thinking=settings.enable_thinking,
         )
 
     def generate(self, prompt: str, system_prompt: str = "") -> str:
         # Prose tolerates truncation - a cut-off summary is degraded but usable,
         # unlike a cut-off JSON document, which is worthless.
-        return self._call(
+        return self._ask(
             prompt, system_prompt, format_spec=None, caller="generate"
         ).text
 
@@ -312,14 +307,14 @@ class OllamaProvider(BaseLLMProvider):
         # 1) Best case: constrain sampling with the full JSON Schema.
         if self._send_schema:
             try:
-                done = self._call(
+                done = self._ask(
                     prompt,
                     system_prompt,
                     format_spec=schema,
                     caller="generate_structured[1/3 schema]",
                 )
                 return self._parsed_or_refuse(done)
-            except _SchemaFormatUnsupported:
+            except SchemaFormatUnsupported:
                 self._send_schema = False
                 print(
                     "   schema format rejected by the server, retrying in loose JSON mode"
@@ -335,20 +330,20 @@ class OllamaProvider(BaseLLMProvider):
 
         # 2) Older servers / models that choke on a full schema: loose JSON mode.
         try:
-            done = self._call(
+            done = self._ask(
                 prompt,
                 system_prompt,
                 format_spec="json",
                 caller="generate_structured[2/3 json]",
             )
             return self._parsed_or_refuse(done)
-        except _SchemaFormatUnsupported:
+        except SchemaFormatUnsupported:
             print("   loose JSON mode rejected too, retrying free-form")
         except json.JSONDecodeError as e:
             print(f"   loose JSON mode did not parse either ({e}), retrying free-form")
 
         # 3) Last resort: free-form generation, lenient parse (strip ```json fences).
-        done = self._call(
+        done = self._ask(
             prompt,
             system_prompt,
             format_spec=None,
@@ -363,13 +358,9 @@ class OllamaProvider(BaseLLMProvider):
     def generate_explained(self, prompt: str, system_prompt: str = "") -> Completion:
         """Run a prompt with the thinking channel ON and no schema grammar.
 
-        Diagnostic only, and deliberately not on the production path. Two
-        measurements shaped it. With the grammar in force the model emits no
-        deliberation at all - the answer is the entire output, and Ollama's
-        parser merely mislabels which field it lands in - so a thinking capture
-        there returns nothing worth reading. Drop the grammar and the model does
-        reason at length, which is the trace worth having but is no longer the
-        production path.
+        Diagnostic only, and deliberately not on the production path: it reasons
+        whatever ``llm.enable_thinking`` says, also on an Ollama before 0.34.4,
+        where a schema leaves no reasoning to read.
 
         So what this observes is the *prompt*, not the pipeline. That limit is
         the reason this is a separate method rather than a flag on the others.
@@ -404,10 +395,7 @@ class OllamaProvider(BaseLLMProvider):
         # being set to "length", and the pipeline carried on to the next chunk
         # and spent another 370 seconds. eval_count is a count we can check
         # ourselves rather than a classification we have to trust.
-        hit_the_cap = (
-            bool(self.num_predict) and completion.eval_count >= self.num_predict
-        )
-        if completion.done_reason != "length" and not hit_the_cap:
+        if not hit_the_cap(completion, self.num_predict):
             return
         if not completion.text:
             # Not a runaway: a thinking model that never reached its answer.
@@ -415,7 +403,7 @@ class OllamaProvider(BaseLLMProvider):
             # the whole budget can burn with "response" still empty.
             cause = (
                 "The response was EMPTY, which usually means a thinking model spent the "
-                "whole budget reasoning and never started its answer. This provider sends "
+                "whole budget reasoning and never started its answer. This request sent "
                 "'think': false to prevent that - if you are seeing this, the server "
                 "ignored it. Check that your Ollama is recent enough to honour the field."
             )
@@ -490,6 +478,25 @@ class OllamaProvider(BaseLLMProvider):
                 f"Model '{self.model}' not found on Ollama at {self.host}.\n"
                 f"Run 'ollama pull {self.model}' to download it."
             )
+        check_thinking(
+            self,
+            lambda prompt, schema: self._call(
+                prompt, "", schema, think=True, caller="check_health[thinking]"
+            ),
+            f"Use Ollama 0.34.4 or newer, and a model that can think: 'ollama show "
+            f"{self.model}' lists 'thinking' under Capabilities.",
+        )
+
+    def _ask(
+        self, prompt: str, system_prompt: str, format_spec, *, caller: str
+    ) -> Completion:
+        """One call with ``llm.enable_thinking`` applied."""
+        return ask_as_configured(
+            self,
+            lambda think: self._call(
+                prompt, system_prompt, format_spec, think=think, caller=caller
+            ),
+        )
 
     def _call(
         self,
@@ -564,7 +571,7 @@ class OllamaProvider(BaseLLMProvider):
                         continue
                     if isinstance(format_spec, dict):
                         # Likely an older Ollama that doesn't understand a full JSON-Schema 'format'.
-                        raise _SchemaFormatUnsupported() from e
+                        raise SchemaFormatUnsupported() from e
                     raise RuntimeError(f"Ollama HTTP 400 Error: {body}") from e
                 if (
                     e.code not in _RETRYABLE_HTTP_STATUSES
