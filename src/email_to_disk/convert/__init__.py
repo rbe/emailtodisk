@@ -9,6 +9,7 @@ Layout
 ``base``      the ``Converter`` contract and ``ConversionResult``
 ``registry``  name/suffix registry, dispatch precedence, ``SkipConverter``
 ``pdf``       MarkItDown text layer with a Tesseract OCR fallback
+``underline`` underlines a PDF draws as underscores over its text, taken out
 ``office``    .docx / .xlsx / .pptx via MarkItDown
 ``opendocument``  .odt / .ods / .odp and the flat variants, stdlib only
 ``plain``     .txt / .md / .csv / .html / .htm

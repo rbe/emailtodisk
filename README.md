@@ -1186,9 +1186,10 @@ Attachment names are capped at 255 bytes, keeping their extension.
 **Extraction is a registry.** PDF (MarkItDown with a Tesseract OCR fallback for
 scanned documents, and for scanned pages bound into a PDF that otherwise has a
 text layer — those are appended under `<!-- Page N (OCR) -->`, and a page OCR could
-not read is marked in the sidecar rather than dropped), Word, Excel, PowerPoint,
+not read is marked in the sidecar rather than dropped; an amount that a PDF underlines
+with underscore characters is read as `1.299,50`, not `1_._2_9_9_,_5_0_`), Word, Excel, PowerPoint,
 OpenDocument, HTML, CSV, plain text, and images. An archive converted earlier picks up those
-pages with `convert --force --only pdf`, then `summarize --redo-changed-sources`.
+pages and amounts with `convert --force --only pdf`, then `summarize --redo-changed-sources`.
 Adding a format is one `register(...)` call. Sidecars *append* `.md`
 (`report.pdf` → `report.pdf.md`) so two attachments sharing a stem cannot collide,
 and pipeline outputs are excluded from discovery by construction.
