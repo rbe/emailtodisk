@@ -52,7 +52,7 @@ ${kind_vocabulary}
   - Each of these three is 'unstated' when the text does not say, and on every event of another kind.
   - Actors: 'actors' are the people the record is about, not who said or wrote it - that is recorded without you. Name the writer only when the record is about them too.
   - Dates: When the text states a clock time for an event ('um 14:30', '09:00 Uhr'), the date MUST carry it: '2024-03-12T14:30'. When it states no time, write the date alone and NEVER add 00:00. Use partial ISO dates ('2024-07') with matching precision when exact days are missing. Use the timestamp header ONLY to resolve relative terms like 'gestern' or 'diesen Freitag'. Set date: null if unresolvable.
-4. Capacity Limits: Record distinct facts once. Limit output to a maximum of ${max_events} events and ${max_action_items} action items.
+4. Capacity Limits: Record distinct facts once. Two facts in one passage are two events, such as an appointment and what it costs. Limit output to a maximum of ${max_events} events and ${max_action_items} action items.
 5. ACTION ITEMS RULE: Extract an action item ONLY if the text contains an explicit command or direct request to the recipient (e.g., 'Bitte senden Sie...'). Never convert deadlines, appointments, or payments into action items. An action item is recorded IN ADDITION to the event, never instead of it: a request that becomes an action item is still a 'request' event. When the text does not say who is to do it, 'owner' is empty; when it names no date, 'due' is null.
 </extraction_rules>
 
