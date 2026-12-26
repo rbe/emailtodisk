@@ -28,4 +28,7 @@ Say false when you are unsure. An obligation left open is a question the reader
 can still look at; one closed wrongly is a question they will never ask again.
 
 First write "reason": one sentence, in the language of the records, that says what
-the first record called for and what the second one does about it. Decide after that.
+the first record called for and what the second one does about it. Then decide from
+that sentence. "answers" is true when the second record does it, refuses it, or
+gives the information that was asked for, even without saying "here it is". It is
+false when the second record repeats the first, or is about something else.
