@@ -1853,6 +1853,7 @@ make test-asr ASR_MODEL=~/models/ggml-large-v3-turbo.bin
                       # real whisper.cpp over speech synthesised here (say or espeak-ng)
 make test-model       # fact fixtures against a local model
 make test-relations   # known answer-relation fixture against a local model
+make bench ARGS="--label NAME"   # measure the prompts with the model of config.json; BASE=COMMIT measures older code
 make speech-model     # download the speech models from huggingface.co (1.6 GB)
 make install-omlx     # Host: install oMLX with xgrammar through Homebrew when missing, then test xgrammar
 ```

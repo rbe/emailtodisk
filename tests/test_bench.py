@@ -120,6 +120,24 @@ def test_the_stamp_notices_a_prompt_change(tmp_path, settings_for):
     assert plain["prompt_id"] != variant["prompt_id"]
 
 
+@pytest.mark.parametrize(
+    ("given", "commit", "dirty"),
+    [("0db8c44", "0db8c44", False), ("0db8c44-dirty", "0db8c44", True)],
+)
+def test_the_stamp_names_the_commit_that_make_bench_passes(
+    monkeypatch, given, commit, dirty
+):
+    """The tool image has no Git, so the record would name no commit.
+
+    id: ADR-0007
+    """
+    monkeypatch.setenv("BENCH_CODE", given)
+
+    recorded = bench.code_stamp()
+
+    assert (recorded["commit"], recorded["dirty"]) == (commit, dirty)
+
+
 # ---------------------------------------------------------------------------
 # The diff: what changed, and whether anything could have
 # ---------------------------------------------------------------------------
