@@ -1749,7 +1749,10 @@ make run ARCHIVE_DIR=~/EmailToDisk IMPORT_DIR=~/Documents/Letters
 ```
 
 The container reads only that folder and the folders in it, and it cannot change them. To import from
-another folder, run the command again. The same works in the terminal, without `IMPORT_DIR`:
+another folder, run the command again. `corpus serve` on the host has the same limit: it reads documents
+and chats only below the folder of `CORPUS_IMPORT_DIR`, and none without it. The page Import fetches a
+web page only from a public address; for a page of your own network, run `import-url` in the terminal.
+The same works in the terminal, without `IMPORT_DIR`:
 
 ```bash
 make corpus ARGS="import-files --from ~/Documents/Letters --archive-dir ~/EmailToDisk"

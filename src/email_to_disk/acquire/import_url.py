@@ -247,15 +247,23 @@ class HostPolicy:
     The origin is the scheme, host and port the operator typed; it is fetched
     as asked. Anything else must resolve only to public addresses.
     ``HostPolicy(host="", port=0)`` has no origin: every host must be public.
+    ``public_only`` is the policy of ``corpus serve``, where a request and not
+    the operator at a terminal names the URL: the origin must be public too,
+    and it keeps its role for the login and the linked pages.
     """
 
     host: str
     port: int | None
+    public_only: bool = False
 
     @classmethod
-    def for_url(cls, url: str) -> HostPolicy:
+    def for_url(cls, url: str, *, public_only: bool = False) -> HostPolicy:
         parts = urlsplit(url)
-        return cls(host=(parts.hostname or "").lower(), port=_port_of(parts))
+        return cls(
+            host=(parts.hostname or "").lower(),
+            port=_port_of(parts),
+            public_only=public_only,
+        )
 
     @property
     def origin(self) -> str:
@@ -277,8 +285,8 @@ class HostPolicy:
         )
 
     def addresses(self, host: str, port: int) -> list[tuple] | None:
-        """The vetted addresses to connect to; ``None`` for the origin, taken as asked."""
-        if self.is_origin_host(host, port):
+        """The vetted addresses to connect to; ``None`` for an origin taken as asked."""
+        if not self.public_only and self.is_origin_host(host, port):
             return None
         return public_addresses(host, port)
 
@@ -1080,6 +1088,7 @@ def run_url_import(
     login: Login | None = None,
     render: bool = True,
     renderer: Renderer | None = None,
+    public_only: bool = False,
 ) -> Path | None:
     """``corpus import-url URL``. Writes one unit, or nothing on dry-run / duplicate.
 
@@ -1122,10 +1131,19 @@ def run_url_import(
     A link is fetched only if ``HostPolicy`` allows its host; one that is
     refused, or whose redirect is, is counted and named, and the unit is
     written without it. Refused links do not use up ``max_files``.
+
+    ``public_only`` (``corpus serve``): the typed URL must be on a public
+    address too, and is refused before anything is fetched when it is not.
     """
     typed = https_url(url)
     refuse_until_nested(settings)
-    policy = HostPolicy.for_url(typed)
+    policy = HostPolicy.for_url(typed, public_only=public_only)
+    not_public = policy.refusal(typed) if public_only else ""
+    if not_public:
+        raise UrlImportError(
+            f"{not_public}. corpus serve fetches a web page only from a public "
+            "address. For this one, run corpus import-url in a terminal."
+        )
     requested = without_userinfo(typed)
     get = fetcher or partial(fetch_https, policy=policy, login=login)
     tree = layout.web_tree(requested)

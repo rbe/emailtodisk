@@ -449,6 +449,41 @@ describe("the page Import", () => {
     expect(screen.getByRole("button", { name: "Import URL" })).toBeEnabled();
   });
 
+  it("names the folder that the host reads, and imports mail there", async () => {
+    importServer(() => done({}), {
+      "GET /api/import": () => ({
+        ...HOST,
+        folder: "/home/example/Akten",
+        job: null,
+      }),
+    });
+    renderPage();
+
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent("only in /home/example/Akten");
+    expect(note).not.toHaveTextContent("import-imap");
+    expect(screen.getByRole("button", { name: "Import mail" })).toBeEnabled();
+  });
+
+  it("names CORPUS_IMPORT_DIR when the host reads no folder", async () => {
+    importServer(() => done({}), {
+      "GET /api/import": () => ({
+        ...HOST,
+        kinds: ["imap", "url"],
+        job: null,
+      }),
+    });
+    renderPage();
+
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      "CORPUS_IMPORT_DIR=/path/to/folder",
+    );
+    expect(
+      screen.getByRole("button", { name: "Import documents" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Import mail" })).toBeEnabled();
+  });
+
   it("says that the pod of OrgMe runs no import and disables each button", async () => {
     importServer(() => done({}), {
       "GET /api/import": () => ({
