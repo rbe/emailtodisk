@@ -20,7 +20,7 @@ from email_to_disk.settings import DEFAULT_CONFIG_FILE
 #
 # Every command used to advertise every flag, because one shared parent parser
 # was attached to all of them. That made `threads -h` list --model, --num-ctx,
-# --temperature, --seed, --ocr-lang, --strategy, --min-confidence, --inplace
+# --temperature, --seed, --ocr-lang, --min-confidence, --inplace
 # and --retry-failed - nine options with no effect on it - and buried the three
 # that do. Help output that lies about what a command accepts is worse than
 # terse help: it is the CLI's own documentation, and a reader has no way to
@@ -151,13 +151,6 @@ def _add_prompt_dir(parser: argparse.ArgumentParser) -> None:
 
 
 def _add_analysis_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "--strategy",
-        type=str,
-        choices=["structured", "prose"],
-        default=None,
-        help="Analysis strategy: typed records (default) or the original free prose",
-    )
     parser.add_argument(
         "--debug-payloads",
         action="store_true",
@@ -484,7 +477,7 @@ def _wire_summarize(parser: argparse.ArgumentParser) -> None:
             f"named, in the order given, at most N - and write EXPLAIN.json plus "
             f"EXPLAIN.md beside each unit, with a run report at the archive root, to see "
             f"whether a system-prompt rule is being read and weighed. Runs with the "
-            f"schema grammar OFF, because the model does not deliberate under it, so this "
+            f"schema grammar OFF and thinking on, whatever config.json says, so this "
             f"explains the PROMPT and not a run. Writes no analysis.json, summary or "
             f"timeline. SLOW: measured at ~7 minutes for one short message, so start with 1"
         ),

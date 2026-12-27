@@ -28,7 +28,6 @@ from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 
 from email_to_disk.analysis import review, store
-from email_to_disk.analysis.analyzers import get_analyzer
 from email_to_disk.analysis.analyzers.structured import (
     StructuredAnalyzer,
     action_key,
@@ -306,8 +305,6 @@ def _prompt_changed_since_analysis(
     it is unknown - treated as stale, because the alternative is skipping the
     messages most likely to need redoing.
     """
-    if settings.analysis.strategy != "structured":
-        return False
     return analysis.prompt_hash != prompt_id(
         system_prompt_for(settings),
         settings.analysis.prompt_dir or None,
@@ -359,8 +356,6 @@ def _warn_if_schema_exceeds_token_budget(settings: PipelineSettings) -> None:
     truncation error advises *lowering* num_predict, which is right for a
     repeating model and exactly wrong here.
     """
-    if settings.analysis.strategy != "structured":
-        return
     needed = worst_case_response_tokens()
     budget = settings.llm.num_predict
     if not budget or budget >= needed:
@@ -499,11 +494,7 @@ def process_mailbox_timeline(
         return ""
     languages = _translation_languages(settings)
 
-    try:
-        analyzer = get_analyzer(settings.analysis.strategy)
-    except ValueError as e:
-        print(f"❌ {e}")
-        return ""
+    analyzer = StructuredAnalyzer()
 
     print(f"Found {len(unit_dirs)} unit folders.\n")
     if settings.show_output:

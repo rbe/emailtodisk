@@ -63,13 +63,6 @@ class OpenAIProvider(OMLXProvider):
         return False
 
     @classmethod
-    def effective_constrained_decoding(cls, settings: "LLMSettings") -> tuple[str, str]:
-        # oMLX's verdict (thinking defeats xgrammar) is about a request this
-        # class never makes: `from_settings` forces enable_thinking off, and
-        # `unsupported_settings` reports the switch as ignored (audit N12).
-        return cls.constrained_decoding, ""
-
-    @classmethod
     def from_settings(cls, settings: "LLMSettings") -> "OpenAIProvider":
         return cls(
             model=settings.model,

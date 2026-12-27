@@ -27,7 +27,7 @@ import sqlite3
 import pytest
 
 from email_to_disk.analysis import store
-from email_to_disk.analysis.analyzers import get_analyzer
+from email_to_disk.analysis.analyzers import StructuredAnalyzer
 from email_to_disk.index.adjudicate import (
     ADJUDICATION_SCHEMA,
     build_prompt,
@@ -53,7 +53,7 @@ def answered_thread(tmp_path_factory):
         config_file="config.json", env={}, overrides={"output_dir": str(root)}
     )
     provider = create_provider(settings.llm)
-    analyzer = get_analyzer(settings.analysis.strategy)
+    analyzer = StructuredAnalyzer()
     storage = ArchiveStorage(root)
     for unit_dir in storage.list_unit_dirs():
         ctx = storage.load_unit(unit_dir)

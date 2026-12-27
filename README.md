@@ -394,8 +394,8 @@ uv run corpus relate --remote openai --model gpt-4o --limit 50
 While a unit is analysed, each model call prints one line when it returns:
 `chunk 2/5 · 812 tokens · 19.8 tok/s · 41.2s`. The rate appears only when the
 backend reported its generation time, and the line never carries text from a
-message. There is no "thinking" to show on a normal run: Ollama is sent
-`"think": false`, and the schema leaves the model no room to deliberate
+message. The model does not think first unless `llm.enable_thinking` is `true` in
+`config.json`; the switch works the same on Ollama and on oMLX
 ([`docs/backends.md`](docs/backends.md)). To see what the model actually
 returned, add `--show-output` to `summarize`, `all` or `import-* --process`:
 after each call it prints the response text, unclipped, and any reasoning the
@@ -1322,7 +1322,6 @@ allows.
 | `earlier_context.md` | the frame around an earlier message that is only background |
 | `relation_adjudication.md` | the question of `relate` |
 | `translation_*.md` | `translate` |
-| `prose_*.md` | `summarize --strategy prose` |
 
 To try a variant, copy the files you want to change into a folder and name it. A
 file that is not in the folder stays the packaged one:
@@ -1337,8 +1336,6 @@ uv run corpus summarize --prompt-dir my-prompts --explain 1 --unit 2024-01-15_09
 `config.json` sets it for every run. `--explain` shows one unit and changes no stored
 analysis. A changed `summarize` prompt makes every stored analysis stale; the changed
 units run again with `--redo-changed-prompt`.
-
-Set `--strategy prose` to fall back to the original free-text summarizer.
 
 **`analysis.json` is a versioned artifact, not a cache.** It carries a
 `schema_version` (currently 7) and a migration table, because re-extracting a large
@@ -1365,7 +1362,7 @@ and the run still starts. `IMAP_*` typos outside that prefix are not scanned.
 Environment: `IMAP_SERVER`, `IMAP_USER`, `IMAP_FOLDER`, `IMAP_OUTPUT_DIR`,
 `TARGET_LANGUAGE`, plus `EMAIL_TO_DISK_*` for newer settings
 (`EMAIL_TO_DISK_LLM_MODEL`, `EMAIL_TO_DISK_LLM_HOST`, `EMAIL_TO_DISK_OCR_LANG`,
-`EMAIL_TO_DISK_ANALYSIS_STRATEGY`, …).
+`EMAIL_TO_DISK_ANALYSIS_MIN_CONFIDENCE`, …).
 
 The IMAP password is never a settings field, never printed, and never written to
 any file the pipeline produces. It is read lazily at connect time from the Keychain,
@@ -1418,8 +1415,9 @@ packaging defects of the xgrammar wheel in its `post_install` step. If the test 
 `brew reinstall jundot/omlx/omlx --with-grammar`.
 
 Start the server with `omlx serve` (port 8000), and set `"provider": "omlx"` and
-`"host": "http://localhost:8000/v1"` in the `llm` section of `config.json`. Keep
-`enable_thinking` off: on oMLX, thinking switches the grammar off ([docs/backends.md](docs/backends.md)).
+`"host": "http://localhost:8000/v1"` in the `llm` section of `config.json`. Before you set
+`enable_thinking` to `true`, choose the Reasoning Parser of the model in the admin page of oMLX
+([docs/backends.md](docs/backends.md)).
 
 ### Transcribing audio
 

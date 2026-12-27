@@ -1577,15 +1577,8 @@ def _owner_line(rel: RelationStats) -> str:
     )
 
 
-def current_prompt_id(settings: PipelineSettings) -> str | None:
-    """The id of the extraction prompt now in force, as `summarize` stamps it.
-
-    None under the prose strategy, whose analyses no prompt id makes stale
-    (`pipeline._prompt_changed_since_analysis`): their actors are read as
-    before.
-    """
-    if settings.analysis.strategy != "structured":
-        return None
+def current_prompt_id(settings: PipelineSettings) -> str:
+    """The id of the extraction prompt now in force, as `summarize` stamps it."""
     from email_to_disk.analysis.analyzers.structured import system_prompt_for
     from email_to_disk.analysis.prompts import prompt_id
 

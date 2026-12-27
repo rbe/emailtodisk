@@ -257,25 +257,10 @@ class LLMSettings:
     # the structured ladder, which tier) plus every non-content field. Message
     # bodies are reduced to character counts - see llm/debug.py for why.
     debug_payloads: bool = False
-    # Let the model deliberate before answering. Measured on oMLX with xgrammar
-    # enforcing the schema: the same message, same grammar, yielded 1 event with
-    # thinking off and 3 with it on - the two it dropped were real facts.
-    #
-    # What it costs is *not* what the token count outside a grammar suggests.
-    # Re-measured on Qwen3.5-9B-4bit with the extraction schema in force: 705
-    # completion tokens in 41.1s with thinking on against 782 in 46.6s with it
-    # off, three events extracted either way. Unconstrained, the same model
-    # spent 3202 tokens and 160s deliberating over a two-sentence answer. The
-    # grammar leaves no room to deliberate in, so an earlier "about 47% more
-    # tokens" does not reproduce under it - both figures are single messages,
-    # and the point is that the cost has to be measured with the grammar on.
-    #
-    # Default False because it is only safe where a grammar is genuinely
-    # enforced. Ollama routes deliberation into a separate "thinking" field and
-    # leaves "response" empty (bug 40), so it must stay off there; and on any
-    # server that accepts a schema without applying it, thinking runs to the
-    # token cap in prose. Turn it on when `budget` and a schema probe say the
-    # grammar is real.
+    # Let the model reason before it answers, on Ollama and on oMLX alike; the
+    # schema applies to the answer. Default False, because the reasoning costs
+    # several times the tokens of the answer. A run that has it on first checks
+    # that the server and the model do both (llm/thinking.py, docs/backends.md).
     enable_thinking: bool = False
 
     # Sampling. The pipeline's whole premise is that the model extracts verbatim
@@ -370,16 +355,11 @@ class TranslationSettings:
 class AnalysisSettings:
     """Controls the analysis stage (see email_to_disk.analysis).
 
-    ``strategy`` selects an entry in ``analysis.analyzers.ANALYZER_REGISTRY``:
-    ``structured`` extracts typed records with a JSON-Schema-constrained model
-    call, ``prose`` is the original free-text behaviour, kept switchable.
-
     ``drop_unverified`` is the hallucination filter: an event whose supporting
     quote cannot be found in the file it cites is dropped (and counted) rather
     than stored. Turning it off keeps such records but flags them.
     """
 
-    strategy: str = "structured"
     # Directory of prompt files that override the ones packaged with the code.
     # Empty means "use the packaged prompts". Exists so a prompt variant can be
     # tried against a real archive without editing the repo - the loop that took
@@ -800,7 +780,6 @@ def _default_layer() -> dict[str, Any]:
         "extraction.asr_max_minutes": 60,
         "translation.source_language": "English",
         "translation.target_language": "German",
-        "analysis.strategy": "structured",
         "analysis.prompt_dir": "",
         "analysis.min_confidence": 0.0,
         "analysis.drop_unverified": True,
@@ -975,7 +954,6 @@ _ENV_SETTINGS: tuple[tuple[str, str, Callable[[str], Any]], ...] = (
     ("EMAIL_TO_DISK_LLM_SEED", "llm.seed", int),
     ("EMAIL_TO_DISK_OCR_LANG", "extraction.ocr_lang", _env_text),
     ("EMAIL_TO_DISK_SOURCE_LANGUAGE", "translation.source_language", _env_text),
-    ("EMAIL_TO_DISK_ANALYSIS_STRATEGY", "analysis.strategy", _env_text),
     ("EMAIL_TO_DISK_ANALYSIS_MIN_CONFIDENCE", "analysis.min_confidence", float),
     (
         "EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED",
@@ -1209,7 +1187,6 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
             target_language=layer["translation.target_language"],
         ),
         analysis=AnalysisSettings(
-            strategy=str(layer["analysis.strategy"]),
             prompt_dir=str(layer["analysis.prompt_dir"] or ""),
             min_confidence=float(layer["analysis.min_confidence"]),
             drop_unverified=bool(layer["analysis.drop_unverified"]),
@@ -1268,7 +1245,6 @@ CLI_ARG_MAPPING: dict[str, str] = {
     "asr_engine": "extraction.asr_engine",
     "asr_model": "extraction.asr_model",
     "asr_lang": "extraction.asr_lang",
-    "strategy": "analysis.strategy",
     "prompt_dir": "analysis.prompt_dir",
     "min_confidence": "analysis.min_confidence",
     # Fed by render's --include-unverified, a store_false onto this dest

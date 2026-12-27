@@ -30,7 +30,7 @@ from email_to_disk.cli import (
 )
 from email_to_disk.llm.ollama import Completion
 from email_to_disk.settings import PipelineSettings, build_overrides
-from tests.test_analyzers import PROSE_OUTPUT, patch_provider, small_mailbox
+from tests.test_analyzers import patch_provider
 from tests.test_call_progress import (
     BODY_SENTINEL,
     CountingProvider,
@@ -278,22 +278,6 @@ def test_the_raw_text_is_printed_as_received_and_unclipped(
     assert len(raw) > 6000
     assert f"\n{raw}\n" in out
     assert f"({len(raw)} characters)" in out
-
-
-def test_the_prose_strategy_prints_its_answer(
-    tmp_path: Path, settings_for, monkeypatch, capsys
-):
-    """id: ADR-0010"""
-    root = small_mailbox(tmp_path)
-    patch_provider(monkeypatch, CountingProvider(text=PROSE_OUTPUT))
-
-    process_mailbox_timeline(
-        settings_for(root, show_output=True, **{"analysis.strategy": "prose"})
-    )
-
-    out = capsys.readouterr().out
-    assert "--- model response, chunk 1/1" in out
-    assert PROSE_OUTPUT in out
 
 
 def test_nothing_it_prints_is_written(

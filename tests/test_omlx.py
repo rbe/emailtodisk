@@ -226,7 +226,7 @@ def test_thinking_is_switched_off_on_the_production_path():
 
 
 def test_explain_leaves_thinking_on_and_files_it_as_reasoning():
-    """oMLX has no reasoning field, so deliberation arrives in content. Filing
+    """Without a reasoning parser, deliberation arrives in content. Filing
     it under 'Answer' would tell the reader the opposite of the truth.
 
     id: ADR-0011
@@ -237,7 +237,7 @@ def test_explain_leaves_thinking_on_and_files_it_as_reasoning():
         done = provider.generate_explained("p")
 
     sent = json.loads(urlopen.call_args[0][0].data.decode("utf-8"))
-    assert "chat_template_kwargs" not in sent, "explain must not suppress thinking"
+    assert sent["chat_template_kwargs"] == {"enable_thinking": True}
     assert done.thinking.startswith("Thinking Process:")
     assert done.text == ""
 
@@ -403,22 +403,6 @@ def test_a_long_truncated_payload_is_clipped():
     assert partial not in message
     assert partial[:40] in message
     assert partial[-40:] in message
-
-
-def test_enable_thinking_turns_the_suppression_off():
-    """Measured: same message, same grammar, 1 event with thinking off and 3
-    with it on - the two it dropped were real facts. Only safe where a grammar
-    is genuinely enforced, which is why it defaults to off.
-
-    id: ADR-0011
-    """
-    provider = _provider(enable_thinking=True)
-    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
-        urlopen.return_value = _ok(_completion('{"a": 1}'))
-        provider.generate_structured("p", schema={"type": "object"})
-
-    sent = json.loads(urlopen.call_args[0][0].data.decode("utf-8"))
-    assert "chat_template_kwargs" not in sent, "thinking must not be suppressed"
 
 
 def test_thinking_is_still_suppressed_by_default():

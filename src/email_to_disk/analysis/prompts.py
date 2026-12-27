@@ -237,9 +237,7 @@ def context_instruction_id(prompt_dir: str | None = None) -> str:
 #: Settings that decide what the model is asked, in the order they are digested.
 #: The first four set the chunk count - one chunk sees the document, four see
 #: four disjoint windows with the schema's caps applying to each - and the rest
-#: decide what the model may emit into it. ``enable_thinking`` earns its place
-#: on its own: on oMLX it silently drops the sampling grammar
-#: ([docs/backends.md](../../../docs/backends.md)).
+#: decide what the model may emit into it.
 _QUESTION_SETTINGS = (
     ("llm", "num_ctx"),
     ("analysis", "prompt_overhead_tokens"),
@@ -300,8 +298,7 @@ def prompt_id(
     - ``question_settings_id(settings)`` - the four chunking inputs and the
       decoding switches. Chunk count is not cosmetic (one chunk sees the
       document, four see four windows, and the schema's caps apply to each),
-      and ``enable_thinking`` is documented as defeating constrained decoding
-      outright, yet none of them sat on any staleness axis at all, because
+      and ``enable_thinking`` changes what the model extracts, yet none of them sat on any staleness axis at all, because
       ``--redo-changed-model`` compares the model *name* (audit A6).
     - ``text`` - the rendered system prompt the caller passes in.
 
@@ -312,8 +309,8 @@ def prompt_id(
     working, and defaults to the dataclass defaults rather than to *nothing*,
     so a caller without a settings object still produces a comparable hash.
 
-    Deliberately over-broad: a strategy that does not use the extraction
-    template still has its analyses marked stale when that template changes,
+    Deliberately over-broad: a unit whose question did not use the changed
+    template still has its analysis marked stale when that template changes,
     and a ``num_predict`` raised for headroom marks the archive stale though
     the question is arguably the same. Over-broad costs a re-run; under-broad
     tells the archive a stale analysis is current, and this codebase has

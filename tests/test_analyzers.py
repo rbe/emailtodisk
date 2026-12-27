@@ -13,15 +13,7 @@ import pytest
 
 from email_to_disk.analysis import store
 from email_to_disk.analysis.analyzers import (
-    ANALYZER_REGISTRY,
-    ProseAnalyzer,
     StructuredAnalyzer,
-    UnknownAnalyzerError,
-    get_analyzer,
-)
-from email_to_disk.analysis.analyzers.prose import (
-    build_analysis_prompt,
-    get_system_prompt,
 )
 from email_to_disk.analysis.analyzers.structured import (
     ChunkRecords,
@@ -115,25 +107,6 @@ def patch_provider(monkeypatch, provider) -> None:
     monkeypatch.setattr(
         "email_to_disk.analysis.pipeline.create_provider", lambda *a, **k: provider
     )
-
-
-# ---------------------------------------------------------------------------
-# Registry
-# ---------------------------------------------------------------------------
-
-
-def test_registry_exposes_both_strategies():
-    """id: ADR-0007"""
-    assert set(ANALYZER_REGISTRY) == {"prose", "structured"}
-    assert isinstance(get_analyzer("prose"), ProseAnalyzer)
-    assert isinstance(get_analyzer("structured"), StructuredAnalyzer)
-
-
-def test_unknown_strategy_names_the_available_ones():
-    """id: ADR-0007"""
-    with pytest.raises(UnknownAnalyzerError) as excinfo:
-        get_analyzer("telepathy")
-    assert "structured" in str(excinfo.value)
 
 
 # ---------------------------------------------------------------------------
@@ -413,7 +386,7 @@ def test_a_chunk_the_model_answers_with_a_list_is_counted_as_a_failure(
         monkeypatch, FakeProvider(structured=lambda prompt: [{"events": []}])
     )
 
-    process_mailbox_timeline(settings_for(root, **{"analysis.strategy": "structured"}))
+    process_mailbox_timeline(settings_for(root))
 
     out = capsys.readouterr().out
     assert "1 failed" in out
@@ -490,7 +463,7 @@ def test_unspecified_other_events_are_counted_once_after_the_merge(
         FakeProvider(structured=lambda prompt: one_event(subtype="")),
     )
 
-    process_mailbox_timeline(settings_for(root, **{"analysis.strategy": "structured"}))
+    process_mailbox_timeline(settings_for(root))
 
     # Visible, like the drop rate - a vocabulary going unused is the user's to see.
     out = capsys.readouterr().out
@@ -518,94 +491,23 @@ def test_merge_picks_the_dominant_language_and_the_first_gist():
 
 
 # ---------------------------------------------------------------------------
-# Prose strategy
+# A small archive and a model that answers briefly
 # ---------------------------------------------------------------------------
 
-PROSE_OUTPUT = """### 1. Who Wrote What to Whom
-- **Sender:** Anna <anna@example.test>
-- **Recipient(s):** Ralf
-- **Core Message:** Rueckfrage zur Rechnung.
 
-### 2. Key Facts & Decisions
-- Die Rechnung 4711 ist offen.
-
-### 3. Chronological Events / Mentioned Dates
-- **2024-02-01**: Zahlung faellig.
-"""
+def short_answer(prompt: str) -> dict:
+    """A valid answer with a gist and no record."""
+    return {
+        "language": "German",
+        "gist": "Rueckfrage zur Rechnung.",
+        "participants": [],
+        "events": [],
+        "action_items": [],
+    }
 
 
 def small_mailbox(tmp_path: Path, group: str = "plain_text") -> Path:
     return build_mailbox(tmp_path / "mailbox", MailboxSpec(groups=frozenset({group})))
-
-
-def test_prose_strategy_still_produces_its_old_style_output(
-    tmp_path: Path, settings_for, monkeypatch
-):
-    """id: ADR-0007"""
-    root = small_mailbox(tmp_path)
-    provider = FakeProvider(text=PROSE_OUTPUT)
-    patch_provider(monkeypatch, provider)
-
-    process_mailbox_timeline(settings_for(root, **{"analysis.strategy": "prose"}))
-
-    summaries = list(root.rglob("unit_summary.md"))
-    assert len(summaries) == 1
-    assert summaries[0].read_text(encoding="utf-8") == PROSE_OUTPUT
-
-    stored = store.load(summaries[0].parent)
-    assert stored is not None
-    assert stored.strategy == "prose"
-    assert stored.events == ()
-    assert stored.gist == PROSE_OUTPUT
-    # Headers come from the real message, not from the model.
-    assert any(p.role == "sender" for p in stored.participants)
-
-
-def test_prose_prompt_is_domain_neutral_and_does_not_switch_language():
-    """id: ADR-0007"""
-    system_prompt = get_system_prompt()
-    lowered = system_prompt.lower()
-
-    for word in ("legal", "corporate communications", "court", "custody"):
-        assert word not in lowered
-    assert "source language" in lowered
-    assert "never translate anything" in lowered
-
-
-def test_prose_prompt_no_longer_truncates_attachments_at_4000_characters(
-    tmp_path: Path, settings_for, monkeypatch
-):
-    """id: ADR-0007"""
-    root = small_mailbox(tmp_path, group="large_document")
-    pdf = next(root.rglob("Grosses_Dokument.pdf"))
-    text = make_large_document_text(MailboxSpec().seed, num_markers=160)
-    (pdf.parent / "Grosses_Dokument.pdf.md").write_text(text, encoding="utf-8")
-
-    provider = FakeProvider(text=PROSE_OUTPUT)
-    patch_provider(monkeypatch, provider)
-    process_mailbox_timeline(settings_for(root, **{"analysis.strategy": "prose"}))
-
-    assert len(provider.prompts) == 1
-    attachment_part = provider.prompts[0].split("[Attachment:", 1)[1]
-    # The old code pasted content[:4000] and lost the rest; the budget now comes
-    # from the model's real context window instead of a magic constant.
-    assert len(attachment_part) > 4000
-
-
-def test_build_analysis_prompt_keeps_the_original_section_headers(tmp_path: Path):
-    """id: ADR-0007"""
-    root = small_mailbox(tmp_path)
-    unit_dir = next(p for p in ArchiveStorage(root).list_unit_dirs())
-    ctx = ArchiveStorage(root).load_unit(unit_dir)
-
-    prompt = build_analysis_prompt(ctx)
-    for header in (
-        "### 1. Who Wrote What to Whom",
-        "### 2. Key Facts & Decisions",
-        "### 3. Chronological Events / Mentioned Dates",
-    ):
-        assert header in prompt
-    assert "RESPOND ENTIRELY IN" not in prompt
 
 
 # ---------------------------------------------------------------------------
@@ -737,20 +639,22 @@ def test_a_second_run_never_feeds_the_model_its_own_summary(
     """id: ADR-0007"""
     root = small_mailbox(tmp_path)
     fingerprint = "ZZZ-SUMMARY-FINGERPRINT-ZZZ"
-    provider = FakeProvider(text=f"{PROSE_OUTPUT}\n{fingerprint}\n")
+    provider = FakeProvider(
+        structured=lambda prompt: {**short_answer(prompt), "gist": fingerprint}
+    )
     patch_provider(monkeypatch, provider)
 
-    settings = settings_for(root, **{"analysis.strategy": "prose", "force": True})
+    settings = settings_for(root, force=True)
     process_mailbox_timeline(settings)
     process_mailbox_timeline(settings)
 
-    assert len(provider.prompts) == 2
+    assert len(provider.structured_prompts) == 2
     assert fingerprint in (root.rglob("unit_summary.md").__next__()).read_text(
         encoding="utf-8"
     )
     # The second prompt must not contain the first run's own output.
-    assert fingerprint not in provider.prompts[1]
-    assert "analysis.json" not in provider.prompts[1]
+    assert fingerprint not in provider.structured_prompts[1]
+    assert "analysis.json" not in provider.structured_prompts[1]
 
 
 # ---------------------------------------------------------------------------
@@ -773,9 +677,9 @@ def test_master_timeline_is_written_once_after_the_loop(
         return original(self, content)
 
     monkeypatch.setattr(ArchiveStorage, "write_master_timeline", counting_write)
-    patch_provider(monkeypatch, FakeProvider(text=PROSE_OUTPUT))
+    patch_provider(monkeypatch, FakeProvider(structured=short_answer))
 
-    process_mailbox_timeline(settings_for(root, **{"analysis.strategy": "prose"}))
+    process_mailbox_timeline(settings_for(root))
 
     assert len(list(root.rglob("analysis.json"))) == 4
     assert len(writes) == 1  # not once per email
@@ -786,15 +690,17 @@ def test_a_rerun_reuses_stored_analyses_instead_of_calling_the_model(
 ):
     """id: ADR-0007"""
     root = small_mailbox(tmp_path)
-    provider = FakeProvider(text=PROSE_OUTPUT)
+    provider = FakeProvider(structured=short_answer)
     patch_provider(monkeypatch, provider)
-    settings = settings_for(root, **{"analysis.strategy": "prose"})
+    settings = settings_for(root)
 
     process_mailbox_timeline(settings)
-    assert len(provider.prompts) == 1
+    assert len(provider.structured_prompts) == 1
 
     process_mailbox_timeline(settings)
-    assert len(provider.prompts) == 1  # resumed from analysis.json, no new inference
+    assert (
+        len(provider.structured_prompts) == 1
+    )  # resumed from analysis.json, no new inference
     assert (root / "MASTER_TIMELINE.md").exists()
 
 
@@ -823,19 +729,17 @@ def test_an_unreadable_analysis_is_never_overwritten(
     """
 
     root = small_mailbox(tmp_path)
-    provider = FakeProvider(text=PROSE_OUTPUT)
+    provider = FakeProvider(structured=short_answer)
     patch_provider(monkeypatch, provider)
 
     unit_dir = next(d for d in ArchiveStorage(root).list_unit_dirs())
     target = unit_dir / "analysis.json"
     target.write_text(contents, encoding="utf-8")
 
-    process_mailbox_timeline(
-        settings_for(root, force=force, **{"analysis.strategy": "prose"})
-    )
+    process_mailbox_timeline(settings_for(root, force=force))
 
     assert target.read_text(encoding="utf-8") == contents
-    assert provider.prompts == []  # the email was skipped, not re-analyzed
+    assert provider.structured_prompts == []  # the email was skipped, not re-analyzed
 
 
 def test_a_readable_stored_analysis_is_still_replaced_under_force(
@@ -846,16 +750,14 @@ def test_a_readable_stored_analysis_is_still_replaced_under_force(
     id: ADR-0007
     """
     root = small_mailbox(tmp_path)
-    provider = FakeProvider(text=PROSE_OUTPUT)
+    provider = FakeProvider(structured=short_answer)
     patch_provider(monkeypatch, provider)
 
-    process_mailbox_timeline(settings_for(root, **{"analysis.strategy": "prose"}))
-    assert len(provider.prompts) == 1
+    process_mailbox_timeline(settings_for(root))
+    assert len(provider.structured_prompts) == 1
 
-    process_mailbox_timeline(
-        settings_for(root, force=True, **{"analysis.strategy": "prose"})
-    )
-    assert len(provider.prompts) == 2
+    process_mailbox_timeline(settings_for(root, force=True))
+    assert len(provider.structured_prompts) == 2
 
 
 def test_redo_changed_sources_does_not_redo_a_unit_for_its_translation(
@@ -873,11 +775,11 @@ def test_redo_changed_sources_does_not_redo_a_unit_for_its_translation(
     from email_to_disk.archive.translation_record import Provenance, format_front_matter
 
     root = small_mailbox(tmp_path)
-    provider = FakeProvider(text=PROSE_OUTPUT)
+    provider = FakeProvider(structured=short_answer)
     patch_provider(monkeypatch, provider)
-    settings = settings_for(root, **{"analysis.strategy": "prose"})
+    settings = settings_for(root)
     process_mailbox_timeline(settings)
-    assert len(provider.prompts) == 1
+    assert len(provider.structured_prompts) == 1
 
     unit_dir = next(d for d in ArchiveStorage(root).list_unit_dirs())
     later = time.time() + 60
@@ -887,11 +789,11 @@ def test_redo_changed_sources_does_not_redo_a_unit_for_its_translation(
     os.utime(translation, (later, later))
 
     process_mailbox_timeline(settings, redo_changed_sources=True)
-    assert len(provider.prompts) == 1
+    assert len(provider.structured_prompts) == 1
 
     os.utime(unit_dir / "message_body.txt", (later, later))
     process_mailbox_timeline(settings, redo_changed_sources=True)
-    assert len(provider.prompts) == 2
+    assert len(provider.structured_prompts) == 2
 
 
 def test_preflight_health_check_runs_before_any_email_is_processed(
@@ -904,12 +806,12 @@ def test_preflight_health_check_runs_before_any_email_is_processed(
         def check_health(self):
             raise RuntimeError("Model 'nope' not found")
 
-    provider = UnhealthyProvider(text=PROSE_OUTPUT)
+    provider = UnhealthyProvider(structured=short_answer)
     patch_provider(monkeypatch, provider)
 
-    process_mailbox_timeline(settings_for(root, **{"analysis.strategy": "prose"}))
+    process_mailbox_timeline(settings_for(root))
 
-    assert provider.prompts == []
+    assert provider.structured_prompts == []
     assert list(root.rglob("analysis.json")) == []
     assert "Preflight check failed" in capsys.readouterr().out
 
@@ -923,14 +825,14 @@ def test_a_failing_model_call_does_not_abort_the_batch(
     )
 
     class FlakyProvider(FakeProvider):
-        def generate(self, prompt, system_prompt=""):
-            self.prompts.append(prompt)
-            if len(self.prompts) == 2:
+        def generate_structured(self, prompt, system_prompt="", schema=None):
+            self.structured_prompts.append(prompt)
+            if len(self.structured_prompts) == 2:
                 raise RuntimeError("model fell over")
-            return PROSE_OUTPUT
+            return short_answer(prompt)
 
     patch_provider(monkeypatch, FlakyProvider())
-    process_mailbox_timeline(settings_for(root, **{"analysis.strategy": "prose"}))
+    process_mailbox_timeline(settings_for(root))
 
     assert len(list(root.rglob("analysis.json"))) == 3
     output = capsys.readouterr().out
@@ -968,7 +870,7 @@ def test_verification_drop_rate_is_reported_per_email(
         }
 
     patch_provider(monkeypatch, FakeProvider(structured=hallucinate))
-    process_mailbox_timeline(settings_for(root, **{"analysis.strategy": "structured"}))
+    process_mailbox_timeline(settings_for(root))
 
     output = capsys.readouterr().out
     assert "verification:" in output
