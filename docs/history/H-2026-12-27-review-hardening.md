@@ -30,4 +30,4 @@ Simplification. `indexed_mentions` replaces two copies of one function. The star
 
 ## Review
 
-Not invoked yet.
+`make gates TOOLS=host` passed on 2026-12-27: editorconfig, format, lint, test, integration and coverage. security: the fixes narrow what serve and `import-url` accept or store; the wider reach of `/api/import` is the question row [W-2026-12-27-qnz](../roadmap/W-2026-12-27-qnz.md). privacy: no session cookie in a WARC file. performance: no measurement; no fix adds work to a loop. api-design: `POST /import` refuses one more source name with 400. observability: an unreadable index is said in one printed line. ux-ui-design: no page changed. Two findings of the reviewers were wrong and are in Plan as declined. Not run: the container image, a real IMAP server, a real browser.
