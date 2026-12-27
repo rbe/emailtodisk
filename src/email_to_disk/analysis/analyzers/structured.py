@@ -235,7 +235,7 @@ def parse_extraction(payload: dict, filename: str) -> ChunkRecords:
     Until module 9 the prompt's own ``<output_format>`` example showed a flat
     ``quote`` and ``due_date`` instead (audit RV2, bug 105; the example is the
     schema's shape now, pinned by a test), and wherever constrained decoding is
-    off - an Ollama fallback tier, oMLX with ``enable_thinking``, ``--explain``
+    off - a fallback tier of a provider, a hosted model, ``--explain``
     - a model that followed it answered in that shape. Read strictly, every
     such record parsed to an empty quote and failed verification. So a record
     with no usable ``source`` takes its flat ``quote``, and an action item with

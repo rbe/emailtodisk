@@ -9,9 +9,8 @@ it and rejected it, or never considered it at all. The model will say, if asked.
 What this observes, and what it does not. Two measurements against a live server
 (recorded as old bug 40) decided the design:
 
-- With the schema grammar in force, the model emits **no deliberation at all**:
-  the answer is the entire output. A thinking capture on the production path
-  returns nothing worth reading.
+- With the schema grammar in force and ``llm.enable_thinking`` off, the default,
+  the model emits **no deliberation at all**: the answer is the entire output.
 - Drop the grammar and the model reasons at length - 1196 characters of
   "Thinking Process" for a question that asked for a single word.
 
@@ -82,9 +81,8 @@ EXPLAIN_RECORD_VERSION = 1
 
 GRAMMAR_OFF_CAVEAT = (
     "**Read this as a diagnostic of the prompt, not of a run.** The traces "
-    "below were produced with the JSON schema grammar switched OFF, because "
-    "with the grammar in force the model emits no deliberation at all - the "
-    "answer is its entire output. That makes this the right instrument for "
+    "below were produced with the JSON schema grammar switched OFF and thinking "
+    "switched on, whatever `llm.enable_thinking` says. That makes this the right instrument for "
     "asking whether a rule in the system prompt is being read and weighed, "
     "and the wrong one for asking why a particular `analysis.json` came out as "
     "it did."

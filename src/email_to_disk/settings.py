@@ -257,25 +257,10 @@ class LLMSettings:
     # the structured ladder, which tier) plus every non-content field. Message
     # bodies are reduced to character counts - see llm/debug.py for why.
     debug_payloads: bool = False
-    # Let the model deliberate before answering. Measured on oMLX with xgrammar
-    # enforcing the schema: the same message, same grammar, yielded 1 event with
-    # thinking off and 3 with it on - the two it dropped were real facts.
-    #
-    # What it costs is *not* what the token count outside a grammar suggests.
-    # Re-measured on Qwen3.5-9B-4bit with the extraction schema in force: 705
-    # completion tokens in 41.1s with thinking on against 782 in 46.6s with it
-    # off, three events extracted either way. Unconstrained, the same model
-    # spent 3202 tokens and 160s deliberating over a two-sentence answer. The
-    # grammar leaves no room to deliberate in, so an earlier "about 47% more
-    # tokens" does not reproduce under it - both figures are single messages,
-    # and the point is that the cost has to be measured with the grammar on.
-    #
-    # Default False because it is only safe where a grammar is genuinely
-    # enforced. Ollama routes deliberation into a separate "thinking" field and
-    # leaves "response" empty (bug 40), so it must stay off there; and on any
-    # server that accepts a schema without applying it, thinking runs to the
-    # token cap in prose. Turn it on when `budget` and a schema probe say the
-    # grammar is real.
+    # Let the model reason before it answers, on Ollama and on oMLX alike; the
+    # schema applies to the answer. Default False, because the reasoning costs
+    # several times the tokens of the answer. A run that has it on first checks
+    # that the server and the model do both (llm/thinking.py, docs/backends.md).
     enable_thinking: bool = False
 
     # Sampling. The pipeline's whole premise is that the model extracts verbatim

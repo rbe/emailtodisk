@@ -28,7 +28,7 @@ import urllib.error
 import urllib.request
 from typing import TYPE_CHECKING
 
-from .base import BaseLLMProvider, parse_object
+from .base import BaseLLMProvider, SchemaFormatUnsupported, parse_object
 from .debug import describe_payload
 from .ollama import (
     Completion,
@@ -40,6 +40,7 @@ from .ollama import (
     truncated_payload_report,
 )
 from .podman_host import is_this_machine
+from .thinking import ask_as_configured, check_thinking, hit_the_cap
 from .transport import urlopen
 
 if TYPE_CHECKING:
@@ -51,10 +52,6 @@ _RETRYABLE_HTTP_STATUSES = range(500, 600)
 API_KEY_ENV = "EMAIL_TO_DISK_LLM_API_KEY"
 #: Keychain account under the project's existing service name.
 KEYCHAIN_ACCOUNT = "llm-api-key"
-
-
-class _SchemaFormatUnsupported(Exception):
-    """The server rejected a response_format it does not implement."""
 
 
 def _error_body(e: urllib.error.HTTPError) -> str:
@@ -86,6 +83,14 @@ def resolve_api_key() -> str:
     return (stored or "").strip()
 
 
+def _schema_format(schema: dict) -> dict:
+    """``schema`` as the ``response_format`` of a chat-completions request."""
+    return {
+        "type": "json_schema",
+        "json_schema": {"name": "extraction", "strict": True, "schema": schema},
+    }
+
+
 class OMLXProvider(BaseLLMProvider):
     """OpenAI chat-completions protocol against a local server."""
 
@@ -93,12 +98,11 @@ class OMLXProvider(BaseLLMProvider):
     is_local = False
     # xgrammar, when the install is intact. It was "best_effort" in practice
     # until the native library was repaired - the server accepted a schema and
-    # silently did not apply it - which is why enable_thinking must not be
-    # turned on without checking that the grammar is real.
+    # silently did not apply it.
     constrained_decoding = "grammar"
-    # No reasoning field in the OpenAI protocol: deliberation arrives in
-    # `content`, which is why it can be enabled here and pays for itself.
-    thinking_channel = "in_content"
+    # The reasoning arrives in `reasoning_content` when the model has a
+    # reasoning parser in the settings of oMLX.
+    thinking_channel = "separate_channel"
     unreachable_hint = "Is oMLX running?"
 
     def __init__(
@@ -127,38 +131,10 @@ class OMLXProvider(BaseLLMProvider):
         self.debug_payloads = debug_payloads
         self.enable_thinking = enable_thinking
         self._send_schema = True
-        # oMLX has no `think` parameter and no separate reasoning field: a
-        # thinking model's deliberation lands in `content`, and - measured - it
-        # also DEFEATS xgrammar, so response_format is accepted and silently not
-        # applied. Same prompt, same schema, 400 max_tokens: thinking on gave
-        # "Okay, let us tackle this task..." and finish_reason=length; thinking
-        # off gave valid JSON carrying every schema-required key in 420 tokens.
-        # Qwen's chat template takes the switch as a template kwarg.
+        # oMLX has no `think` parameter; the chat template of the model takes the
+        # switch. It is stated both ways, because Qwen reasons unless told not to
+        # and Gemma does not unless told to.
         self._send_template_kwargs = True
-
-    @classmethod
-    def effective_constrained_decoding(cls, settings: "LLMSettings") -> tuple[str, str]:
-        """Thinking defeats xgrammar here, so the grammar is not in force.
-
-        Measured, and recorded in ``__init__`` above: a thinking model's
-        deliberation lands in ``content`` on this backend, and with it enabled
-        the server accepts ``response_format`` and silently does not apply it.
-        The declaration says "grammar" because the backend can do that; this
-        says whether *these settings* will get it.
-
-        The consequence is not academic. Without the grammar the top-level shape
-        is unconstrained, so the model can return a bare array - in practice the
-        participants array, finished and ended as if it were the whole answer -
-        and deliberation can spend the entire token budget before any JSON
-        appears.
-        """
-        if settings.enable_thinking:
-            return (
-                "none",
-                "llm.enable_thinking is on, and deliberation defeats xgrammar on this "
-                "backend: response_format is accepted and not applied",
-            )
-        return cls.constrained_decoding, ""
 
     @classmethod
     def unsupported_settings(cls, settings: "LLMSettings") -> list[str]:
@@ -195,7 +171,7 @@ class OMLXProvider(BaseLLMProvider):
     # -- public interface ---------------------------------------------------
 
     def generate(self, prompt: str, system_prompt: str = "") -> str:
-        return self._call(
+        return self._ask(
             prompt, system_prompt, response_format=None, caller="generate"
         ).text
 
@@ -205,19 +181,15 @@ class OMLXProvider(BaseLLMProvider):
         schema = schema or {}
 
         if schema and self._send_schema:
-            spec = {
-                "type": "json_schema",
-                "json_schema": {"name": "extraction", "strict": True, "schema": schema},
-            }
             try:
-                done = self._call(
+                done = self._ask(
                     prompt,
                     system_prompt,
-                    response_format=spec,
+                    response_format=_schema_format(schema),
                     caller="generate_structured[1/3 json_schema]",
                 )
                 return self._parsed_or_refuse(done)
-            except _SchemaFormatUnsupported:
+            except SchemaFormatUnsupported:
                 # Remembered for the session: the server will keep rejecting it,
                 # and re-learning that on every chunk costs a request each time.
                 self._send_schema = False
@@ -230,19 +202,19 @@ class OMLXProvider(BaseLLMProvider):
                 )
 
         try:
-            done = self._call(
+            done = self._ask(
                 prompt,
                 system_prompt,
                 response_format={"type": "json_object"},
                 caller="generate_structured[2/3 json_object]",
             )
             return self._parsed_or_refuse(done)
-        except _SchemaFormatUnsupported:
+        except SchemaFormatUnsupported:
             print("   JSON mode rejected too, retrying free-form")
         except json.JSONDecodeError as e:
             print(f"   JSON mode did not parse either ({e}), retrying free-form")
 
-        done = self._call(
+        done = self._ask(
             prompt,
             system_prompt,
             response_format=None,
@@ -257,7 +229,7 @@ class OMLXProvider(BaseLLMProvider):
     def generate_explained(self, prompt: str, system_prompt: str = "") -> Completion:
         """Unconstrained AND thinking on, for the --explain diagnostic.
 
-        oMLX returns no separate reasoning field, so the deliberation arrives in
+        Without a reasoning parser for the model, oMLX leaves the deliberation in
         ``content``. It is reported as the reasoning here because that is what it
         is - a trace that files the model's thinking under "Answer" tells the
         reader the opposite of the truth.
@@ -322,8 +294,31 @@ class OMLXProvider(BaseLLMProvider):
                 f"Model '{self.model}' is not served by {self.host}.\n"
                 f"Available: {', '.join(available) or '(none)'}"
             )
+        check_thinking(
+            self,
+            lambda prompt, schema: self._call(
+                prompt,
+                "",
+                _schema_format(schema),
+                think=True,
+                caller="check_health[thinking]",
+            ),
+            f"In the admin page of oMLX, open the settings of {self.model} and choose "
+            f"its Reasoning Parser, for example qwen_3_5 or gemma_4. Then restart oMLX.",
+        )
 
     # -- internals ----------------------------------------------------------
+
+    def _ask(
+        self, prompt: str, system_prompt: str, response_format, *, caller: str
+    ) -> Completion:
+        """One call with ``llm.enable_thinking`` applied."""
+        return ask_as_configured(
+            self,
+            lambda think: self._call(
+                prompt, system_prompt, response_format, think=think, caller=caller
+            ),
+        )
 
     def _request(self, url: str, payload: dict | None = None) -> urllib.request.Request:
         headers = {"Content-Type": "application/json"}
@@ -359,12 +354,8 @@ class OMLXProvider(BaseLLMProvider):
             payload["seed"] = self.seed
         if response_format is not None:
             payload["response_format"] = response_format
-        if not think and self.enable_thinking:
-            # Deliberation costs tokens and buys recall - only safe where the
-            # grammar is genuinely enforced. See LLMSettings.enable_thinking.
-            think = True
-        if not think and self._send_template_kwargs:
-            payload["chat_template_kwargs"] = {"enable_thinking": False}
+        if self._send_template_kwargs:
+            payload["chat_template_kwargs"] = {"enable_thinking": think}
 
         if self.debug_payloads:
             print(describe_payload(caller, payload), flush=True)
@@ -389,7 +380,7 @@ class OMLXProvider(BaseLLMProvider):
                     payload.pop("chat_template_kwargs")
                     continue
                 if e.code == 400 and response_format is not None:
-                    raise _SchemaFormatUnsupported() from e
+                    raise SchemaFormatUnsupported() from e
                 if e.code in (401, 403):
                     raise RuntimeError(
                         f"{self.host} rejected the API key ({e.code}): {body}"
@@ -446,8 +437,6 @@ class OMLXProvider(BaseLLMProvider):
             usage = {}
         completion = Completion(
             text=(message.get("content") or "").strip(),
-            # Some OpenAI-compatible servers expose a thinking model's
-            # deliberation here; kept for the same reason ollama.py keeps it.
             thinking=(message.get("reasoning_content") or "").strip(),
             done_reason=str(choice.get("finish_reason") or ""),
             eval_count=int(usage.get("completion_tokens") or 0),
@@ -459,8 +448,7 @@ class OMLXProvider(BaseLLMProvider):
         # separately as `model_load_duration`, and a cold call is dominated by it.
         self.last_generation_seconds = float(usage.get("total_time") or 0.0)
         # `content` as parsed, and `reasoning_content` when the server split
-        # the deliberation out. With thinking enabled here it stays inside
-        # `content` instead, so it is part of the response text.
+        # the deliberation out.
         self.last_response_text = completion.text
         self.last_thinking_text = completion.thinking
         return completion
@@ -486,10 +474,7 @@ class OMLXProvider(BaseLLMProvider):
 
     def _refuse_if_truncated(self, completion: Completion) -> None:
         """Same two-signal guard as ollama.py, for the same measured reason."""
-        hit_the_cap = (
-            bool(self.num_predict) and completion.eval_count >= self.num_predict
-        )
-        if completion.done_reason != "length" and not hit_the_cap:
+        if not hit_the_cap(completion, self.num_predict):
             return
         # Both numbers, not just the configured one. The message used to name
         # only `num_predict`, so a failure reporting "the 8192 limit" with a

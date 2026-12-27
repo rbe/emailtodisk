@@ -45,8 +45,8 @@ project five squinting rounds on one prompt fix.
    `answered_request` on its reply, so compare that group only between records
    from the same side of that wave.
 3. **Read `docs/backends.md` first if the change touches decoding.**
-   `enable_thinking` silently cancels constrained decoding on one backend, which
-   presents as a model-quality problem and is not one.
+   With `enable_thinking` on, a call that runs out of tokens is asked again with
+   thinking off, so read the run's output for that line before you compare.
 
 ## After the change
 

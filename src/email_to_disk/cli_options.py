@@ -484,7 +484,7 @@ def _wire_summarize(parser: argparse.ArgumentParser) -> None:
             f"named, in the order given, at most N - and write EXPLAIN.json plus "
             f"EXPLAIN.md beside each unit, with a run report at the archive root, to see "
             f"whether a system-prompt rule is being read and weighed. Runs with the "
-            f"schema grammar OFF, because the model does not deliberate under it, so this "
+            f"schema grammar OFF and thinking on, whatever config.json says, so this "
             f"explains the PROMPT and not a run. Writes no analysis.json, summary or "
             f"timeline. SLOW: measured at ~7 minutes for one short message, so start with 1"
         ),

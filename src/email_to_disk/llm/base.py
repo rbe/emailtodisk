@@ -84,6 +84,10 @@ def describe_shape(payload: object, length: int) -> str:
     return f"a JSON {type(payload).__name__}, {length} characters"
 
 
+class SchemaFormatUnsupported(Exception):
+    """The server rejected a JSON schema it does not implement."""
+
+
 class BaseLLMProvider(ABC):
     """Contract every provider must satisfy.
 
@@ -100,10 +104,6 @@ class BaseLLMProvider(ABC):
     #: "grammar"      - sampling is constrained; malformed output is impossible
     #: "best_effort"  - the schema is passed along and may be ignored
     #: "none"         - no constrained decoding at all
-    #:
-    #: A capability of the class. What a given *configuration* actually gets can
-    #: be less - see ``effective_constrained_decoding``, and read that instead
-    #: whenever the answer is being reported to a person.
     constrained_decoding: str = "none"
 
     #: Tokens one call may generate. Declared here because a caller that wants
@@ -152,48 +152,30 @@ class BaseLLMProvider(ABC):
     last_response_text: str = ""
     last_thinking_text: str = ""
 
-    #: Where a thinking model's deliberation goes, and therefore whether
-    #: ``llm.enable_thinking`` means anything here.
-    #: "in_content"       - deliberation lands in the answer; can be enabled
-    #: "separate_channel" - it lands in a field we do not read, so enabling it
-    #:                      empties the answer (see bug 40); must stay off
-    #: "none"             - the backend has no thinking mode
+    #: Whether ``llm.enable_thinking`` means anything here.
+    #: "separate_channel" - reasoning arrives in a field beside the answer
+    #: "none"             - this provider never asks for reasoning
     thinking_channel: str = "none"
+
+    #: Whether each call of a run asks for reasoning before the answer.
+    enable_thinking: bool = False
 
     @classmethod
     def unsupported_settings(cls, settings: "LLMSettings") -> list[str]:
         """Configured values this provider will ignore, for the caller to report.
 
-        A setting that silently does nothing is worse than one that is refused:
-        ``llm.enable_thinking`` was measured to triple recall on one backend and
-        is actively harmful on another, and nothing said which you had.
+        A setting that silently does nothing is worse than one that is refused.
         """
         ignored: list[str] = []
         if (
             getattr(settings, "enable_thinking", False)
-            and cls.thinking_channel != "in_content"
+            and cls.thinking_channel == "none"
         ):
             ignored.append(
-                f"llm.enable_thinking is set, but {cls.__name__} keeps deliberation "
-                f"in a {cls.thinking_channel!r} channel, so it is ignored"
+                f"llm.enable_thinking is set, but {cls.__name__} never asks for "
+                f"reasoning, so it is ignored"
             )
         return ignored
-
-    @classmethod
-    def effective_constrained_decoding(cls, settings: "LLMSettings") -> tuple[str, str]:
-        """``(mode, why)`` for these settings - what the run will actually get.
-
-        Separate from the class attribute because a declared capability and a
-        delivered one are different claims, and this project has been caught by
-        that distinction repeatedly: a schema the server accepted and did not
-        apply, a setting never wired into one provider, a probe timing a cold
-        model. Reporting the declaration when a setting defeats it is the same
-        error one level up - and `budget` printed "grammar" through an entire
-        run that had none.
-
-        ``why`` is empty when the configuration gets the class's best.
-        """
-        return cls.constrained_decoding, ""
 
     @classmethod
     def is_local_for(cls, settings: "LLMSettings") -> bool:

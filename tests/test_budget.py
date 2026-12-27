@@ -627,98 +627,30 @@ def test_the_power_line_is_silent_where_it_cannot_be_read(
     assert "Machine" not in capsys.readouterr().out
 
 
-# ---------------------------------------------------------------------------
-# Reporting the constraint that is actually in force
-# ---------------------------------------------------------------------------
-
-
-def test_budget_fails_when_a_setting_defeats_the_grammar(tmp_path, settings_for):
-    """It printed "constrained decoding: grammar" through an entire run that had
-    none, because it read the provider class's declared capability. Without the
-    grammar the top-level shape is unconstrained: a response can be a bare array
-    that parses and satisfies nothing, and deliberation can spend the whole token
-    budget before any JSON appears. Both happened.
-
-    id: ADR-0011
-    """
-    settings = settings_for(
-        tmp_path, **{"llm.provider": "omlx", "llm.enable_thinking": True}
-    )
-
-    checks, _needed = build_checks(
-        settings,
-        event_tokens=TOKENS_PER_EVENT,
-        action_tokens=TOKENS_PER_ACTION_ITEM,
-        tokens_per_second=None,
-    )
-
-    failing = _failing(checks)
-    assert "constrained decoding is in force" in failing
-    remedy = next(
-        c.remedy for c in checks if c.name == "constrained decoding is in force"
-    )
-    assert "enable_thinking" in remedy
-
-
-def test_budget_is_quiet_about_the_grammar_when_it_really_is_in_force(
-    tmp_path, settings_for
-):
-    """A check that fires when nothing is wrong is noise, and noise is how the
-    real one gets skipped.
-
-    id: ADR-0011
-    """
-    settings = settings_for(
-        tmp_path, **{"llm.provider": "omlx", "llm.enable_thinking": False}
-    )
-
-    checks, _needed = build_checks(
-        settings,
-        event_tokens=TOKENS_PER_EVENT,
-        action_tokens=TOKENS_PER_ACTION_ITEM,
-        tokens_per_second=None,
-    )
-
-    assert "constrained decoding is in force" not in _failing(checks)
-    assert not any(c.name == "constrained decoding is in force" for c in checks)
-
-
-def test_the_hosted_provider_is_not_charged_with_a_thinking_switch_it_never_sends(
-    tmp_path, settings_for
-):
-    """Audit N12. `OpenAIProvider` inherited oMLX's verdict that thinking defeats
-    the grammar, while its own `from_settings` forces `enable_thinking=False` and
-    `unsupported_settings` says the switch is ignored. With thinking on in
-    config and `--remote openai`, `budget` failed a check that described a
-    request the run never makes.
-
-    id: ADR-0011
-    """
-    from email_to_disk.llm.openai_provider import OpenAIProvider
-
-    settings = settings_for(
-        tmp_path, **{"llm.provider": "openai", "llm.enable_thinking": True}
-    )
-
-    mode, why = OpenAIProvider.effective_constrained_decoding(settings.llm)
-    assert (mode, why) == (OpenAIProvider.constrained_decoding, "")
-    assert OpenAIProvider.from_settings(settings.llm).enable_thinking is False
-
-    checks, _needed = build_checks(
-        settings,
-        event_tokens=TOKENS_PER_EVENT,
-        action_tokens=TOKENS_PER_ACTION_ITEM,
-        tokens_per_second=None,
-    )
-    assert not any(c.name == "constrained decoding is in force" for c in checks)
-
-
-def test_a_provider_reports_its_declared_mode_when_nothing_defeats_it():
+def test_budget_says_what_thinking_does_to_the_estimate(tmp_path, settings_for, capsys):
     """id: ADR-0011"""
-    from email_to_disk.llm.base import BaseLLMProvider
-    from email_to_disk.settings import LLMSettings
+    (tmp_path / "2026-01-01_msg_1").mkdir(parents=True)
+    settings = settings_for(
+        tmp_path, **{"llm.provider": "ollama", "llm.enable_thinking": True}
+    )
+    with patch(
+        "email_to_disk.llm.budget.measure_throughput", return_value=_measured(17.0)
+    ):
+        report_budget(settings, measure=True)
 
-    mode, why = BaseLLMProvider.effective_constrained_decoding(LLMSettings())
+    out = capsys.readouterr().out
+    assert "thinking: on" in out
+    assert "the first figure leaves the reasoning out" in out
 
-    assert mode == BaseLLMProvider.constrained_decoding
-    assert why == ""
+
+def test_the_rate_is_measured_with_thinking_off_and_the_switch_is_put_back():
+    """id: ADR-0011"""
+    from types import SimpleNamespace
+
+    from email_to_disk.llm.budget import _capped
+
+    provider = SimpleNamespace(num_predict=8192, enable_thinking=True)
+    with _capped(provider, PROBE_TOKENS) as probe:
+        assert (probe.num_predict, probe.enable_thinking) == (PROBE_TOKENS, False)
+
+    assert (provider.num_predict, provider.enable_thinking) == (8192, True)

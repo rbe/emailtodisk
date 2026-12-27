@@ -394,8 +394,8 @@ uv run corpus relate --remote openai --model gpt-4o --limit 50
 While a unit is analysed, each model call prints one line when it returns:
 `chunk 2/5 · 812 tokens · 19.8 tok/s · 41.2s`. The rate appears only when the
 backend reported its generation time, and the line never carries text from a
-message. There is no "thinking" to show on a normal run: Ollama is sent
-`"think": false`, and the schema leaves the model no room to deliberate
+message. The model does not think first unless `llm.enable_thinking` is `true` in
+`config.json`; the switch works the same on Ollama and on oMLX
 ([`docs/backends.md`](docs/backends.md)). To see what the model actually
 returned, add `--show-output` to `summarize`, `all` or `import-* --process`:
 after each call it prints the response text, unclipped, and any reasoning the
@@ -1418,8 +1418,9 @@ packaging defects of the xgrammar wheel in its `post_install` step. If the test 
 `brew reinstall jundot/omlx/omlx --with-grammar`.
 
 Start the server with `omlx serve` (port 8000), and set `"provider": "omlx"` and
-`"host": "http://localhost:8000/v1"` in the `llm` section of `config.json`. Keep
-`enable_thinking` off: on oMLX, thinking switches the grammar off ([docs/backends.md](docs/backends.md)).
+`"host": "http://localhost:8000/v1"` in the `llm` section of `config.json`. Before you set
+`enable_thinking` to `true`, choose the Reasoning Parser of the model in the admin page of oMLX
+([docs/backends.md](docs/backends.md)).
 
 ### Transcribing audio
 
