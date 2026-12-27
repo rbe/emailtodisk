@@ -739,3 +739,20 @@ def test_credentials_in_the_typed_url_are_never_sent_or_written(
     assert SECRET not in capsys.readouterr().out
     assert_nowhere_on_disk(tmp_path, SECRET, SECRET_HEADER.split()[1])
     assert metadata_of(unit_dir)["source_url"] == f"https://127.0.0.1:{start.port}/"
+
+
+def test_the_policy_of_serve_takes_no_origin_as_asked():
+    """A request names the URL there, so the typed host must be public too.
+
+    id: ADR-2026-12-22-yzx
+    """
+    asked = HostPolicy.for_url("https://192.168.1.10/page")
+    served = HostPolicy.for_url("https://192.168.1.10/page", public_only=True)
+
+    assert asked.refusal("https://192.168.1.10/page") == ""
+    assert "a private address" in served.refusal("https://192.168.1.10/page")
+    # The origin keeps its role: a linked page of the same origin is one.
+    assert served.is_origin("https://192.168.1.10/other")
+    public = HostPolicy.for_url(f"https://{PUBLIC_IP}/", public_only=True)
+    assert public.refusal(f"https://{PUBLIC_IP}/") == ""
+    assert public.addresses(PUBLIC_IP, 443) is not None

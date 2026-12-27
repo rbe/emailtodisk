@@ -78,6 +78,13 @@ def synthetic_mailbox(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
+def import_folder(tmp_path, monkeypatch) -> Path:
+    """``corpus serve`` reads documents and chats below the folder of the test."""
+    monkeypatch.setenv("CORPUS_IMPORT_DIR", str(tmp_path))
+    return tmp_path
+
+
+@pytest.fixture
 def settings_for() -> SettingsFactory:
     """Factory returning a PipelineSettings pointing at a given root.
 

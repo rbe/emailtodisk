@@ -303,7 +303,9 @@ def test_workshop_knowledge_register_hides_mail(tmp_path):
     assert books["units"][0]["subject"] == "Opening hours"
 
 
-def test_workshop_import_files_writes_only_inside_the_archive(tmp_path, settings_for):
+def test_workshop_import_files_writes_only_inside_the_archive(
+    tmp_path, settings_for, import_folder
+):
     """id: ADR-0009"""
     root = tmp_path / "archive"
     root.mkdir()

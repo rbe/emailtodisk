@@ -109,11 +109,11 @@ def test_a_document_waiting_at_the_archive_root_fails_the_job_too(
 @pytest.mark.parametrize(
     "kind, target, source",
     [
-        ("files", "email_to_disk.acquire.importer.run_import", "/somewhere/Scans"),
+        ("files", "email_to_disk.acquire.importer.run_import", "Scans"),
         (
             "chat",
             "email_to_disk.acquire.chat.importer.run_chat_import",
-            "/somewhere/_chat.txt",
+            "_chat.txt",
         ),
         (
             "url",
@@ -123,7 +123,7 @@ def test_a_document_waiting_at_the_archive_root_fails_the_job_too(
     ],
 )
 def test_every_import_kind_fails_with_the_words_of_its_refusal(
-    tmp_path, settings_for, monkeypatch, kind, target, source
+    tmp_path, settings_for, monkeypatch, import_folder, kind, target, source
 ):
     """Each importer raises the same refusal once it runs the guard; the
     job fails with the refusal's own words for every kind, not IMAP's.
@@ -138,6 +138,8 @@ def test_every_import_kind_fails_with_the_words_of_its_refusal(
     monkeypatch.setattr(target, refused)
     root = tmp_path / "archive"
     root.mkdir()
+    if kind != "url":
+        (import_folder / source).touch()
 
     job = finished_import(root, {"kind": kind, "source": source}, settings_for(root))
 
@@ -145,7 +147,9 @@ def test_every_import_kind_fails_with_the_words_of_its_refusal(
     assert job["error"] == ("ERROR: not nested yet. Run 'corpus nest --dry-run'.")
 
 
-def test_a_files_import_in_the_workshop_meets_the_same_refusal(tmp_path, settings_for):
+def test_a_files_import_in_the_workshop_meets_the_same_refusal(
+    tmp_path, settings_for, import_folder
+):
     """The real importer, not a stand-in: import-files runs the guard itself.
 
     id: ADR-0009
@@ -173,7 +177,7 @@ def test_a_files_import_in_the_workshop_meets_the_same_refusal(tmp_path, setting
 
 
 def test_an_import_that_cannot_be_processed_still_gets_an_answer(
-    tmp_path, settings_for
+    tmp_path, settings_for, import_folder
 ):
     """An unknown speech engine stops --process; the job fails and says what it imported.
 
