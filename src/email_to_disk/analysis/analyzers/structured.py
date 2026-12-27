@@ -86,9 +86,8 @@ if TYPE_CHECKING:
 # every one of them meant editing a triple-quoted f-string full of JSON with
 # each brace doubled. See analysis/prompts.py for why string.Template.
 #
-# The kind vocabulary and the capacity limits are still substituted from the
-# schema rather than typed into the file, so they cannot drift from
-# EVENT_KIND_DEFINITIONS - that property survived the move intact.
+# The kind vocabulary (prompts/event_kinds.md) and the capacity limits are
+# substituted rather than typed into the file, so they cannot drift from the schema.
 
 #: The packaged prompt, with no override applied. Kept as a module constant
 #: because chunk budgeting and a good deal of the test suite reach for it
@@ -150,11 +149,11 @@ def build_extraction_prompt(
         filename=filename,
         part=part,
         chunk=body,
-        context=wrap_earlier_context(context),
+        context=wrap_earlier_context(context, prompt_dir),
     )
 
 
-def context_overhead_tokens(context: str) -> int:
+def context_overhead_tokens(context: str, prompt_dir: str | None = None) -> int:
     """Tokens the wrapped context block adds to every chunk of this document.
 
     ``chunk_prompts`` splits the *body* to the remaining budget and then
@@ -162,7 +161,7 @@ def context_overhead_tokens(context: str) -> int:
     first kilobyte of context was free and everything beyond it overflowed
     the window — silently, because the runtime shifts rather than refuses.
     """
-    return estimate_tokens(wrap_earlier_context(context))
+    return estimate_tokens(wrap_earlier_context(context, prompt_dir))
 
 
 def chunk_prompts(
@@ -185,7 +184,9 @@ def chunk_prompts(
             system_prompt=system_prompt_for(settings),
             prompt_overhead_tokens=analysis_settings.prompt_overhead_tokens,
             response_reserve_tokens=analysis_settings.response_reserve_tokens,
-            extra_input_tokens=context_overhead_tokens(context),
+            extra_input_tokens=context_overhead_tokens(
+                context, analysis_settings.prompt_dir or None
+            ),
         )
         overlap = min(
             analysis_settings.chunk_overlap_tokens, max(0, budget_tokens // 4)

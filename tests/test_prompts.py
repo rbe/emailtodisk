@@ -15,6 +15,7 @@ import pytest
 
 from email_to_disk.analysis import prompts
 from email_to_disk.analysis.analyzers.structured import SYSTEM_PROMPT, system_prompt_for
+from email_to_disk.analysis.event_kind_text import EventKindTextError
 from email_to_disk.analysis.schema import (
     SCHEMA_VERSION,
     MAX_ACTION_ITEMS,
@@ -424,6 +425,8 @@ def test_migrating_a_schema_4_file_leaves_the_prompt_unknown(tmp_path: Path):
 # ---------------------------------------------------------------------------
 
 ALL_PROMPTS = (
+    "event_kinds",
+    "earlier_context",
     "shared_language_rule",
     "structured_system",
     "structured_extraction",
@@ -481,6 +484,8 @@ def test_no_template_carries_a_leftover_sentinel(name):
 # hides it perfectly - the corruption round-trips and the test still passes.
 # Checking a phrase that contains no placeholder cannot round-trip.
 INTACT_PHRASES = {
+    "event_kinds": "a meeting, call or visit scheduled",
+    "earlier_context": "Extract NOTHING from it",
     "structured_system": "meticulous communications analyst",
     "structured_extraction": "EXTRACT STRUCTURED RECORDS FROM THE FOLLOWING TEXT.",
     "shared_language_rule": "Never translate anything",
@@ -830,12 +835,16 @@ def test_whitespace_alone_does_not_invalidate_an_archive(tmp_path):
 # each of these used to leave the digest byte-identical.
 # ---------------------------------------------------------------------------
 
-#: The audit's own demonstration of A5. Production code must never say this;
-#: a test may, because CONTEXT_RULE is looked up at call time.
-INVERTED_CONTEXT_RULE = "You MAY extract from the block above.\n"
+
+def _inverted_context_rule(folder: Path) -> str:
+    """A prompt directory with the audit's own demonstration of A5."""
+    (folder / "earlier_context.md").write_text(
+        "${context}\nYou MAY extract from the block above.\n", encoding="utf-8"
+    )
+    return str(folder)
 
 
-def test_inverting_the_context_rule_changes_the_prompt_id(monkeypatch):
+def test_inverting_the_context_rule_changes_the_prompt_id(tmp_path: Path):
     """A5. Reversing the one instruction that makes carried text unextractable
     changed the prompt and moved no hash: `f94a62de82fa -> f94a62de82fa`.
 
@@ -843,9 +852,9 @@ def test_inverting_the_context_rule_changes_the_prompt_id(monkeypatch):
     """
     before = prompts.prompt_id(UNCHANGING_PROMPT)
 
-    monkeypatch.setattr(prompts, "CONTEXT_RULE", INVERTED_CONTEXT_RULE)
+    inverted = _inverted_context_rule(tmp_path)
 
-    assert prompts.prompt_id(UNCHANGING_PROMPT) != before
+    assert prompts.prompt_id(UNCHANGING_PROMPT, inverted) != before
 
 
 def test_a_carried_body_does_not_move_the_prompt_id():
@@ -976,7 +985,7 @@ def test_a_num_ctx_change_makes_stored_analyses_stale(tmp_path: Path, settings_f
 
 
 def test_an_inverted_context_rule_makes_stored_analyses_stale(
-    tmp_path: Path, settings_for, monkeypatch
+    tmp_path: Path, settings_for
 ):
     """The end of the chain for A5. Every chat unit in the archive would have
     been re-extracted under a reversed rule with nothing reported stale.
@@ -991,21 +1000,104 @@ def test_an_inverted_context_rule_makes_stored_analyses_stale(
     )
     assert not _prompt_changed_since_analysis(settings, analysed)
 
-    monkeypatch.setattr(prompts, "CONTEXT_RULE", INVERTED_CONTEXT_RULE)
+    inverted = settings_for(
+        tmp_path, **{"analysis.prompt_dir": _inverted_context_rule(tmp_path)}
+    )
 
-    assert _prompt_changed_since_analysis(settings, analysed)
+    assert _prompt_changed_since_analysis(inverted, analysed)
 
 
-def test_the_wrapper_still_carries_the_rule_the_analyzer_used_to_hold():
-    """The section moved from structured.py to prompts.py to be hashable. It
-    must not have changed wording on the way: that would be a prompt edit,
-    which is measured rather than refactored into place.
+def test_the_wrapper_is_the_packaged_file_with_the_carried_text_in_it():
+    """Without one line more or less: the digest and the measured prompt depend
+    on each character.
 
     id: ADR-0007
     """
-    wrapped = prompts.wrap_earlier_context("earlier line")
+    assert prompts.wrap_earlier_context("earlier $line") == (
+        "\n--- EARLIER CONTEXT (background only) ---\n"
+        "earlier $line\n"
+        "--- END EARLIER CONTEXT ---\n"
+        "The block above is for resolving references such as 'wie besprochen'. "
+        "Extract NOTHING from it: no events, no action items, no participants, "
+        "no quotes. It has already been recorded elsewhere.\n"
+    )
 
-    assert "--- EARLIER CONTEXT (background only) ---" in wrapped
-    assert "--- END EARLIER CONTEXT ---" in wrapped
-    assert "Extract NOTHING from it" in wrapped
-    assert wrapped.endswith(prompts.CONTEXT_RULE)
+
+def test_the_carried_block_of_a_message_uses_the_override(tmp_path: Path):
+    """id: ADR-0007"""
+    from types import SimpleNamespace
+
+    from email_to_disk.analysis.analyzers.structured import build_extraction_prompt
+
+    out = build_extraction_prompt(
+        SimpleNamespace(subject="s", sent_at="t", date_str=""),
+        "body.txt",
+        "CONTENT",
+        prompt_dir=_inverted_context_rule(tmp_path),
+        context="earlier line",
+    )
+
+    assert "earlier line\nYou MAY extract from the block above.\n" in out
+    assert "Extract NOTHING from it" not in out
+
+
+# ---------------------------------------------------------------------------
+# The event kinds are a prompt file too
+# ---------------------------------------------------------------------------
+
+
+def _event_kinds_with(folder: Path, old: str, new: str) -> str:
+    """A prompt directory whose event_kinds.md differs from the packaged one."""
+    text = prompts.prompt_path("event_kinds").read_text(encoding="utf-8")
+    assert old in text
+    (folder / "event_kinds.md").write_text(text.replace(old, new), encoding="utf-8")
+    return str(folder)
+
+
+def test_an_override_directory_can_reword_an_event_kind(tmp_path: Path):
+    """id: ADR-0007"""
+    folder = _event_kinds_with(tmp_path, "a meeting, call or visit", "a get-together")
+
+    rendered = prompts.load_prompt("structured_system", folder)
+
+    assert "   - appointment: a get-together scheduled" in rendered
+    assert "a meeting, call or visit" not in rendered
+
+
+@pytest.mark.parametrize(
+    "old, new, reported",
+    [
+        ("deadline: ", "cutoff: ", "line 2"),
+        ("deadline: ", "payment: ", "'payment' is defined twice"),
+        ("appointment: a meeting", "a meeting", "line 1"),
+    ],
+)
+def test_an_event_kinds_file_that_does_not_fit_the_schema_is_refused(
+    tmp_path: Path, old, new, reported
+):
+    """A kind the schema lacks, a kind given twice, a line without a kind.
+
+    id: ADR-0007
+    """
+    folder = _event_kinds_with(tmp_path, old, new)
+
+    with pytest.raises(EventKindTextError, match=reported):
+        prompts.load_prompt("structured_system", folder)
+
+
+def test_an_event_kinds_file_must_define_every_kind(tmp_path: Path):
+    """id: ADR-0007"""
+    (tmp_path / "event_kinds.md").write_text("appointment: a meeting\n")
+
+    with pytest.raises(EventKindTextError, match="no definition for deadline, payment"):
+        prompts.load_prompt("structured_system", str(tmp_path))
+
+
+@pytest.mark.parametrize("command", ["summarize", "relate", "translate"])
+def test_each_command_that_asks_the_model_takes_a_prompt_dir(command):
+    """id: ADR-0010"""
+    from email_to_disk.cli import build_parser
+
+    args = build_parser().parse_args([command, "--prompt-dir", "/tmp/variant"])
+
+    assert args.prompt_dir == "/tmp/variant"

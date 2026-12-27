@@ -135,6 +135,21 @@ def _add_llm_options(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_prompt_dir(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--prompt-dir",
+        type=str,
+        default=None,
+        metavar="DIR",
+        help=(
+            "Directory of prompt files that override the packaged ones of the same "
+            "name (see src/email_to_disk/prompts/). Lets a prompt variant be tried "
+            "without editing the repo; a prompt with no file there stays the "
+            "packaged one"
+        ),
+    )
+
+
 def _add_analysis_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--strategy",
@@ -153,18 +168,7 @@ def _add_analysis_options(parser: argparse.ArgumentParser) -> None:
             "bodies are reduced to character counts and never printed"
         ),
     )
-    parser.add_argument(
-        "--prompt-dir",
-        type=str,
-        default=None,
-        metavar="DIR",
-        help=(
-            "Directory of prompt files that override the packaged ones (currently "
-            "structured_system.md). Lets a prompt variant be tried against a real "
-            "archive without editing the repo; combine with --explain to read what "
-            "the model makes of it"
-        ),
-    )
+    _add_prompt_dir(parser)
     parser.add_argument(
         "--min-confidence",
         type=float,
@@ -871,6 +875,7 @@ def _wire_query(parser: argparse.ArgumentParser) -> None:
 
 def _wire_relate(parser: argparse.ArgumentParser) -> None:
     _add_llm_options(parser)
+    _add_prompt_dir(parser)
     parser.add_argument(
         "--limit",
         type=int,
@@ -1464,6 +1469,7 @@ def _wire_nest(parser: argparse.ArgumentParser) -> None:
 def _wire_translate(parser: argparse.ArgumentParser) -> None:
     _add_translation_selection(parser)
     _add_llm_options(parser)
+    _add_prompt_dir(parser)
     _add_force(parser, "translations")
 
 

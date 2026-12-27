@@ -25,6 +25,11 @@ from enum import Enum
 import re
 from typing import Any
 
+from email_to_disk.analysis.event_kind_text import (
+    PACKAGED_EVENT_KINDS,
+    parse_event_kinds,
+)
+
 SCHEMA_VERSION = 7
 
 # Only unambiguous ISO 8601 (or a leading-truncated prefix of it - "2024",
@@ -203,103 +208,29 @@ class EventKind(str, Enum):
         return _member_by_value(cls, value) or cls.OTHER
 
 
-# What each member means, in words the model actually receives (see
-# _EVENT_KIND_PROPERTY below). Deliberately general: this pipeline processes any
-# correspondence, so no definition may borrow vocabulary from the kind of
-# correspondence its owner happens to have.
+# What each member means, in the words of prompts/event_kinds.md. Deliberately
+# general: this pipeline processes any correspondence, so no definition may borrow
+# vocabulary from the kind of correspondence its owner happens to have.
+#
+# Four wordings there are measured results. The model reads the opening clause of a
+# definition and stops, so what decides a case has to come first:
+#
+# - deadline opened "a point in time by which something must be done", and every
+#   request with a date came back as a deadline (bug 42).
+# - payment was read as a payment *instruction* until the concrete nouns led, so an
+#   invoice became a deadline and a calculated charge a statement.
+# - request carries the request-versus-deadline rule itself. In deadline alone the
+#   rule moved nothing across two prompt iterations.
+# - statement opened "a position or FACT", took 47% of all events, and other was
+#   used to attach a label rather than because no kind fitted (bug 39).
 EVENT_KIND_DEFINITIONS: dict[EventKind, str] = {
-    EventKind.APPOINTMENT: (
-        "a meeting, call or visit scheduled for a specific time or day, past or future"
-    ),
-    # Reordered, not appended - the distinction PAYMENT's fix already proved.
-    # This definition used to open "a point in time by which something must be
-    # done", which is *literally* what "please send it to me by the 12th" is,
-    # so every request carrying a date came back as a deadline. Appending the
-    # exclusion changed nothing, measured: the model reads the opening clause
-    # and stops, exactly as the --explain trace caught it doing with PAYMENT.
-    # The date-as-the-fact case now leads and the trap clause is gone (bug 42).
-    EventKind.DEADLINE: (
-        "a date that is itself the fact being recorded - a limitation period "
-        "running out, an offer or entitlement lapsing, a cutoff after which "
-        "something is no longer possible. Not every dated sentence: something "
-        "asked for by a date is a request, and money falling due is a payment"
-    ),
-    # Reordered, not reworded, after a --explain trace caught the model
-    # paraphrasing this definition as "money transferred/demanded" and dropping
-    # the rest - which is exactly the part that decides the two cases it then
-    # got wrong. An invoice falling due became a `deadline`, and a charge
-    # already calculated became a `statement`, both because the model had read
-    # `payment` as meaning a payment *instruction*. The concrete nouns now come
-    # first, and the two confusions are named rather than left to inference.
-    EventKind.PAYMENT: (
-        "an invoice, a fee, a charge or an amount owed, paid or falling due - "
-        "any sum of money the text names. An invoice with a due date is a "
-        "payment, not a deadline, and a charge already calculated is still a "
-        "payment"
-    ),
-    EventKind.DECISION: (
-        "an outcome that was settled and communicated - an approval, a refusal, "
-        "a cancellation, a choice made between options"
-    ),
-    # The rule that decides request-versus-deadline lives here, in the kind
-    # that should win, because that is where PAYMENT's fix worked. Saying it
-    # only in DEADLINE ("something asked for by a date is a request") was
-    # measured across two prompt iterations and moved nothing: the model was
-    # never reading DEADLINE's definition for this event - it had already
-    # decided, and it was REQUEST it needed convincing to reach for.
-    EventKind.REQUEST: (
-        "someone asking another person or organisation to do, provide, answer "
-        "or confirm something - and it stays a request when it names a date by "
-        "which to do it: 'please return it by the 12th' is a request, not a "
-        "deadline"
-    ),
-    EventKind.COMMITMENT: (
-        "someone undertaking to do something themselves - a promise, an offer "
-        "made, an obligation accepted"
-    ),
-    # 47% of all events on the real corpus (bug 39): this had inherited the
-    # catch-all role `other` used to hold. The old wording opened "a position
-    # or FACT put on the record", and an incident report is a fact put on the
-    # record, so the exclusion two clauses later never got read. Now the
-    # position/occurrence distinction leads and "fact" is gone from the
-    # opening, since that single word was doing the damage.
-    EventKind.STATEMENT: (
-        "someone's position, asserted so that they can be held to it or "
-        "another can rely on it - a confirmation, a denial, a correction, a "
-        "refusal. An occurrence is not a statement: something that merely "
-        "happened was described, not asserted, however factual the report"
-    ),
-    # Bug 39's mechanism, from the subtype evidence: the commonest `other`
-    # subtypes on the real corpus named scheduled meetings - the model reached
-    # for the escape hatch to attach a label the vocabulary does not use, not
-    # because no kind fitted. So the escape hatch now says what it is not for.
-    EventKind.OTHER: (
-        "last resort, for an event that genuinely fits none of the above; "
-        "requires a short 'subtype' naming what sort of event it is. An "
-        "unfamiliar name is not a reason to choose it - classify by what the "
-        "event is, not by what the text calls it. An occurrence reported for "
-        "the record does belong here - an outage, a disruption, an incident"
-    ),
+    EventKind(kind): definition
+    for kind, definition in parse_event_kinds(
+        PACKAGED_EVENT_KINDS.read_text(encoding="utf-8"),
+        [kind.value for kind in EventKind],
+        source=str(PACKAGED_EVENT_KINDS),
+    ).items()
 }
-
-
-def event_kind_vocabulary_lines() -> list[str]:
-    """One ``"<value>: <definition>"`` line per ``EventKind`` member, in enum order.
-
-    ``EVENT_KIND_DEFINITIONS`` is the single source of truth for what each
-    member means; this is the one place that turns it into text, so the two
-    places that need that text - the schema's ``kind`` description
-    (``_kind_description`` below) and ``structured.SYSTEM_PROMPT``, which is
-    what actually reaches the model (see the note on ``_kind_description``) -
-    stay generated from the same dict instead of hand-typed twice and free to
-    drift the moment a member is added or reworded.
-    """
-    missing = [
-        m.value for m in EventKind if not EVENT_KIND_DEFINITIONS.get(m, "").strip()
-    ]
-    if missing:
-        raise AssertionError(f"EventKind members with no definition: {sorted(missing)}")
-    return [f"{m.value}: {EVENT_KIND_DEFINITIONS[m]}" for m in EventKind]
 
 
 # Stamped on an OTHER event that arrived without a subtype. The escape hatch has

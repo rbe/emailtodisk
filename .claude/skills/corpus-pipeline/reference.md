@@ -292,7 +292,10 @@ re-asked. Unsure is recorded as a no.
 ## Prompts
 
 Files under `src/email_to_disk/prompts/`, not Python strings; `--prompt-dir`
-overrides them without touching the repo.
+(`summarize`, `relate`, `translate`, `all`, `budget`) overrides them without
+touching the repo. `event_kinds.md` holds one `kind: definition` line for each
+event kind, and `schema.py` reads the packaged one into `EVENT_KIND_DEFINITIONS`.
+`earlier_context.md` is the wrapper of a carried block with its rule.
 
 A prompt or schema edit changes `prompt_id` and marks **every** stored analysis
 stale. Batch those edits; measure, don't eyeball

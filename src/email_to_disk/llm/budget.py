@@ -153,7 +153,9 @@ def _body_paths(output_dir) -> "Iterator[str]":
             yield candidate
 
 
-def measure_context_tokens(output_dir) -> tuple[int, int]:
+def measure_context_tokens(
+    output_dir, prompt_dir: str | None = None
+) -> tuple[int, int]:
     """Largest wrapped context block in the archive, and how many units had one.
 
     Falls back to a representative chat block when the archive has none — a
@@ -170,10 +172,10 @@ def measure_context_tokens(output_dir) -> tuple[int, int]:
             continue
         context, _ = split_context(text)
         if context.strip():
-            sizes.append(context_overhead_tokens(context))
+            sizes.append(context_overhead_tokens(context, prompt_dir))
     if sizes:
         return max(sizes), len(sizes)
-    return context_overhead_tokens(REPRESENTATIVE_CONTEXT), 0
+    return context_overhead_tokens(REPRESENTATIVE_CONTEXT, prompt_dir), 0
 
 
 def power_state() -> str:
@@ -525,7 +527,9 @@ def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
     print(
         f"Records     event ~{event_tokens} tokens, action item ~{action_tokens} ({source})"
     )
-    context_tokens, context_sample = measure_context_tokens(settings.output_dir)
+    context_tokens, context_sample = measure_context_tokens(
+        settings.output_dir, settings.analysis.prompt_dir or None
+    )
     context_source = (
         f"largest of {context_sample} units with a carried block"
         if context_sample
