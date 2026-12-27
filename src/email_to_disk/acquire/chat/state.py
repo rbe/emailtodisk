@@ -47,6 +47,7 @@ from email_to_disk.acquire.chat.settling import recorded_platform
 from email_to_disk.archive import timestamps
 from email_to_disk.archive.nest_platform import SHORT_ID
 from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.archive.units import atomic_write_text
 
 if TYPE_CHECKING:
     from email_to_disk.acquire.chat.importer import StoredBurst
@@ -105,7 +106,7 @@ def load_chat_state(storage: ArchiveStorage) -> dict:
 
 def write_state(storage: ArchiveStorage, state: dict) -> None:
     storage.base_path.mkdir(parents=True, exist_ok=True)
-    _state_path(storage).write_text(json.dumps(state, indent=2), encoding="utf-8")
+    atomic_write_text(_state_path(storage), json.dumps(state, indent=2))
 
 
 def _fingerprint(record: dict) -> str:

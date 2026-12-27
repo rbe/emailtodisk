@@ -51,6 +51,7 @@ from email_to_disk.archive.storage import (
 # The provenance front matter every translation carries. Defined in `archive/`
 # so the readers below this stage - the loader, the index, the report - can
 # recognise a translation by record too (review RV3); imported here unchanged.
+from email_to_disk.archive.units import atomic_write_text
 from email_to_disk.archive.translation_record import (  # noqa: F401
     FRONT_MATTER_FENCE,
     FRONT_MATTER_SCAN_BYTES,
@@ -574,8 +575,8 @@ def write_translation(
         inference_host=str(getattr(llm, "inference_host", "") or ""),
         inference_local=local if isinstance(local, bool) else None,
     )
-    Path(output).write_text(
-        format_front_matter(provenance) + translated.lstrip("\n"), encoding="utf-8"
+    atomic_write_text(
+        Path(output), format_front_matter(provenance) + translated.lstrip("\n")
     )
     return Path(output)
 

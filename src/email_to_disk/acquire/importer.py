@@ -80,6 +80,7 @@ from email_to_disk.run_watch import STEP_ACQUIRE, UNWATCHED, RunWatch
 from email_to_disk.archive.units import (
     REGISTER_CORRESPONDENCE,
     REGISTER_KNOWLEDGE,
+    atomic_write_text,
     unit_register,
 )
 
@@ -458,9 +459,7 @@ def write_unit_metadata(
         **origin_fields(unit.origin),
         **transcript_fields(unit, copied),
     }
-    (unit_dir / UNIT_METADATA_FILENAME).write_text(
-        json.dumps(metadata, indent=2), encoding="utf-8"
-    )
+    atomic_write_text(unit_dir / UNIT_METADATA_FILENAME, json.dumps(metadata, indent=2))
 
 
 def origin_fields(origin: dict[str, str]) -> dict:

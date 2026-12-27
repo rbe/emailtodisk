@@ -40,7 +40,17 @@ def open_index(archive_root, *, quiet: bool = False) -> sqlite3.Connection | Non
             )
         return None
     conn = sqlite3.connect(path)
-    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    try:
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+    except sqlite3.Error as e:
+        # Not a database, or damaged: say it as the other reasons are said.
+        conn.close()
+        if not quiet:
+            print(
+                f"The index at {shown_path(path, archive_root)} cannot be read ({e}).\n"
+                "Rebuild it:  corpus index"
+            )
+        return None
     if version != INDEX_VERSION:
         conn.close()
         if not quiet:
@@ -166,6 +176,7 @@ def run_query(settings, args=None) -> None:
             letters_only=flags.letters_only,
             synonyms=flags.synonyms,
             forms=flags.forms,
+            include_hidden=flags.include_hidden,
         )
     else:
         spec = flags

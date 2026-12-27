@@ -92,6 +92,7 @@ from email_to_disk.archive.storage import (
 from email_to_disk.archive.units import (
     REGISTER_CORRESPONDENCE,
     REGISTER_KNOWLEDGE,
+    atomic_write_text,
     unit_register,
 )
 from email_to_disk.archive import layout, time_frame, timestamps
@@ -202,6 +203,8 @@ def non_public_kind(literal: str) -> str:
         return "an unspecified address"
     if address.is_link_local:
         return "a link-local address"
+    if getattr(address, "is_site_local", False):
+        return "a site-local address"
     if address.is_multicast:
         return "a multicast address"
     if address.is_reserved:
@@ -495,6 +498,11 @@ def fetch_https(
         ) from exc
     except URLError as exc:
         raise UrlImportError(f"could not fetch {target}: {exc.reason}") from exc
+    except (OSError, http.client.HTTPException) as exc:
+        # A stalled or cut body: a timeout, a reset, an incomplete read.
+        raise UrlImportError(
+            f"could not fetch {target}: {exc or type(exc).__name__}"
+        ) from exc
 
 
 def _read_capped(response, url: str) -> bytes:
@@ -705,7 +713,11 @@ def _decode_html(fetched: Fetched) -> str:
     match = re.search(r"charset=([^;]+)", header, re.IGNORECASE)
     if match:
         charset = match.group(1).strip().strip("\"'")
-    return fetched.body.decode(charset, errors="replace")
+    try:
+        return fetched.body.decode(charset, errors="replace")
+    except LookupError:
+        # A charset name that Python does not know, such as utf8mb4.
+        return fetched.body.decode("utf-8", errors="replace")
 
 
 def _fresh_unit_dir(
@@ -729,8 +741,17 @@ _LINKED = "linked page"
 _LOADED = "loaded"
 #: What the run says of a link it skipped, by part kind.
 _SKIP_WORD = {_IMAGE: "image", _DOCUMENT: "attachment", _LINKED: "linked page"}
-#: Headers that describe the wire form, not the stored (decoded) body.
-_WIRE_HEADERS = frozenset({"transfer-encoding", "content-encoding", "content-length"})
+#: Headers that are not stored: the wire form, which the stored (decoded) body
+#: no longer has, and a cookie, which after a login is the session itself.
+WIRE_HEADERS = frozenset(
+    {
+        "transfer-encoding",
+        "content-encoding",
+        "content-length",
+        "set-cookie",
+        "set-cookie2",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -885,7 +906,7 @@ def warc_name_for(page: Fetched, *, html: bool) -> str:
 
 def _record_headers(item: Fetched) -> list[tuple[str, str]]:
     """The response headers as received, without those of the wire form, with the stored length."""
-    kept = [(n, v) for n, v in item.headers if n.lower() not in _WIRE_HEADERS]
+    kept = [(n, v) for n, v in item.headers if n.lower() not in WIRE_HEADERS]
     if not item.headers and item.content_type:
         kept.append(("Content-Type", item.content_type))
     kept.append(("Content-Length", str(len(item.body))))
@@ -1196,9 +1217,7 @@ def run_url_import(
         "message_identity": identity,
         "content_digest": identity[7:] if identity.startswith("sha256:") else "",
     }
-    (unit_dir / UNIT_METADATA_FILENAME).write_text(
-        json.dumps(metadata, indent=2), encoding="utf-8"
-    )
+    atomic_write_text(unit_dir / UNIT_METADATA_FILENAME, json.dumps(metadata, indent=2))
     print(
         f"  Imported {title} -> {shown_path(unit_dir, storage.archive_root)}  "
         f"({len(parts)} part(s) in {warc_name}, {register})"

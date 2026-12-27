@@ -385,6 +385,7 @@ def assert_nowhere_on_disk(root: Path, *needles: str) -> None:
         ("::ffff:10.0.0.7", "a private address"),
         ("169.254.169.254", "a link-local address"),
         ("fe80::1%eth0", "a link-local address"),
+        ("fec0::1", "a site-local address"),
         ("224.0.0.251", "a multicast address"),
         ("ff02::1", "a multicast address"),
         ("0.0.0.0", "an unspecified address"),

@@ -56,7 +56,10 @@ class FakeIMAP:
     instances: list["FakeIMAP"] = []
     messages: dict[int, bytes] = {}
 
-    def __init__(self, host: str, port: int | None = None):
+    def __init__(
+        self, host: str, port: int | None = None, timeout: float | None = None
+    ):
+        self.timeout = timeout
         self.host = host
         self.port = port
         self.messages = dict(type(self).messages)

@@ -135,6 +135,7 @@ def test_an_announcement_needs_a_source_a_title_and_plain_file_names(tmp_path):
     """id: ADR-2026-12-18-65v"""
     bad = [
         {**RECORD, "source": "../x"},
+        {**RECORD, "source": "manifest.json"},
         {**RECORD, "title": ""},
         {**RECORD, "files": []},
         {**RECORD, "files": [{"name": "a/b.mp4", "size": 1}]},
