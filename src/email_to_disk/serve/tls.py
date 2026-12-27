@@ -75,7 +75,7 @@ def write_self_signed(cert: Path, key: Path) -> None:
             f"serve needs {cert} and {key}, and openssl to write them is not "
             "installed. Install openssl, or put both files there."
         )
-    cert.parent.mkdir(parents=True, exist_ok=True)
+    cert.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     cert.unlink(missing_ok=True)
     key.unlink(missing_ok=True)
     completed = subprocess.run(
@@ -102,6 +102,8 @@ def write_self_signed(cert: Path, key: Path) -> None:
         capture_output=True,
         text=True,
         check=False,
+        # The key is never readable by another user, also while openssl writes it.
+        umask=0o077,
     )
     if completed.returncode != 0 or not cert.exists() or not key.exists():
         raise CertificateNotReady(

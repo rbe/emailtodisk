@@ -49,6 +49,7 @@ from email_to_disk.acquire.mime import (
 from email_to_disk.archive.body_outcome import ALARMING, BodyOutcome, parse_outcome
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.email_tools import EmailTools
+from email_to_disk.archive.units import atomic_write_text
 from email_to_disk.run_watch import STEP_ACQUIRE, UNWATCHED, RunWatch, must_stop
 from email_to_disk.secrets import get_imap_password
 from email_to_disk.settings import (
@@ -76,6 +77,11 @@ from email_to_disk.archive.storage import (
     ExportState,
     ArchiveStorage,
 )
+
+#: Seconds one read from the server may take. A connection that died
+#: without a close (sleep, a dropped route) then ends the run with an error
+#: and does not block it for ever. imaplib has no timeout by default.
+IMAP_TIMEOUT_SECONDS = 120
 
 _UIDVALIDITY_PATTERN = re.compile(rb"UIDVALIDITY\s+(\d+)", re.IGNORECASE)
 # IMAP modified UTF-7 shift sequences (RFC 3501 §5.1.3): "&-" is a literal
@@ -270,7 +276,7 @@ def connect_and_select_folder(
             "password) is not encrypted."
         )
 
-    mail = imap_class(account.server, port)
+    mail = imap_class(account.server, port, timeout=IMAP_TIMEOUT_SECONDS)
     mail.login(account.username, password)
 
     if not (folder or "").strip():
@@ -462,8 +468,8 @@ def write_export_metadata(
         # before it has none, and `same_message` reads that as no claim.
         "attachments_digest": attachments_digest,
     }
-    (target_dir / UNIT_METADATA_FILENAME).write_text(
-        json.dumps(metadata, indent=2), encoding="utf-8"
+    atomic_write_text(
+        target_dir / UNIT_METADATA_FILENAME, json.dumps(metadata, indent=2)
     )
 
 

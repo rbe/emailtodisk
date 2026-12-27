@@ -167,7 +167,8 @@ def announcement(payload: dict, zone=time_frame.DEFAULT_TIME_ZONE) -> dict:
     """The checked body of ``POST /import``, or ImportProblem 400."""
     source = payload.get("source")
     title = payload.get("title")
-    if not is_plain_name(source):
+    if not is_plain_name(source) or source == MANIFEST_NAME:
+        # The manifest of the import stands beside the folder of the source.
         raise ImportProblem(400, "source must name the giving subsystem.")
     if not isinstance(title, str) or not title.strip():
         raise ImportProblem(400, "title must be a text.")

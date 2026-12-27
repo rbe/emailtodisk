@@ -1271,7 +1271,7 @@ def import_segment(
             replaced = (unit_dir / BODY_FILENAME).read_text(encoding="utf-8")
         except (OSError, ValueError):
             pass
-    (unit_dir / BODY_FILENAME).write_text(body, encoding="utf-8")
+    atomic_write_text(unit_dir / BODY_FILENAME, body)
     destinations = _copy_media(
         part,
         source_root,
@@ -2775,8 +2775,8 @@ def run_fingerprint_backfill(settings, *, dry_run: bool = False) -> BackfillRepo
                 or {}
             )
             metadata["conversation_fingerprint"] = fp
-            (unit_dir / UNIT_METADATA_FILENAME).write_text(
-                json.dumps(metadata, indent=2), encoding="utf-8"
+            atomic_write_text(
+                unit_dir / UNIT_METADATA_FILENAME, json.dumps(metadata, indent=2)
             )
             report.stamped += 1
 
