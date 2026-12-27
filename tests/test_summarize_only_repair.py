@@ -79,7 +79,7 @@ def test_missing_analyses_run_without_force(
 ):
     """id: ADR-0007"""
     root = mailbox(tmp_path)
-    settings = settings_for(root, **{"analysis.strategy": "structured"})
+    settings = settings_for(root)
     patch_provider(monkeypatch, FakeProvider(structured=structured("statement")))
     process_mailbox_timeline(settings)
     mark_verified(root)
@@ -103,7 +103,7 @@ def test_missing_analyses_run_without_force(
 def test_duplicates_need_force(tmp_path, settings_for, monkeypatch, capsys):
     """id: ADR-0007"""
     root = mailbox(tmp_path)
-    settings = settings_for(root, **{"analysis.strategy": "structured"})
+    settings = settings_for(root)
     patch_provider(monkeypatch, FakeProvider(structured=structured("statement")))
     process_mailbox_timeline(settings)
     mark_verified(root)
@@ -130,7 +130,7 @@ def test_duplicates_need_force(tmp_path, settings_for, monkeypatch, capsys):
     assert not provider.structured_prompts
     assert "pass --force to re-analyse" in capsys.readouterr().out
 
-    forced = settings_for(root, force=True, **{"analysis.strategy": "structured"})
+    forced = settings_for(root, force=True)
     patch_provider(monkeypatch, provider)
     process_mailbox_timeline(forced, only_repair=True)
     assert provider.structured_prompts
@@ -143,14 +143,14 @@ def test_what_it_declines_to_touch_still_reaches_the_timeline(
 ):
     """id: ADR-0007"""
     root = mailbox(tmp_path)
-    settings = settings_for(root, **{"analysis.strategy": "structured"})
+    settings = settings_for(root)
     patch_provider(monkeypatch, FakeProvider(structured=structured("statement")))
     process_mailbox_timeline(settings)
     mark_verified(root)
     stored = len(analysed(root))
     capsys.readouterr()
 
-    forced = settings_for(root, force=True, **{"analysis.strategy": "structured"})
+    forced = settings_for(root, force=True)
     patch_provider(monkeypatch, FakeProvider(structured=structured("payment")))
     process_mailbox_timeline(forced, only_repair=True)
 

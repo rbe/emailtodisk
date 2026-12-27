@@ -99,7 +99,7 @@ def test_summarize_only_unit_is_the_only_one_in_the_processing_loop(
     patch_provider(monkeypatch, FakeProvider())
 
     process_mailbox_timeline(
-        settings_for(tmp_path, **{"analysis.strategy": "structured"}),
+        settings_for(tmp_path),
         only_units=(SELECTED,),
     )
 
@@ -156,7 +156,7 @@ def test_summarize_only_kind_and_unit_must_both_match(
     patch_provider(monkeypatch, FakeProvider())
 
     process_mailbox_timeline(
-        settings_for(tmp_path, force=True, **{"analysis.strategy": "structured"}),
+        settings_for(tmp_path, force=True),
         only_units=(SELECTED,),
         only_kinds=("statement",),
     )

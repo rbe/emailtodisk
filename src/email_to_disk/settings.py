@@ -355,16 +355,11 @@ class TranslationSettings:
 class AnalysisSettings:
     """Controls the analysis stage (see email_to_disk.analysis).
 
-    ``strategy`` selects an entry in ``analysis.analyzers.ANALYZER_REGISTRY``:
-    ``structured`` extracts typed records with a JSON-Schema-constrained model
-    call, ``prose`` is the original free-text behaviour, kept switchable.
-
     ``drop_unverified`` is the hallucination filter: an event whose supporting
     quote cannot be found in the file it cites is dropped (and counted) rather
     than stored. Turning it off keeps such records but flags them.
     """
 
-    strategy: str = "structured"
     # Directory of prompt files that override the ones packaged with the code.
     # Empty means "use the packaged prompts". Exists so a prompt variant can be
     # tried against a real archive without editing the repo - the loop that took
@@ -785,7 +780,6 @@ def _default_layer() -> dict[str, Any]:
         "extraction.asr_max_minutes": 60,
         "translation.source_language": "English",
         "translation.target_language": "German",
-        "analysis.strategy": "structured",
         "analysis.prompt_dir": "",
         "analysis.min_confidence": 0.0,
         "analysis.drop_unverified": True,
@@ -960,7 +954,6 @@ _ENV_SETTINGS: tuple[tuple[str, str, Callable[[str], Any]], ...] = (
     ("EMAIL_TO_DISK_LLM_SEED", "llm.seed", int),
     ("EMAIL_TO_DISK_OCR_LANG", "extraction.ocr_lang", _env_text),
     ("EMAIL_TO_DISK_SOURCE_LANGUAGE", "translation.source_language", _env_text),
-    ("EMAIL_TO_DISK_ANALYSIS_STRATEGY", "analysis.strategy", _env_text),
     ("EMAIL_TO_DISK_ANALYSIS_MIN_CONFIDENCE", "analysis.min_confidence", float),
     (
         "EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED",
@@ -1194,7 +1187,6 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
             target_language=layer["translation.target_language"],
         ),
         analysis=AnalysisSettings(
-            strategy=str(layer["analysis.strategy"]),
             prompt_dir=str(layer["analysis.prompt_dir"] or ""),
             min_confidence=float(layer["analysis.min_confidence"]),
             drop_unverified=bool(layer["analysis.drop_unverified"]),
@@ -1253,7 +1245,6 @@ CLI_ARG_MAPPING: dict[str, str] = {
     "asr_engine": "extraction.asr_engine",
     "asr_model": "extraction.asr_model",
     "asr_lang": "extraction.asr_lang",
-    "strategy": "analysis.strategy",
     "prompt_dir": "analysis.prompt_dir",
     "min_confidence": "analysis.min_confidence",
     # Fed by render's --include-unverified, a store_false onto this dest

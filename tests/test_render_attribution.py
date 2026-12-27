@@ -765,7 +765,7 @@ def test_summarize_writes_the_line_and_reads_the_conversation_once(
         }
 
     patch_provider(monkeypatch, FakeProvider(structured=respond))
-    process_mailbox_timeline(settings_for(root, **{"analysis.strategy": "structured"}))
+    process_mailbox_timeline(settings_for(root))
 
     assert len(calls) == 1
     assert said_for(summary(first), "Die Miete ist überwiesen") == (

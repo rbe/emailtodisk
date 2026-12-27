@@ -131,7 +131,7 @@ if not (SRC / "email_to_disk" / "__init__.py").is_file():
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(SRC))
 
-from email_to_disk.analysis.analyzers import get_analyzer  # noqa: E402
+from email_to_disk.analysis.analyzers import StructuredAnalyzer  # noqa: E402
 from email_to_disk.analysis.analyzers.structured import system_prompt_for  # noqa: E402
 from email_to_disk.analysis.prompts import extraction_schema_id, prompt_id  # noqa: E402
 from email_to_disk.analysis.schema import precision_for  # noqa: E402
@@ -204,7 +204,7 @@ def stamp(settings: PipelineSettings) -> dict:
             prompt, settings.analysis.prompt_dir or None, settings=settings
         ),
         "extraction_schema_id": extraction_schema_id(),
-        "strategy": settings.analysis.strategy,
+        "strategy": StructuredAnalyzer.name,
         "llm": {name: getattr(settings.llm, name, None) for name in STAMPED_SETTINGS},
         "code": code_stamp(),
     }
@@ -430,7 +430,7 @@ def measure(settings: PipelineSettings, label: str) -> dict:
     provider = RecordingProvider(create_provider(settings.llm))
     provider.check_health()
     provider.take_calls()
-    analyzer = get_analyzer(settings.analysis.strategy)
+    analyzer = StructuredAnalyzer()
     storage = ArchiveStorage(archive)
     asked = as_summarize_asks(storage, analyzer)
 

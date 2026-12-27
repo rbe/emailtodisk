@@ -309,8 +309,8 @@ def prompt_id(
     working, and defaults to the dataclass defaults rather than to *nothing*,
     so a caller without a settings object still produces a comparable hash.
 
-    Deliberately over-broad: a strategy that does not use the extraction
-    template still has its analyses marked stale when that template changes,
+    Deliberately over-broad: a unit whose question did not use the changed
+    template still has its analysis marked stale when that template changes,
     and a ``num_predict`` raised for headroom marks the archive stale though
     the question is arguably the same. Over-broad costs a re-run; under-broad
     tells the archive a stale analysis is current, and this codebase has

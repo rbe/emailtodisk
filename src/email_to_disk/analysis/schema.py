@@ -603,12 +603,12 @@ class EmailAnalysis:
     subject: str
     language: str  # detected source language of the message
     participants: tuple[Participant, ...]
-    gist: str  # 1-2 sentences (or, for the prose strategy, the whole report)
+    gist: str  # 1-2 sentences (the whole report in an old "prose" analysis)
     events: tuple[Event, ...]
     action_items: tuple[ActionItem, ...]
     model: str  # which model produced this, for reproducibility
     generated_at: str
-    # Which Analyzer produced this. Rendering needs it (the prose strategy has
+    # How this was made. Rendering needs it (an old "prose" analysis has
     # no typed records to render, so its summary is emitted verbatim) and it
     # belongs with `model` as reproducibility metadata anyway.
     strategy: str = "structured"

@@ -16,7 +16,7 @@ import re
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from email_to_disk.analysis.analyzers import ProseAnalyzer, StructuredAnalyzer
+from email_to_disk.analysis.analyzers import StructuredAnalyzer
 from email_to_disk.analysis.analyzers.structured import chunk_prompts, system_prompt_for
 from email_to_disk.analysis.pipeline import process_mailbox_timeline
 from email_to_disk.analysis.progress import CallProgress, output_block, progress_line
@@ -27,7 +27,6 @@ from email_to_disk.llm.ollama import OllamaProvider
 from email_to_disk.llm.omlx import OMLXProvider
 from email_to_disk.llm.openai_provider import OpenAIProvider
 from tests.test_analyzers import (
-    PROSE_OUTPUT,
     FakeProvider,
     large_document_context,
     marker_echo,
@@ -214,19 +213,6 @@ def test_one_line_per_call_numbered_across_every_source_file(
     )
     assert {n for _, n, *_ in found} == {planned}
     assert all(tokens == "812" and rate == "19.8" for _, _, tokens, rate, _ in found)
-
-
-def test_the_prose_strategy_reports_its_one_call(tmp_path: Path, settings_for, capsys):
-    """id: ADR-0007"""
-    root = small_mailbox(tmp_path)
-    unit_dir = ArchiveStorage(root).list_unit_dirs()[0]
-    ctx = ArchiveStorage(root).load_unit(unit_dir)
-
-    ProseAnalyzer().analyze(
-        ctx, CountingProvider(text=PROSE_OUTPUT), settings_for(root)
-    )
-
-    assert [(i, n) for i, n, *_ in lines(capsys.readouterr().out)] == [(1, 1)]
 
 
 def test_the_rate_is_omitted_when_the_provider_reported_no_generation_seconds(
