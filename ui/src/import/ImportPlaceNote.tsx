@@ -10,23 +10,23 @@ export function ImportPlaceNote({
   place: ImportPlace;
   t: Translate;
 }) {
+  if (!place.available) {
+    return (
+      <section className="notice older" role="note">
+        <p>{t("importNotHere")}</p>
+      </section>
+    );
+  }
   const mail = place.kinds.includes("imap");
-  const folders = place.kinds.includes("files");
-  if (place.available && mail && folders && !place.folder) return null;
+  if (mail && place.kinds.includes("files") && !place.folder) return null;
   return (
     <section className="notice older" role="note">
-      {place.available ? (
-        <>
-          <p>
-            {place.folder
-              ? t("importFolder", { folder: place.folder })
-              : t(mail ? "importNoFolderHost" : "importNoFolder")}
-          </p>
-          {!mail && <p>{t("importMailElsewhere")}</p>}
-        </>
-      ) : (
-        <p>{t("importNotHere")}</p>
-      )}
+      <p>
+        {place.folder
+          ? t("importFolder", { folder: place.folder })
+          : t(mail ? "importNoFolderHost" : "importNoFolder")}
+      </p>
+      {!mail && <p>{t("importMailElsewhere")}</p>}
     </section>
   );
 }
