@@ -22,4 +22,6 @@ Checked in Podman on Linux with Gemma 4 E4B: `BASE=origin/main` over the 12 rela
 
 ## Review
 
-Not invoked yet.
+`make gates TOOLS=host` passed on the last commit of the change, with no gate skipped. The check agents and `r-reviewer` were not started: the author read the diff alone.
+
+security: `BASE` goes only to Git, which must resolve it to a commit. privacy: the benchmark sends invented messages to the model server that `config.json` names. ux-ui-design: does not apply, no screen. api-design: does not apply, no route. observability: the record names the measured commit. performance: does not apply.
