@@ -44,6 +44,25 @@ _MIMETYPE_PREFIX = "application/vnd.oasis.opendocument"
 _ZIPPED = (".odt", ".ods", ".odp")
 _FLAT = (".fodt", ".fods", ".fodp")
 
+#: A member that says it unpacks to more than this is not read. A mailed file
+#: of a few megabytes can otherwise unpack to gigabytes in memory.
+MAX_MEMBER_BYTES = 256 * 1024 * 1024
+
+
+class MemberTooLarge(Exception):
+    """A member of the container is larger than MAX_MEMBER_BYTES."""
+
+
+def _read_member(archive: zipfile.ZipFile, name: str) -> bytes:
+    """The bytes of one member; MemberTooLarge above MAX_MEMBER_BYTES.
+
+    `zipfile` unpacks no more bytes than the size the directory of the ZIP
+    states, so that size is the limit of the read.
+    """
+    if archive.getinfo(name).file_size > MAX_MEMBER_BYTES:
+        raise MemberTooLarge(name)
+    return archive.read(name)
+
 
 def _tag(element) -> tuple[str, str]:
     """``(namespace, local name)`` for an element, without the `{...}` noise."""
@@ -283,8 +302,8 @@ def _page_count(archive: zipfile.ZipFile) -> int | None:
     the text does not name.
     """
     try:
-        meta = ElementTree.fromstring(archive.read("meta.xml"))
-    except (KeyError, ElementTree.ParseError, zipfile.BadZipFile):
+        meta = ElementTree.fromstring(_read_member(archive, "meta.xml"))
+    except (KeyError, ElementTree.ParseError, zipfile.BadZipFile, MemberTooLarge):
         return None
     for statistic in meta.iter(f"{{{_META}}}document-statistic"):
         value = statistic.get(f"{{{_META}}}page-count")
@@ -321,7 +340,7 @@ class OpenDocumentConverter(Converter):
                             "Not a readable OpenDocument file (container is not "
                             "an OpenDocument package)",
                         )
-                    root = ElementTree.fromstring(archive.read("content.xml"))
+                    root = ElementTree.fromstring(_read_member(archive, "content.xml"))
                     pages = _page_count(archive)
         except ElementTree.ParseError as e:
             return ConversionResult.failure(
@@ -330,6 +349,12 @@ class OpenDocumentConverter(Converter):
         except (KeyError, zipfile.BadZipFile) as e:
             return ConversionResult.failure(
                 self.name, f"OpenDocument container unreadable: {e}"
+            )
+        except MemberTooLarge as e:
+            return ConversionResult.failure(
+                self.name,
+                f"OpenDocument member {e} is larger than "
+                f"{MAX_MEMBER_BYTES // (1024 * 1024)} MB and was not read",
             )
         except OSError as e:
             return ConversionResult.failure(self.name, f"Could not read the file: {e}")
@@ -345,6 +370,8 @@ class OpenDocumentConverter(Converter):
 
 def _read_mimetype(archive: zipfile.ZipFile) -> str:
     try:
-        return archive.read("mimetype").decode("ascii", errors="replace").strip()
-    except (KeyError, zipfile.BadZipFile):
+        return (
+            _read_member(archive, "mimetype").decode("ascii", errors="replace").strip()
+        )
+    except (KeyError, zipfile.BadZipFile, MemberTooLarge):
         return ""

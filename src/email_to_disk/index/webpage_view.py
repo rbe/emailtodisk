@@ -292,6 +292,10 @@ def _decode(body: bytes, charset: str) -> str:
     return body.decode("utf-8", errors="replace")
 
 
+#: "<" in the text of a style element, but not the "<!--" of an old page.
+_MARKUP_IN_CSS = re.compile(r"<(?!!--)")
+
+
 class _Rewriter(HTMLParser):
     """Re-emits the document token by token, with the rewrites of the module docstring."""
 
@@ -346,7 +350,13 @@ class _Rewriter(HTMLParser):
     def handle_data(self, data: str) -> None:
         if self._skip_tag:
             return
-        self._out.append(self._css(data, self._base) if self._in_style else data)
+        if self._in_style:
+            # In SVG a browser reads the text of <style> as markup, so a tag
+            # in it would come alive. "\3c " is "<" for CSS and text for HTML.
+            # "<!--" stays: old pages wrap a style sheet in it, and it starts
+            # no element.
+            data = _MARKUP_IN_CSS.sub(r"\\3c ", self._css(data, self._base))
+        self._out.append(data)
 
     def handle_entityref(self, name: str) -> None:
         if not self._skip_tag:

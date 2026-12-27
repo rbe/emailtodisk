@@ -72,7 +72,6 @@ from email_to_disk.index.disputes import UNREADABLE as DISPUTES_UNREADABLE
 from email_to_disk.index.people_draft import (
     ignore_below,
     load_people_document,
-    mention_counts,
     write_people_document,
 )
 from email_to_disk.index.people_groups import follow_people
@@ -164,6 +163,7 @@ from email_to_disk.serve.assistant_changes import (
 )
 from email_to_disk.serve.assistant_reads import (
     groups_answer as assistant_groups_answer,
+    indexed_mentions,
     people_answer,
     records_answer,
     text_answer,
@@ -218,6 +218,8 @@ _APP_NOT_BUILT = """<!doctype html>
 </html>
 """
 _MAX_BODY = 1_000_000
+#: Seconds a client may stay silent before serve closes its connection.
+CLIENT_TIMEOUT_SECONDS = 60
 _STATIC_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -456,18 +458,8 @@ def _load_people(root: Path) -> tuple[dict | None, ServeResponse | None]:
     return document, None
 
 
-def _counts(root: Path) -> dict[str, int]:
-    conn = open_index(root, quiet=True)
-    if conn is None:
-        return {}
-    try:
-        return mention_counts(conn)
-    finally:
-        conn.close()
-
-
 def _state_payload(root: Path, document: dict) -> dict:
-    counts = _counts(root)
+    counts = indexed_mentions(root)
     queue = queue_items(document, counts)
     frequent = sum(1 for item in queue if item["frequent"])
     index_conn = open_index(root, quiet=True)
@@ -569,7 +561,7 @@ def _handle_people_get(root: Path, parsed) -> ServeResponse:
         wanted = name.strip()
         if not wanted:
             return _json_error(400, "name is required.")
-        counts = _counts(root)
+        counts = indexed_mentions(root)
         items = queue_items(document, counts)
         match = next((item for item in items if item["name"] == wanted), None)
         if match is None:
@@ -672,7 +664,9 @@ def _handle_people_post(
         if threshold < 1:
             return _json_error(400, "threshold must be at least 1.")
         before = document
-        document, moved = ignore_below(document, _counts(root), threshold=threshold)
+        document, moved = ignore_below(
+            document, indexed_mentions(root), threshold=threshold
+        )
         _save(root, follow_people(before, document))
         rebuilt = _maybe_reindex(root, payload, settings)
         fresh, err = _load_people(root)
@@ -1838,6 +1832,10 @@ def make_server(settings, host: str, port: int, tls_context, token: str = ""):
     threshold = float(settings.analysis.near_miss_threshold)
 
     class Handler(http.server.BaseHTTPRequestHandler):
+        #: Seconds a client may stay silent. Without it, a client that opens a
+        #: connection and sends nothing holds one thread until serve stops.
+        timeout = CLIENT_TIMEOUT_SECONDS
+
         def log_message(self, format, *args):  # noqa: A002
             return
 
@@ -1986,7 +1984,7 @@ def _tls_dir(raw_dir: str | None, subsystem_dir: Path | None) -> Path:
 
 
 def run_serve(settings, args=None) -> None:
-    """``corpus serve``. Loopback HTTP; writes people.json / queries.json / reanalyze.json / unit_metadata.json / annotations.json / corrections.json; import writes units."""
+    """``corpus serve``. Loopback HTTPS; writes people.json / queries.json / reanalyze.json / unit_metadata.json / annotations.json / corrections.json; import writes units."""
     from email_to_disk.serve.bind import (
         BindNotAllowed,
         DEFAULT_PORT,
@@ -2033,8 +2031,7 @@ def run_serve(settings, args=None) -> None:
             f"host publishes: https://127.0.0.1:{DEFAULT_PORT} with the launcher."
         )
     print(
-        "Loopback only. Queue at / — list at /list — query at /query — redo at /redo. "
-        "Ctrl-C to stop."
+        "Loopback only. Queue at / — query at /query — redo at /redo. Ctrl-C to stop."
     )
     try:
         httpd.serve_forever()

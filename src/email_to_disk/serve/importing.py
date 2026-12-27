@@ -5,10 +5,14 @@ units this run wrote; the rest of the archive is not walked. ``prepare_import``
 refuses a request that cannot start; what it returns is the import itself,
 which runs as a job (``serve.import_jobs``).
 
-The container image imports too (ADR-2026-12-22-yzx). It reads documents and
-chats only below the folder of ``CORPUS_IMPORT_DIR``, which ``make run`` mounts
-read-only at the path that it has on the host. So the owner types the path of
-the host, and the archive records it.
+serve reads documents and chats only below the folder of ``CORPUS_IMPORT_DIR``
+(ADR-2026-12-22-yzx), on the host and in the container image, and it fetches
+a web page only from a public address. A request that reaches serve can so
+not copy any folder of the machine, or a page of the local network, into the
+archive and read it back. ``make run`` mounts the folder read-only at the path
+that it has on the host. So the owner types the path of the host, and the
+archive records it. The commands ``import-files``, ``import-chat`` and
+``import-url`` in a terminal have no such limit.
 """
 
 from __future__ import annotations
@@ -31,7 +35,7 @@ from email_to_disk.serve.subsystem import SUBSYSTEM_DIR_ENV
 IMPORT_KINDS = frozenset({"imap", "files", "chat", "url"})
 #: The kinds that read a folder of the machine.
 _FOLDER_KINDS = frozenset({"files", "chat"})
-#: The folder that the container image may import from.
+#: The one folder that serve may import documents and chats from.
 IMPORT_DIR_ENV = "CORPUS_IMPORT_DIR"
 _SOURCE_MISSING = {
     "files": "A directory path is required.",
@@ -80,7 +84,7 @@ class ImportPlace:
     """What this server can import, and from where."""
 
     kinds: frozenset[str]
-    #: The one folder that documents and chats come from; None is the whole machine.
+    #: The one folder that documents and chats come from; None is no folder.
     folder: Path | None = None
 
     def body(self) -> dict:
@@ -92,16 +96,17 @@ class ImportPlace:
 
 
 def import_place() -> ImportPlace:
-    """The whole machine on the host; in the image the web and one mounted folder."""
-    if not container_bind_is_open():
-        return ImportPlace(IMPORT_KINDS)
-    if os.environ.get(SUBSYSTEM_DIR_ENV, "").strip():
+    """The web and one named folder; on the host also the mailbox."""
+    in_image = container_bind_is_open()
+    if in_image and os.environ.get(SUBSYSTEM_DIR_ENV, "").strip():
         # The pod of OrgMe has no page Import and mounts no folder.
         return ImportPlace(frozenset())
+    # The image cannot read the password of the mailbox from the Keychain.
+    kinds = frozenset({"url"}) if in_image else frozenset({"url", "imap"})
     folder = os.environ.get(IMPORT_DIR_ENV, "").strip()
     if not folder:
-        return ImportPlace(frozenset({"url"}))
-    return ImportPlace(_FOLDER_KINDS | {"url"}, Path(folder))
+        return ImportPlace(kinds)
+    return ImportPlace(kinds | _FOLDER_KINDS, Path(folder))
 
 
 def prepare_import(
@@ -134,6 +139,12 @@ def _not_here(kind: str, place: ImportPlace) -> str:
             'Keychain. Run make corpus ARGS="import-imap --archive-dir /path/to/archive" '
             "in a terminal, with the ARCHIVE_DIR of this archive. It asks for the password."
         )
+    if not container_bind_is_open():
+        return (
+            "corpus serve reads documents and chats only below one folder, and "
+            f"none is named. Set {IMPORT_DIR_ENV}=/path/to/folder and start "
+            "corpus serve again."
+        )
     return (
         "The container sees no folder of this machine. Start it again with "
         "make run IMPORT_DIR=/path/to/folder and the ARCHIVE_DIR of this archive."
@@ -148,7 +159,7 @@ def _placed(request: ImportRequest, place: ImportPlace) -> ImportRequest:
     # resolve() follows a link, which the import would follow too.
     if not source.resolve().is_relative_to(place.folder.resolve()):
         raise ImportRefused(
-            400, f"This container reads only {place.folder} and what is in it."
+            400, f"corpus serve reads only {place.folder} and what is in it."
         )
     if not source.exists():
         raise ImportRefused(400, f"{source} does not exist.")
@@ -261,7 +272,9 @@ def _import_url(settings, request: ImportRequest) -> list[str]:
     from email_to_disk.acquire.import_url import UrlImportError, run_url_import
 
     try:
-        unit_dir = run_url_import(settings, request.source, knowledge=request.knowledge)
+        unit_dir = run_url_import(
+            settings, request.source, knowledge=request.knowledge, public_only=True
+        )
     except UrlImportError as exc:
         raise ImportRefused(400, str(exc)) from exc
     if unit_dir is None:

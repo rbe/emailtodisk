@@ -60,6 +60,7 @@ def html_fetched(url: str, body: bytes) -> Fetched:
             ("Transfer-Encoding", "chunked"),
             ("Content-Length", "1"),
             ("X-Served-By", "origin"),
+            ("Set-Cookie", "session=secret"),
         ),
     )
 
@@ -160,6 +161,7 @@ def test_a_response_record_keeps_status_and_headers_and_a_decoded_length(
     headers = {name.lower(): value for name, value in page["headers"].items()}
     assert headers["x-served-by"] == "origin"
     assert "content-encoding" not in headers
+    assert "set-cookie" not in headers
     assert "transfer-encoding" not in headers
     assert headers["content-length"] == str(len(HTML))
     assert page["date"].endswith("Z")

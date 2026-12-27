@@ -13,7 +13,9 @@ and their full-text rows are kept, because a full-text row cannot be deleted
 without its original text; the passages are cut again and compared with the
 kept rows. If any differs, the refresh writes nothing and returns False, and
 the caller rebuilds the whole index. It does the same when there is no index
-of this version, or the index has no row for the unit.
+of this version, or the index has no row for the unit, or SQLite refuses the
+write (a locked file, or an I/O error on a mounted archive folder): the
+rebuild writes in `TMPDIR`.
 """
 
 from __future__ import annotations
@@ -94,7 +96,7 @@ def refresh_unit_records(
             )
             _derive(conn, build, owner_addresses)
         return True
-    except PassagesChanged:
+    except (PassagesChanged, sqlite3.Error):
         return False
     finally:
         conn.close()
@@ -105,7 +107,8 @@ def refresh_people(
 ) -> bool:
     """Derive the people, roles, copies and relations again after ``people.json`` changed.
 
-    False, with nothing written, when there is no index of this version.
+    False, with nothing written, when there is no index of this version or
+    SQLite refuses the write; the caller then rebuilds.
     """
     conn = _open_current(storage)
     if conn is None:
@@ -116,6 +119,8 @@ def refresh_people(
             _clear_derived(conn)
             _derive(conn, build, owner_addresses)
         return True
+    except sqlite3.Error:
+        return False
     finally:
         conn.close()
 

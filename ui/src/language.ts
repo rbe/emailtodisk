@@ -671,7 +671,9 @@ const TEXTS = {
     importNotHere:
       "emailtodisk runs in the pod of OrgMe here and runs no import. Start emailtodisk on its own to import.",
     importFolder:
-      "This container reads documents and chats only in {folder} and the folders in it.",
+      "Documents and chats are read only in {folder} and the folders in it.",
+    importNoFolderHost:
+      "corpus serve reads no folder of your machine. To import documents or chats, set CORPUS_IMPORT_DIR=/path/to/folder and start corpus serve again.",
     importNoFolder:
       "This container sees no folder of your machine. To import documents or chats, start it again with make run IMPORT_DIR=/path/to/folder and the ARCHIVE_DIR of this archive.",
     importMailElsewhere:
@@ -1402,7 +1404,9 @@ const TEXTS = {
     importNotHere:
       "emailtodisk läuft hier im Pod von OrgMe und importiert nicht. Starten Sie emailtodisk allein, um zu importieren.",
     importFolder:
-      "Dieser Container liest Dokumente und Chats nur in {folder} und den Ordnern darin.",
+      "Dokumente und Chats werden nur in {folder} und den Ordnern darin gelesen.",
+    importNoFolderHost:
+      "corpus serve liest keinen Ordner Ihres Rechners. Setzen Sie für Dokumente oder Chats CORPUS_IMPORT_DIR=/pfad/zum/ordner und starten Sie corpus serve neu.",
     importNoFolder:
       "Dieser Container sieht keinen Ordner Ihres Rechners. Starten Sie ihn für Dokumente oder Chats neu mit make run IMPORT_DIR=/pfad/zum/ordner und dem ARCHIVE_DIR dieses Archivs.",
     importMailElsewhere:
