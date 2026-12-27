@@ -22,4 +22,6 @@ A stored analysis with the strategy `prose` stays readable: `render`, `correct`,
 
 ## Review
 
-Not invoked yet.
+`make gates TOOLS=host` passed on the commit of the change, with no gate skipped. The check agents and `r-reviewer` were not started: the author read the diff alone. The three changed lines without coverage are in tests that need a running model.
+
+security, privacy: nothing new is stored or sent. ux-ui-design: no screen changed. api-design: the option `--strategy`, the key `analysis.strategy`, and the variable `EMAIL_TO_DISK_ANALYSIS_STRATEGY` are gone. observability: the warning about unknown keys names the old key. performance: no change.
