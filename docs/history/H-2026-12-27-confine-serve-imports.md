@@ -22,4 +22,4 @@ A person who runs `corpus serve` on the host without `make run IMPORT_DIR=...` n
 
 ## Review
 
-Not invoked yet.
+`make gates TOOLS=host` passed on 2026-12-27: editorconfig, format, lint, test, integration and coverage. The first run failed in 1 of 468 tests of the page: the note read `kinds` of an answer that had none, and it now reads them only when an import can run. security: the change removes a way to read files and local hosts through serve; an `Origin` rule without a token is not part of it. privacy: no new data is stored. api-design: `GET /api/import` answers `folder` on the host too, and `POST /api/import` answers 503 without a folder and 400 outside it, as the image did. ux-ui-design: the page Import names the folder, or the variable to set. observability: each refusal names what to do. performance: no measurement, one address lookup more for an import of a URL. Not run: the container image, a real fetch from the network.
