@@ -7,7 +7,9 @@ A change that alters what an existing archive needs adds its step to this checkl
 ## How to use the checklist
 
 - Run the steps in order. Each step reads what the step before it wrote.
-- Add `--archive-dir PATH` to each command if your archive is not the one that `config.json` names.
+- Run each command in the checkout. `make corpus` runs `corpus` in the Podman image, and `ARGS` holds the command and its options. The machine needs only Make, Git, and Podman.
+- Add `--archive-dir PATH` inside `ARGS` if your archive is not the one that `output_dir` in `config.json` names: `make corpus ARGS="report --archive-dir ~/EmailToDisk"`.
+- If an option holds a value with quotes, put `ARGS` in single quotes: `make corpus ARGS='nest --platform "NAME=whatsapp"'`. Write each `$` in the value as `\$$`.
 - Only step 7 costs inference. Each other step calls no model and uses no network.
 - You can run a free step again at any time. It does again only what is not done yet.
 - Step 7 is resumable. If you run it again, it skips each analysis that is already current.
@@ -44,29 +46,29 @@ make setup
 make build
 ```
 
-`make build` builds the browser page of `corpus serve`.
+`make build` also builds the image that `make corpus` runs. Without it, `make corpus` runs the old code.
 
 `corpus` is the only command. The old commands `email-pipeline`, `email-to-disk`, `convert-pdfs`, `summarize-timeline`, and `translate-markdown` are gone. If a shell alias, a cron job, or a script of yours calls one of them, change it to `corpus`. The flag `summarize-timeline --keep-unverified` is now `analysis.drop_unverified` in `config.json`.
 
-If you configure more than one IMAP account, the program ignores `IMAP_PASS` unless `IMAP_USER` names its account. Set `IMAP_USER`, or keep each password in the Keychain with `uv run corpus secrets --set`.
+If you configure more than one IMAP account, the program ignores `IMAP_PASS` unless `IMAP_USER` names its account. Set `IMAP_USER`. The image cannot read the Keychain, so `make corpus` asks for the password.
 
 ## 1. Settings in `config.json`
 
 - **`time_zone`:** set it only if the day of the archive is not the day in Berlin.
 - **`label`** on an IMAP account: set it only if the folder of the account must not be its address. It cannot be `whatsapp`, `telegram`, `chat`, `files`, or `web`.
 - **`owner_addresses`:** list each address that you send from and that is not the user name of an IMAP account. It is a top-level key, beside `output_dir`, not inside `imap`: `{ "owner_addresses": ["ich@example.test"], "imap": { ... } }`. The obligations use it to tell your replies from the replies of other people.
-- **`extraction.asr_model`** and **`extraction.asr_vad_model`:** set them only if you want voice messages transcribed (step 5). The section *Transcribing audio* of the README says how to install whisper.cpp and download the models.
+- **`extraction.asr_model`** and **`extraction.asr_vad_model`:** set them only if you want voice messages transcribed (step 5). The image holds whisper.cpp. `make speech-model` downloads the models. Name them as `hf:ORG/NAME/FILE`, as *Audio in the container* in the README shows.
 
 ## 2. Nest
 
 Each IMAP stream is at `<account>/<folder>/`. Chats, files, and web pages are at `whatsapp/`, `telegram/`, `files/`, and `web/`. Each import and `reorganize` refuse to run until `nest` has nothing left to move. If the archive is already nested, `nest` says "Nothing to nest".
 
 ```bash
-uv run corpus nest --dry-run
+make corpus ARGS="nest --dry-run"
 ```
 
 ```bash
-uv run corpus nest
+make corpus ARGS="nest"
 ```
 
 Read the dry run first. It says why each conversation goes to its folder.
@@ -74,11 +76,11 @@ Read the dry run first. It says why each conversation goes to its folder.
 For chats, give `nest` your original WhatsApp and Telegram exports: unzipped, side by side in one folder, at most four folders deep, and Telegram as its HTML export. `nest` matches them by content, never by name.
 
 ```bash
-uv run corpus nest --exports /path/to/exports --dry-run
+make corpus ARGS="nest --exports /path/to/exports --dry-run"
 ```
 
 ```bash
-uv run corpus nest --exports /path/to/exports
+make corpus ARGS="nest --exports /path/to/exports"
 ```
 
 - If the dates of a WhatsApp file do not show their order, run it again with `--date-order dmy`, then with `--date-order mdy`.
@@ -88,11 +90,11 @@ uv run corpus nest --exports /path/to/exports
 Then let `upgrade` give each web page from an older `import-url` the kind `webpage`. It changes only `unit_metadata.json`. Read the dry run first.
 
 ```bash
-uv run corpus upgrade --dry-run
+make corpus ARGS="upgrade --dry-run"
 ```
 
 ```bash
-uv run corpus upgrade
+make corpus ARGS="upgrade"
 ```
 
 ## 3. Reverify, then count
@@ -100,11 +102,11 @@ uv run corpus upgrade
 `reverify` checks each quote against its source again, and each date of an event against its quote.
 
 ```bash
-uv run corpus reverify
+make corpus ARGS="reverify"
 ```
 
 ```bash
-uv run corpus report
+make corpus ARGS="report"
 ```
 
 In the output of `report`, read how the unverified count changed, and under *Dates* the lines "contradicted by its own quote" and "never checked".
@@ -114,29 +116,31 @@ In the output of `report`, read how the unverified count changed, and under *Dat
 Do this step only for a sidecar (`*.pdf.md` and similar) that you edited by hand and that `convert` does not yet know as edited. Without this step, the `--force` of step 5 replaces it. `convert` keeps each sidecar that you edited after it began to record a digest.
 
 ```bash
-uv run corpus convert --mark-edited PATH/TO/sidecar.md
+make corpus ARGS="convert --mark-edited PATH/TO/sidecar.md"
 ```
+
+Give the path relative to the archive folder. The image does not see the absolute path of your machine.
 
 ## 5. Convert, and transcribe
 
 ```bash
-uv run corpus convert --force --only pdf,odt,fodt,ics,txt,md,html,htm,zip
+make corpus ARGS="convert --force --only pdf,odt,fodt,ics,txt,md,html,htm,zip"
 ```
 
 ```bash
-uv run corpus convert
+make corpus ARGS="convert"
 ```
 
 The first command reads again each kind whose reading changed. It also reads each ZIP again, so that a voice message inside a ZIP is transcribed. The second command converts each file that has no sidecar yet. If `extraction.asr_model` is set (step 1), this includes each voice message and the sound track of each video (`.mp4`, `.mov`).
 
-Before you transcribe the whole archive, `make test-asr ASR_MODEL=<model file>` transcribes one synthesised sentence with your installation. To try one unit first: `uv run corpus convert --unit FOLDER-NAME`.
+Before you transcribe the whole archive, try one unit: `make corpus ARGS="convert --unit FOLDER-NAME"`.
 
 ## 6. Refresh each chat
 
 Run this once for each chat export that you still have:
 
 ```bash
-uv run corpus import-chat --from /path/to/export-folder --refresh
+make corpus ARGS="import-chat --from /path/to/export-folder --refresh"
 ```
 
 The refresh records which line carried each file of the chat, and the second of each line where the export states it. It changes no body. A unit that gains a file is converted and analysed again.
@@ -144,11 +148,11 @@ The refresh records which line carried each file of the chat, and the second of 
 If the refresh is refused as "a different conversation", preview the re-parse, read the plan, then run it:
 
 ```bash
-uv run corpus import-chat --from /path/to/export-folder --refresh --reparse --dry-run
+make corpus ARGS="import-chat --from /path/to/export-folder --refresh --reparse --dry-run"
 ```
 
 ```bash
-uv run corpus import-chat --from /path/to/export-folder --refresh --reparse
+make corpus ARGS="import-chat --from /path/to/export-folder --refresh --reparse"
 ```
 
 - If the phone was abroad when you exported, add `--zone Area/City`.
@@ -157,17 +161,19 @@ uv run corpus import-chat --from /path/to/export-folder --refresh --reparse
 For a chat whose export is gone, link what the stored bodies allow. Preview, then write:
 
 ```bash
-uv run corpus import-chat --backfill-media-lines --dry-run
+make corpus ARGS="import-chat --backfill-media-lines --dry-run"
 ```
 
 ```bash
-uv run corpus import-chat --backfill-media-lines
+make corpus ARGS="import-chat --backfill-media-lines"
 ```
 
 ## 7. Re-analyse what changed: costs inference
 
+Start your model server (Ollama or oMLX) first. The image uses the server of this machine.
+
 ```bash
-uv run corpus summarize --redo-changed-prompt --redo-changed-sources 2>&1 | tee summarize.log
+make corpus ARGS="summarize --redo-changed-prompt --redo-changed-sources" 2>&1 | tee summarize.log
 ```
 
 The command re-analyses each unit whose prompt changed, and each unit whose extracted text changed in steps 5 and 6. It keeps every other analysis. If nothing changed, it calls no model. It is resumable.
@@ -179,14 +185,14 @@ The built-in `llm.num_predict` and `analysis.response_reserve_tokens` are both 8
 ## 8. Render, then rebuild the index
 
 ```bash
-uv run corpus render
+make corpus ARGS="render"
 ```
 
 ```bash
-uv run corpus index
+make corpus ARGS="index"
 ```
 
-Run this after step 7. `render` writes each `unit_summary.md` and the timeline from the stored analyses. `index` rebuilds `.index.sqlite3` at version 20. `query` and the browser page refuse an older index with "Rebuild it:  corpus index".
+Run this after step 7. `render` writes each `unit_summary.md` and the timeline from the stored analyses. `index` rebuilds `.index.sqlite3` at version 20. `query` and the browser page refuse an older index with "Rebuild it:  corpus index". That is `make corpus ARGS="index"`.
 
 Version 20 lists a payment from one attachment once. If several messages carry the same file with the same bytes, `index` keeps the record of the earliest message. It hides the record of each later message as a copy. `query --with-quoted-copies` shows the copies again. The coverage block of `index` counts them in the line `attachment`. If your index has version 19, run `index` again, even when step 7 changed nothing.
 
@@ -201,49 +207,49 @@ A note closes an obligation only when it states how the matter ended: `responded
 In the browser:
 
 ```bash
-uv run corpus serve
+make corpus ARGS="serve"
 ```
 
-Open the page Notes at `/notes`. It lists each note without an outcome, with the quote and the records that cite the quote. Choose the outcome of each note. The page saves each choice at once in `annotations.json`. When you are done, press "Build the index", so that the timeline and the query show the outcomes.
+Open the page Notes at `https://127.0.0.1:8447/notes`. It lists each note without an outcome, with the quote and the records that cite the quote. Choose the outcome of each note. The page saves each choice at once in `annotations.json`. When you are done, press "Build the index", so that the timeline and the query show the outcomes.
 
 The page Timeline at `/timeline` also has a choice for the outcome of each note of the selected record.
 
 On the command line, list the obligations, then set the outcome of each note. The `--quote` is the quote of the note as stored:
 
 ```bash
-uv run corpus query --unanswered
+make corpus ARGS="query --unanswered"
 ```
 
 ```bash
-uv run corpus annotate UNIT --quote "…" --outcome fulfilled
+make corpus ARGS='annotate UNIT --quote "…" --outcome fulfilled'
 ```
 
 Then rebuild the index:
 
 ```bash
-uv run corpus index
+make corpus ARGS="index"
 ```
 
 ## 10. Look at what the run found
 
 ```bash
-uv run corpus report
+make corpus ARGS="report"
 ```
 
 At its end, `report` lists what old imports left: attachment copies, chat files copied from outside their export, and file units that a re-import would add a second time. `report` deletes nothing. You decide what to delete. `convert` and `summarize` read each copy until you delete it.
 
 ```bash
-uv run corpus query --date-check contradicted
+make corpus ARGS="query --date-check contradicted"
 ```
 
 ```bash
-uv run corpus dedupe
+make corpus ARGS="dedupe"
 ```
 
 Without `--apply`, `dedupe` only reports.
 
 ```bash
-uv run corpus query --list
+make corpus ARGS="query --list"
 ```
 
 The program refuses a saved question whose dates are not `YYYY`, `YYYY-MM`, or `YYYY-MM-DD`, or whose `--as-of` has a time. Save it again with a date in that form. A saved `text` is read by the current search rules: each word is a prefix, a word can be found inside a longer word, and "ß" equals "ss". So a saved question can find more than before. With a person or a date bound, it can also find fewer, because the words must be in the row of that person and that date.
