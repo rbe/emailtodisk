@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import threading
 
 import pytest
@@ -14,6 +15,7 @@ from email_to_disk.run_watch import STEP_ACQUIRE, STEP_CONVERT, STEP_SUMMARIZE
 from email_to_disk.serve import job_output as output_module
 from email_to_disk.serve.import_jobs import JOBS, ImportJob
 from email_to_disk.serve.job_output import job_output, mark_server_thread
+from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 from tests.import_job import (
     PATIENCE_SECONDS,
     call,
@@ -584,3 +586,50 @@ def test_an_import_without_a_model_server_says_what_is_missing(
     )
     assert status == 503
     assert "Nothing was summarized." in body["error"]
+
+
+def test_a_stop_of_corpus_control_ends_a_files_import_and_is_consumed(
+    archive, scans, settings_for, monkeypatch
+):
+    """Without ``process`` no later step reads the request, so the job must.
+
+    id: ADR-2026-12-22-yzx
+    """
+    real = importer.import_unit
+
+    def stopped_in_a_terminal(*args, **kwargs):
+        control.write_state(archive, control.STOPPING)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(importer, "import_unit", stopped_in_a_terminal)
+    payload = {"kind": "files", "source": str(scans), "process": False}
+
+    job = finished_import(archive, payload, settings_for(archive))
+
+    assert job["state"] == "done", job["error"]
+    assert job["result"]["stopped"] is True
+    assert len(job["result"]["created"]) == 1
+    assert not control.control_path(archive).exists()
+
+
+def test_a_chat_import_with_an_unreadable_state_file_fails_with_the_reason(
+    archive, tmp_path, settings_for
+):
+    """id: ADR-2026-12-22-yzx"""
+    lines = tuple(
+        ChatLine(datetime(2024, 3, 12, 18, minute), "Anna", f"Text {minute}")
+        for minute in range(3)
+    )
+    export = write_chat_export(
+        tmp_path / "Anna", ChatExportSpec(name="Anna", kind="whatsapp", lines=lines)
+    )
+    (archive / "chat_state.json").write_text('{"Anna": ', encoding="utf-8")
+
+    job = finished_import(
+        archive, {"kind": "chat", "source": str(export)}, settings_for(archive)
+    )
+
+    assert job["state"] == "failed"
+    assert job["error"] == (
+        "chat_state.json exists but is not readable JSON. Fix it by hand."
+    )

@@ -45,8 +45,10 @@ from typing import TYPE_CHECKING, Callable
 
 from email_to_disk.acquire.chat.settling import recorded_platform
 from email_to_disk.archive import timestamps
+from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.nest_platform import SHORT_ID
 from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.archive.units import write_json_document
 
 if TYPE_CHECKING:
     from email_to_disk.acquire.chat.importer import StoredBurst
@@ -63,6 +65,18 @@ VOUCHED = "vouched"
 
 #: The fields a copied threshold carries over from the entry it was frozen in.
 _THRESHOLD_FIELDS = ("threshold_seconds", "frozen_at", "messages_at_freeze")
+
+
+class ChatStateUnreadable(SystemExit):
+    """``chat_state.json`` exists and cannot be read. Exits 1 and prints why.
+
+    Read as empty, it would be written over, and each frozen threshold and
+    fingerprint would be lost.
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
 
 
 @dataclass
@@ -96,16 +110,25 @@ def _state_path(storage: ArchiveStorage) -> Path:
 
 
 def load_chat_state(storage: ArchiveStorage) -> dict:
+    """The stored entries; empty only when there is no file yet."""
+    path = _state_path(storage)
     try:
-        payload = json.loads(_state_path(storage).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return {}
-    return payload if isinstance(payload, dict) else {}
+    except (OSError, ValueError):  # ValueError: not JSON, or not UTF-8
+        payload = None
+    if not isinstance(payload, dict):
+        raise ChatStateUnreadable(
+            f"{shown_path(path, storage.archive_root)} exists but is not readable "
+            "JSON. Fix it by hand."
+        )
+    return payload
 
 
 def write_state(storage: ArchiveStorage, state: dict) -> None:
     storage.base_path.mkdir(parents=True, exist_ok=True)
-    _state_path(storage).write_text(json.dumps(state, indent=2), encoding="utf-8")
+    write_json_document(_state_path(storage), state)
 
 
 def _fingerprint(record: dict) -> str:

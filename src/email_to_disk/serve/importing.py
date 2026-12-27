@@ -176,6 +176,7 @@ def _acquire(settings, request: ImportRequest, watch: RunWatch) -> list[str]:
     (``RelocationRefused``). The operator needs the refusal's own text: it
     names what is still to move and the command that moves it.
     """
+    from email_to_disk.acquire.chat.state import ChatStateUnreadable
     from email_to_disk.archive.nest_mail import RelocationRefused
 
     try:
@@ -186,7 +187,7 @@ def _acquire(settings, request: ImportRequest, watch: RunWatch) -> list[str]:
         if request.kind == "chat":
             return _import_chat(settings, request, watch)
         return _import_url(settings, request)
-    except RelocationRefused as exc:
+    except (ChatStateUnreadable, RelocationRefused) as exc:
         raise ImportRefused(409, exc.message) from exc
 
 

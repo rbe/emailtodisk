@@ -205,3 +205,28 @@ def test_the_live_server_streams_a_file_larger_than_the_json_cap(
     assert answer.split(b"\r\n", 1)[0].endswith(b"204 No Content")
     stored = tmp_path / STAGING_DIR / import_id / "reelbox" / "Talk one" / "big.mp4"
     assert stored.read_bytes() == big
+
+
+def test_a_file_name_of_255_characters_is_received(tmp_path):
+    """id: ADR-2026-12-18-65v"""
+    name = "x" * 251 + ".mp4"
+    record = {**RECORD, "files": [{"name": name, "size": len(VIDEO)}]}
+    import_id = _start(tmp_path, record)
+
+    response = dispatch(tmp_path, _put(import_id, name, VIDEO))
+
+    assert response.status == 204, response.body
+    unit = tmp_path / STAGING_DIR / import_id / "reelbox" / "Talk one"
+    assert [path.name for path in unit.iterdir()] == [name]
+
+
+def test_a_content_length_of_other_digits_is_refused(tmp_path):
+    """``str.isdigit`` accepts ``²``, which ``int`` does not read.
+
+    id: ADR-2026-12-18-65v
+    """
+    import_id = _start(tmp_path)
+    request = _put(import_id, "Talk one [x].mp4", VIDEO)
+    request.headers["Content-Length"] = "²"
+
+    assert dispatch(tmp_path, request).status in {400, 411}

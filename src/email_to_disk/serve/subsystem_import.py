@@ -234,7 +234,7 @@ def announced_size(manifest: dict, name: str) -> int:
 
 def body_length(raw: str, size: int) -> int:
     """The Content-Length of a file upload, which must equal the announced size."""
-    if not raw.strip().isdigit():
+    if not (raw.strip().isascii() and raw.strip().isdigit()):
         raise ImportProblem(411, "Send the file with a Content-Length.")
     if int(raw) != size:
         raise ImportProblem(
@@ -250,11 +250,14 @@ def receive_file(
     folder, manifest = waiting_import(root, import_id)
     length = body_length(content_length, announced_size(manifest, name))
     target = unit_folder(folder, manifest) / name
-    partial = target.with_name(f".{name}.part")
-    if copy_body(stream, partial, length) != length:
+    # Its length does not depend on the name, which may use all 255 characters.
+    partial = target.with_name(f".{secrets.token_hex(8)}.part")
+    try:
+        if copy_body(stream, partial, length) != length:
+            raise ImportProblem(400, "The body ended before Content-Length bytes.")
+        partial.replace(target)
+    finally:
         partial.unlink(missing_ok=True)
-        raise ImportProblem(400, "The body ended before Content-Length bytes.")
-    partial.replace(target)
 
 
 def copy_body(stream: BinaryIO, target: Path, length: int) -> int:

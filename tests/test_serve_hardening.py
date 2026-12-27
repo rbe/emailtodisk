@@ -565,3 +565,71 @@ def test_serve_in_the_image_says_that_the_host_publishes_another_port(
     out = capsys.readouterr().out
     assert "https://0.0.0.0:8443" in out
     assert "https://127.0.0.1:8447" in out
+
+
+@pytest.mark.parametrize("length", ["²", "1²"])
+def test_a_content_length_of_other_digits_is_a_400(tmp_path, length):
+    """id: ADR-0009"""
+    from email_to_disk.serve.http import preflight
+
+    refused = preflight(_req("POST", "/api/query", headers={"Content-Length": length}))
+
+    assert refused is not None and refused.status == 400
+
+
+def test_a_number_of_other_digits_is_a_400(tmp_path):
+    """id: ADR-0009"""
+    answered = dispatch(tmp_path, _req("POST", "/api/query", {"limit": "²"}))
+
+    assert answered.status == 400, answered.body
+
+
+@pytest.mark.parametrize("failing", ["receive_upload", "preflight"])
+def test_a_failure_outside_dispatch_answers_500_without_a_path(
+    tmp_path, settings_for, monkeypatch, capsys, failing
+):
+    """id: ADR-0009"""
+
+    def fail(*args, **kwargs):
+        raise OSError(f"no space left: {tmp_path}/secret")
+
+    monkeypatch.setattr(f"email_to_disk.serve.http.{failing}", fail)
+    method = "PUT" if failing == "receive_upload" else "GET"
+    with _live(tmp_path, settings_for) as port:
+        reply = _exchange(
+            port,
+            f"{method} /import/a/files/b HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n"
+            "Content-Length: 0\r\n\r\n".encode(),
+            root=tmp_path,
+        )
+
+    status, _headers, body = _split(reply)
+    assert " 500 " in status
+    assert b"OSError" in body and b"secret" not in body
+    printed = capsys.readouterr().out
+    assert f"{method} failed with OSError" in printed and "secret" not in printed
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_a_large_file_arrives_whole_on_the_wire(tmp_path, settings_for, method):
+    """id: ADR-0009"""
+    data = bytes(range(256)) * 12_000
+    folder = unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [Participant("Anna Beispiel", "anna@example.test", "sender")],
+        [event()],
+    )
+    (folder / "v.mp4").write_bytes(data)
+    with _live(tmp_path, settings_for) as port:
+        reply = _exchange(
+            port,
+            f"{method} /api/file?path=2024-01-15_0930_a_1001/v.mp4 HTTP/1.0\r\n"
+            f"Host: 127.0.0.1:{port}\r\n\r\n".encode(),
+            root=tmp_path,
+        )
+
+    status, headers, body = _split(reply)
+    assert " 200 " in status
+    assert headers["content-length"] == str(len(data))
+    assert body == (data if method == "GET" else b"")
