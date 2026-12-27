@@ -585,7 +585,7 @@ def test_a_hidden_record_stays_hidden_after_summarize_force(
     }
     patch_provider(monkeypatch, FakeProvider(structured=lambda prompt: model_says))
 
-    settings = settings_for(tmp_path, force=True, **{"analysis.strategy": "structured"})
+    settings = settings_for(tmp_path, force=True)
     process_mailbox_timeline(settings)
 
     stored = store.load(unit_dir)

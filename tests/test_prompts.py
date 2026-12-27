@@ -336,35 +336,6 @@ def test_an_analysis_with_no_recorded_prompt_counts_as_stale(
     assert _prompt_changed_since_analysis(settings_for(tmp_path), legacy)
 
 
-def test_the_prose_strategy_is_never_flagged_by_prompt_hash(
-    tmp_path: Path, settings_for
-):
-    """It does not use this prompt, so its hash says nothing about it.
-
-    id: ADR-0007
-    """
-    from email_to_disk.analysis.pipeline import _prompt_changed_since_analysis
-    from email_to_disk.analysis.schema import EmailAnalysis
-
-    settings = settings_for(tmp_path, **{"analysis.strategy": "prose"})
-    analysis = EmailAnalysis(
-        schema_version=5,
-        message_uid="1",
-        sent_at="",
-        subject="",
-        language="",
-        participants=(),
-        gist="",
-        events=(),
-        action_items=(),
-        model="m",
-        generated_at="",
-        prompt_hash="",
-        strategy="prose",
-    )
-    assert not _prompt_changed_since_analysis(settings, analysis)
-
-
 def test_prompt_hash_survives_the_analysis_json_round_trip():
     """id: ADR-0007"""
     from email_to_disk.analysis.schema import EmailAnalysis
@@ -430,8 +401,6 @@ ALL_PROMPTS = (
     "shared_language_rule",
     "structured_system",
     "structured_extraction",
-    "prose_system",
-    "prose_analysis",
     "translation_system",
     "translation_chunk",
     "translation_chunk_part",
@@ -444,11 +413,10 @@ def test_no_prompt_text_is_left_in_python():
 
     id: ADR-0007
     """
-    import email_to_disk.analysis.analyzers.prose as prose_mod
     import email_to_disk.analysis.analyzers.structured as structured_mod
     import email_to_disk.analysis.translator as translator_mod
 
-    for module in (prose_mod, structured_mod, translator_mod):
+    for module in (structured_mod, translator_mod):
         source = Path(module.__file__).read_text(encoding="utf-8")
         assert 'f"""' not in source, f"{module.__name__} still builds a prompt inline"
 
@@ -489,8 +457,6 @@ INTACT_PHRASES = {
     "structured_system": "meticulous communications analyst",
     "structured_extraction": "EXTRACT STRUCTURED RECORDS FROM THE FOLLOWING TEXT.",
     "shared_language_rule": "Never translate anything",
-    "prose_system": "meticulous communications analyst",
-    "prose_analysis": "ANALYZE THE FOLLOWING EMAIL COMMUNICATION IN ITS ORIGINAL LANGUAGE:",
     "translation_system": "professional translator specializing in technical and corporate documents",
     "translation_chunk": "TRANSLATE THE FOLLOWING MARKDOWN CONTENT FROM",
     "translation_chunk_part": "do not summarise it, do not continue",
@@ -547,18 +513,6 @@ def test_translation_uses_a_different_prompt_for_a_partial_document():
     assert "PART 2 OF 5" in part
     assert "PART" not in whole
     assert "do not continue" in part, "an excerpt must say not to run past its end"
-
-
-def test_prompt_dir_is_keyword_only_on_the_prose_system_prompt():
-    """target_language holds the first position and is ignored, so a positional
-    override directory would land there and silently use the packaged prompt.
-
-    id: ADR-0007
-    """
-    from email_to_disk.analysis.analyzers.prose import get_system_prompt
-
-    with pytest.raises(TypeError):
-        get_system_prompt("de", "/tmp/some-dir")  # type: ignore[misc]
 
 
 # ---------------------------------------------------------------------------
@@ -660,28 +614,14 @@ def test_the_schema_limits_are_reported_against_the_token_budget(
     assert capsys.readouterr().out == "", "a sufficient budget must not warn"
 
 
-def test_the_prose_strategy_is_not_warned_about_the_extraction_schema(
-    tmp_path, settings_for, capsys
-):
-    """id: ADR-0007"""
-    from email_to_disk.analysis.pipeline import _warn_if_schema_exceeds_token_budget
-
-    _warn_if_schema_exceeds_token_budget(
-        settings_for(tmp_path, **{"analysis.strategy": "prose", "llm.num_predict": 128})
-    )
-    assert capsys.readouterr().out == ""
-
-
 # ---------------------------------------------------------------------------
 # One rule, one file (feature 8)
 # ---------------------------------------------------------------------------
 
 
-def test_both_analyzers_state_the_language_rule_in_the_same_words():
-    """Feature 8 asked for one phrasing in both prompts. This asserts the
-    stronger property that delivers it: one *text*, substituted into both, so
-    they cannot be reworded apart. They already had been - the two analyzers
-    stated the rule differently, and one then lost it entirely in a rewrite.
+def test_the_extraction_prompt_states_the_shared_language_rule():
+    """The rule is one text of its own, substituted into the prompt, so it cannot be
+    reworded in one place or get lost in a rewrite, as it once was.
 
     id: ADR-0007
     """
@@ -689,20 +629,18 @@ def test_both_analyzers_state_the_language_rule_in_the_same_words():
         prompts.prompt_path("shared_language_rule").read_text(encoding="utf-8").strip()
     )
 
-    for name in ("structured_system", "prose_system"):
-        assert rule in prompts.load_prompt(name), name
+    assert rule in prompts.load_prompt("structured_system")
 
 
-def test_neither_prompt_file_carries_the_rule_as_its_own_text():
+def test_the_prompt_file_does_not_carry_the_rule_as_its_own_text():
     """A copy that renders identically today is a copy that drifts tomorrow -
     the same argument that keeps the kind vocabulary a substitution.
 
     id: ADR-0007
     """
-    for name in ("structured_system", "prose_system"):
-        raw = prompts.prompt_path(name).read_text(encoding="utf-8")
-        assert "${language_rule}" in raw, name
-        assert "Never translate anything" not in raw, name
+    raw = prompts.prompt_path("structured_system").read_text(encoding="utf-8")
+    assert "${language_rule}" in raw
+    assert "Never translate anything" not in raw
 
 
 def test_the_rule_covers_every_field_not_just_the_summary():

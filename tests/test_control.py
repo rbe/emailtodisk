@@ -283,7 +283,6 @@ class TestTheAnalysisLoopObeysIt:
         return settings_for(
             root,
             **{
-                "analysis.strategy": "structured",
                 "analysis.drop_unverified": False,
                 **overrides,
             },

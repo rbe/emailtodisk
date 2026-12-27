@@ -959,7 +959,6 @@ NON_DEFAULT_VALUES = {
     "extraction.asr_max_minutes": 5,
     "translation.source_language": "Dutch",
     "translation.target_language": "Polish",
-    "analysis.strategy": "prose",
     "analysis.prompt_dir": "/tmp/custom-prompts",
     "analysis.min_confidence": 0.5,
     "analysis.drop_unverified": False,
@@ -1486,6 +1485,18 @@ def test_an_account_entry_describing_nothing_is_dropped(tmp_path):
 # ---------------------------------------------------------------------------
 # Audit C7: a typo'd key was accepted in complete silence
 # ---------------------------------------------------------------------------
+
+
+def test_the_removed_strategy_key_warns_and_changes_nothing(tmp_path, capsys):
+    """A ``config.json`` from before the removal still starts a run.
+
+    id: ADR-0010
+    """
+    config_file = write_config(tmp_path, {"analysis": {"strategy": "prose"}})
+    settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
+    assert settings.analysis == PipelineSettings().analysis
+    out = capsys.readouterr().out
+    assert "unknown keys (ignored): analysis.strategy" in out
 
 
 def test_a_file_of_typos_warns_and_resolves_like_no_file(tmp_path, capsys):

@@ -158,7 +158,7 @@ class TestExtractedFacts:
 
     @pytest.fixture(scope="class")
     def analysed(self, tmp_path_factory):
-        from email_to_disk.analysis.analyzers import get_analyzer
+        from email_to_disk.analysis.analyzers import StructuredAnalyzer
         from email_to_disk.llm import create_provider
         from email_to_disk.settings import PipelineSettings
         from email_to_disk.archive.storage import ArchiveStorage
@@ -177,7 +177,7 @@ class TestExtractedFacts:
 
         from tests.fixtures.corpus import as_summarize_asks
 
-        analyzer = get_analyzer(settings.analysis.strategy)
+        analyzer = StructuredAnalyzer()
         storage = ArchiveStorage(root)
         # As summarize asks: quoted history the archive holds is context (RV4).
         asked = as_summarize_asks(storage, analyzer)

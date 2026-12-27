@@ -64,7 +64,7 @@ def test_only_units_holding_the_kind_are_re_analysed(
 ):
     """id: ADR-0007"""
     root = mailbox(tmp_path)
-    settings = settings_for(root, **{"analysis.strategy": "structured"})
+    settings = settings_for(root)
 
     patch_provider(monkeypatch, FakeProvider(structured=structured("statement")))
     process_mailbox_timeline(settings)
@@ -73,7 +73,7 @@ def test_only_units_holding_the_kind_are_re_analysed(
 
     # A forced run restricted to `payment`: nothing stored holds one, so nothing
     # may be touched - even under --force.
-    forced = settings_for(root, force=True, **{"analysis.strategy": "structured"})
+    forced = settings_for(root, force=True)
     patch_provider(monkeypatch, FakeProvider(structured=structured("payment")))
     process_mailbox_timeline(forced, only_kinds=("payment",))
 
@@ -86,11 +86,11 @@ def test_the_matching_units_are_re_analysed_under_force(
 ):
     """id: ADR-0007"""
     root = mailbox(tmp_path)
-    settings = settings_for(root, **{"analysis.strategy": "structured"})
+    settings = settings_for(root)
     patch_provider(monkeypatch, FakeProvider(structured=structured("statement")))
     process_mailbox_timeline(settings)
 
-    forced = settings_for(root, force=True, **{"analysis.strategy": "structured"})
+    forced = settings_for(root, force=True)
     patch_provider(monkeypatch, FakeProvider(structured=structured("payment")))
     process_mailbox_timeline(forced, only_kinds=("statement",))
 
@@ -103,13 +103,13 @@ def test_what_it_declines_to_touch_still_reaches_the_timeline(
 ):
     """id: ADR-0007"""
     root = mailbox(tmp_path)
-    settings = settings_for(root, **{"analysis.strategy": "structured"})
+    settings = settings_for(root)
     patch_provider(monkeypatch, FakeProvider(structured=structured("statement")))
     process_mailbox_timeline(settings)
     stored = len(analysed(root))
     capsys.readouterr()
 
-    forced = settings_for(root, force=True, **{"analysis.strategy": "structured"})
+    forced = settings_for(root, force=True)
     patch_provider(monkeypatch, FakeProvider(structured=structured("payment")))
     process_mailbox_timeline(forced, only_kinds=("payment",))
 

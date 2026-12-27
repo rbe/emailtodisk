@@ -700,9 +700,10 @@ def render_email_summary(
 ) -> str:
     """The human-readable ``unit_summary.md`` for one unit.
 
-    The prose strategy has no typed records - its whole report *is* the gist -
+    An analysis with the strategy "prose", which older versions could make, has no
+    typed records - its whole report *is* the gist -
     so its summary is emitted verbatim, byte-for-byte as the model wrote it.
-    That is what keeps the old behaviour switchable rather than approximated,
+    That keeps such an archive readable,
     and it is the one deliberate exception to escaping: nothing is wrapped
     around that text, so there is no structure of ours for it to break.
 

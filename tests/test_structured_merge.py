@@ -197,7 +197,7 @@ def test_only_repair_under_force_clears_a_stored_pair(
             "participants": [],
         }
 
-    settings = settings_for(root, force=True, **{"analysis.strategy": "structured"})
+    settings = settings_for(root, force=True)
     provider = FakeProvider(structured=two_precisions)
     patch_provider(monkeypatch, provider)
     process_mailbox_timeline(settings, only_repair=True)

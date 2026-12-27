@@ -728,13 +728,13 @@ def test_src_names_the_tree_the_package_is_imported_from(tmp_path):
 
 def test_the_reply_whose_original_is_here_reaches_the_model_as_context(corpus):
     """id: ADR-0002"""
-    from email_to_disk.analysis.analyzers import get_analyzer
+    from email_to_disk.analysis.analyzers import StructuredAnalyzer
     from email_to_disk.analysis.context_block import split_context
     from tests.fixtures.corpus import as_summarize_asks
 
     archive, _ = corpus
     storage = ArchiveStorage(archive)
-    asked = as_summarize_asks(storage, get_analyzer("structured"))
+    asked = as_summarize_asks(storage, StructuredAnalyzer())
     lifted = {}
     for unit_dir in storage.list_unit_dirs():
         if group_for_folder(unit_dir.name) in (
@@ -752,15 +752,14 @@ def test_a_package_without_the_fix_is_asked_as_it_was(monkeypatch, corpus):
 
     id: ADR-0002
     """
-    from email_to_disk.analysis.analyzers import get_analyzer
+    from email_to_disk.analysis.analyzers import StructuredAnalyzer
     from tests.fixtures.corpus import as_summarize_asks
 
     monkeypatch.setitem(sys.modules, "email_to_disk.analysis.quoted_readings", None)
     archive, _ = corpus
     unit = object()
     assert (
-        as_summarize_asks(ArchiveStorage(archive), get_analyzer("structured"))(unit)
-        is unit
+        as_summarize_asks(ArchiveStorage(archive), StructuredAnalyzer())(unit) is unit
     )
 
 

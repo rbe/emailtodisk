@@ -1322,7 +1322,6 @@ allows.
 | `earlier_context.md` | the frame around an earlier message that is only background |
 | `relation_adjudication.md` | the question of `relate` |
 | `translation_*.md` | `translate` |
-| `prose_*.md` | `summarize --strategy prose` |
 
 To try a variant, copy the files you want to change into a folder and name it. A
 file that is not in the folder stays the packaged one:
@@ -1337,8 +1336,6 @@ uv run corpus summarize --prompt-dir my-prompts --explain 1 --unit 2024-01-15_09
 `config.json` sets it for every run. `--explain` shows one unit and changes no stored
 analysis. A changed `summarize` prompt makes every stored analysis stale; the changed
 units run again with `--redo-changed-prompt`.
-
-Set `--strategy prose` to fall back to the original free-text summarizer.
 
 **`analysis.json` is a versioned artifact, not a cache.** It carries a
 `schema_version` (currently 7) and a migration table, because re-extracting a large
@@ -1365,7 +1362,7 @@ and the run still starts. `IMAP_*` typos outside that prefix are not scanned.
 Environment: `IMAP_SERVER`, `IMAP_USER`, `IMAP_FOLDER`, `IMAP_OUTPUT_DIR`,
 `TARGET_LANGUAGE`, plus `EMAIL_TO_DISK_*` for newer settings
 (`EMAIL_TO_DISK_LLM_MODEL`, `EMAIL_TO_DISK_LLM_HOST`, `EMAIL_TO_DISK_OCR_LANG`,
-`EMAIL_TO_DISK_ANALYSIS_STRATEGY`, …).
+`EMAIL_TO_DISK_ANALYSIS_MIN_CONFIDENCE`, …).
 
 The IMAP password is never a settings field, never printed, and never written to
 any file the pipeline produces. It is read lazily at connect time from the Keychain,

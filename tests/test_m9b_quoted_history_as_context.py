@@ -93,7 +93,7 @@ def summarize(
 ) -> FakeProvider:
     provider = FakeProvider(structured=structured)
     patch_provider(monkeypatch, provider)
-    settings = settings_for(root, **{"analysis.strategy": "structured", **overrides})
+    settings = settings_for(root, **overrides)
     process_mailbox_timeline(settings)
     return provider
 
@@ -116,7 +116,7 @@ def region(prompt: str) -> str:
 
 def prompts_as_loaded(root: Path, name: str, settings_for) -> list[str]:
     """What ``chunk_prompts`` builds from the unit exactly as it is on disk: the old payload."""
-    settings = settings_for(root, **{"analysis.strategy": "structured"})
+    settings = settings_for(root)
     unit = ArchiveStorage(root, zone=settings.time_zone).load_unit(root / name)
     return [
         prompt for _, prompts in chunk_prompts(unit, settings) for prompt in prompts
@@ -409,7 +409,7 @@ def test_the_prompt_id_does_not_move(tmp_path, settings_for, monkeypatch):
     """id: ADR-0007"""
     original(tmp_path)
     reply = mail(tmp_path, REPLY, body=REPLY_BODY, replies_to="original")
-    settings = settings_for(tmp_path, **{"analysis.strategy": "structured"})
+    settings = settings_for(tmp_path)
 
     summarize(tmp_path, settings_for, monkeypatch)
 
@@ -417,22 +417,6 @@ def test_the_prompt_id_does_not_move(tmp_path, settings_for, monkeypatch):
     # already covers, so stored analyses are not stale-marked by this change.
     assert store.load(reply).prompt_hash == prompt_id(
         system_prompt_for(settings), None, settings=settings
-    )
-
-
-def test_the_prose_strategy_is_asked_as_before(tmp_path, settings_for, monkeypatch):
-    """id: ADR-0007"""
-    original(tmp_path)
-    mail(tmp_path, REPLY, body=REPLY_BODY, replies_to="original")
-    provider = FakeProvider(text="Zusammenfassung.")
-    patch_provider(monkeypatch, provider)
-
-    process_mailbox_timeline(settings_for(tmp_path, **{"analysis.strategy": "prose"}))
-
-    # Prose has no context block to put the history in.
-    assert not any(CONTEXT_BEGIN in prompt for prompt in provider.prompts)
-    assert any(
-        "> Die Miete ist seit März offen." in prompt for prompt in provider.prompts
     )
 
 

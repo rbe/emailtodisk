@@ -1,9 +1,7 @@
-"""The Analyzer strategy contract.
+"""The contract of an analyzer.
 
-Two strategies exist: ``prose`` (the pipeline's original single-call
-behaviour, preserved so it can be switched back to) and ``structured`` (typed
-record extraction). Both return an ``EmailAnalysis``, so storage, verification
-and rendering downstream do not care which one ran.
+``StructuredAnalyzer`` is the only one. An analyzer returns an ``EmailAnalysis``, so
+storage, verification and rendering downstream do not care how it was made.
 """
 
 from __future__ import annotations
