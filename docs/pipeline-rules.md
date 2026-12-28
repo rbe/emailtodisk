@@ -18,6 +18,8 @@ No job calls a target that reaches a mailbox, the network, or the local model. T
 
 The artifact `deps` holds `node_modules.tar`. `make setup` writes it only when the variable `CI` is set, because a job on another machine does not have the packages that `make setup` installs. On a laptop the tar would only waste disk. The tool image is no part of the artifact: CI caches it as `TOOL_IMAGE_TAR`.
 
+When billing stops the jobs, `MERGE_WITHOUT_CI = 1` lets `make pull-request-merge` merge after all six gates passed on this machine for that commit.
+
 Six targets run on the host, and no job calls them. `HOST_TARGETS` in the `Makefile` names them, and [ADR-0013](adr/ADR-0013.md) says why.
 
 ## Divergences

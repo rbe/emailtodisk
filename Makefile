@@ -223,6 +223,11 @@ LAUNCH_PREPARE = $(HUB_FIND); archive=; import=$${CORPUS_IMPORT_DIR:-}; config=;
 	elif [ ! -f "$$import" ]; then printf '%s\n' "emailtodisk: $$import does not exist." >&2; exit 1; fi; fi
 LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z" $${import:+-v "$$import:$$import:ro" -e "CORPUS_IMPORT_DIR=$$import"} $${config:+-v "$$config:/app/config.json:ro"} $(HUB_MOUNT) $${mac:+$(ON_MAC)} $(LLM_ENV) $${mail:+-e IMAP_PASS -e IMAP_USER -e IMAP_SERVER -e IMAP_FOLDER}
 
+# GitHub starts no job of this private repository when billing stops the
+# account. make pull-request-merge then accepts the failed check runs, but
+# only when all six gates passed here for the commit.
+MERGE_WITHOUT_CI = 1
+
 include .claude/skills/r-github-pipeline/sdlc.mk
 # The target python-tooling comes from python.mk of the r-python skill.
 include .claude/skills/r-python/python.mk
