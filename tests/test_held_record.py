@@ -15,9 +15,11 @@ import pytest
 
 from email_to_disk.acquire import held_record
 from email_to_disk.analysis.attribution import _sent_at, source_of
-from email_to_disk.archive.provenance import read_manifest
+from email_to_disk.archive.provenance import TranscriptRecord, read_manifest
 from email_to_disk.archive.storage import ArchiveStorage, analysable_inputs
+from email_to_disk.convert import audio as audio_module
 from email_to_disk.convert.audio import AudioConverter
+from email_to_disk.convert.base import ConversionResult
 from email_to_disk.convert.driver import run_extraction
 from email_to_disk.index.build import _source_of
 from email_to_disk.archive.units import UnitKind, recorded_transcripts
@@ -327,3 +329,57 @@ def test_an_announcement_with_a_wrong_origin_or_transcript_is_refused(tmp_path):
         response = dispatch(tmp_path, _req("POST", "/import", record))
         assert response.status == 400, record
         assert json.loads(response.body)["error"]
+
+
+@pytest.fixture
+def engine(monkeypatch):
+    """A speech engine of this machine that hears the same words in every recording."""
+    monkeypatch.setattr(audio_module, "_checks", lambda engine, settings: [])
+    monkeypatch.setattr(
+        AudioConverter,
+        "_transcribe",
+        lambda self, engine, path, settings: replace(
+            ConversionResult.success("Was die Maschine hörte.\n", self.name),
+            transcript=TranscriptRecord(engine="whisper.cpp"),
+        ),
+    )
+
+
+def test_a_transcript_that_comes_after_the_engine_heard_replaces_its_words(
+    tmp_path, settings, engine
+):
+    """The hand-over is better than what this machine heard.
+
+    id: ADR-2026-12-18-65v
+    """
+    unit = send(tmp_path, settings, {"reel [x].mp4": VIDEO})
+    run_extraction(settings)
+    assert texts(unit) == {"reel_[x].mp4.md": "Was die Maschine hörte.\n"}
+    assert read_manifest(unit)["reel_[x].mp4.md"].engine == "whisper.cpp"
+
+    assert send(tmp_path, settings, **with_transcript()) == unit
+    run_extraction(settings)
+
+    assert texts(unit) == {"reel_[x].mp4.md": WORDS}
+    row = read_manifest(unit)["reel_[x].mp4.md"]
+    assert (row.extractor, row.transcribed, row.engine) == (
+        "given transcript",
+        True,
+        "",
+    )
+    run_extraction(replace(settings, force=True), keep_transcripts=True)
+    assert texts(unit) == {"reel_[x].mp4.md": WORDS}
+
+
+def test_words_of_the_engine_that_a_person_edited_survive_a_later_transcript(
+    tmp_path, settings, engine
+):
+    """id: ADR-0006"""
+    unit = send(tmp_path, settings, {"reel [x].mp4": VIDEO})
+    run_extraction(settings)
+    (unit / "reel_[x].mp4.md").write_text("Von Hand.\n", encoding="utf-8")
+
+    send(tmp_path, settings, **with_transcript())
+    run_extraction(settings)
+
+    assert texts(unit) == {"reel_[x].mp4.md": "Von Hand.\n"}

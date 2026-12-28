@@ -194,7 +194,10 @@ def _extract_or_pass_over(
             ),
             "",
         )
-    if (path in target_set or overwrite or renewed) and not kept_transcript:
+    # A given transcript costs no engine run, so --keep-transcripts lets it in.
+    if (path in target_set or overwrite or renewed) and (
+        renewed or not kept_transcript
+    ):
         status, sidecar, result = convert_file(
             path,
             settings,
@@ -653,15 +656,18 @@ def run_extraction(
 def _given_transcript_changed(path: Path, given: Path, storage: ArchiveStorage) -> bool:
     """Whether the sidecar of ``path`` holds an older text of the transcript that came with it.
 
-    A sidecar that an engine of this pipeline wrote is no such text and stays:
-    its row names the engine.
+    A sidecar that an engine of this pipeline wrote, which its row names, holds
+    what this machine heard. The transcript that came with the recording
+    replaces it (ADR-2026-12-18-65v), unless a person edited the sidecar.
     """
     existing = storage.existing_sidecar_for(path)
     if existing is None:
         return False
     row = read_manifest(existing.parent).get(normalise_filename(existing.name))
-    if row is None or not row.transcribed or row.engine:
+    if row is None or not row.transcribed:
         return False
+    if row.engine:
+        return not edited_by_hand(existing)
     try:
         return existing.read_text(encoding="utf-8") != given_text(given_lines(given))
     except (OSError, ValueError):
