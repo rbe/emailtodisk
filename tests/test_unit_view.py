@@ -308,3 +308,20 @@ def test_unit_file_refuses_a_file_that_is_not_in_a_unit(tmp_path):
     payload = unit_file(tmp_path, "people.json")
     assert payload["status"] == 404
     assert "not inside a unit" in payload["error"]
+
+
+def test_a_large_text_file_is_offered_as_a_download(tmp_path):
+    """The page fetches a text file whole, so a large one is not one to it.
+
+    id: ADR-0008
+    """
+    folder = unit(tmp_path, "2024-01-15_0930_a_1001", [ANNA], [event()])
+    (folder / "small.json").write_bytes(b"{}")
+    with (folder / "large.csv").open("wb") as handle:
+        handle.truncate(5 * 1024 * 1024 + 1)
+
+    files = unit_detail(tmp_path, "2024-01-15_0930_a_1001")["files"]
+
+    kinds = {item["filename"]: item["kind"] for item in files}
+    assert kinds["small.json"] == "text"
+    assert kinds["large.csv"] == "file"

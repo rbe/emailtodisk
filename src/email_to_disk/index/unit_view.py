@@ -73,6 +73,7 @@ from email_to_disk.archive.units import (
     unit_register,
 )
 from email_to_disk.index.build import _document_role
+from email_to_disk.index.file_span import CHUNK_BYTES, FileSpan
 from email_to_disk.index.query import thread_mates
 from email_to_disk.index.query_command import open_index
 from email_to_disk.index.schema import index_zone
@@ -166,6 +167,8 @@ def unit_detail(storage_or_root: ArchiveStorage | Path | str, path: str) -> dict
         if item["filename"] not in heard and heard_inside(unit_dir, item["filename"])
     }
     for item in payload["files"]:
+        if item["kind"] in _FETCHED_AS_TEXT and _too_large(unit_dir / item["filename"]):
+            item["kind"] = "file"
         item["edited"] = item["filename"] in edited
         item["transcribed"] = item["filename"] in heard
         item["may_be_transcript"] = item["filename"] in mixed
@@ -414,6 +417,9 @@ def unit_file(
 ) -> dict:
     """Bytes for one file inside a unit, or ``error`` / ``status``.
 
+    ``body`` is the bytes, or for more than one chunk a ``FileSpan`` that the
+    caller reads while it sends, so a video is never held in memory.
+
     A single ``Range: bytes=`` header yields just that window (``range`` is
     ``(start, end, size)``, read by seeking, not by loading the file);
     ``unsatisfiable`` marks a window past the end.
@@ -454,9 +460,7 @@ def unit_file(
         if window is not None:
             start, end = window
             try:
-                with target.open("rb") as handle:
-                    handle.seek(start)
-                    body = handle.read(end - start + 1)
+                body = _file_body(target, start, end - start + 1)
             except OSError:
                 return {"error": f"No file at {relative!r}.", "status": 404}
             return {
@@ -466,12 +470,22 @@ def unit_file(
                 "content_type": _with_charset(target, content_type),
             }
     try:
-        body = target.read_bytes()
+        if content_type == "text/html":
+            body = _PREVIEW_FETCHERS.sub(b"", target.read_bytes())
+        else:
+            body = _file_body(target, 0, size)
     except OSError:
         return {"error": f"No file at {relative!r}.", "status": 404}
-    if content_type == "text/html":
-        body = _PREVIEW_FETCHERS.sub(b"", body)
     return {**result, "body": body, "content_type": _with_charset(target, content_type)}
+
+
+def _file_body(target: Path, start: int, length: int) -> bytes | FileSpan:
+    """``length`` bytes from ``start``. Raises ``OSError`` for an unreadable file."""
+    with target.open("rb") as handle:
+        if length > CHUNK_BYTES:
+            return FileSpan(target, start, length)
+        handle.seek(start)
+        return handle.read(length)
 
 
 def _with_charset(target: Path, content_type: str) -> str:
@@ -624,6 +638,14 @@ def _files_from_index(
     ]
 
 
+#: The kinds that the page fetches as text; kind ``file`` is a download link.
+_FETCHED_AS_TEXT = frozenset({"sidecar", "text", "eml"})
+_TEXT_FILE_SUFFIXES = frozenset(
+    {".txt", ".csv", ".log", ".ics", ".vcf", ".vtt", ".srt", ".xml", ".json"}
+)
+#: A larger text is a download: the page would hold all of it.
+TEXT_PREVIEW_BYTES = 5 * 1024 * 1024
+
 _IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".tif", ".tiff", ".bmp"}
 
 
@@ -646,9 +668,16 @@ def _file_kind(name: str, role: str) -> str:
         return "webpage"
     if role == "sidecar" or suffix == ".md":
         return "sidecar"
-    if suffix in {".txt", ".csv", ".log"}:
+    if suffix in _TEXT_FILE_SUFFIXES:
         return "text"
     return "file"
+
+
+def _too_large(path: Path) -> bool:
+    try:
+        return path.stat().st_size > TEXT_PREVIEW_BYTES
+    except OSError:
+        return False
 
 
 def _read_excerpt(path: Path) -> tuple[str, int]:

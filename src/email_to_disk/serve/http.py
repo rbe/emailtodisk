@@ -53,6 +53,7 @@ from email_to_disk.archive.provenance import STATUS_NOTHING_FOUND
 from email_to_disk.archive.refile import RefileError, refile_unit
 from email_to_disk.serve.corrections import correct as correct_record
 from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.index.file_span import FileSpan
 from email_to_disk.index.build import (
     build_index,
     build_index_for,
@@ -243,7 +244,8 @@ class ServeRequest:
 @dataclass(frozen=True)
 class ServeResponse:
     status: int
-    body: bytes
+    #: A ``FileSpan`` is a part of a file that the handler reads while it sends.
+    body: bytes | FileSpan
     content_type: str = "application/json; charset=utf-8"
     extra_headers: dict[str, str] = field(default_factory=dict)
 
@@ -371,7 +373,7 @@ def preflight(request: ServeRequest) -> ServeResponse | None:
     raw = _header(request, "Content-Length").strip()
     if not raw:
         return None
-    if not raw.isdigit():
+    if not (raw.isascii() and raw.isdigit()):
         return _json_error(400, "Content-Length is not a number.")
     if int(raw) > _MAX_BODY:
         return _json_error(413, "Request body is too large.")
@@ -396,7 +398,8 @@ def _whole_number(value) -> bool:
         return value.is_integer()
     if isinstance(value, str):
         text = value.strip()
-        return not text or text.lstrip("+-").isdigit()
+        digits = text.lstrip("+-")
+        return not text or (digits.isascii() and digits.isdigit())
     return False
 
 
@@ -1267,18 +1270,33 @@ def dispatch(
                 return _route(root, request, routed, parsed, path, **route)
         return _route(root, request, routed, parsed, path, **route)
     except Exception as exc:  # noqa: BLE001 - the connection must not just drop
-        import traceback
+        return _failed(method, exc)
 
-        where = traceback.extract_tb(exc.__traceback__)[-1]
-        name = type(exc).__name__
-        print(
-            f"corpus serve: {method} failed with {name} at {Path(where.filename).name}:{where.lineno}"
-        )
-        return _json_error(
-            500,
-            f"The workshop failed on this request ({name}); the terminal running "
-            "corpus serve says where. Nothing from the request is in either message.",
-        )
+
+def _failed(method: str, exc: Exception) -> ServeResponse:
+    """The 500 of an unexpected exception: its type and place, never its message."""
+    import traceback
+
+    where = traceback.extract_tb(exc.__traceback__)[-1]
+    name = type(exc).__name__
+    print(
+        f"corpus serve: {method} failed with {name} at {Path(where.filename).name}:{where.lineno}"
+    )
+    return _json_error(
+        500,
+        f"The workshop failed on this request ({name}); the terminal running "
+        "corpus serve says where. Nothing from the request is in either message.",
+    )
+
+
+def _guarded(
+    method: str, answer: Callable[[], ServeResponse | None]
+) -> ServeResponse | None:
+    """What the socket handler runs outside ``dispatch``, with the same catch-all."""
+    try:
+        return answer()
+    except Exception as exc:  # noqa: BLE001 - the connection must not just drop
+        return _failed(method, exc)
 
 
 @dataclass(frozen=True)
@@ -1833,7 +1851,7 @@ def make_server(settings, host: str, port: int, tls_context, token: str = ""):
                 self._receive(request)
                 return
             # The gate and the size cap first; the body is read only after both.
-            refused = preflight(request)
+            refused = _guarded(self.command, lambda: preflight(request))
             if refused is not None:
                 # The unread body must not be parsed as the next request.
                 self.close_connection = True
@@ -1853,19 +1871,50 @@ def make_server(settings, host: str, port: int, tls_context, token: str = ""):
 
         def _receive(self, request: ServeRequest) -> None:
             """A file upload of rule 16: streamed from the socket to disk, not buffered."""
-            response = _gate(request) or receive_upload(root, request, self.rfile)
+            response = _guarded(
+                "PUT",
+                lambda: _gate(request) or receive_upload(root, request, self.rfile),
+            )
             if response.status != 204:
                 # A refused body may be unread; it must not be parsed as the next request.
                 self.close_connection = True
             self._write(response)
 
         def _write(self, response: ServeResponse, *, head: bool = False) -> None:
+            if isinstance(response.body, FileSpan) and not head:
+                self._stream(response, response.body)
+                return
+            self._write_head(response)
+            if not head:
+                self.wfile.write(response.body)
+
+        def _write_head(self, response: ServeResponse) -> None:
             self.send_response(response.status)
             for key, value in response_headers(response):
                 self.send_header(key, value)
             self.end_headers()
-            if not head:
-                self.wfile.write(response.body)
+
+        def _stream(self, response: ServeResponse, span: FileSpan) -> None:
+            """Open the file before the status line, so a lost file is still a 404."""
+            try:
+                handle = span.path.open("rb")
+            except OSError:
+                self._write(_json_error(404, "The file cannot be read."))
+                return
+            sent = 0
+            with handle:
+                self._write_head(response)
+                try:
+                    for chunk in span.read(handle):
+                        self.wfile.write(chunk)
+                        sent += len(chunk)
+                except (ConnectionError, ssl.SSLError):
+                    raise  # the client left; ``handle_error`` says so in one line
+                except OSError as exc:
+                    print(f"corpus serve: a file stopped with {type(exc).__name__}")
+            if sent != len(span):
+                # Fewer bytes than Content-Length named: the connection cannot go on.
+                self.close_connection = True
 
         def do_GET(self):  # noqa: N802
             self._answer()

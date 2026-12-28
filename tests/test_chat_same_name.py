@@ -393,3 +393,43 @@ def test_the_backfill_does_not_give_a_conversation_a_second_entry(tmp_path, sett
 
     chat_state.fill_backfilled(storage, state, "Anna", "f" * 64)
     assert state["Anna"]["conversation_fingerprint"] == "f" * 64
+
+
+# ---------------------------------------------------------------------------
+# chat_state.json is never read as empty when it is only unreadable
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("broken", [b'{"Anna": {"threshold_se', b"[]", b"\xff\xfe"])
+def test_an_unreadable_state_file_is_refused_and_kept(tmp_path, settings, broken):
+    """id: ADR-0005"""
+    a, _b = exports(tmp_path, "one-messenger")
+    state_file = Path(settings.output_dir) / CHAT_STATE_FILENAME
+    state_file.parent.mkdir(parents=True)
+    state_file.write_bytes(broken)
+
+    with pytest.raises(SystemExit) as refused:
+        run_chat_import(settings, a)
+
+    assert "chat_state.json exists but is not readable JSON" in str(refused.value.code)
+    assert state_file.read_bytes() == broken
+    assert units(settings) == []
+
+
+def test_a_cut_write_of_the_state_file_keeps_the_stored_thresholds(
+    tmp_path, settings, monkeypatch
+):
+    """id: ADR-0005"""
+    storage = ArchiveStorage(settings.output_dir)
+    chat_state.write_state(storage, {"Anna": {"threshold_seconds": 60}})
+    real = Path.write_text
+
+    def cut(path, data, *args, **kwargs):
+        real(path, data[:5], *args, **kwargs)
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_text", cut)
+    with pytest.raises(OSError):
+        chat_state.write_state(storage, {"Anna": {"threshold_seconds": 120}})
+
+    assert chat_state.load_chat_state(storage) == {"Anna": {"threshold_seconds": 60}}
