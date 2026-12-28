@@ -22,4 +22,4 @@ The stored analysis of such a unit is older than its new text. `corpus summarize
 
 ## Review
 
-Not invoked yet.
+`make gates TOOLS=host` passed on 2026-12-28: editorconfig, format, lint, test, integration and coverage. security: no listener, no input and no command changes. privacy: no new data is stored; the text of the engine is replaced, not kept beside. performance: one read of the manifest row that the function read before. api-design, ux-ui-design: no route and no page changed. observability: `convert` counts the recording as converted. Not run: a real speech engine and a real hand-over from reelbox; the engine of the tests is a stand-in.
