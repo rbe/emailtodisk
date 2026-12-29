@@ -15,12 +15,13 @@ from .factory import (
     resolve_model,
     settings_of,
 )
-from .service_provider import AiServiceProvider
+from .service_provider import AiServiceProvider, ModelChanged
 from .transport import is_loopback_host
 
 __all__ = [
     "AiServiceProvider",
     "BaseLLMProvider",
+    "ModelChanged",
     "RemoteProviderNotAllowedError",
     "RemoteProviderNotSetUpError",
     "compute_chunk_budget",

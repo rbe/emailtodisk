@@ -321,7 +321,11 @@ class AiServiceProvider(BaseLLMProvider):
 
     def _require_same_model(self) -> None:
         """What a unit records about its model must be true for each question of it."""
-        now = self.service.model_in_use()
+        try:
+            now = self.service.model_in_use()
+        except AiServiceTimeout as e:
+            # No question was sent, so this one can be asked again.
+            raise AiServiceUnreachable(str(e)) from e
         if now != self.in_use:
             raise ModelChanged(
                 f"The AI settings changed during this run: it began with {self.in_use}, "

@@ -32,6 +32,7 @@ from email_to_disk.analysis.prompts import render_prompt
 from pathlib import Path
 
 from email_to_disk.llm import (
+    ModelChanged,
     BaseLLMProvider,
     compute_chunk_budget,
     create_provider,
@@ -473,7 +474,11 @@ def translate_files(settings: PipelineSettings) -> list[TranslationResult]:
             )
             break
         prefix = f"[{index}/{len(sources)}]"
-        results.append(_translate_one(llm, source, settings, languages, prefix))
+        try:
+            results.append(_translate_one(llm, source, settings, languages, prefix))
+        except ModelChanged as e:
+            print(f"\n⏹  Stopped at file {index} of {len(sources)}. {e}")
+            break
 
     translated = sum(1 for r in results if r.status == TRANSLATED)
     refused = sum(1 for r in results if r.status == REFUSED)
@@ -543,6 +548,8 @@ def _translate_one(
         if not translated.strip():
             raise TranslationError("the model returned nothing")
         write_translation(output, translated, source, settings, llm=llm)
+    except ModelChanged:
+        raise  # true for every file that follows, so the run ends
     except (TranslationError, ValueError, OSError) as e:
         print(f"❌ Error translating {shown_source}: {e}")
         return TranslationResult(source, output, FAILED, str(e))

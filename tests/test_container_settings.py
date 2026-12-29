@@ -109,7 +109,10 @@ _PODMAN = """#!/bin/sh
 if [ "$1 $2" = "image exists" ]; then exit "${AI_IMAGE_MISSING:-0}"; fi
 if [ "$1" = logs ]; then echo "orgme-ai 1.0 at https://127.0.0.1:4175"; exit 0; fi
 { printf '%s|' "$@"; echo; } >> "$PODMAN_CALLS"
-case "$*" in *IMAGE*) exit "${CORPUS_CODE:-0}" ;; esac
+case "$*" in *IMAGE*)
+  if [ -n "${LAUNCHER_GETS:-}" ]; then kill -"$LAUNCHER_GETS" "$PPID"; exec sleep 2; fi
+  exit "${CORPUS_CODE:-0}" ;;
+esac
 """
 
 
@@ -347,6 +350,19 @@ def test_a_command_that_asks_a_model_runs_beside_the_ai_service(
     assert corpus[corpus.index("IMAGE") + 1 :] == arguments
     assert remove == ["pod", "rm", "-f", pod]
     assert (done.returncode, done.stdout) == (0, ""), "corpus ran a second time"
+
+
+@pytest.mark.parametrize("signal, code", [("TERM", 143), ("HUP", 129)])
+def test_a_signal_ends_the_launcher_and_removes_its_pod(
+    launched, podman_calls, tmp_path, signal, code
+):
+    """id: ADR-0019"""
+    done = launched(
+        "serve", AI_IMAGE_MISSING="0", HOME=str(tmp_path), LAUNCHER_GETS=signal
+    )
+
+    assert done.returncode == code
+    assert podman_calls()[-1][:3] == ["pod", "rm", "-f"]
 
 
 def test_corpus_sees_its_own_client_folder_and_no_key(launched, podman_calls, tmp_path):

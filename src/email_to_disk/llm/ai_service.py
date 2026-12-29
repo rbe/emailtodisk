@@ -18,6 +18,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import re
 import ssl
 import urllib.error
 import urllib.request
@@ -37,6 +38,10 @@ OWNER_ACTION_HEADER = "X-Orgme-Owner-Action"
 #: Seconds for a request that waits for no model.
 _SHORT_TIMEOUT = 10
 _UNLOAD_TIMEOUT = 70
+#: Far above the longest answer of a model. A longer one is no answer.
+_MAX_ANSWER_BYTES = 32 * 1024 * 1024
+
+_TOKEN = re.compile(r"[!-~]+")
 
 HOW_TO_START = "make run and make corpus start it with corpus. Inside OrgMe, make run of OrgMe does."
 
@@ -172,7 +177,7 @@ class AiService:
         )
         try:
             with _opener(context).open(request, timeout=timeout) as response:
-                answer = json.loads(response.read().decode("utf-8"))
+                answer = json.loads(_bounded(response).decode("utf-8"))
         except urllib.error.HTTPError as e:
             raise _refusal(e) from e
         except TimeoutError as e:
@@ -187,7 +192,7 @@ class AiService:
                 f"{getattr(e, 'reason', None) or e}\n{HOW_TO_START}"
             ) from e
         except ValueError as e:
-            raise AiServiceError(f"The AI service sent no JSON: {e}") from e
+            raise AiServiceError(f"The AI service sent no usable answer: {e}") from e
         if not isinstance(answer, dict):
             raise AiServiceError("The AI service sent an answer of the wrong shape.")
         return answer
@@ -213,7 +218,19 @@ class AiService:
                 f"The folder {self.client_dir} of {CLIENT_DIR_VARIABLE} has no readable "
                 f"token and cert.pem of the AI service: {e}\n{HOW_TO_START}"
             ) from e
+        if not _TOKEN.fullmatch(token):
+            # Never quoted: a part of it can be the real token.
+            raise AiServiceError(
+                f"The file token in {self.client_dir} holds no token of the AI service."
+            )
         return token, context
+
+
+def _bounded(response) -> bytes:
+    content = response.read(_MAX_ANSWER_BYTES + 1)
+    if len(content) > _MAX_ANSWER_BYTES:
+        raise ValueError(f"the answer is longer than {_MAX_ANSWER_BYTES} bytes")
+    return content
 
 
 def _opener(context: ssl.SSLContext) -> urllib.request.OpenerDirector:
@@ -227,7 +244,7 @@ def _opener(context: ssl.SSLContext) -> urllib.request.OpenerDirector:
 
 def _refusal(e: urllib.error.HTTPError) -> AiServiceRefusal:
     try:
-        body = json.loads(e.read().decode("utf-8", errors="replace"))
+        body = json.loads(_bounded(e).decode("utf-8", errors="replace"))
     except (OSError, ValueError, http.client.HTTPException):
         body = None
     if not isinstance(body, dict):

@@ -107,7 +107,7 @@ def test_the_status_names_the_model_and_where_it_is(service, server):
         ({**READY, "external": None}, "on this machine"),
         ({**READY, "external": "false"}, "on this machine"),
         ([], "wrong shape"),
-        (b"<html>", "no JSON"),
+        (b"<html>", "no usable answer"),
     ],
 )
 def test_a_status_that_is_not_clear_is_an_error(service, server, status, problem):
@@ -285,3 +285,22 @@ def test_a_folder_without_the_files_is_named(tmp_path):
     """id: ADR-0001"""
     with pytest.raises(AiServiceError, match="no readable token and cert.pem"):
         AiService(str(tmp_path)).model_in_use()
+
+
+def test_a_token_that_no_header_takes_is_named_without_its_text(server, tmp_path):
+    """id: ADR-0001"""
+    (tmp_path / "token").write_text("first-part\nsecond-part\n", encoding="utf-8")
+
+    with pytest.raises(AiServiceError, match="holds no token") as raised:
+        AiService(str(tmp_path), server.url).model_in_use()
+
+    assert "part" not in str(raised.value)
+
+
+def test_an_answer_without_an_end_is_an_error(service, server, monkeypatch):
+    """id: ADR-0011"""
+    monkeypatch.setattr("email_to_disk.llm.ai_service._MAX_ANSWER_BYTES", 100)
+    server.reply = (200, {**READY, "more": "x" * 200})
+
+    with pytest.raises(AiServiceError, match="longer than 100 bytes"):
+        service.model_in_use()

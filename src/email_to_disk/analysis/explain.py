@@ -57,7 +57,7 @@ from email_to_disk.archive.storage import (
     atomic_write_text,
 )
 from email_to_disk.archive.units import write_json_document
-from email_to_disk.llm import create_provider, settings_of
+from email_to_disk.llm import ModelChanged, create_provider, settings_of
 from email_to_disk.settings import PipelineSettings
 
 # A ceiling, not a default, and set from a measurement rather than a guess.
@@ -219,8 +219,8 @@ def explain_mailbox(
 
         try:
             trace = _explain_one(ctx, llm, settings, stamp)
-        except NotImplementedError as e:
-            # The provider has no thinking channel. Nothing to salvage, and it
+        except (ModelChanged, NotImplementedError) as e:
+            # Another model, or one with no thinking channel. Nothing to salvage, and it
             # will be true for every remaining message, so stop rather than
             # print it N times.
             print(f"❌ {e}")

@@ -372,6 +372,26 @@ def test_a_run_stops_when_the_owner_chooses_another_model():
     assert provider.service.questions == [], "the text went to the other model"
 
 
+def test_a_slow_status_is_no_slow_answer(monkeypatch):
+    """No question was sent, so the run asks again.
+
+    id: ADR-0011
+    """
+    provider = provider_with(answer("ok"))
+    in_use = provider.in_use
+    replies = iter([AiServiceTimeout("slow"), in_use])
+
+    def status():
+        reply = next(replies)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(provider.service, "model_in_use", status)
+
+    assert provider.generate("p") == "ok"
+
+
 def test_an_answer_of_another_model_is_refused():
     """id: ADR-0001"""
     with pytest.raises(ModelChanged):

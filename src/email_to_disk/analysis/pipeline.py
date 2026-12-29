@@ -76,7 +76,7 @@ from email_to_disk.analysis.schema import worst_case_response_tokens
 from email_to_disk.analysis.verify import summary_line, verify_analysis
 from email_to_disk.archive import control
 from email_to_disk.archive.display import shown_path
-from email_to_disk.llm import create_provider, settings_of
+from email_to_disk.llm import ModelChanged, create_provider, settings_of
 from email_to_disk.llm.capabilities import ignored_settings
 from email_to_disk.run_watch import STEP_SUMMARIZE, UNWATCHED, RunWatch, must_stop
 from email_to_disk.settings import PipelineSettings
@@ -676,9 +676,15 @@ def process_mailbox_timeline(
                 f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] "
                 f"Analyzing: {shown_path(unit_dir, root)}..."
             )
-            analysis = _analyze_one(
-                ctx, llm, settings, analyzer, members=members, originals=originals
-            )
+            try:
+                analysis = _analyze_one(
+                    ctx, llm, settings, analyzer, members=members, originals=originals
+                )
+            except ModelChanged as e:
+                print(f"⏹  {e}")
+                no_model = str(e)
+                stopped_early = True
+                break
         elapsed = (datetime.now() - started).total_seconds()
         if analysis is None:
             print(f"   {elapsed:.1f}s")
@@ -823,6 +829,8 @@ def _analyze_one(
     asked = model_input(ctx, analyzer, originals)
     try:
         analysis = analyzer.analyze(asked, llm, settings)
+    except ModelChanged:
+        raise  # true for every unit that follows, so the run ends
     except Exception as e:
         print(
             f"❌ Error processing {shown_path(ctx.unit_dir, settings.output_dir)}: {e}"

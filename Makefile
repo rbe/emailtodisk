@@ -150,6 +150,7 @@ HUB_FIND = $(HUB_PATH); if [ -d "$$hub" ]; then hub=$$(cd "$$hub" && pwd); else 
 HUB_MOUNT = $${hub:+-v "$$hub:/var/cache/huggingface/hub:ro"}
 RUN_PREPARE = $(HUB_FIND); mkdir -p "$(RUN_ARCHIVE)"; \
 	if [ -n "$(RUN_IMPORT)" ] && [ ! -d "$(RUN_IMPORT)" ]; then echo "run: IMPORT_DIR $(RUN_IMPORT) is no folder." >&2; exit 1; fi; \
+	if [ -n "$(RUN_INTERACTIVE)" ]; then echo "run: RUN_INTERACTIVE starts no AI service, so there is no model." >&2; fi; \
 	$(AI_FOLDERS)
 # The model comes from the AI service of rbe/orgme-ai, which stands beside corpus in
 # one pod (docs/adr/ADR-0001.md). make build and make image in the checkout of
@@ -250,19 +251,23 @@ LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}
 # that it finds, so both can run at the same time.
 AI_POD_START = ai_pod=$(NAME)-ai-$$$$; mac=; if [ "$$(uname -s)" = Darwin ]; then mac=1; fi; \
 	$(AI_FOLDERS); \
-	trap 'podman pod rm -f "$$ai_pod" > /dev/null 2>&1 || true' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; \
+	trap 'podman pod rm -f "$$ai_pod" > /dev/null 2>&1 || true' EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM; \
 	podman pod create --name "$$ai_pod" $${publish:-} > /dev/null; \
 	podman run -d --quiet --pod "$$ai_pod" --name "$$ai_pod-service" $${mac:+$(AI_ON_MAC)} $(AI_SERVICE_ARGS) "$(AI_IMAGE)" > /dev/null; \
 	i=0; until podman logs "$$ai_pod-service" 2>&1 | grep -q " at https://"; do i=$$((i + 1)); \
 	if [ "$$i" -gt 30 ]; then podman logs "$$ai_pod-service" >&2; printf '%s\n' "$(NAME): the AI service did not start." >&2; exit 1; fi; \
 	sleep 1; done
 AI_IMAGE_MISSING = the image $(AI_IMAGE) is missing. Run make build and make image in the checkout of rbe/orgme-ai.
+# corpus runs in the background, so a signal reaches this shell at once. Podman
+# passes INT and TERM on to corpus, and the loop waits until corpus has ended.
 LAUNCH_WITH_AI = if [ -n "$$ai" ]; then \
 	if podman image exists "$(AI_IMAGE)"; then \
 	publish=; if [ "$${1:-serve}" = serve ]; then publish="-p $(RUN_BIND):$(HOST_PORT):$(PORT)"; fi; \
 	tty=-i; if [ -t 0 ] && { [ -t 1 ] || [ -n "$$mail" ]; }; then tty=-it; fi; \
-	$(AI_POD_START); code=0; \
-	podman run --rm --quiet $$tty --pod "$$ai_pod" $(AI_CLIENT_ARGS) -e "PORT=$(PORT)" $(LAUNCH_ARGS) "$$image" "$$@" || code=$$?; \
+	$(AI_POD_START); exec 3<&0; \
+	podman run --rm --quiet $$tty --pod "$$ai_pod" $(AI_CLIENT_ARGS) -e "PORT=$(PORT)" $(LAUNCH_ARGS) "$$image" "$$@" <&3 & run=$$!; \
+	trap ':' INT; trap 'kill -TERM "$$run" 2> /dev/null || true' TERM; \
+	while :; do code=0; wait "$$run" || code=$$?; kill -0 "$$run" 2> /dev/null || break; done; \
 	exit "$$code"; fi; \
 	printf '%s\n' "$(NAME): there is no model, because $(AI_IMAGE_MISSING)" >&2; fi
 
