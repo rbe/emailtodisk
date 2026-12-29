@@ -47,6 +47,12 @@ from email_to_disk.analysis.schema import (
     TOKENS_PER_PARTICIPANT,
 )
 from email_to_disk.analysis.context_block import split_context
+from email_to_disk.analysis.serde import (
+    action_item_from_dict,
+    action_item_to_dict,
+    event_from_dict,
+    event_to_dict,
+)
 from email_to_disk.archive.storage import ANALYSIS_FILENAME, iter_unit_dirs
 from email_to_disk.llm import (
     compute_chunk_budget,
@@ -118,6 +124,10 @@ def _analysis_paths(output_dir) -> "Iterator[str]":
             yield candidate
 
 
+def _record_tokens(record: dict) -> int:
+    return estimate_tokens(json.dumps(record, ensure_ascii=False))
+
+
 def measure_record_sizes(output_dir) -> tuple[int, int, int]:
     """``(event_tokens, action_tokens, sample_size)`` from stored analyses.
 
@@ -136,10 +146,13 @@ def measure_record_sizes(output_dir) -> tuple[int, int, int]:
         except (OSError, json.JSONDecodeError):
             continue
         read += 1
+        # Sized with every field: the file leaves empty ones out, the model writes them.
         for record in data.get("events", []):
-            events.append(estimate_tokens(json.dumps(record, ensure_ascii=False)))
+            events.append(_record_tokens(event_to_dict(event_from_dict(record))))
         for record in data.get("action_items", []):
-            actions.append(estimate_tokens(json.dumps(record, ensure_ascii=False)))
+            actions.append(
+                _record_tokens(action_item_to_dict(action_item_from_dict(record)))
+            )
 
     def median(values: list[int], fallback: int) -> int:
         if not values:

@@ -968,7 +968,10 @@ def test_said_by_replaces_the_speaker_with_evidence_review_everywhere(tmp_path):
 
     render_mailbox(settings_for_root(tmp_path))
     summary = (unit_dir / "unit_summary.md").read_text(encoding="utf-8")
-    assert "said: by Clara Klein (review) to Dora Dorn (review)" in summary
+    assert (
+        "  - said by: Clara Klein (review)\n  - said to: Dora Dorn (review)\n"
+        in summary
+    )
 
 
 def test_an_added_record_reaches_every_view_marked(tmp_path):

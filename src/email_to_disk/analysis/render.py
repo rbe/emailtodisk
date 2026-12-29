@@ -18,17 +18,21 @@ the data, not of the characters in it.
 is reported as unread, with the model's own text shown, rather than being
 assigned a position in the chronology the model never claimed.
 
-*Who said it is worded here, never worked out here.* Under each record a
-``said:`` line names who said it, to whom and when
-(feature 40). The caller
+*One fact, one line.* A record is a bullet that says when and what, and under
+it one labelled line for each further fact. A line without content is not
+written.
+
+*Who said it is worded here, never worked out here.* Under each record the
+lines ``said by:``, ``said to:`` and ``said at:`` name who said it, to whom and
+when (feature 40). The caller
 computes it with the functions ``index`` uses (``attribution.unit_spans`` and
-``attribute``) and hands it in; without it, every renderer produces exactly
-what it did before the line existed.
+``attribute``) and hands it in; without it, no renderer writes these lines.
 """
 
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import tzinfo
 
@@ -56,6 +60,7 @@ from email_to_disk.analysis.schema import (
     DATE_CHECK_CONTRADICTED,
     filed_date,
     grade_for,
+    has_time_of_day,
     parse_date,
 )
 from email_to_disk.analysis.review import (
@@ -190,18 +195,13 @@ def _code_span(text: str | None) -> str:
     return f"{fence}{pad}{flat}{pad}{fence}"
 
 
-def _quote_line(text: str) -> str:
-    """A quote flattened onto one line, so a reflowed source cannot break the list."""
-    return _flatten(text)
-
-
 def _truncate(text: str, limit: int = 240) -> str:
     """A quote: flattened, shortened to a visible length, then escaped.
 
     Escaping last means the limit counts characters the reader sees, and no
     truncation can ever cut an escape sequence in half.
     """
-    flat = _quote_line(text)
+    flat = _flatten(text)
     if len(flat) > limit:
         flat = flat[: limit - 1].rstrip() + "…"
     return _escaped(flat)
@@ -253,16 +253,27 @@ def _grade_caveat(
         return ""
     if grade is VerificationGrade.NEAR_MISS:
         if verification_reason == LOW_CONFIDENCE_REASON:
-            return " — ⚠️ low confidence"
+            return "⚠️ low confidence"
         # A one-letter difference can be OCR noise or a changed word ("keine"
         # for "eine"); only the source can say which, so the caption sends the
         # reader there rather than calling it a paraphrase (audit RV1).
         if verification_reason == NEAR_MISS_REASON:
-            return " — ⚠️ one character differs from the source; check the original"
+            return "⚠️ one character differs from the source; check the original"
         if verification_reason == PARTIAL_WORD_REASON:
-            return " — ⚠️ found only inside a longer word; check the original"
-        return " — ⚠️ paraphrased, not found verbatim"
-    return " — ⚠️ unverified"
+            return "⚠️ found only inside a longer word; check the original"
+        return "⚠️ paraphrased, not found verbatim"
+    return "⚠️ unverified"
+
+
+def _caveat_of(
+    record: Event | ActionItem | Participant, near_miss_threshold: float
+) -> str:
+    return _grade_caveat(
+        record.verified,
+        record.overlap,
+        near_miss_threshold,
+        record.verification_reason,
+    )
 
 
 def _review_caption(record: object) -> str:
@@ -273,16 +284,16 @@ def _review_caption(record: object) -> str:
     """
     review = getattr(record, "review", "")
     if review == REVIEW_ADDED:
-        return " — *added by review*"
+        return "*added by review*"
     if review != REVIEW_AMENDED:
         return ""
     was = was_values(record)
     if not was:
-        return " — *amended by review*"
+        return "*amended by review*"
     shown = "; ".join(
         f"{name} {_review_value(value)}" for name, value in sorted(was.items())
     )
-    return f" — *amended by review* (was: {shown})"
+    return f"*amended by review* (was: {shown})"
 
 
 def _review_value(value: object) -> str:
@@ -293,27 +304,27 @@ def _review_value(value: object) -> str:
     return _code_span(str(value))
 
 
-def _source_line(
-    ref, link: str | None, transcript_of: str = "", audio_inside: str = ""
-) -> str:
-    """The citation, as a link when one could be resolved and as code when not.
+def _source_lines(
+    ref: SourceRef, link: str | None, transcript_of: str = "", audio_inside: str = ""
+) -> list[str]:
+    """The citation: the quote, then the file, as a link when one could be resolved and as code when not.
 
     ``transcript_of`` is the audio file the cited text is a machine's reading
-    of (feature 42): the line then ends by saying so. ``audio_inside`` is the
-    ZIP whose sidecar mixes machine-heard members with written text: the line
-    then says it *may* be a transcript.
+    of (feature 42): the file's line then ends by saying so. ``audio_inside`` is
+    the ZIP whose sidecar mixes machine-heard members with written text: the
+    line then says it *may* be a transcript.
     """
     shown = _code_span(ref.file)
     if link:
         shown = f"[{shown}]({link})"
-    line = f'\n  - source: {shown} — "{_truncate(ref.quote)}"'
+    source = f"source: {shown}"
     if transcript_of:
-        line += f" — machine transcript of {_code_span(transcript_of)}"
+        source += f" — machine transcript of {_code_span(transcript_of)}"
     elif audio_inside:
-        line += (
+        source += (
             f" — may be a machine transcript (audio inside {_code_span(audio_inside)})"
         )
-    return line
+    return [f'quote: "{_truncate(ref.quote)}"', source]
 
 
 #: What a file in a ``derived`` mapping is: the text is a machine's reading of another file.
@@ -431,22 +442,27 @@ def _how(evidence: str) -> str:
 
 
 def _parties(parties: Iterable[Party | None], *, disputed: bool = False) -> str:
-    """``Anna <a@x> (headers), Bob (headers)``: each party as stated, with how it was known.
+    """``Anna <a@x>; Bob (headers)``: each party as stated, with how it was known.
 
-    Each party carries its own bracket, so a "Nachname, Vorname" cannot be
-    read as two people.
+    The bracket stands once, at the end, when it holds for every party, and at
+    each party when they differ. Parties are parted by a semicolon, so a
+    "Nachname, Vorname" cannot be read as two people.
     """
     stated = [party for party in parties if party is not None and _flatten(party.value)]
-    shown = []
-    for party in stated[:SAID_PARTIES_SHOWN]:
-        how = _how(party.evidence)
-        if disputed:
-            how = f"{how[:-1]}, disputed)" if how else " (disputed)"
-        shown.append(f"{_truncate(party.value, _PARTY_LIMIT)}{how}")
-    text = ", ".join(shown)
+    known = [_how(party.evidence) for party in stated]
+    alike = len(set(known)) == 1
+    if not alike:
+        # A party without a bracket would read as sharing the next one's.
+        known = [how or f" ({Evidence.UNKNOWN.value})" for how in known]
+    if disputed:
+        known = [f"{how[:-1]}, disputed)" if how else " (disputed)" for how in known]
+    text = "; ".join(
+        _truncate(party.value, _PARTY_LIMIT) + ("" if alike else how)
+        for party, how in zip(stated[:SAID_PARTIES_SHOWN], known)
+    )
     if len(stated) > SAID_PARTIES_SHOWN:
         text += f" and {len(stated) - SAID_PARTIES_SHOWN} more"
-    return text
+    return text + known[0] if alike else text
 
 
 def _clock(moment: Moment | None, zone: tzinfo | str) -> str:
@@ -472,59 +488,118 @@ def _when(moment: Moment | None, zone: tzinfo | str) -> str:
     if shown:
         return shown + _how(moment.evidence)
     written = _flatten(moment.text or moment.stamp) if moment is not None else ""
-    return (
-        f'when unknown ("{_truncate(written, _WRITTEN_LIMIT)}")'
-        if written
-        else "when unknown"
-    )
+    return f'unknown ("{_truncate(written, _WRITTEN_LIMIT)}")' if written else "unknown"
 
 
-def _said_line(said: Attribution, zone: tzinfo | str) -> str:
-    """``said:`` under a record: by whom, to whom, when, and what kind of text it was read from.
+def _is_placed(said: Attribution) -> bool:
+    """Whether somebody can be named: the quote was placed, or a correction says who said it.
 
-    A correction naming who said it (evidence ``review``) is shown even where
-    the quote could not be placed: the human read the text the cues could not.
+    A correction (evidence ``review``) counts even where the quote could not be
+    placed: the human read the text the cues could not.
     """
-    reviewed_by = any(
+    return said.location in (LOCATION_QUOTE, LOCATION_CITATION) or any(
         party.evidence == Evidence.REVIEW.value
         for party in (*said.envelope.authors, *said.envelope.addressees)
     )
-    if said.location not in (LOCATION_QUOTE, LOCATION_CITATION) and not reviewed_by:
+
+
+def _said_lines(said: Attribution, zone: tzinfo | str) -> list[str]:
+    """By whom a record was said, to whom, when, and what kind of text it was read from."""
+    if not _is_placed(said):
         reason = (
             _UNKNOWN_BECAUSE.get(said.location)
             or _escaped(said.location)
             or "unlocated"
         )
-        return f"\n  - said: unknown ({reason})"
+        return [f"said by: unknown ({reason})"]
     envelope, span = said.envelope, said.span
-    by = _parties(envelope.authors, disputed="author" in envelope.disputed) or "unknown"
+    by = _parties(envelope.authors, disputed="author" in envelope.disputed)
+    to = _parties(envelope.addressees, disputed="addressees" in envelope.disputed)
+    lines = [f"said by: {by or 'unknown'}"]
     signer = _parties((envelope.signed_by,))
     if signer:
-        by += f", signed by {signer},"
-    to = _parties(envelope.addressees, disputed="addressees" in envelope.disputed)
-    if not to:
-        to = "the public" if envelope.public else "unknown"
-    segments = [f"by {by} to {to}", _when(envelope.said_at, zone)]
+        lines.append(f"signed by: {signer}")
+    lines.append(f"said to: {to or ('the public' if envelope.public else 'unknown')}")
+    lines.append(f"said at: {_when(envelope.said_at, zone)}")
     passer = _parties((envelope.passed_on_by,))
     if passer:
         passed_at = _clock(envelope.passed_on_at, zone)
         if passed_at:
             passer += f" at {passed_at}{_how(envelope.passed_on_at.evidence)}"
-        segments.append(f"passed on by {passer}")
+        lines.append(f"passed on by: {passer}")
     if said.location == LOCATION_CITATION:
         # Its span is only the file's first statement, so says nothing of where the quote is.
-        segments.append("quote not in one passage; the whole file is theirs")
+        lines.append("read from: the whole file, the quote is not in one passage")
     elif span is not None:
+        read_from = []
         if span.kind == SpanKind.QUOTED.value:
-            segments.append("from quoted history")
+            read_from.append("quoted history")
         elif span.kind == SpanKind.FORWARDED.value:
-            segments.append("forwarded")
+            read_from.append("a forwarded message")
         if span.reference_only:
-            segments.append("from the previous burst")
+            read_from.append("the previous burst")
+        if read_from:
+            lines.append("read from: " + ", ".join(read_from))
     other = sorted(envelope.disputed - {"author", "addressees"})
     if other:
-        segments.append("disputed: " + ", ".join(_escaped(field) for field in other))
-    return "\n  - said: " + " · ".join(segments)
+        lines.append("disputed: " + ", ".join(_escaped(field) for field in other))
+    return lines
+
+
+def _shared_said_lines(
+    records: Sequence[Event | ActionItem],
+    said: Mapping[SourceRef, Attribution] | None,
+    zone: tzinfo | str,
+) -> list[str]:
+    """The lines that most records of one unit share, or [] when no two do.
+
+    A summary states them once, and a record then says only who said it when
+    that differs. Nothing is shared when a record has no attribution at all: it
+    would read as said by the sender of the others.
+    """
+    if not said or any(record.source not in said for record in records):
+        return []
+    counted = Counter(
+        tuple(_said_lines(said[record.source], zone))
+        for record in records
+        if _is_placed(said[record.source])
+    )
+    lines, count = counted.most_common(1)[0] if counted else ((), 0)
+    return list(lines) if count > 1 else []
+
+
+def _record(headline: str, details: Iterable[str]) -> str:
+    """One bullet, with one indented line for each further fact."""
+    return "\n  - ".join([f"- {headline}", *details])
+
+
+def _shared_details(
+    record: Event | ActionItem,
+    *,
+    near_miss_threshold: float,
+    source_link: str | None,
+    annotations: Sequence[Annotation],
+    said: Attribution | None,
+    zone: tzinfo | str,
+    transcript_of: str,
+    audio_inside: str,
+    shared_said: Sequence[str],
+) -> list[str]:
+    """The lines an event and an action item have in common: warnings, notes, citation, who said it."""
+    lines = [
+        _caveat_of(record, near_miss_threshold),
+        _review_caption(record),
+        *(
+            _annotation_caption(note)
+            for note in annotations
+            if note.matches(record.source)
+        ),
+        *_source_lines(record.source, source_link, transcript_of, audio_inside),
+    ]
+    said_lines = _said_lines(said, zone) if said is not None else []
+    if said_lines != list(shared_said):
+        lines.extend(said_lines)
+    return [line for line in lines if line]
 
 
 def format_event(
@@ -538,44 +613,72 @@ def format_event(
     zone: tzinfo | str = DEFAULT_ZONE,
     transcript_of: str = "",
     audio_inside: str = "",
+    shared_said: Sequence[str] = (),
 ) -> str:
-    """One event as a Markdown bullet.
+    """One event as a Markdown bullet: when and what, then one line for each further fact.
 
-    ``said`` adds the line saying who said it, to whom and when, its times on
-    the declared ``zone``'s clock. Without it the bullet is what it always was.
+    ``said`` adds the lines saying who said it, to whom and when, its times on
+    the declared ``zone``'s clock, unless they are ``shared_said``, which the
+    document states once. Without ``show_date`` the date stands in the heading
+    above, and only a time of day is shown.
     """
-    label = event.kind.value
-    if event.kind is EventKind.OTHER and event.subtype:
-        label = f"other: {event.subtype}"
-    bits = []
+    headline = []
     if show_date and event.date:
-        bits.extend(
+        headline.extend(
             _date_bits(
                 event.date, contradicted=event.date_check == DATE_CHECK_CONTRADICTED
             )
         )
-    bits.append(_code_span(label))
+    elif time_of_day := _time_of_day(event.date):
+        headline.append(f"**{_escaped(time_of_day)}**")
+    headline.append(_escaped(event.description) or "(no description)")
+
+    label = event.kind.value
+    if event.kind is EventKind.OTHER and event.subtype:
+        label = f"other: {event.subtype}"
     outcome = _outcome_words(event)
-    if outcome:
-        bits.append(f"({outcome})")
-    bits.append(_escaped(event.description) or "(no description)")
-    line = f"- {' '.join(bits)}"
+    details = [f"kind: {_code_span(label)}" + (f" ({outcome})" if outcome else "")]
+    if event.amount is not None:
+        details.append(f"amount: {_amount(event.amount, event.currency)}")
     if event.actors:
-        line += f" — {', '.join(_escaped(actor) for actor in event.actors)}"
+        details.append(f"about: {'; '.join(_escaped(actor) for actor in event.actors)}")
     if event.added_from == ADDED_FROM_ACTION_ITEM:
         # The model wrote this request only as an action item (wave 123).
-        line += "  _(added from an action item)_"
-    line += _grade_caveat(
-        event.verified, event.overlap, near_miss_threshold, event.verification_reason
+        details.append("_added from an action item_")
+    details.extend(
+        _shared_details(
+            event,
+            near_miss_threshold=near_miss_threshold,
+            source_link=source_link,
+            annotations=annotations,
+            said=said,
+            zone=zone,
+            transcript_of=transcript_of,
+            audio_inside=audio_inside,
+            shared_said=shared_said,
+        )
     )
-    line += _review_caption(event)
-    for note in annotations:
-        if note.matches(event.source):
-            line += _annotation_caption(note)
-    line += _source_line(event.source, source_link, transcript_of, audio_inside)
-    if said is not None:
-        line += _said_line(said, zone)
-    return line
+    return _record(" ".join(headline), details)
+
+
+#: ``YYYY-MM-DD``: how much of a readable date names the day, or all of a partial one.
+_DAY_LENGTH = 10
+
+
+def _day(date: str | None) -> str:
+    """The day a readable date names; a partial date is itself."""
+    return str(date or "").strip()[:_DAY_LENGTH]
+
+
+def _time_of_day(date: str | None) -> str:
+    """The time a date names after its day, or ""."""
+    return str(date or "").strip()[_DAY_LENGTH + 1 :] if has_time_of_day(date) else ""
+
+
+def _amount(amount: float, currency: str) -> str:
+    """``1299.50 EUR``: two decimals, and more only where the text stated more."""
+    number = f"{amount:.2f}" if round(amount, 2) == amount else str(amount)
+    return f"{number} {_escaped(currency)}".strip()
 
 
 #: What a stated outcome field reads as beside the kind; "unstated" shows nothing.
@@ -619,31 +722,28 @@ def format_action_item(
     zone: tzinfo | str = DEFAULT_ZONE,
     transcript_of: str = "",
     audio_inside: str = "",
+    shared_said: Sequence[str] = (),
 ) -> str:
-    """One action item as a Markdown bullet.
-
-    The caveat is the same function events use, at the same cut that decided
-    whether to show the row. A flat ``not verified`` caption would call a
-    near-miss unverified - the A2 shape wave 30 closed for events and left
-    here. ``said`` adds the line saying who said it, as on an event.
-    """
-    line = f"- {_escaped(item.description) or '(no description)'}"
+    """One action item as a Markdown bullet, with the lines ``format_event`` writes too."""
+    details = []
     if item.owner:
-        line += f" — owner: {_escaped(item.owner)}"
-    due_bits = _date_bits(item.due) if item.due else []
-    if due_bits:
-        line += f" — due: {' '.join(due_bits)}"
-    line += _grade_caveat(
-        item.verified, item.overlap, near_miss_threshold, item.verification_reason
+        details.append(f"owner: {_escaped(item.owner)}")
+    if item.due:
+        details.append(f"due: {' '.join(_date_bits(item.due)) or 'unknown'}")
+    details.extend(
+        _shared_details(
+            item,
+            near_miss_threshold=near_miss_threshold,
+            source_link=source_link,
+            annotations=annotations,
+            said=said,
+            zone=zone,
+            transcript_of=transcript_of,
+            audio_inside=audio_inside,
+            shared_said=shared_said,
+        )
     )
-    line += _review_caption(item)
-    for note in annotations:
-        if note.matches(item.source):
-            line += _annotation_caption(note)
-    line += _source_line(item.source, source_link, transcript_of, audio_inside)
-    if said is not None:
-        line += _said_line(said, zone)
-    return line
+    return _record(_escaped(item.description) or "(no description)", details)
 
 
 def _document_participant_marker(
@@ -660,12 +760,8 @@ def _document_participant_marker(
     """
     if participant.provenance != ParticipantSource.DOCUMENT.value:
         return ""
-    return "  _(named in the text)_" + _grade_caveat(
-        participant.verified,
-        participant.overlap,
-        near_miss_threshold,
-        participant.verification_reason,
-    )
+    caveat = _caveat_of(participant, near_miss_threshold)
+    return "  _(named in the text)_" + (f" — {caveat}" if caveat else "")
 
 
 def _annotation_caption(note: Annotation) -> str:
@@ -679,13 +775,17 @@ def _annotation_caption(note: Annotation) -> str:
     if names:
         bits.append("with " + ", ".join(names))
     extra = f" ({', '.join(bits)})" if bits else ""
-    return f" — *human / off-channel*{extra}: {_escaped(note.note)}"
+    return f"*human / off-channel*{extra}: {_escaped(note.note)}"
 
 
 def _format_dangling_note(note: Annotation) -> str:
-    caption = _annotation_caption(note).removeprefix(" — ")
-    shown = _code_span(note.source_file)
-    return f'- {caption}\n  - against: {shown} — "{_truncate(note.quote)}"'
+    return _record(
+        _annotation_caption(note),
+        [
+            f'quote: "{_truncate(note.quote)}"',
+            f"against: {_code_span(note.source_file)}",
+        ],
+    )
 
 
 def render_email_summary(
@@ -714,8 +814,9 @@ def render_email_summary(
     ``Sent`` is the archive's declared ``zone``'s clock, with the sender's own
     where it differs (``time_frame.shown``).
 
-    ``said`` is this unit's attributions by citation; each record found in it
-    gets its ``said:`` line, and without it no record does. ``derived`` maps
+    ``said`` is this unit's attributions by citation. What most records share
+    stands once above them, a record that differs says so itself, and without
+    ``said`` nothing is stated. ``derived`` maps
     a cited file to how its text came to be (``transcript``); a record citing
     one has its ``source:`` line say so, and without it none does.
     """
@@ -725,10 +826,7 @@ def render_email_summary(
     lines: list[str] = [f"# {_escaped(analysis.subject) or '(no subject)'}", ""]
     meta = [
         f"- **Sent:** {_escaped(time_frame.shown(analysis.sent_at, zone)) or 'unknown'}",
-        f"- **Message UID:** {_escaped(analysis.message_uid) or 'unknown'}",
         f"- **Language:** {_escaped(analysis.language) or 'unknown'}",
-        f"- **Model:** {_escaped(analysis.model) or 'unknown'} "
-        f"(strategy: {_escaped(analysis.strategy)})",
     ]
     lines.extend(meta)
     lines.append("")
@@ -782,6 +880,15 @@ def render_email_summary(
     events = [e for e in analysis.events if shown(e)]
     items = [a for a in analysis.action_items if shown(a)]
 
+    shared_said = _shared_said_lines((*events, *items), said, zone)
+    if shared_said:
+        lines.append("## Who said it")
+        lines.append("")
+        lines.append("_This holds for each record below that does not say otherwise._")
+        lines.append("")
+        lines.extend(f"- {line}" for line in shared_said)
+        lines.append("")
+
     lines.append("## Events")
     lines.append("")
     if events:
@@ -798,11 +905,13 @@ def render_email_summary(
                     zone=zone,
                     transcript_of=_transcript_of(derived, event.source.file),
                     audio_inside=_audio_inside(derived, event.source.file),
+                    shared_said=shared_said,
                 )
             )
+            lines.append("")
     else:
         lines.append("_None recorded._")
-    lines.append("")
+        lines.append("")
 
     lines.append("## Action Items")
     lines.append("")
@@ -818,11 +927,13 @@ def render_email_summary(
                     zone=zone,
                     transcript_of=_transcript_of(derived, item.source.file),
                     audio_inside=_audio_inside(derived, item.source.file),
+                    shared_said=shared_said,
                 )
             )
+            lines.append("")
     else:
         lines.append("_None recorded._")
-    lines.append("")
+        lines.append("")
 
     shown_records = (*events, *items)
     dangling = [
@@ -835,8 +946,15 @@ def render_email_summary(
         lines.append("")
         for note in dangling:
             lines.append(_format_dangling_note(note))
-        lines.append("")
+            lines.append("")
 
+    lines.append("## About this analysis")
+    lines.append("")
+    lines.append(f"- **Message UID:** {_escaped(analysis.message_uid) or 'unknown'}")
+    lines.append(
+        f"- **Model:** {_escaped(analysis.model) or 'unknown'} "
+        f"(strategy: {_escaped(analysis.strategy)})"
+    )
     summary = analysis.verification
     if summary.total:
         hidden = summary.total - summary.verified
@@ -851,10 +969,8 @@ def render_email_summary(
             note += f" ({hidden} unverified, shown and marked)"
         if summary.legacy:
             note += " _(counts migrated from schema 1; discarded records are not represented)_"
-        lines.append("## Verification")
-        lines.append("")
         lines.append(note)
-        lines.append("")
+    lines.append("")
 
     return "\n".join(lines)
 
@@ -941,7 +1057,7 @@ def render_timeline_document(
     the declared ``zone``'s time, with the sender's own where it differs.
     Events keep their own dates, as the text states them.
 
-    ``said`` gives an event of a unit it holds its ``said:`` line; ``derived``
+    ``said`` gives an event of a unit it holds the lines saying who said it; ``derived``
     marks a ``source:`` line whose file is a machine transcript.
     """
     wanted = _normalise_kinds(kinds)
@@ -962,16 +1078,17 @@ def render_timeline_document(
     lines.append("## Timeline")
     lines.append("")
     if dated:
-        current_date: str | None = None
+        current_day: str | None = None
         for analysis, event in dated:
-            if event.date != current_date:
-                current_date = event.date
-                lines.append(f"### {_escaped(current_date)}")
+            if _day(event.date) != current_day:
+                current_day = _day(event.date)
+                lines.append(f"### {_escaped(current_day)}")
                 lines.append("")
             lines.append(
                 _timeline_entry(
                     analysis,
                     event,
+                    show_date=False,
                     near_miss_threshold=near_miss_threshold,
                     links=links,
                     said=said.of(analysis, event.source) if said is not None else None,
@@ -979,7 +1096,7 @@ def render_timeline_document(
                     derived=derived,
                 )
             )
-        lines.append("")
+            lines.append("")
     else:
         lines.append("_No dated events._")
         lines.append("")
@@ -1001,7 +1118,7 @@ def render_timeline_document(
                     derived=derived,
                 )
             )
-        lines.append("")
+            lines.append("")
 
     if not analyses:
         return "\n".join(lines)
@@ -1052,7 +1169,7 @@ def render_master_timeline(
     chronology - but an unread date is still printed, so the user can see what
     the model wrote and judge it.
 
-    ``said`` adds each event's ``said:`` line for the units it holds, and
+    ``said`` adds who said each event for the units it holds, and
     ``derived`` marks the ``source:`` line of a transcript.
     """
     dated, undated = collect_timeline_entries(

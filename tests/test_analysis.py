@@ -5,7 +5,7 @@ Nothing here touches the network or an LLM - these are all pure data.
 
 from __future__ import annotations
 
-from dataclasses import fields
+from dataclasses import fields, replace
 import json
 from pathlib import Path
 
@@ -14,7 +14,10 @@ import pytest
 from email_to_disk.analysis import store
 from email_to_disk.analysis.analyzers.structured import SYSTEM_PROMPT
 from email_to_disk.analysis.schema import (
+    ACTION_ITEM_FIELDS_LEFT_OUT,
+    EVENT_FIELDS_LEFT_OUT,
     EVENT_KIND_DEFINITIONS,
+    PARTICIPANT_FIELDS_LEFT_OUT,
     SCHEMA_VERSION,
     ActionItem,
     EmailAnalysis,
@@ -36,8 +39,12 @@ from email_to_disk.analysis.extraction_schema import (
     validate_against_schema,
 )
 from email_to_disk.analysis.serde import (
+    action_item_from_dict,
+    action_item_to_dict,
     analysis_from_dict,
     analysis_to_dict,
+    event_from_dict,
+    event_to_dict,
     participant_from_dict,
     participant_to_dict,
 )
@@ -52,6 +59,8 @@ from email_to_disk.analysis.verify import (
     summary_line,
     verify_analysis,
 )
+from email_to_disk.archive.storage import ArchiveStorage
+from email_to_disk.archive.upgrade import upgrade_archive
 
 BODY = "message_body.txt"
 
@@ -813,7 +822,7 @@ def test_schema_1_file_is_migrated_and_marked_legacy(tmp_path: Path):
     payload["schema_version"] = 1
     del payload["verification"]
     for record in (*payload["events"], *payload["action_items"]):
-        del record["verification_reason"]
+        record.pop("verification_reason", None)
     (tmp_path / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
 
     migrated = store.load(tmp_path)
@@ -848,7 +857,7 @@ def test_migration_drops_junk_records_instead_of_promoting_them_to_verified(
     payload["schema_version"] = 1
     del payload["verification"]
     for record in (*payload["events"], *payload["action_items"]):
-        del record["verification_reason"]
+        record.pop("verification_reason", None)
     payload["events"] = ["just a string", 42, None, *payload["events"]]
     (tmp_path / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
 
@@ -866,7 +875,7 @@ def test_migration_reports_a_records_field_that_is_not_a_list(tmp_path: Path, ca
     payload["schema_version"] = 1
     del payload["verification"]
     for record in (*payload["events"], *payload["action_items"]):
-        del record["verification_reason"]
+        record.pop("verification_reason", None)
     payload["events"] = {"not": "a list"}
     (tmp_path / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
 
@@ -900,7 +909,7 @@ def test_migrated_flagged_record_keeps_its_unverified_status(tmp_path: Path):
     payload["schema_version"] = 1
     del payload["verification"]
     for record in (*payload["events"], *payload["action_items"]):
-        del record["verification_reason"]
+        record.pop("verification_reason", None)
     payload["events"][0]["verified"] = False
     (tmp_path / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
 
@@ -1028,7 +1037,7 @@ def test_schema_2_file_migrates_with_provisional_overlaps(tmp_path: Path):
     payload = analysis_to_dict(make_analysis())
     payload["schema_version"] = 2
     for record in (*payload["events"], *payload["action_items"]):
-        del record["overlap"]
+        record.pop("overlap", None)
     payload["events"][0]["verified"] = False
     (tmp_path / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
 
@@ -1047,7 +1056,7 @@ def _schema_2_unit(unit_dir: Path) -> Path:
     payload = analysis_to_dict(make_analysis())
     payload["schema_version"] = 2
     for record in (*payload["events"], *payload["action_items"]):
-        del record["overlap"]
+        record.pop("overlap", None)
     (unit_dir / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
     return unit_dir
 
@@ -1140,8 +1149,8 @@ def test_schema_3_file_migrates_without_inventing_an_amount(tmp_path: Path):
     payload = analysis_to_dict(make_analysis())
     payload["schema_version"] = 3
     for record in payload["events"]:
-        del record["amount"]
-        del record["currency"]
+        record.pop("amount", None)
+        record.pop("currency", None)
     payload["events"][0]["description"] = "Zahlung von 1.250,00 EUR"
     (tmp_path / "analysis.json").write_text(json.dumps(payload), encoding="utf-8")
 
@@ -1891,3 +1900,88 @@ def test_reverify_measures_migrated_verdicts_and_the_reminder_stops(
     reloaded = store.load(unit_dir)
     assert all(r.verified and r.overlap == 1.0 for r in reloaded.action_items)
     assert "corpus reverify" not in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+# The stored form: a record holds only the fields that say something
+# ---------------------------------------------------------------------------
+
+
+def test_a_stored_statement_holds_no_payment_fields(tmp_path: Path):
+    """id: ADR-0007"""
+    one = make_analysis()
+    statement = replace(
+        one.events[0], kind=EventKind.STATEMENT, amount=None, currency=""
+    )
+    store.save(tmp_path, replace(one, events=(statement,)))
+
+    [stored] = json.loads((tmp_path / "analysis.json").read_text(encoding="utf-8"))[
+        "events"
+    ]
+
+    assert set(stored) == {
+        "date",
+        "precision",
+        "kind",
+        "description",
+        "actors",
+        "source",
+        "confidence",
+        "verified",
+    }
+    # The browser API still sends each field.
+    assert event_to_dict(statement)["payment_state"] == "unstated"
+
+
+def test_a_stored_amount_stays_on_an_event_that_is_no_payment():
+    """id: ADR-0007"""
+    one = make_analysis()
+    deadline = replace(
+        one.events[0], kind=EventKind.DEADLINE, amount=0.0, currency="EUR"
+    )
+    [stored] = analysis_to_dict(replace(one, events=(deadline,)))["events"]
+    assert (stored["amount"], stored["currency"]) == (0.0, "EUR")
+
+
+@pytest.mark.parametrize(
+    "read, write, left_out",
+    [
+        (event_from_dict, event_to_dict, EVENT_FIELDS_LEFT_OUT),
+        (participant_from_dict, participant_to_dict, PARTICIPANT_FIELDS_LEFT_OUT),
+        (action_item_from_dict, action_item_to_dict, ACTION_ITEM_FIELDS_LEFT_OUT),
+    ],
+)
+def test_a_field_that_is_left_out_reads_as_the_value_it_was_left_out_at(
+    read, write, left_out
+):
+    """id: ADR-0007"""
+    record = write(read({}))
+    assert {name: record[name] for name in left_out} == left_out
+
+
+def test_upgrade_removes_the_empty_fields_once_and_changes_no_fact(
+    tmp_path: Path, capsys
+):
+    """id: ADR-0005"""
+    unit_dir = tmp_path / "files" / "import" / "2024-01-15" / "2024-01-15_0930_x_0001"
+    unit_dir.mkdir(parents=True)
+    before = make_analysis()
+    target = store.save(unit_dir, before)
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    payload["events"] = [event_to_dict(e) for e in before.events]
+    target.write_text(json.dumps(payload), encoding="utf-8")
+    older = target.read_bytes()
+    storage = ArchiveStorage(tmp_path)
+
+    assert upgrade_archive(storage, dry_run=True).analyses == [unit_dir]
+    assert target.read_bytes() == older
+    assert upgrade_archive(storage, dry_run=False).analyses == [unit_dir]
+    assert b"payment_state" in older
+    assert "verification_reason" not in target.read_text(encoding="utf-8")
+    assert store.load(unit_dir) == before
+    assert upgrade_archive(storage, dry_run=False).analyses == []
+
+    target.write_text("{", encoding="utf-8")
+    assert upgrade_archive(storage, dry_run=False).analyses == []
+    assert target.read_text(encoding="utf-8") == "{"
+    assert "Could not read" in capsys.readouterr().out

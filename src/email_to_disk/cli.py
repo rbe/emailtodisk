@@ -1014,7 +1014,7 @@ COMMANDS: tuple[Command, ...] = (
     ),
     Command(
         "upgrade",
-        "Rewrite unit_metadata.json of older units to what acquisition writes now: a fetched page gets kind webpage (no LLM calls, no network)",
+        "Rewrite the JSON files of older units to what the pipeline writes now: a fetched page gets kind webpage, and analysis.json loses its empty fields (no LLM calls, no network)",
         run_upgrade,
     ),
     Command(
@@ -1064,7 +1064,7 @@ def build_parser() -> argparse.ArgumentParser:
             "annotate writes annotations.json with no model calls.\n"
             "correct writes corrections.json with no model calls; render and index show them.\n"
             "refile UNIT --register knowledge files a unit that was imported as a letter.\n"
-            "upgrade rewrites unit_metadata.json of older units (try --dry-run first).\n"
+            "upgrade rewrites unit_metadata.json and analysis.json of older units (try --dry-run first).\n"
             "render, report, reverify, threads, index, query, people, serve, refile, dedupe, reorganize,\n"
             "nest, control, stats and config read what is already there and make no model\n"
             "calls. people --draft writes people.json stubs to revise; people --counts and\n"

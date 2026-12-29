@@ -27,12 +27,15 @@ from dataclasses import fields, is_dataclass
 from typing import Any
 
 from email_to_disk.analysis.schema import (
+    ACTION_ITEM_FIELDS_LEFT_OUT,
     ADDED_FROM_VALUES,
     DATE_CHECK_VALUES,
+    EVENT_FIELDS_LEFT_OUT,
     EVENT_KIND_DEFINITIONS,
     MAX_ACTION_ITEMS,
     MAX_EVENTS,
     MAX_PARTICIPANTS,
+    PARTICIPANT_FIELDS_LEFT_OUT,
     ActionItem,
     DatePrecision,
     DecisionOutcome,
@@ -231,15 +234,6 @@ _EVENT_PROPERTIES: dict[str, Any] = {
     },
 }
 
-#: Event properties a stored file may lack because it was written before they
-#: existed; each reads as its default (``serde.event_from_dict``). Not required
-#: in the storage schema, for the reason ``date_check`` is not (bug 107).
-_EVENT_PROPERTIES_ADDED_LATER = (
-    "payment_direction",
-    "payment_state",
-    "decision_outcome",
-)
-
 _ACTION_ITEM_PROPERTIES: dict[str, Any] = {
     "description": {"type": "string", "maxLength": MAX_DESCRIPTION_CHARS},
     "owner": {"type": "string", "maxLength": MAX_NAME_CHARS},
@@ -310,9 +304,20 @@ _PARTICIPANT_EXTRACTION_SCHEMA: dict[str, Any] = {
     "required": ["name", "address", "role", "quote"],
 }
 
-_PARTICIPANT_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
+
+def _stored_record_schema(
+    properties: dict[str, Any], left_out: dict[str, Any]
+) -> dict[str, Any]:
+    """A stored record: every property is required but those the file leaves out when empty."""
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": sorted(set(properties) - set(left_out)),
+    }
+
+
+_PARTICIPANT_SCHEMA = _stored_record_schema(
+    {
         "name": {"type": "string"},
         "address": {"type": "string"},
         "role": {"type": "string", "enum": [m.value for m in ParticipantRole]},
@@ -329,8 +334,8 @@ _PARTICIPANT_SCHEMA: dict[str, Any] = {
         "verification_reason": _VERIFICATION_REASON_PROPERTY,
         "overlap": _OVERLAP_PROPERTY,
     },
-    "required": ["name", "address", "role", "provenance"],
-}
+    PARTICIPANT_FIELDS_LEFT_OUT,
+)
 
 _VERIFICATION_SUMMARY_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -413,9 +418,8 @@ ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
         "gist": {"type": "string"},
         "events": {
             "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
+            "items": _stored_record_schema(
+                {
                     **_EVENT_PROPERTIES,
                     "verified": _VERIFIED_PROPERTY,
                     "verification_reason": _VERIFICATION_REASON_PROPERTY,
@@ -423,43 +427,20 @@ ANALYSIS_JSON_SCHEMA: dict[str, Any] = {
                     "date_check": _DATE_CHECK_PROPERTY,
                     "added_from": _ADDED_FROM_PROPERTY,
                 },
-                # date_check is not required: a file written before it existed
-                # lacks it, and reads as "" - never checked (bug 107). The
-                # outcome fields likewise, reading as "unstated", and
-                # added_from, reading as "" - written by the model.
-                "required": sorted(
-                    [
-                        *(
-                            p
-                            for p in _EVENT_PROPERTIES
-                            if p not in _EVENT_PROPERTIES_ADDED_LATER
-                        ),
-                        "verified",
-                        "verification_reason",
-                        "overlap",
-                    ]
-                ),
-            },
+                EVENT_FIELDS_LEFT_OUT,
+            ),
         },
         "action_items": {
             "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
+            "items": _stored_record_schema(
+                {
                     **_ACTION_ITEM_PROPERTIES,
                     "verified": _VERIFIED_PROPERTY,
                     "verification_reason": _VERIFICATION_REASON_PROPERTY,
                     "overlap": _OVERLAP_PROPERTY,
                 },
-                "required": sorted(
-                    [
-                        *_ACTION_ITEM_PROPERTIES,
-                        "verified",
-                        "verification_reason",
-                        "overlap",
-                    ]
-                ),
-            },
+                ACTION_ITEM_FIELDS_LEFT_OUT,
+            ),
         },
         "model": {"type": "string"},
         "generated_at": {"type": "string"},

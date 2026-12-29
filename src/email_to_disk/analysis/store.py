@@ -272,6 +272,40 @@ class ReviewedAnalysisError(ValueError):
     """An analysis with human corrections applied was about to be stored as model output."""
 
 
+def _payload(analysis: EmailAnalysis) -> dict[str, Any]:
+    """What ``save`` writes for an analysis."""
+    return {**analysis_to_dict(analysis), "schema_version": SCHEMA_VERSION}
+
+
+def rewrite_in_current_form(
+    unit_dir: Path, *, dry_run: bool = False, archive_root: str | Path | None = None
+) -> bool:
+    """Store an ``analysis.json`` again as ``save`` writes one now; whether it differed.
+
+    Nothing the analysis says changes: an older file holds fields that are empty,
+    and ``save`` leaves those out. A file that cannot be read is reported and kept.
+    """
+    target = analysis_path(unit_dir)
+    try:
+        analysis = load(
+            unit_dir,
+            upgrade_in_place=False,
+            archive_root=archive_root,
+            remind_reverify=False,
+        )
+        if analysis is None:
+            return False
+        stored = json.loads(target.read_text(encoding="utf-8"))
+    except (AnalysisStoreError, OSError, ValueError) as e:
+        print(f"⚠️  {e}")
+        return False
+    if stored == _payload(analysis):
+        return False
+    if not dry_run:
+        save(unit_dir, analysis)
+    return True
+
+
 def save(unit_dir: Path, analysis: EmailAnalysis) -> Path:
     """Write ``analysis.json`` atomically, so an interrupt cannot truncate it.
 
@@ -285,9 +319,9 @@ def save(unit_dir: Path, analysis: EmailAnalysis) -> Path:
             "corrections are applied on the way to a reader, never stored in analysis.json."
         )
     target = analysis_path(unit_dir)
-    payload = analysis_to_dict(analysis)
-    payload["schema_version"] = SCHEMA_VERSION
-    return atomic_write_text(target, json.dumps(payload, indent=2, ensure_ascii=False))
+    return atomic_write_text(
+        target, json.dumps(_payload(analysis), indent=2, ensure_ascii=False)
+    )
 
 
 def _carries_review(analysis: EmailAnalysis) -> bool:

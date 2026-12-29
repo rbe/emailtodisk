@@ -12,6 +12,8 @@ from unittest.mock import patch
 
 import pytest
 
+from email_to_disk.analysis.serde import event_from_dict, event_to_dict
+from email_to_disk.llm import estimate_tokens
 from email_to_disk.llm.ai_service import AiService
 from email_to_disk.llm.budget import (
     PROBE_TOKENS,
@@ -170,6 +172,25 @@ def test_record_sizes_come_from_the_archive_when_it_has_any(tmp_path):
 
     assert sample == 1
     assert event_tokens > TOKENS_PER_EVENT * 4, "the archive's own sizes should win"
+
+
+def test_record_sizes_count_the_empty_fields_the_model_writes(tmp_path):
+    """The stored file leaves them out, and the model still has to write them.
+
+    id: ADR-0011
+    """
+    folder = tmp_path / "2024-01" / "msg_1"
+    folder.mkdir(parents=True)
+    lean = {"kind": "statement", "description": "x", "verified": True}
+    (folder / "analysis.json").write_text(
+        json.dumps({"events": [lean], "action_items": []}), encoding="utf-8"
+    )
+
+    event_tokens, _, _ = measure_record_sizes(tmp_path)
+
+    full = event_to_dict(event_from_dict(lean))
+    assert "payment_state" in full
+    assert event_tokens == estimate_tokens(json.dumps(full, ensure_ascii=False))
 
 
 def test_record_sizes_fall_back_to_the_schema_constants(tmp_path):

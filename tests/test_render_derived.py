@@ -108,7 +108,7 @@ def test_render_writes_the_mark_into_the_unit_summary_and_the_shard(
         lines = [
             line
             for line in text.split("\n")
-            if line.startswith("  - source:") and name in line and SAID in line
+            if line.startswith("  - source:") and name in line
         ]
         assert lines and all(line.endswith(MARK) for line in lines)
         assert not any(
@@ -157,6 +157,6 @@ def test_a_summarize_after_a_render_keeps_the_mark_in_the_timeline(
     lines = [
         line
         for line in shard.split("\n")
-        if line.startswith("  - source:") and name in line and SAID in line
+        if line.startswith("  - source:") and name in line
     ]
     assert lines and all(line.endswith(MARK) for line in lines)

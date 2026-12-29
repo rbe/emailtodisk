@@ -238,7 +238,7 @@ def test_an_analysis_without_date_check_loads_unchanged_from_disk(tmp_path: Path
     id: ADR-0007
     """
     payload = analysis_to_dict(_analysis(_event("2024-12-07", "am 12.07.2024")))
-    del payload["events"][0]["date_check"]
+    assert "date_check" not in payload["events"][0]
     target = tmp_path / "analysis.json"
     target.write_text(json.dumps(payload), encoding="utf-8")
     before = target.read_text(encoding="utf-8")

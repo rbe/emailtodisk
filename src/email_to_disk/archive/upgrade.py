@@ -1,9 +1,11 @@
-"""Bring the ``unit_metadata.json`` of older units up to what acquisition writes now.
+"""Bring the JSON files of older units up to what the pipeline writes now.
 
-``corpus upgrade`` is the one command for such a rewrite (ADR-0005). Today it
-has one upgrade: a page that ``import-url`` fetched before the kind
-``webpage`` existed says ``kind: document`` with a ``source_url``, and gets
-``kind: webpage``. It writes metadata only: no body, no analysis, no model.
+``corpus upgrade`` is the one command for such a rewrite (ADR-0005). It has two
+upgrades. A page that ``import-url`` fetched before the kind ``webpage`` existed
+says ``kind: document`` with a ``source_url``, and gets ``kind: webpage``. An
+``analysis.json`` that holds empty fields, such as payment fields on a
+statement, is stored again without them (ADR-0007). It changes no fact, writes
+no body, and calls no model.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ class UpgradeReport:
     """The units ``upgrade`` rewrote, or would rewrite on a dry run."""
 
     webpages: list[Path] = field(default_factory=list)
+    analyses: list[Path] = field(default_factory=list)
 
 
 def needs_webpage_kind(unit: UnitMetadata) -> bool:
@@ -33,9 +36,16 @@ def needs_webpage_kind(unit: UnitMetadata) -> bool:
 
 
 def upgrade_archive(storage: ArchiveStorage, *, dry_run: bool) -> UpgradeReport:
-    """Rewrite each unit that ``needs_webpage_kind``; on ``dry_run`` only list it."""
+    """Rewrite each unit that needs an upgrade; on ``dry_run`` only list it."""
+    # Imported here, as `nest` imports `render`: `analysis` imports `archive`.
+    from email_to_disk.analysis.store import rewrite_in_current_form
+
     report = UpgradeReport()
     for unit_dir in storage.list_unit_dirs():
+        if rewrite_in_current_form(
+            unit_dir, dry_run=dry_run, archive_root=storage.archive_root
+        ):
+            report.analyses.append(unit_dir)
         unit = ArchiveStorage.read_metadata(unit_dir, archive_root=storage.archive_root)
         if unit is None or not needs_webpage_kind(unit):
             continue
@@ -55,10 +65,18 @@ def run_upgrade(settings, args=None) -> None:
     verb = "Would set" if dry_run else "Set"
     for unit_dir in report.webpages:
         print(f"  {verb} kind webpage: {shown_path(unit_dir, storage.archive_root)}")
-    count = len(report.webpages)
+    # Counted and not listed: in an older archive it is nearly every unit.
+    if report.analyses:
+        verb = "Would remove" if dry_run else "Removed"
+        print(
+            f"  {verb} empty fields from {len(report.analyses)} analysis.json file(s)"
+        )
+    count = len({*report.webpages, *report.analyses})
     if not count:
         print("Nothing to upgrade.")
     elif dry_run:
         print(f"\nDry run: {count} unit(s) would be upgraded. Nothing was written.")
     else:
-        print(f"\n{count} unit(s) upgraded. Run 'corpus index' to rebuild the index.")
+        # The index holds the kind of a unit; a file without empty fields reads the same.
+        then = " Run 'corpus index' to rebuild the index." if report.webpages else ""
+        print(f"\n{count} unit(s) upgraded.{then}")

@@ -124,7 +124,7 @@ serve         loopback people queue, list, query, import, redo and corrections (
 annotate      note an off-channel resolution against a quoted span (no LLM; writes annotations.json)
 correct       correct, hide or add a record; list or withdraw corrections (no LLM; writes corrections.json)
 refile        file an existing unit as knowledge or correspondence (no LLM; then index)
-upgrade       rewrite unit_metadata.json of older units to the current form (no LLM; then index)
+upgrade       rewrite unit_metadata.json and analysis.json of older units to the current form (no LLM; then index)
 relate        ask the model whether a record answers an obligation   [expensive]
 stats         attachment extraction statistics
 budget        do the schema, context, token cap, timeout and machine agree?
@@ -244,7 +244,8 @@ Restore write `corrections.json` and rebuild the index),
 `query --save` writes `queries.json`, `annotate` writes
 `annotations.json` into the unit, `correct` writes `corrections.json` into the unit, and
 `refile` writes `register` on that unit, and `upgrade` writes `kind: webpage` on each
-page that an older `import-url` recorded as `document`. `reorganize` and `nest` also make no LLM
+page that an older `import-url` recorded as `document` and removes the empty fields from
+each older `analysis.json`. `reorganize` and `nest` also make no LLM
 calls, but they move unit folders and rebuild derived state — `--dry-run` first.
 Every import files its units under a tree of its own, `<source>/<stream>/<YYYY-MM-DD>/<unit>/`,
 so the path of a unit says where it came from:
@@ -1024,15 +1025,18 @@ the record under the stretch its quote lies in. No model is called and nothing i
   refuses any index of another `INDEX_VERSION` ([`docs/artifacts.md`](docs/artifacts.md) gives
   the current one).
 
-**`render` and the workshop say it too.** Under each event and action item in `unit_summary.md`,
-and under each event in the timeline shards, a `said:` line gives the author (and the signer of
-an "i.A." letter), the addressees and when, each with how it was known, then who passed it on,
-"from quoted history", "forwarded", or `unknown` with the reason. A web page is "to the public".
+**`render` and the workshop say it too.** A record in `unit_summary.md` and in the timeline shards
+is one bullet with one labelled line for each fact. `said by:` gives the author, `signed by:` the
+signer of an "i.A." letter, `said to:` the addressees, and `said at:` when, each with how it was
+known; `passed on by:` and `read from:` (quoted history, a forwarded message) follow where they
+apply, and an author nobody can name is `unknown` with the reason. A web page is said to "the
+public". In `unit_summary.md` the section "Who said it" states once what two or more records
+share, and only a record that differs has its own lines.
 Names are as the source states them: `render` has no person model, so it resolves none. It works
-the line out from the unit's own files with the functions `index` uses, so it needs no index and
-no model, and a unit whose files cannot be read or cut is rendered without the line and counted.
-`summarize` writes the line into each `unit_summary.md` as it goes, but its end-of-run timeline
-does not carry it: `render`, the last step of the run order, gives the shards theirs.
+the lines out from the unit's own files with the functions `index` uses, so it needs no index and
+no model, and a unit whose files cannot be read or cut is rendered without them and counted.
+`summarize` writes them into each `unit_summary.md` as it goes, but its end-of-run timeline
+does not carry them: `render`, the last step of the run order, gives the shards theirs.
 
 `corpus serve` shows the same from the index. Query has **Said by**, **Said to** and **About**
 (several names, separated by `;`), **Said since** and **Said until**, and **show quoted copies**. The date fields **Records dated since** and **Records dated until** bound the date a record is about. With a text, each hit shows its first matching passage with its file and who said it.
@@ -1346,7 +1350,7 @@ units run again with `--redo-changed-prompt`.
 mailbox is hours of local inference. Older files migrate automatically; a schema 1 file's
 verification counts are marked `legacy` because that version discarded failing
 records, so its counts describe only the survivors. Rendering is a deterministic function of those
-files and of the unit's own files (for the `said:` lines), so the
+files and of the unit's own files (for who said each record), so the
 timeline can be regenerated, re-sorted, or filtered by event kind at any time
 without touching the model:
 
