@@ -57,18 +57,15 @@ def _hub_cache_is_empty(request, monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
-def _model_server_of_the_host_is_out_of_reach(request, monkeypatch, tmp_path_factory):
-    """``make test`` runs in Podman, where the gate would point localhost at the host.
+def _the_ai_service_is_out_of_reach(request, monkeypatch):
+    """No test asks a real AI service, whatever the environment names.
 
-    A test that wants the container sets the marker itself. The opt-in model
-    tests are the exception: they call the model server of the host.
+    The opt-in model tests are the exception: they exist to ask the real model.
     """
     if {"extraction_facts", "relation_facts"} & set(request.keywords):
         return
-    from email_to_disk.llm import podman_host
-
-    absent = tmp_path_factory.mktemp("no-podman") / "containerenv"
-    monkeypatch.setattr(podman_host, "CONTAINER_MARKER", absent)
+    monkeypatch.delenv("ORGME_AI_CLIENT_DIR", raising=False)
+    monkeypatch.delenv("ORGME_AI_URL", raising=False)
 
 
 @pytest.fixture

@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from email_to_disk.analysis.explain import MAX_EXPLAIN, explain_mailbox
-from email_to_disk.llm.ollama import Completion
+from email_to_disk.llm.completion import Completion
 from email_to_disk.archive.storage import (
     ANALYSIS_FILENAME,
     ArchiveStorage,

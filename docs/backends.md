@@ -54,11 +54,11 @@ things, scrap paper and exam sheet:
 - **oMLX** returns `reasoning_content` and `content`, when the model has a *reasoning parser* in the
   settings of oMLX. Without one it knows only one stream.
 
-The third backend, **`openai`**, is hosted, and used only when a run passes `--remote openai`. It
-never asks for thinking: it always sends thinking off, whatever `llm.enable_thinking` says, and
-`budget` lists the setting as ignored. Its constrained decoding is `best_effort`: it sends the
-schema as `json_schema`, which some hosted models honour and some ignore, and the parser's fallbacks
-handle both.
+The AI service of OrgMe names the model, and `corpus` asks it there. The two backends above are the
+local ones. A third kind, a **cloud AI**, is used only when its switch for emailtodisk is on in the AI
+settings and a run passes `--remote`. Its constrained decoding is `best_effort`: the schema is sent, some
+cloud models honour it and some ignore it, and the parser's fallbacks handle both. Anthropic can think
+first. For a cloud AI with the API of OpenAI, `budget` lists `llm.enable_thinking` as ignored.
 
 ## 4. How thinking and the grammar work together
 
@@ -85,7 +85,7 @@ hour over a real archive and cost about 25 of the first 64 minutes. The same che
 |---|---|---|
 | **oMLX**, **Ollama** | `false` | Grammar in force, and thinking is switched off in each request. The default. |
 | **oMLX**, **Ollama** | `true` | The model thinks first, and the grammar is in force for the answer. |
-| **openai** (`--remote`) | either | Best effort: the schema is sent, and whether it binds depends on the hosted model. Thinking is always sent off; `budget` lists `true` as ignored. |
+| **cloud AI** (`--remote`) | either | Best effort: the schema is sent, and whether it binds depends on the cloud model. `true` reaches Anthropic only; for the API of OpenAI `budget` lists it as ignored. |
 
 The switch is the same for both local backends, in `config.json`:
 
@@ -115,15 +115,16 @@ Whether thinking improves the extraction on your model is a question for the ben
 Don't guess, and don't trust this page against your own machine. Ask:
 
 ```bash
-uv run corpus budget
-uv run corpus diag
+make corpus ARGS="budget"
+make diag
 ```
 
 `diag` records which binary version produced an answer — the one of provider, model, and version
-that the archive cannot recover after the fact. The second line of `budget` says what the backend
-can do and what the switch says:
+that the archive cannot recover after the fact. `budget` names the model, says what the backend
+can do, and what the switch says:
 
 ```
+Model       gemma4:e4b (ollama) at localhost:11434
 Backend     constrained decoding: grammar, thinking: on
 ```
 
@@ -201,7 +202,7 @@ landed, and wants to bring that archive up without losing what was already compu
    trigger the refusal as well, for every import. Re-export writes
    back into existing folders, repairing HTML-only bodies and identity (EXT-4/ACQ-2). Then:
    ```bash
-   uv run corpus summarize --redo-changed-sources
+   make corpus ARGS="summarize --redo-changed-sources"
    ```
    only if message bodies actually moved. If `export -v` finds 0 new messages (as it did here at
    resume UID 446), no bodies moved and no re-summarising follows.

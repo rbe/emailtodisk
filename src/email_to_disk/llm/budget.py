@@ -31,7 +31,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from email_to_disk.analysis.analyzers.structured import (
     context_overhead_tokens,
@@ -54,9 +54,18 @@ from email_to_disk.analysis.serde import (
     event_to_dict,
 )
 from email_to_disk.archive.storage import ANALYSIS_FILENAME, iter_unit_dirs
-from email_to_disk.llm import compute_chunk_budget, create_provider, estimate_tokens
+from email_to_disk.llm import (
+    compute_chunk_budget,
+    create_provider,
+    estimate_tokens,
+    resolve_model,
+)
 from email_to_disk.llm.base import BaseLLMProvider
-from email_to_disk.llm.factory import PROVIDER_REGISTRY
+from email_to_disk.llm.capabilities import (
+    can_think,
+    constrained_decoding,
+    ignored_settings,
+)
 from email_to_disk.settings import PipelineSettings
 
 #: Tokens asked for when measuring throughput. Long enough to get past the
@@ -321,8 +330,8 @@ def measure_throughput(settings: PipelineSettings) -> Throughput | Unmeasured:
     enabled; now an answer of 55 tokens can cost 3202, and dividing the visible
     ones by the elapsed time reports a fast machine as a contended one.
     """
-    provider = create_provider(settings.llm)
     try:
+        provider = create_provider(settings.llm)
         provider.check_health()
     except RuntimeError as e:
         return Unmeasured(str(e))
@@ -488,23 +497,36 @@ def _round_up(tokens: int) -> int:
 
 def _thinks(settings: PipelineSettings) -> bool:
     """Whether the calls of a run ask the model for reasoning first."""
-    provider_cls = PROVIDER_REGISTRY.get(settings.llm.provider, BaseLLMProvider)
-    return settings.llm.enable_thinking and provider_cls.thinking_channel != "none"
+    return settings.llm.enable_thinking and can_think(settings.llm)
+
+
+def _with_model_in_use(settings: PipelineSettings) -> PipelineSettings:
+    """The settings with the model of the AI service, or as they are without one.
+
+    Every check but the rate holds for any model, so a service that does not
+    answer costs the report one line and not the report.
+    """
+    try:
+        resolved = replace(settings, llm=resolve_model(settings.llm))
+    except RuntimeError as e:
+        print("Model       unknown:")
+        for line in str(e).splitlines():
+            print(f"            {line}")
+        return settings
+    llm = resolved.llm
+    print(f"Model       {llm.model} ({llm.provider}) at {llm.host}")
+    print(
+        f"Backend     constrained decoding: {constrained_decoding(llm)}, "
+        f"thinking: {'on' if _thinks(resolved) else 'off'}"
+    )
+    return resolved
 
 
 def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
     """Print the capacity report. Returns an exit code: 1 if any check failed."""
     prompt_tokens = estimate_tokens(system_prompt_for(settings))
 
-    provider_cls = PROVIDER_REGISTRY.get(settings.llm.provider, BaseLLMProvider)
-    print(
-        f"Provider    {settings.llm.provider} ({settings.llm.model}) at {settings.llm.host}"
-    )
-    thinks = _thinks(settings)
-    print(
-        f"Backend     constrained decoding: {provider_cls.constrained_decoding}, "
-        f"thinking: {'on' if thinks else 'off'}"
-    )
+    settings = _with_model_in_use(settings)
     print(
         f"Context     num_ctx {settings.llm.num_ctx}, system prompt {prompt_tokens} tokens"
     )
@@ -540,7 +562,7 @@ def report_budget(settings: PipelineSettings, measure: bool = True) -> int:
     )
     print(f"Carried     context block {context_tokens} tokens ({context_source})")
 
-    for note in provider_cls.unsupported_settings(settings.llm):
+    for note in ignored_settings(settings.llm):
         print(f"\n⚠️  {note}")
 
     throughput = None
@@ -644,11 +666,9 @@ def _print_estimate(
     # The probe asks with thinking off. Tokens that still never reached the
     # answer are the reasoning of a server that cannot switch it off. A grammar
     # leaves no room for that, so the overhead counts only without one.
-    constrained = PROVIDER_REGISTRY.get(
-        settings.llm.provider, BaseLLMProvider
-    ).constrained_decoding
+    constrained = constrained_decoding(settings.llm) == "grammar"
     overhead = 1.0
-    if constrained != "grammar" and throughput.hidden_share < 0.95:
+    if not constrained and throughput.hidden_share < 0.95:
         overhead = 1 / (1 - throughput.hidden_share)
     typical = TYPICAL_ANSWER_TOKENS * overhead / rate
     thinks = _thinks(settings)

@@ -310,7 +310,7 @@ def test_a_missing_log_points_at_where_a_failed_start_would_have_logged(
     assert "failed to start logs here instead: /opt/homebrew/var/log/omlx.log" in text
 
 
-def test_the_configured_provider_is_asked_for_its_version(monkeypatch):
+def test_each_model_server_of_this_machine_is_asked_for_its_version(monkeypatch):
     """A run is only reproducible against the engine that produced it, and the
     archive does not record which one that was.
 
@@ -318,19 +318,10 @@ def test_the_configured_provider_is_asked_for_its_version(monkeypatch):
     """
     from email_to_disk.diag import machine
 
-    monkeypatch.setattr(
-        machine, "_run", lambda *argv: "0.5.7" if argv[0] == "omlx" else ""
-    )
-    facts = machine.provider_facts("omlx")
-    assert [f.value for f in facts] == ["0.5.7"]
-    assert facts[0].label == "omlx binary"
+    versions = {"omlx": "0.5.7", "ollama": ""}
+    monkeypatch.setattr(machine, "_run", lambda *argv: versions[argv[0]])
 
-
-def test_a_provider_with_no_known_binary_says_nothing(monkeypatch):
-    """id: ADR-0010"""
-    from email_to_disk.diag import machine
-
-    assert machine.provider_facts("some-future-backend") == []
+    assert machine.provider_facts() == [machine.Fact("omlx binary", "0.5.7")]
 
 
 def test_a_non_version_answer_is_not_reported_as_a_version(monkeypatch):
@@ -342,8 +333,9 @@ def test_a_non_version_answer_is_not_reported_as_a_version(monkeypatch):
     from email_to_disk.diag import machine
 
     monkeypatch.setattr(machine, "_run", lambda *argv: "Warning: could not connect")
-    facts = machine.provider_facts("ollama")
-    assert facts and "not answering a version query" in facts[0].value
+    facts = machine.provider_facts()
+    assert len(facts) == 2
+    assert all("not answering a version query" in fact.value for fact in facts)
 
 
 def _asr_settings(settings_for, tmp_path, model="", vad=""):

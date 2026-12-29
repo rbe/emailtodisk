@@ -508,13 +508,13 @@ def _insert_analysis(
     zone: tzinfo | str,
     failed: set[int],
     actor_about: list[tuple] | None = None,
-    actors_prompt: str | None = None,
+    actors_prompts: frozenset[str] | None = None,
 ) -> dict[tuple[str, int], int]:
     """The unit's records, its participants, and who said each record (feature 40).
 
     ``actor_about`` collects the ``about`` rows each event's ``actors`` give,
     which ``build_index`` writes after the quote's own (decision 5). Only
-    from an analysis written by ``actors_prompt`` when one is given: before
+    from an analysis written by ``actors_prompts`` when they are given: before
     module 9's batch nothing told the model what ``actors`` means, so an older
     analysis's actors are not evidence of whom a record is about.
 
@@ -664,7 +664,7 @@ def _insert_analysis(
         )
     record_roles.write(conn, rows, stats.attribution)
     if actor_about is not None and located:
-        if actors_prompt is None or analysis.prompt_hash == actors_prompt:
+        if actors_prompts is None or analysis.prompt_hash in actors_prompts:
             actor_about.extend(
                 record_roles.actor_about_rows(unit_id=unit_id, records=located)
             )
@@ -980,7 +980,7 @@ class UnitBuild:
     stats: IndexStats
     translation_languages: tuple[str, ...]
     members: dict[str, tuple[str, ...]]
-    actors_prompt: str | None = None
+    actors_prompts: frozenset[str] | None = None
     trigram_mode: str | None = None
     failed: set[int] = field(default_factory=set)
     actor_about: list[tuple] = field(default_factory=list)
@@ -1077,7 +1077,7 @@ def index_unit(
             zone=storage.zone,
             failed=build.failed,
             actor_about=build.actor_about,
-            actors_prompt=build.actors_prompt,
+            actors_prompts=build.actors_prompts,
         )
     else:
         _insert_participants(
@@ -1189,7 +1189,7 @@ def build_index(
     translation_languages: tuple[str, ...] = (),
     destination: Path | None = None,
     owner_addresses: tuple[str, ...] = (),
-    actors_prompt: str | None = None,
+    actors_prompts: frozenset[str] | None = None,
 ) -> IndexStats:
     """Rebuild the whole index from the tree, atomically.
 
@@ -1212,8 +1212,8 @@ def build_index(
 
     ``owner_addresses`` is `PipelineSettings.archive_owner_addresses`, passed
     as `translation_languages` is: the archive owner, whom tier 2 does not
-    count as a shared person. ``actors_prompt`` is the prompt id whose
-    analyses' ``actors`` count as ``about`` (`current_prompt_id`); None reads
+    count as a shared person. ``actors_prompts`` are the prompt ids whose
+    analyses' ``actors`` count as ``about`` (`current_prompt_ids`); None reads
     them from every analysis.
     """
     destination = destination or index_path(storage.base_path)
@@ -1242,7 +1242,7 @@ def build_index(
             stats=stats,
             translation_languages=translation_languages,
             members=conversation_members(storage, metadata_of),
-            actors_prompt=actors_prompt,
+            actors_prompts=actors_prompts,
             trigram_mode=trigram_mode,
         )
         for unit_dir, metadata in metadata_of.items():
@@ -1589,12 +1589,16 @@ def _owner_line(rel: RelationStats) -> str:
     )
 
 
-def current_prompt_id(settings: PipelineSettings) -> str:
-    """The id of the extraction prompt now in force, as `summarize` stamps it."""
-    from email_to_disk.analysis.analyzers.structured import system_prompt_for
-    from email_to_disk.analysis.prompts import prompt_id
+def current_prompt_ids(settings: PipelineSettings) -> frozenset[str]:
+    """The ids of the extraction prompt now in force, as `summarize` stamps them.
 
-    return prompt_id(
+    One for each kind of model, because the id names the kind and only the AI
+    service knows which one is set up. The index asks no service.
+    """
+    from email_to_disk.analysis.analyzers.structured import system_prompt_for
+    from email_to_disk.analysis.prompts import prompt_ids_of_any_model
+
+    return prompt_ids_of_any_model(
         system_prompt_for(settings),
         settings.analysis.prompt_dir or None,
         settings=settings,
@@ -1616,7 +1620,7 @@ def build_index_for(
         translation_languages=(settings.translation.target_language,),
         destination=destination or index_path(storage.base_path),
         owner_addresses=settings.archive_owner_addresses,
-        actors_prompt=current_prompt_id(settings),
+        actors_prompts=current_prompt_ids(settings),
     )
 
 

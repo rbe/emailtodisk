@@ -170,7 +170,7 @@ make corpus ARGS="import-chat --backfill-media-lines"
 
 ## 7. Re-analyse what changed: costs inference
 
-Start your model server (Ollama or oMLX) first. The image uses the server of this machine.
+Start your model server (Ollama or oMLX) first. The AI service of OrgMe names the model (README.md, Container image).
 
 ```bash
 make corpus ARGS="summarize --redo-changed-prompt --redo-changed-sources" 2>&1 | tee summarize.log

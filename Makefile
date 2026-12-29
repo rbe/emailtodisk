@@ -149,19 +149,31 @@ HUB_FIND = $(HUB_PATH); if [ -d "$$hub" ]; then hub=$$(cd "$$hub" && pwd); else 
 # The speech models go in read-only, at HF_HUB_CACHE of the Containerfile.
 HUB_MOUNT = $${hub:+-v "$$hub:/var/cache/huggingface/hub:ro"}
 RUN_PREPARE = $(HUB_FIND); mkdir -p "$(RUN_ARCHIVE)"; \
-	if [ -n "$(RUN_IMPORT)" ] && [ ! -d "$(RUN_IMPORT)" ]; then echo "run: IMPORT_DIR $(RUN_IMPORT) is no folder." >&2; exit 1; fi
-# The model server of this machine (docs/adr/ADR-0001.md). On a Mac this
-# variable tells the container that it runs in the Podman machine of the Mac.
-# make run starts a pod, so no option of the network, such as --add-host, can
-# stand here: Podman refuses it for a container in a pod.
-ON_MAC = -e CORPUS_PODMAN_MACHINE=1
-MAC_ENV = $(if $(filter Darwin,$(shell uname -s)),$(ON_MAC))
-# Podman copies a variable only when the host sets it.
-LLM_ENV = -e EMAIL_TO_DISK_LLM_PROVIDER -e EMAIL_TO_DISK_LLM_MODEL -e EMAIL_TO_DISK_LLM_HOST -e EMAIL_TO_DISK_LLM_API_KEY
+	if [ -n "$(RUN_IMPORT)" ] && [ ! -d "$(RUN_IMPORT)" ]; then echo "run: IMPORT_DIR $(RUN_IMPORT) is no folder." >&2; exit 1; fi; \
+	if [ -n "$(RUN_INTERACTIVE)" ]; then echo "run: RUN_INTERACTIVE starts no AI service, so there is no model." >&2; fi; \
+	$(AI_FOLDERS)
+# The model comes from the AI service of rbe/orgme-ai, which stands beside corpus in
+# one pod (docs/adr/ADR-0001.md). make build and make image in the checkout of
+# rbe/orgme-ai build AI_IMAGE. Without that image corpus starts and has no model. The
+# service writes its TLS key and one client folder for each app to AI_DATA_DIR. The
+# container of corpus mounts only its own client folder, read only. AI_SETTINGS_DIR holds
+# the AI settings of the owner, and every copy of the service on this machine mounts it,
+# so the label z is shared. On a Mac the service needs ORGME_PODMAN_MACHINE=1 to find a
+# model server of the Mac.
+AI_IMAGE ?= localhost/orgme-ai:local
+AI_SETTINGS_DIR ?= $${XDG_CONFIG_HOME:-$$HOME/.config}/orgme-ai
+AI_DATA_DIR ?= $${XDG_STATE_HOME:-$$HOME/.local/state}/orgme-ai/$(POD)
+AI_FOLDERS = mkdir -p "$(AI_SETTINGS_DIR)" "$(AI_DATA_DIR)/clients/$(NAME)"; chmod 700 "$(AI_SETTINGS_DIR)" "$(AI_DATA_DIR)"
+# The Podman arguments of the container of corpus, and of the service.
+AI_CLIENT_ARGS = -e ORGME_AI_CLIENT_DIR=/ai-client -v "$(AI_DATA_DIR)/clients/$(NAME):/ai-client:ro,z"
+AI_SERVICE_ARGS = -e ORGME_SUBSYSTEM_DIR=/data -v "$(AI_DATA_DIR):/data:z" -v "$(AI_SETTINGS_DIR):/settings:z"
+AI_ON_MAC = -e ORGME_PODMAN_MACHINE=1
+POD_MEMBERS_CMD = printf '%s\n' "ai $(AI_IMAGE)"
+POD_MEMBER_ARGS = $(AI_SERVICE_ARGS) $(if $(filter Darwin,$(shell uname -s)),$(AI_ON_MAC))
 RUN_ARGS = -v "$$(cd "$(RUN_ARCHIVE)" && pwd):/archive:Z" \
 	$(if $(RUN_IMPORT),-v "$$(cd "$(RUN_IMPORT)" && pwd):$$(cd "$(RUN_IMPORT)" && pwd):ro" -e "CORPUS_IMPORT_DIR=$$(cd "$(RUN_IMPORT)" && pwd)") \
 	$(if $(wildcard $(CONFIG_FILE)),-v "$(abspath $(CONFIG_FILE)):/app/config.json:ro") \
-	$(HUB_MOUNT) $(MAC_ENV) $(LLM_ENV)
+	$(HUB_MOUNT) $(AI_CLIENT_ARGS)
 # An empty archive answers /api/overview with has_index false, and / is the
 # React page. serve speaks https only (docs/adr/ADR-0020.md), as the HTTP
 # smoke check of container.mk asks.
@@ -189,9 +201,11 @@ INSTALL_LAUNCHER = 1
 # A ~/ after = stays as typed in sh, so the lines replace it with HOME.
 # Podman copies the IMAP variables only when the host sets them. CORPUS_IMPORT_DIR names such a folder for the page Import.
 # None of these mounts has :Z, which would relabel the files of the owner.
-# config.json of the folder where the launcher runs is mounted too.
-LAUNCH_PREPARE = $(HUB_FIND); archive=; import=$${CORPUS_IMPORT_DIR:-}; config=; reads=; mail=; mac=; \
-	if [ "$$(uname -s)" = Darwin ]; then mac=1; fi; \
+# config.json of the folder where the launcher runs is mounted too, and the folder of --prompt-dir.
+# A command that asks a model runs beside the AI service, and serve too, because
+# its pages start such commands. LAUNCH_WITH_AI below ends the launcher then.
+LAUNCH_PREPARE = $(HUB_FIND); archive=; import=$${CORPUS_IMPORT_DIR:-}; config=; reads=; mail=; prompts=; ai=; \
+	case $${1:-serve} in (serve|summarize|relate|translate|budget|all) ai=1 ;; esac; \
 	if [ -f config.json ]; then config=$$PWD/config.json; fi; \
 	case $${1:-} in \
 	(import-files|import|import-chat) reads=--from ;; \
@@ -210,9 +224,12 @@ LAUNCH_PREPARE = $(HUB_FIND); archive=; import=$${CORPUS_IMPORT_DIR:-}; config=;
 	if [ "$$reads" = --cookies ]; then import=$$from; fi; \
 	else printf '%s\n' "emailtodisk: $$from does not exist." >&2; exit 1; fi; \
 	set -- "$$@" "$$a" "$$from"; continue; fi; \
+	case $$a in (--process|--unload) ai=1 ;; esac; \
 	case $$a in \
 	(--archive-dir|--dir) if [ "$$n" -gt 0 ]; then archive=$$1; shift; n=$$((n - 1)); set -- "$$@" "$$a" /archive; else set -- "$$@" "$$a"; fi ;; \
 	(--archive-dir=*|--dir=*) archive=$${a\#*=}; set -- "$$@" "$${a%%=*}=/archive" ;; \
+	(--prompt-dir) if [ "$$n" -gt 0 ]; then prompts=$$1; shift; n=$$((n - 1)); set -- "$$@" "$$a" /prompts; else set -- "$$@" "$$a"; fi ;; \
+	(--prompt-dir=*) prompts=$${a\#*=}; set -- "$$@" --prompt-dir=/prompts ;; \
 	(*) set -- "$$@" "$$a" ;; \
 	esac; done; \
 	if [ -z "$$archive$${IMAP_OUTPUT_DIR:-}" ] && [ -n "$$config" ]; then \
@@ -220,8 +237,39 @@ LAUNCH_PREPARE = $(HUB_FIND); archive=; import=$${CORPUS_IMPORT_DIR:-}; config=;
 	case $$archive in ("~/"*) archive=$$HOME/$${archive\#??} ;; esac; \
 	if [ -n "$$import" ]; then \
 	if [ -d "$$import" ]; then import=$$(cd "$$import" && pwd); \
-	elif [ ! -f "$$import" ]; then printf '%s\n' "emailtodisk: $$import does not exist." >&2; exit 1; fi; fi
-LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z" $${import:+-v "$$import:$$import:ro" -e "CORPUS_IMPORT_DIR=$$import"} $${config:+-v "$$config:/app/config.json:ro"} $(HUB_MOUNT) $${mac:+$(ON_MAC)} $(LLM_ENV) $${mail:+-e IMAP_PASS -e IMAP_USER -e IMAP_SERVER -e IMAP_FOLDER}
+	elif [ ! -f "$$import" ]; then printf '%s\n' "emailtodisk: $$import does not exist." >&2; exit 1; fi; fi; \
+	case $$prompts in ("~/"*) prompts=$$HOME/$${prompts\#??} ;; esac; \
+	if [ -n "$$prompts" ]; then \
+	if [ -d "$$prompts" ]; then prompts=$$(cd "$$prompts" && pwd); \
+	else printf '%s\n' "emailtodisk: $$prompts is not a folder." >&2; exit 1; fi; fi; \
+	$(LAUNCH_WITH_AI)
+LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z" $${import:+-v "$$import:$$import:ro" -e "CORPUS_IMPORT_DIR=$$import"} $${config:+-v "$$config:/app/config.json:ro"} $${prompts:+-v "$$prompts:/prompts:ro"} $(HUB_MOUNT) $${mail:+-e IMAP_PASS -e IMAP_USER -e IMAP_SERVER -e IMAP_FOLDER}
+# Starts the AI service in a pod of its own for one run. The shell variable ai_pod
+# names the pod, publish can hold the port of serve, and the end of the shell removes
+# the pod. The service prints its address after it wrote the token of corpus, so the
+# loop waits for that line. make run uses the same folder: the service keeps a token
+# that it finds, so both can run at the same time.
+AI_POD_START = ai_pod=$(NAME)-ai-$$$$; mac=; if [ "$$(uname -s)" = Darwin ]; then mac=1; fi; \
+	$(AI_FOLDERS); \
+	trap 'podman pod rm -f "$$ai_pod" > /dev/null 2>&1 || true' EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM; \
+	podman pod create --name "$$ai_pod" $${publish:-} > /dev/null; \
+	podman run -d --quiet --pod "$$ai_pod" --name "$$ai_pod-service" $${mac:+$(AI_ON_MAC)} $(AI_SERVICE_ARGS) "$(AI_IMAGE)" > /dev/null; \
+	i=0; until podman logs "$$ai_pod-service" 2>&1 | grep -q " at https://"; do i=$$((i + 1)); \
+	if [ "$$i" -gt 30 ]; then podman logs "$$ai_pod-service" >&2; printf '%s\n' "$(NAME): the AI service did not start." >&2; exit 1; fi; \
+	sleep 1; done
+AI_IMAGE_MISSING = the image $(AI_IMAGE) is missing. Run make build and make image in the checkout of rbe/orgme-ai.
+# corpus runs in the background, so a signal reaches this shell at once. Podman
+# passes INT and TERM on to corpus, and the loop waits until corpus has ended.
+LAUNCH_WITH_AI = if [ -n "$$ai" ]; then \
+	if podman image exists "$(AI_IMAGE)"; then \
+	publish=; if [ "$${1:-serve}" = serve ]; then publish="-p $(RUN_BIND):$(HOST_PORT):$(PORT)"; fi; \
+	tty=-i; if [ -t 0 ] && { [ -t 1 ] || [ -n "$$mail" ]; }; then tty=-it; fi; \
+	$(AI_POD_START); exec 3<&0; \
+	podman run --rm --quiet $$tty --pod "$$ai_pod" $(AI_CLIENT_ARGS) -e "PORT=$(PORT)" $(LAUNCH_ARGS) "$$image" "$$@" <&3 & run=$$!; \
+	trap ':' INT; trap 'kill -TERM "$$run" 2> /dev/null || true' TERM; \
+	while :; do code=0; wait "$$run" || code=$$?; kill -0 "$$run" 2> /dev/null || break; done; \
+	exit "$$code"; fi; \
+	printf '%s\n' "$(NAME): there is no model, because $(AI_IMAGE_MISSING)" >&2; fi
 
 # GitHub starts no job of this private repository when billing stops the
 # account. make pull-request-merge then accepts the failed check runs, but
@@ -277,14 +325,14 @@ quote-stall: ## Build one nested-quote unit into .bench/quote-stall/
 
 .PHONY: bench
 
-# The benchmark asks the model server of this machine, as test-model does. BASE
+# The benchmark asks the model through the AI service, as test-model does. BASE
 # names a commit whose src/ is measured in place of this checkout. Git writes
 # that src/ below .bench/, which the container sees. The tool image has no Git,
 # so BENCH_CODE carries the commit that the record names.
 BASE =
 bench: tool-image
-bench: PYTHON_RUN_ARGS += -e BENCH_CODE $(MAC_ENV) $(LLM_ENV)
-bench: ## Measure the prompts with the model of config.json: ARGS="--label NAME", and BASE=COMMIT for older code
+bench: PYTHON_RUN_ARGS += -e BENCH_CODE
+bench: ## Measure the prompts with the local model: ARGS="--label NAME", and BASE=COMMIT for older code
 	@set -eu; \
 	if [ -n "$(BASE)" ]; then \
 	  BENCH_CODE=$$(git rev-parse --short --verify "$(BASE)^{commit}"); \
@@ -299,19 +347,23 @@ bench: ## Measure the prompts with the model of config.json: ARGS="--label NAME"
 	  set --; \
 	fi; \
 	export BENCH_CODE; \
-	$(DEV) scripts/bench_prompt.py "$$@" $(ARGS)
+	$(WITH_AI) $(DEV) scripts/bench_prompt.py "$$@" $(ARGS)
 
 test-ocr: ## Run the Tesseract tests over a rendered page
 	$(DEV) -m pytest -q -p no:cacheprovider -m ocr --run-ocr
 
-# The model server of this machine answers these two (docs/adr/ADR-0001.md).
-test-model test-relations: PYTHON_RUN_ARGS += $(MAC_ENV) $(LLM_ENV)
+# The AI service gives these three the local model (docs/adr/ADR-0001.md). In host
+# mode the environment names a service that runs.
+ifneq ($(value TOOLS),host)
+test-model test-relations bench: PYTHON_RUN_ARGS += --pod "$$ai_pod" $(AI_CLIENT_ARGS)
+WITH_AI = podman image exists "$(AI_IMAGE)" || { printf '%s\n' "$@: $(AI_IMAGE_MISSING)" >&2; exit 1; }; $(AI_POD_START);
+endif
 
 test-model: ## Check what the local model extracts from the fact fixtures
-	$(DEV) -m pytest -q -p no:cacheprovider -m extraction_facts --run-model
+	@set -eu; $(WITH_AI) $(DEV) -m pytest -q -p no:cacheprovider -m extraction_facts --run-model
 
 test-relations: ## Check whether the local model confirms a known relation
-	$(DEV) -m pytest -q -p no:cacheprovider -m relation_facts --run-model
+	@set -eu; $(WITH_AI) $(DEV) -m pytest -q -p no:cacheprovider -m relation_facts --run-model
 
 # corpus downloads no model (docs/adr/ADR-0006.md). This target does, when the
 # owner types it: from huggingface.co into the cache of this machine, which
@@ -353,11 +405,11 @@ else
 	@set -eu; \
 	podman image exists "$(LOCAL_IMAGE)" || { echo "corpus: the image is missing. Run make build and make image." >&2; exit 1; }; \
 	CORPUS_IMPORT_DIR="$(RUN_IMPORT)"; \
-	set -- $(ARGS); \
+	image="$(LOCAL_IMAGE)"; set -- $(ARGS); \
 	$(LAUNCH_PREPARE); \
 	tty=-i; if [ -t 0 ] && { [ -t 1 ] || [ -n "$$mail" ]; }; then tty=-it; fi; \
 	port=; if [ "$${1:-serve}" = serve ]; then port="-p $(RUN_BIND):$(HOST_PORT):$(PORT)"; fi; \
-	podman run --rm --quiet $$tty $$port -e "PORT=$(PORT)" $(LAUNCH_ARGS) "$(LOCAL_IMAGE)" "$$@"
+	podman run --rm --quiet $$tty $$port -e "PORT=$(PORT)" $(LAUNCH_ARGS) "$$image" "$$@"
 endif
 
 .PHONY: contract-check

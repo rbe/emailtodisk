@@ -1,7 +1,7 @@
-"""``llm.enable_thinking``: one behaviour for each local backend.
+"""``llm.enable_thinking``: one behaviour for each local model server.
 
 With the switch on, a model reasons first and answers under the schema after that.
-Both local backends can do it, and both can fail to without an error: an Ollama
+Ollama and oMLX can do it, and both can fail to without an error: an Ollama
 before 0.34.4 applies the schema to the reasoning too, and oMLX skips the
 reasoning when the model has no reasoning parser. So a run asks one small question
 before it starts, and stops when the reply does not show both.
@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from .base import BaseLLMProvider, SchemaFormatUnsupported
 
 if TYPE_CHECKING:
-    from .ollama import Completion
+    from .completion import Completion
 
 PROBE_SCHEMA = {
     "type": "object",

@@ -11,7 +11,6 @@ from email_to_disk.archive.storage import BODY_FILENAME
 from email_to_disk.archive.units import REGISTERS, UnitKind
 from email_to_disk.convert.edit_options import add_edit_options
 from email_to_disk.index import form_hits
-from email_to_disk.llm.factory import PROVIDER_REGISTRY
 from email_to_disk.serve.bind import DEFAULT_PORT, IMAGE_PORT
 from email_to_disk.settings import DEFAULT_CONFIG_FILE
 
@@ -64,31 +63,17 @@ def _add_force(parser: argparse.ArgumentParser, what: str) -> None:
 
 
 def _add_llm_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "--model", type=str, default=None, help="LLM model (default: gemma4:12b)"
-    )
-    parser.add_argument(
-        "--host",
-        type=str,
-        default=None,
-        help=(
-            "LLM server URL (default: http://localhost:11434). "
-            "With --remote openai and this unset, https://api.openai.com/v1"
-        ),
-    )
+    # No --model and no --host: the AI service names the model for every app.
     parser.add_argument(
         "--remote",
-        type=str,
+        action="store_true",
         default=None,
-        metavar="PROVIDER",
-        choices=sorted(PROVIDER_REGISTRY),
         help=(
-            "Use this provider off-machine for THIS run only. Never a default, never "
-            "stored. Correspondence will leave the machine; every analysis.json records "
-            "that. Not a fallback if the local model fails. Scope it: --archive-dir for "
-            "one folder, --only-kind for units holding a given kind, --only-repair for "
-            "the quality tail. Combine with --model "
-            "(and --host for an OpenAI-compatible endpoint that is not api.openai.com)"
+            "Allow the cloud AI of the AI settings for THIS run only. Never a default, "
+            "never stored. Correspondence will leave the machine; every analysis.json "
+            "records that. Not a fallback if the local model fails. Scope it: "
+            "--archive-dir for one folder, --only-kind for units holding a given kind, "
+            "--only-repair for the quality tail"
         ),
     )
     parser.add_argument(

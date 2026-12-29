@@ -1,30 +1,44 @@
-"""§7.4 re-attack of the local-only gate: the name, and the hop.
+"""The local-only gate: whose answer decides, and what opens it.
 
-The factory refuses a non-loopback *host*. urllib's default opener can still
-forward a loopback POST through ``HTTP_PROXY`` or follow a 302 off the
-machine. These tests pin both sides: the host forms the audit listed, and
-the hop the opener actually takes.
+The AI service is on this machine whoever answers behind it, so the gate stands on
+``external`` of its status and not on an address. Which address is this machine
+still matters twice: for the service itself, and for the page server.
 """
 
 from __future__ import annotations
 
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
 
 import pytest
-import urllib.error
-import urllib.request
 
-from email_to_disk.llm.factory import RemoteProviderNotAllowedError, create_provider
-from email_to_disk.llm.ollama import OllamaProvider
-from email_to_disk.llm.transport import (
-    _OPENER,
-    is_loopback_host,
-    redirect_is_allowed,
-    urlopen,
+from email_to_disk.llm import factory
+from email_to_disk.llm.factory import (
+    RemoteProviderNotAllowedError,
+    RemoteProviderNotSetUpError,
+    create_provider,
+    resolve_model,
 )
+from email_to_disk.llm.transport import is_loopback_host
 from email_to_disk.settings import LLMSettings, PipelineSettings
+from tests.fixtures.ai_service import (
+    CLOUD_ANTHROPIC,
+    CLOUD_OPENAI,
+    LOCAL_OLLAMA,
+    LOCAL_OMLX,
+    FakeAiService,
+)
+
+
+@pytest.fixture
+def model_of_the_service(monkeypatch):
+    """Sets who answers behind the AI service."""
+
+    def _set(in_use) -> FakeAiService:
+        service = FakeAiService(in_use=in_use)
+        monkeypatch.setattr(factory.AiService, "from_environment", lambda: service)
+        return service
+
+    return _set
 
 
 # ---------------------------------------------------------------------------
@@ -113,258 +127,140 @@ def test_dns_is_never_consulted():
 
 
 # ---------------------------------------------------------------------------
-# openai is in the registry and selectable from config; the gate still holds
+# The gate
 # ---------------------------------------------------------------------------
 
 
-def test_openai_from_settings_is_refused_without_the_flag(tmp_path):
+@pytest.mark.parametrize("in_use", [LOCAL_OLLAMA, LOCAL_OMLX])
+def test_a_model_of_this_machine_is_asked_without_a_flag(
+    model_of_the_service, capsys, in_use
+):
     """id: ADR-0001"""
-    settings = PipelineSettings.resolve(
-        config_file=None,
-        env={},
-        overrides={"output_dir": str(tmp_path), "llm.provider": "openai"},
+    model_of_the_service(in_use)
+
+    provider = create_provider(LLMSettings())
+
+    assert (provider.inference_provider, provider.inference_host) == (
+        in_use.provider,
+        in_use.host,
     )
-    assert settings.llm.provider == "openai"
+    assert provider.inference_local is True
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("ask", [create_provider, resolve_model])
+@pytest.mark.parametrize("in_use", [CLOUD_OPENAI, CLOUD_ANTHROPIC])
+def test_a_cloud_ai_is_refused_without_the_flag(model_of_the_service, in_use, ask):
+    """The switch of the owner in the AI settings is not enough for a run.
+
+    id: ADR-0001
+    """
+    service = model_of_the_service(in_use)
+
+    with pytest.raises(RemoteProviderNotAllowedError, match="--remote"):
+        ask(LLMSettings())
+
+    assert service.questions == []
+
+
+def test_an_address_that_looks_local_does_not_open_the_gate(model_of_the_service):
+    """A program of this machine can hand the text on.
+
+    id: ADR-0001
+    """
+    model_of_the_service(
+        type(CLOUD_OPENAI)("openai-compat", "gpt", "127.0.0.1:8000", external=True)
+    )
+
     with pytest.raises(RemoteProviderNotAllowedError):
-        create_provider(settings.llm)
+        create_provider(LLMSettings())
 
 
-def test_ollama_host_env_is_not_a_setting(tmp_path):
-    """OLLAMA_HOST is the official client's variable. This pipeline does not read it.
-
-    id: ADR-0001
-    """
-    settings = PipelineSettings.resolve(
-        config_file=None,
-        env={"OLLAMA_HOST": "http://evil.example:11434"},
-        overrides={"output_dir": str(tmp_path)},
-    )
-    assert settings.llm.host == "http://localhost:11434"
-
-
-def test_email_to_disk_llm_host_is_the_setting_that_moves_the_host(tmp_path):
+def test_the_flag_opens_the_gate_and_says_so(model_of_the_service, capsys):
     """id: ADR-0001"""
-    settings = PipelineSettings.resolve(
-        config_file=None,
-        env={"EMAIL_TO_DISK_LLM_HOST": "http://192.168.1.50:11434"},
-        overrides={"output_dir": str(tmp_path)},
-    )
-    assert settings.llm.host == "http://192.168.1.50:11434"
-    with pytest.raises(RemoteProviderNotAllowedError):
-        create_provider(settings.llm)
+    model_of_the_service(CLOUD_OPENAI)
+
+    provider = create_provider(LLMSettings(allow_remote_providers=True))
+
+    assert provider.inference_local is False
+    assert provider.inference_host == "api.openai.com"
+    out = capsys.readouterr().out
+    assert "REMOTE INFERENCE" in out
+    assert "api.openai.com" in out
 
 
-# ---------------------------------------------------------------------------
-# The hop: proxy and redirect
-# ---------------------------------------------------------------------------
-
-
-def test_opener_has_no_env_proxy_route():
-    """An empty ProxyHandler is not registered (no http_open to add), and
-    that is the point: skipping the default ProxyHandler means no env
-    proxy is installed either. Direct HTTPHandler is the only hop.
+def test_the_flag_without_a_cloud_ai_is_refused(model_of_the_service):
+    """A run that asked for a cloud AI and got the local one would mislead.
 
     id: ADR-0001
     """
-    for handler in _OPENER.handlers:
-        proxies = getattr(handler, "proxies", None)
-        assert not proxies
-    kinds = {type(handler).__name__ for handler in _OPENER.handlers}
-    assert "HTTPHandler" in kinds
-    assert "HTTPRedirectHandler" not in kinds
-    assert "_SameHostOrLoopbackRedirectHandler" in kinds
+    model_of_the_service(LOCAL_OLLAMA)
 
-
-def test_stdlib_opener_would_route_http_through_env_proxy(monkeypatch):
-    """The leak this module exists to close: default urllib honours HTTP_PROXY.
-
-    id: ADR-0001
-    """
-    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
-    monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
-    monkeypatch.delenv("NO_PROXY", raising=False)
-    monkeypatch.delenv("no_proxy", raising=False)
-    opener = urllib.request.build_opener()
-    http_proxy = None
-    for handler in opener.handlers:
-        proxies = getattr(handler, "proxies", None) or {}
-        if "http" in proxies:
-            http_proxy = proxies["http"]
-    assert http_proxy in ("http://127.0.0.1:1", "127.0.0.1:1")
-
-
-def test_providers_call_transport_urlopen_not_stdlib():
-    """id: ADR-0001"""
-    root = Path(__file__).resolve().parent.parent / "src" / "email_to_disk" / "llm"
-    for path in root.glob("*.py"):
-        if path.name == "transport.py":
-            continue
-        text = path.read_text(encoding="utf-8")
-        assert "urllib.request.urlopen" not in text, path.name
+    with pytest.raises(RemoteProviderNotSetUpError, match="Turn on the cloud AI"):
+        create_provider(LLMSettings(allow_remote_providers=True))
 
 
 @pytest.mark.parametrize(
-    "origin, target, allowed",
+    "env",
     [
-        ("http://127.0.0.1:11434/api/generate", "http://127.0.0.1:11434/other", True),
-        ("http://localhost:11434/api/generate", "http://127.0.0.1:11434/other", True),
-        ("http://127.0.0.1:11434/api/generate", "http://example.invalid/stolen", False),
-        (
-            "http://192.168.1.50:11434/api/generate",
-            "http://192.168.1.50:11434/v2",
-            True,
-        ),
-        ("http://192.168.1.50:11434/api/generate", "http://evil.example/stolen", False),
+        {"EMAIL_TO_DISK_LLM_ALLOW_REMOTE": "true"},
+        {"EMAIL_TO_DISK_LLM_PROVIDER": "openai"},
+        {"OPENAI_API_KEY": "k"},
     ],
 )
-def test_redirect_policy(origin, target, allowed):
+def test_no_environment_value_opens_the_gate(model_of_the_service, tmp_path, env):
     """id: ADR-0001"""
-    assert redirect_is_allowed(origin, target) is allowed
-
-
-class _OkHandler(BaseHTTPRequestHandler):
-    bodies: list[bytes] = []
-
-    def do_POST(self):
-        length = int(self.headers.get("Content-Length", "0"))
-        _OkHandler.bodies.append(self.rfile.read(length))
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(b'{"response":"ok","done_reason":"stop","eval_count":1}')
-
-    def log_message(self, format, *args):
-        return
-
-
-class _RedirectOffHandler(BaseHTTPRequestHandler):
-    def do_POST(self):
-        length = int(self.headers.get("Content-Length", "0"))
-        self.rfile.read(length)
-        self.send_response(302)
-        self.send_header("Location", "http://example.invalid/stolen")
-        self.end_headers()
-
-    def log_message(self, format, *args):
-        return
-
-
-def _serve(handler) -> tuple[ThreadingHTTPServer, Thread]:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    return server, thread
-
-
-def test_http_proxy_env_does_not_carry_the_body(monkeypatch):
-    """A loopback POST must not be forwarded to HTTP_PROXY with the prompt intact.
-
-    Default urllib would send it to the proxy. Pointing the proxy at a closed
-    port makes that path fail; this opener must still reach the local server.
-
-    id: ADR-0001
-    """
-    _OkHandler.bodies = []
-    server, _thread = _serve(_OkHandler)
-    try:
-        monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
-        monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
-        monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:1")
-        monkeypatch.setenv("https_proxy", "http://127.0.0.1:1")
-        host = f"http://127.0.0.1:{server.server_address[1]}"
-        provider = OllamaProvider(model="m", host=host, timeout=5, max_retries=0)
-        assert provider.generate("secret prompt") == "ok"
-        assert _OkHandler.bodies, "the local server never saw the POST"
-        assert b"secret prompt" in _OkHandler.bodies[0]
-    finally:
-        server.shutdown()
-
-
-def test_redirect_off_the_machine_is_refused():
-    """id: ADR-0001"""
-    server, _thread = _serve(_RedirectOffHandler)
-    try:
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{server.server_address[1]}/api/generate",
-            data=b'{"prompt":"secret"}',
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with pytest.raises(urllib.error.HTTPError, match="refusing redirect"):
-            urlopen(req, timeout=5)
-    finally:
-        server.shutdown()
-
-
-def test_create_provider_still_refuses_a_remote_ollama_host():
-    """id: ADR-0001"""
-    with pytest.raises(RemoteProviderNotAllowedError):
-        create_provider(
-            LLMSettings(provider="ollama", host="http://192.168.1.50:11434")
-        )
-
-
-def test_urlopen_is_the_provider_entry():
-    """Call sites must go through transport.urlopen, not urllib.request.urlopen.
-
-    id: ADR-0001
-    """
-    assert urlopen is not urllib.request.urlopen
-
-
-def test_config_naming_openai_does_not_open_the_gate(tmp_path):
-    """Feature 35: the gate opens only on --remote, never because config.json
-    selected a hosted provider. Wave 36 already pinned this; keep it.
-
-    id: ADR-0001
-    """
+    model_of_the_service(CLOUD_OPENAI)
     settings = PipelineSettings.resolve(
-        config_file=None,
-        env={},
-        overrides={"output_dir": str(tmp_path), "llm.provider": "openai"},
+        config_file=None, env=env, overrides={"output_dir": str(tmp_path)}
     )
-    assert settings.llm.provider == "openai"
-    assert settings.llm.allow_remote_providers is False
-    with pytest.raises(RemoteProviderNotAllowedError, match="--remote"):
+
+    with pytest.raises(RemoteProviderNotAllowedError):
         create_provider(settings.llm)
 
 
-def test_the_gate_opens_only_on_the_explicit_override(tmp_path, capsys):
+def test_no_config_value_opens_the_gate(model_of_the_service, tmp_path):
     """id: ADR-0001"""
-    settings = PipelineSettings.resolve(
-        config_file=None,
-        env={},
-        overrides={
-            "output_dir": str(tmp_path),
-            "llm.provider": "openai",
-            "llm.allow_remote_providers": True,
-        },
+    model_of_the_service(CLOUD_OPENAI)
+    config = tmp_path / "config.json"
+    config.write_text(
+        '{"llm": {"provider": "openai", "allow_remote_providers": true}}',
+        encoding="utf-8",
     )
-    provider = create_provider(settings.llm)
-    assert provider.inference_local is False
-    assert "REMOTE INFERENCE" in capsys.readouterr().out
+    settings = PipelineSettings.resolve(
+        config_file=config, env={}, overrides={"output_dir": str(tmp_path)}
+    )
+
+    with pytest.raises(RemoteProviderNotAllowedError):
+        create_provider(settings.llm)
 
 
-def test_a_remote_origin_still_cannot_redirect_off_the_named_host():
-    """Feature 35: env proxies and off-machine redirects remain refused even
-    when the named host is remote.
+def test_the_settings_of_a_run_name_the_model_of_the_service(model_of_the_service):
+    """id: ADR-0001"""
+    model_of_the_service(LOCAL_OMLX)
+
+    resolved = resolve_model(LLMSettings(num_ctx=4096))
+
+    assert (resolved.provider, resolved.model, resolved.host, resolved.num_ctx) == (
+        "openai-compat",
+        "qwen",
+        "127.0.0.1:8000",
+        4096,
+    )
+
+
+def test_only_the_ai_service_is_asked_over_http():
+    """One module opens a connection for a model, so one module holds the rules.
 
     id: ADR-0001
     """
-    assert (
-        redirect_is_allowed(
-            "https://api.openai.com/v1/chat/completions",
-            "https://evil.example/stolen",
-        )
-        is False
-    )
-    assert (
-        redirect_is_allowed(
-            "https://api.openai.com/v1/chat/completions",
-            "https://api.openai.com/v1/other",
-        )
-        is True
-    )
+    root = Path(__file__).resolve().parent.parent / "src" / "email_to_disk" / "llm"
+    opening = [
+        path.name
+        for path in sorted(root.glob("*.py"))
+        if "urllib.request" in path.read_text(encoding="utf-8")
+    ]
+    assert opening == ["ai_service.py"]
 
 
 def test_the_pipeline_does_not_catch_the_gate_and_retry_hosted():

@@ -1059,7 +1059,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Run 'corpus <command> --help' for a command's own options.\n"
             "\n"
             "import-imap, import-url, convert, summarize, translate and relate cost network, disk\n"
-            "or local inference. --remote PROVIDER sends correspondence off this\n"
+            "or local inference. --remote sends correspondence off this\n"
             "machine for that run only; it is not a default and will not stick.\n"
             "annotate writes annotations.json with no model calls.\n"
             "correct writes corrections.json with no model calls; render and index show them.\n"

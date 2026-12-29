@@ -40,7 +40,7 @@ import argparse
 import hashlib
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
@@ -48,6 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from email_to_disk.analysis.analyzers.structured import system_prompt_for  # noqa: E402
 from email_to_disk.analysis.prompts import extraction_schema_id, prompt_id  # noqa: E402
 from email_to_disk.analysis.store import ANALYSIS_FILENAME  # noqa: E402
+from email_to_disk.llm import resolve_model  # noqa: E402
 from email_to_disk.settings import PipelineSettings  # noqa: E402
 from email_to_disk.archive.storage import ArchiveStorage, atomic_write_text  # noqa: E402
 
@@ -205,6 +206,8 @@ def main() -> int:
 
     overrides = {"output_dir": args.dir} if args.dir else {}
     settings = PipelineSettings.resolve(overrides=overrides)
+    # The hash names the kind of model, and only the AI service knows it.
+    settings = replace(settings, llm=resolve_model(settings.llm))
     report = restamp(settings, apply=args.apply)
     return 0 if not report.unreadable else 1
 

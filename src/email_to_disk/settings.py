@@ -242,14 +242,17 @@ class ImapSettings:
 
 @dataclass(frozen=True)
 class LLMSettings:
-    provider: str = "ollama"
-    model: str = "gemma4:12b"
-    host: str = "http://localhost:11434"
+    # No setting of corpus. The AI service names them, and the provider of a run
+    # carries a copy of these settings with them filled in
+    # (email_to_disk.llm.factory). Empty means that nobody asked the service.
+    provider: str = ""
+    model: str = ""
+    host: str = ""
     num_ctx: int = 16384
     timeout: int = 600
     max_retries: int = 3
     # Privacy gate (see email_to_disk.llm.factory). True only for one
-    # invocation, set by ``--remote PROVIDER``. Not a config.json value and
+    # invocation, set by ``--remote``. Not a config.json value and
     # not an environment variable: a sticky setting is how correspondence
     # leaves the machine by accident. Feature 35.
     allow_remote_providers: bool = False
@@ -756,9 +759,6 @@ def _default_layer() -> dict[str, Any]:
         "imap.accounts": (),
         "imap.use_ssl": True,
         "imap.port": None,
-        "llm.provider": "ollama",
-        "llm.model": "gemma4:12b",
-        "llm.host": "http://localhost:11434",
         "llm.num_ctx": 16384,
         "llm.timeout": 600,
         "llm.max_retries": 3,
@@ -845,6 +845,26 @@ _LEGACY_FLAT_CONFIG: dict[str, str] = {
 }
 _LEGACY_FLAT_CONFIG_KEYS = frozenset(_LEGACY_FLAT_CONFIG) | {"PASSWORD"}
 
+#: Keys of the section ``llm`` and environment variables that name the model. The
+#: AI service holds them now, for every app of OrgMe. An older ``config.json``
+#: has them, because ``corpus config`` wrote every key.
+_MOVED_CONFIG_KEYS = ("provider", "model", "host")
+_MOVED_ENV_VARS = (
+    "EMAIL_TO_DISK_LLM_PROVIDER",
+    "EMAIL_TO_DISK_LLM_MODEL",
+    "EMAIL_TO_DISK_LLM_HOST",
+    "EMAIL_TO_DISK_LLM_API_KEY",
+)
+
+
+def _warn_moved(names: list[str], where: str) -> None:
+    if names:
+        print(
+            f"Warning: {where} sets {', '.join(names)}, which corpus no longer reads. "
+            "The AI settings of the AI service name the model. Remove it here."
+        )
+
+
 # One ``imap.accounts[]`` entry: ImapSettings fields plus ``password`` (secrets).
 _KNOWN_ACCOUNT_KEYS = frozenset(
     {
@@ -874,6 +894,8 @@ def _known_nested_config_keys() -> dict[str, frozenset[str]]:
     # Known so an older config is not "unknown"; ignored so it cannot open
     # the gate. Feature 35: only ``--remote`` does that.
     sections.setdefault("llm", set()).add("allow_remote_providers")
+    # The same for the names that moved to the AI service.
+    sections["llm"].update(_MOVED_CONFIG_KEYS)
     return {section: frozenset(names) for section, names in sections.items()}
 
 
@@ -941,9 +963,6 @@ _ENV_SETTINGS: tuple[tuple[str, str, Callable[[str], Any]], ...] = (
     ("TARGET_LANGUAGE", "translation.target_language", _env_text),
     ("EMAIL_TO_DISK_IMAP_USE_SSL", "imap.use_ssl", _env_bool_safe_true),
     ("EMAIL_TO_DISK_IMAP_PORT", "imap.port", int),
-    ("EMAIL_TO_DISK_LLM_PROVIDER", "llm.provider", _env_text),
-    ("EMAIL_TO_DISK_LLM_MODEL", "llm.model", _env_text),
-    ("EMAIL_TO_DISK_LLM_HOST", "llm.host", _env_text),
     ("EMAIL_TO_DISK_LLM_NUM_CTX", "llm.num_ctx", _env_text),
     ("EMAIL_TO_DISK_LLM_TIMEOUT", "llm.timeout", int),
     ("EMAIL_TO_DISK_LLM_MAX_RETRIES", "llm.max_retries", int),
@@ -973,12 +992,12 @@ _ENV_SETTINGS: tuple[tuple[str, str, Callable[[str], Any]], ...] = (
     ),
 )
 
-# Names ``_env_layer`` reads, plus ``IMAP_PASS`` (secrets), ``EMAIL_TO_DISK_LLM_API_KEY``
-# (omlx) and the ignored ``EMAIL_TO_DISK_LLM_ALLOW_REMOTE``. A prefix match that is
-# not in this set is a typo, not a setting.
+# Names ``_env_layer`` reads, plus ``IMAP_PASS`` (secrets), the ones that moved to
+# the AI service and the ignored ``EMAIL_TO_DISK_LLM_ALLOW_REMOTE``. A prefix match
+# that is not in this set is a typo, not a setting.
 _KNOWN_ENV_VARS = frozenset(name for name, _, _ in _ENV_SETTINGS) | {
     "IMAP_PASS",
-    "EMAIL_TO_DISK_LLM_API_KEY",
+    *_MOVED_ENV_VARS,
     _ENV_ALLOW_REMOTE,
 }
 
@@ -1029,8 +1048,11 @@ def _config_layer(config_file: Path | None) -> dict[str, Any]:
         print(
             "Warning: llm.allow_remote_providers in config.json is ignored. "
             "A sticky setting is how correspondence leaves the machine by accident. "
-            "Pass --remote PROVIDER on the command that needs it."
+            "Pass --remote on the command that needs it."
         )
+    _warn_moved(
+        [f"llm.{key}" for key in _MOVED_CONFIG_KEYS if key in section("llm")], str(path)
+    )
 
     # Nested form first, so legacy flat keys below can take precedence. Every key
     # of the default layer is read back, so a key that config.json is written with
@@ -1090,27 +1112,11 @@ def _env_layer(env: Mapping[str, str]) -> dict[str, Any]:
         print(
             f"Warning: {_ENV_ALLOW_REMOTE} is ignored. "
             "A sticky setting is how correspondence leaves the machine by accident. "
-            "Pass --remote PROVIDER on the command that needs it."
+            "Pass --remote on the command that needs it."
         )
+    _warn_moved([name for name in _MOVED_ENV_VARS if env.get(name)], "the environment")
     # IMAP_PASS is intentionally not read here - see email_to_disk.secrets.
     return {key: read(env[name]) for name, key, read in _ENV_SETTINGS if env.get(name)}
-
-
-def _llm_host_for_layer(layer: dict[str, Any]) -> str:
-    """``--remote openai`` against the Ollama default host means api.openai.com.
-
-    A host the operator named (``--host``, config, env) is kept, including a
-    loopback proxy. Lazy import: settings must not import the provider layer
-    at module load.
-    """
-    host = str(layer["llm.host"])
-    if not layer.get("llm.allow_remote_providers"):
-        return host
-    if str(layer["llm.provider"]) != "openai":
-        return host
-    from email_to_disk.llm.openai_provider import hosted_openai_host
-
-    return hosted_openai_host(host)
 
 
 def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
@@ -1140,9 +1146,10 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
         ),
         accounts=_extra_accounts(layer["imap.accounts"], layer),
         llm=LLMSettings(
-            provider=layer["llm.provider"],
-            model=layer["llm.model"],
-            host=_llm_host_for_layer(layer),
+            # Only a caller in the code sets these three, such as a test.
+            provider=str(layer.get("llm.provider", "")),
+            model=str(layer.get("llm.model", "")),
+            host=str(layer.get("llm.host", "")),
             num_ctx=parse_token_count(layer["llm.num_ctx"], name="llm.num_ctx"),
             timeout=parse_int(layer["llm.timeout"], name="llm.timeout", minimum=1),
             max_retries=parse_int(
@@ -1228,9 +1235,7 @@ def _layer_to_settings(layer: dict[str, Any]) -> PipelineSettings:
 # point builds overrides the same way.
 CLI_ARG_MAPPING: dict[str, str] = {
     "dir": "output_dir",
-    "model": "llm.model",
-    "host": "llm.host",
-    "remote": "llm.provider",
+    "remote": "llm.allow_remote_providers",
     "num_ctx": "llm.num_ctx",
     "num_predict": "llm.num_predict",
     "debug_payloads": "llm.debug_payloads",
@@ -1279,11 +1284,4 @@ def build_overrides(
         if isinstance(value, list):
             value = tuple(value)
         overrides[key] = value
-    # ``--remote PROVIDER`` selects the provider (via the mapping above) and
-    # opens the gate for this invocation only. Mapping the dest to
-    # ``llm.provider`` is not enough: without this, a config.json that named
-    # ``openai`` would still be refused, which is correct, but the flag that
-    # is supposed to open the gate would not.
-    if getattr(args, "remote", None):
-        overrides["llm.allow_remote_providers"] = True
     return overrides

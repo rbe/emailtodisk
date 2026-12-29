@@ -28,7 +28,7 @@ The general rules, the Agents section, and the communication contract stand once
 
 - **Never point the pipeline at a real mailbox.** `make testdata` → `.bench/mailbox/` (do not `rm -rf .bench`). `Organized_Mailbox/` stays empty. Use `synthetic_mailbox`. ([ADR-0002](docs/adr/ADR-0002.md))
 > **Local by default; remote only on an explicit, per-run request.** No cloud OCR and no telemetry,
-> ever. A hosted model may be used when the operator asks for it by flag (`--remote PROVIDER`),
+> ever. A hosted model may be used when the operator asks for it by flag (`--remote`),
 > never as a fallback and never from a config default. Every analysis records where it was
 > computed (since schema 6), so the archive can answer which of its contents a `corpus` run sent out.
 > The second way out is the assistant of OrgMe: when the owner turns on its switch there, it passes what

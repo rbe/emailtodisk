@@ -4,13 +4,15 @@ A general-purpose pipeline that exports an IMAP mailbox to disk,
 extracts the text of every attachment, and turns the result into verifiable typed
 records and a chronological timeline.
 
-**Local by default.** Inference runs against Ollama on localhost, and the
-provider layer refuses by construction to send message content anywhere else —
-including an Ollama host on another machine — unless this run passed `--remote PROVIDER`.
+**Local by default.** Inference runs on the local model that the AI service of OrgMe
+([rbe/orgme-ai](https://github.com/rbe/orgme-ai)) names, and the
+provider layer refuses by construction to ask a model that is not on this machine —
+the service says which one is — unless this run passed `--remote`.
 That flag is not a default and will not stick; a config.json value cannot open
 the gate. Every `analysis.json`, relation verdict and translation records where it was
-computed, so `report` can answer which of the archive left the machine. A loopback name is not enough:
-env proxies are ignored, and a redirect off the named host is refused.
+computed, so `report` can answer which of the archive left the machine. The text goes to
+the AI service at an address of this machine and nowhere else: env proxies are ignored, no
+redirect is followed, and only the certificate of the service is trusted.
 
 ## Pipeline
 
@@ -93,7 +95,7 @@ uv run corpus secrets --set
 Then run the pipeline:
 
 ```bash
-uv run corpus all
+make corpus ARGS="all"
 ```
 
 An archive made by an older version needs a few steps to read the way this one writes:
@@ -380,16 +382,18 @@ own `Date`, so the log and the day folders can list the same mail in a
 different order: a mail dated 9 June can be UID 1 when it reached the folder
 first. The UID is the last part of each unit folder's name.
 
-`--remote PROVIDER` on `summarize`, `relate`, `translate`, `budget`, `all`,
+`--remote` on `summarize`, `relate`, `translate`, `budget`, `all`,
 and on `import-*` when `--process` will call summarize,
-sends correspondence off this machine **for that run only**. It is not stored
-and is not a fallback if the local model fails. Combine with `--model`, and
-scope it (`--archive-dir`, `--only-kind`, `--only-repair`) rather than pointing it at the whole
-archive.
+sends correspondence off this machine **for that run only**. It needs two things of yours: the switch
+"emailtodisk darf die Cloud-KI nutzen" in the AI settings, and this flag on the command. With the switch on and
+no flag, the run stops before it sends anything. It is not stored
+and is not a fallback if the local model fails. Scope it (`--archive-dir`, `--only-kind`,
+`--only-repair`) rather than pointing it at the whole archive. The pages of `corpus serve` have no such
+flag, so Import with summarizing and Redo work with the local AI only.
 
 ```bash
-uv run corpus summarize --remote openai --model gpt-4o --archive-dir ./hard-scans
-uv run corpus relate --remote openai --model gpt-4o --limit 50
+make corpus ARGS="summarize --remote --archive-dir ./hard-scans"
+make corpus ARGS="relate --remote --limit 50"
 ```
 
 While a unit is analysed, each model call prints one line when it returns:
@@ -405,8 +409,8 @@ so it is for this run only. `config.json` cannot turn it on, and an import
 refuses it without `--process` or with `--knowledge`.
 
 ```bash
-uv run corpus summarize --force --unit 2024-01-15_0930_a_1001 --show-output
-uv run corpus summarize --explain 1 --unit 2024-01-15_0930_a_1001   # the model's reasoning about this unit
+make corpus ARGS="summarize --force --unit 2024-01-15_0930_a_1001 --show-output"
+make corpus ARGS="summarize --explain 1 --unit 2024-01-15_0930_a_1001"   # the model's reasoning about this unit
 ```
 
 ### When a run misbehaves
@@ -479,29 +483,29 @@ uv run corpus stats --verbose
 # ...then re-analyse only the messages whose extracted text actually changed,
 # reusing every other stored analysis. The cheap half of the pair above. A source
 # is a file the analysis reads; a translation written since does not count.
-uv run corpus summarize --redo-changed-sources
+make corpus ARGS="summarize --redo-changed-sources"
 
 # Re-analyse only the units whose stored analysis already holds a given kind,
 # reusing every other analysis untouched. A restriction, not a staleness axis:
 # it narrows what --force applies to, so a prompt change aimed at one kind
 # costs those units instead of the archive. Blind spot worth knowing: it can
 # show a kind turning into something else, never something else turning into it.
-uv run corpus summarize --force --only-kind statement
+make corpus ARGS="summarize --force --only-kind statement"
 
 # One folder only — the same restriction the Redo screen uses. Combine with
 # --force to rewrite a sidecar or analysis that is already there. A missing
 # folder is a refusal; the rest of the archive is not walked.
 uv run corpus convert --force --unit 2024-01-15_0930_a_1001
-uv run corpus summarize --force --unit 2024-01-15_0930_a_1001
+make corpus ARGS="summarize --force --unit 2024-01-15_0930_a_1001"
 
 # Re-analyse only the quality tail: missing analysis.json, repeated records
 # (bug 51), or a 100% verification drop. Missing analyses run without --force;
 # the other two need it. Quiet units with zero events are left alone.
-uv run corpus summarize --only-repair --force
+make corpus ARGS="summarize --only-repair --force"
 
 # Resume an interrupted --force run: re-analyse only what predates the cutoff.
 # Keyed on the analysis's own generated_at, not file mtime.
-uv run corpus summarize --force --redo-before 2026-08-11T17:00
+make corpus ARGS="summarize --force --redo-before 2026-08-11T17:00"
 
 # Re-check every stored record against its source and repair a date's precision.
 # No model call, so an existing archive is fixed in seconds.
@@ -1148,7 +1152,7 @@ that is an address, plus any listed in `config.json`:
 local model whether a candidate really answers its obligation.
 
 ```bash
-uv run corpus relate --limit 50   # resumable; decided pairs are never re-asked
+make corpus ARGS="relate --limit 50"   # resumable; decided pairs are never re-asked
 uv run corpus index               # applies the verdicts
 uv run corpus query --unanswered
 ```
@@ -1276,7 +1280,7 @@ and of reasoning came back, and prints a bounded copy of each, so a budget
 spent in a side channel is visible without a second generation.
 
 **Analysis emits typed records, not prose.** The model returns `Event`,
-`ActionItem`, and `Participant` records under a JSON Schema that constrains Ollama's
+`ActionItem`, and `Participant` records under a JSON Schema that constrains the local model's
 sampling, so "the model wrote prose instead of JSON" stops being a failure mode.
 Every record carries a verbatim quote from a named source file; after generation,
 code checks the quote actually occurs there and flags the ones that don't. A quote
@@ -1333,7 +1337,7 @@ file that is not in the folder stays the packaged one:
 ```bash
 mkdir my-prompts
 cp src/email_to_disk/prompts/event_kinds.md my-prompts/   # edit the copy
-uv run corpus summarize --prompt-dir my-prompts --explain 1 --unit 2024-01-15_0930_a_1001
+make corpus ARGS="summarize --prompt-dir my-prompts --explain 1 --unit 2024-01-15_0930_a_1001"
 ```
 
 `relate` and `translate` take `--prompt-dir` too, and `analysis.prompt_dir` in
@@ -1365,8 +1369,12 @@ and the run still starts. `IMAP_*` typos outside that prefix are not scanned.
 
 Environment: `IMAP_SERVER`, `IMAP_USER`, `IMAP_FOLDER`, `IMAP_OUTPUT_DIR`,
 `TARGET_LANGUAGE`, plus `EMAIL_TO_DISK_*` for newer settings
-(`EMAIL_TO_DISK_LLM_MODEL`, `EMAIL_TO_DISK_LLM_HOST`, `EMAIL_TO_DISK_OCR_LANG`,
+(`EMAIL_TO_DISK_LLM_NUM_CTX`, `EMAIL_TO_DISK_LLM_TIMEOUT`, `EMAIL_TO_DISK_OCR_LANG`,
 `EMAIL_TO_DISK_ANALYSIS_MIN_CONFIDENCE`, …).
+
+The model is no setting of `corpus`. The AI service of OrgMe holds the provider, the model, the address,
+and the key. `provider`, `model`, and `host` in the `llm` section, and the variables
+`EMAIL_TO_DISK_LLM_PROVIDER`, `_MODEL`, `_HOST`, and `_API_KEY`, are warned about and ignored.
 
 The IMAP password is never a settings field, never printed, and never written to
 any file the pipeline produces. It is read lazily at connect time from the Keychain,
@@ -1391,9 +1399,9 @@ ollama pull gemma4:12b
 ```
 
 `make check-deps` verifies these, and ffmpeg and `whisper-cli` for audio (see *Transcribing
-audio*). A preflight check confirms Ollama is reachable and
-the model is present before a batch starts, so a typo in the model name fails in the
-first second rather than on message 200.
+audio*). Choose the model in the AI settings (*Container image*, "Summaries in the container"). Before
+a batch starts, `corpus` asks that model one small question, so a server that does not run, or a model
+that is not there, fails at the start and not on message 200.
 
 ### Running the model on oMLX
 
@@ -1418,10 +1426,10 @@ packaging defects of the xgrammar wheel in its `post_install` step. If the test 
 `brew postinstall omlx`. If oMLX was installed without `--with-grammar`, run
 `brew reinstall jundot/omlx/omlx --with-grammar`.
 
-Start the server with `omlx serve` (port 8000), and set `"provider": "omlx"` and
-`"host": "http://localhost:8000/v1"` in the `llm` section of `config.json`. Before you set
-`enable_thinking` to `true`, choose the Reasoning Parser of the model in the admin page of oMLX
-([docs/backends.md](docs/backends.md)).
+Start the server with `omlx serve` (port 8000), and enter the address `http://localhost:8000/v1` and
+the model in the AI settings (*Container image*, "Summaries in the container"). Before you set
+`enable_thinking` to `true` in `config.json`, choose the Reasoning Parser of the model in the admin
+page of oMLX ([docs/backends.md](docs/backends.md)).
 
 ### Transcribing audio
 
@@ -1681,7 +1689,7 @@ uv run corpus convert --force --only zip
 **7. Re-analyse the units that gained a transcript.** This calls the model, once per such unit:
 
 ```bash
-uv run corpus summarize --redo-changed-sources
+make corpus ARGS="summarize --redo-changed-sources"
 ```
 
 **8. Render, then rebuild the index.**
@@ -1713,7 +1721,7 @@ not measured. A transcript is a machine's hearing; read the ones that matter.
 The image `ghcr.io/rbe/emailtodisk` runs `corpus serve`: the browser page and the timeline over an
 archive. It holds the package, the built React page, Tesseract with German and English, and Poppler,
 so it also imports and converts. It holds ffmpeg and whisper.cpp, so it transcribes audio with a speech
-model of this machine. It summarizes with the model server of this machine
+model of this machine. It summarizes with the model that the AI service of OrgMe names
 ([ADR-0019](docs/adr/ADR-0019.md)).
 
 ```bash
@@ -1798,11 +1806,16 @@ whisper.cpp runs on the processor, because a container on a Mac cannot use its g
 cores of an x86 cloud machine, 44 seconds of synthetic German speech took 55 seconds. A Mac was not
 measured. `make build` compiles whisper.cpp the first time, which took about 4 minutes there.
 
-**Summaries in the container.** The container uses the model server of this machine, such as Ollama or
-oMLX. Start the server first. The `llm` section of `config.json` stays as it is: the container reads
-`localhost` in `host` as this machine. The variables
-`EMAIL_TO_DISK_LLM_PROVIDER`, `_MODEL`, `_HOST`, and `_API_KEY` of your shell go into the container, and
-no other setting of the shell does. An oMLX server that needs a key gets it from the last one. The page Import converts and summarizes the new units. In the terminal:
+**Summaries in the container.** The model comes from the AI service of OrgMe,
+[rbe/orgme-ai](https://github.com/rbe/orgme-ai). `make run`, `make corpus`, and the launcher start it
+beside `corpus`, in one pod, for each command that asks a model. Do this once:
+
+1. In the checkout of `rbe/orgme-ai`, run `make build` and `make image`.
+2. There, run `make run`, open https://127.0.0.1:8451, and choose the local AI. OrgMe shows the same
+   settings under Einstellungen. They are in `~/.config/orgme-ai`, so each app uses them.
+
+Start Ollama or oMLX before a run. Without the image of the AI service `corpus` runs and has no model,
+and it says so. The page Import converts and summarizes the new units. In the terminal:
 
 ```bash
 make corpus ARGS="summarize --archive-dir ~/EmailToDisk"
@@ -1860,7 +1873,7 @@ make test-asr ASR_MODEL=~/models/ggml-large-v3-turbo.bin
                       # real whisper.cpp over speech synthesised here (say or espeak-ng)
 make test-model       # fact fixtures against a local model
 make test-relations   # known answer-relation fixture against a local model
-make bench ARGS="--label NAME"   # measure the prompts with the model of config.json; BASE=COMMIT measures older code
+make bench ARGS="--label NAME"   # measure the prompts with the local model; BASE=COMMIT measures older code
 make speech-model     # download the speech models from huggingface.co (1.6 GB)
 make install-omlx     # Host: install oMLX with xgrammar through Homebrew when missing, then test xgrammar
 ```

@@ -76,7 +76,8 @@ from email_to_disk.analysis.schema import worst_case_response_tokens
 from email_to_disk.analysis.verify import summary_line, verify_analysis
 from email_to_disk.archive import control
 from email_to_disk.archive.display import shown_path
-from email_to_disk.llm import create_provider
+from email_to_disk.llm import ModelChanged, create_provider, settings_of
+from email_to_disk.llm.capabilities import ignored_settings
 from email_to_disk.run_watch import STEP_SUMMARIZE, UNWATCHED, RunWatch, must_stop
 from email_to_disk.settings import PipelineSettings
 from email_to_disk.archive.annotations import (
@@ -378,7 +379,7 @@ def _warn_if_schema_exceeds_token_budget(settings: PipelineSettings) -> None:
 def _model_changed_since_analysis(
     settings: PipelineSettings, analysis: EmailAnalysis
 ) -> bool:
-    """True when this analysis was not produced by the model now configured.
+    """True when this analysis was not produced by the model now in use.
 
     Unlike the prompt, the model needs no hash: ``analysis.model`` has recorded
     the name since schema 1. A stored name that is empty is unknown, and
@@ -461,17 +462,37 @@ def select_unit_dirs(
         return None
 
 
-def _open_provider(settings: PipelineSettings):
-    """Construct the LLM for this run. Knowledge-only archives never call this."""
-    llm = create_provider(settings.llm)
-    # Duck-typed providers (the test fakes, a future adapter) need not declare
-    # capabilities; one that declares none has none to report. Tolerated the
-    # same way generate_explained is optional on the interface.
-    report_ignored = getattr(type(llm), "unsupported_settings", None)
-    for note in report_ignored(settings.llm) if report_ignored else []:
-        print(f"⚠️  {note}\n")
-    llm.check_health()
-    return llm
+class _ModelOfRun:
+    """The one model of a run. A knowledge-only archive never asks for it."""
+
+    def __init__(self, settings: PipelineSettings):
+        self._settings = settings
+        self._llm = None
+        self._checked = False
+
+    def settings(self) -> PipelineSettings:
+        """The settings with the model that would answer. Asks that model nothing."""
+        if self._llm is None:
+            self._llm = create_provider(self._settings.llm)
+            self._settings = settings_of(self._llm, self._settings)
+        return self._settings
+
+    def open(self):
+        """The model, after it answered one small question."""
+        settings = self.settings()
+        if not self._checked:
+            for note in ignored_settings(settings.llm):
+                print(f"⚠️  {note}\n")
+            self._llm.check_health()
+            self._checked = True
+        return self._llm
+
+
+def _report_no_model(error: RuntimeError) -> str:
+    print(
+        f"❌ Preflight check failed, aborting before processing any correspondence: {error}"
+    )
+    return str(error)
 
 
 def process_mailbox_timeline(
@@ -511,7 +532,7 @@ def process_mailbox_timeline(
     _install_interrupt_handler()
     _warn_if_schema_exceeds_token_budget(settings)
 
-    llm = None
+    model = _ModelOfRun(settings)
     # Everyone in each chat conversation, for the summaries' `said:` lines:
     # read once per run, the first time a unit is analysed.
     members: dict[str, tuple[str, ...]] | None = None
@@ -595,6 +616,20 @@ def process_mailbox_timeline(
 
         if (
             existing is not None
+            and existing.strategy != STRATEGY_KNOWLEDGE
+            and (redo_changed_prompt or redo_changed_model)
+        ):
+            # Both questions compare with the model that would answer now, and
+            # only the AI service knows which one that is.
+            try:
+                settings = model.settings()
+            except RuntimeError as e:
+                no_model = _report_no_model(e)
+                stopped_early = True
+                break
+
+        if (
+            existing is not None
             and redo_changed_prompt
             and _prompt_changed_since_analysis(settings, existing)
         ):
@@ -624,17 +659,13 @@ def process_mailbox_timeline(
             )
             analysis = _analyze_knowledge(ctx, settings)
         else:
-            if llm is None:
-                try:
-                    llm = _open_provider(settings)
-                except RuntimeError as e:
-                    print(
-                        f"❌ Preflight check failed, aborting before processing "
-                        f"any correspondence: {e}"
-                    )
-                    stopped_early = True
-                    no_model = str(e)
-                    break
+            try:
+                llm = model.open()
+                settings = model.settings()
+            except RuntimeError as e:
+                no_model = _report_no_model(e)
+                stopped_early = True
+                break
             if members is None:
                 members = conversation_members(storage)
             if originals is None:
@@ -643,9 +674,15 @@ def process_mailbox_timeline(
                 f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] "
                 f"Analyzing: {shown_path(unit_dir, root)}..."
             )
-            analysis = _analyze_one(
-                ctx, llm, settings, analyzer, members=members, originals=originals
-            )
+            try:
+                analysis = _analyze_one(
+                    ctx, llm, settings, analyzer, members=members, originals=originals
+                )
+            except ModelChanged as e:
+                print(f"⏹  {e}")
+                no_model = str(e)
+                stopped_early = True
+                break
         elapsed = (datetime.now() - started).total_seconds()
         if analysis is None:
             print(f"   {elapsed:.1f}s")
@@ -790,6 +827,8 @@ def _analyze_one(
     asked = model_input(ctx, analyzer, originals)
     try:
         analysis = analyzer.analyze(asked, llm, settings)
+    except ModelChanged:
+        raise  # true for every unit that follows, so the run ends
     except Exception as e:
         print(
             f"❌ Error processing {shown_path(ctx.unit_dir, settings.output_dir)}: {e}"

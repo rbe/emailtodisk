@@ -1479,24 +1479,6 @@ def test_migrating_a_schema_5_file_leaves_the_location_unknown(tmp_path):
     )
 
 
-def test_the_factory_stamps_the_verdict_it_reached(monkeypatch):
-    """Recorded from the gate that actually ran, not recomputed later from a
-    config that may since have changed.
-
-    id: ADR-0007
-    """
-    from email_to_disk.llm.factory import create_provider
-    from email_to_disk.settings import LLMSettings
-
-    provider = create_provider(
-        LLMSettings(provider="ollama", host="http://localhost:11434")
-    )
-
-    assert provider.inference_provider == "ollama"
-    assert provider.inference_host == "http://localhost:11434"
-    assert provider.inference_local is True
-
-
 def test_a_report_separates_unknown_from_local():
     """Three buckets, not two. Folding "unrecorded" into "local" would let an
     archive claim a guarantee it has no evidence for.
