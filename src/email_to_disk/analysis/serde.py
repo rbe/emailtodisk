@@ -11,9 +11,12 @@ from __future__ import annotations
 from typing import Any
 
 from email_to_disk.analysis.schema import (
+    ACTION_ITEM_FIELDS_LEFT_OUT,
     ADDED_FROM_VALUES,
     DATE_CHECK_UNCHECKED,
     DATE_CHECK_VALUES,
+    EVENT_FIELDS_LEFT_OUT,
+    PARTICIPANT_FIELDS_LEFT_OUT,
     SCHEMA_VERSION,
     UNMEASURED_OVERLAP,
     UNSTATED,
@@ -222,17 +225,38 @@ def verification_from_dict(data: Any) -> VerificationSummary:
     )
 
 
+def _stored(record: dict[str, Any], left_out: dict[str, Any]) -> dict[str, Any]:
+    """A record without the fields that hold what a missing one reads as."""
+    return {
+        name: value
+        for name, value in record.items()
+        if name not in left_out or value != left_out[name]
+    }
+
+
 def analysis_to_dict(analysis: EmailAnalysis) -> dict[str, Any]:
+    """The stored form, which leaves empty record fields out.
+
+    ``event_to_dict`` and its siblings keep every field: the browser API sends them.
+    """
     return {
         "schema_version": int(analysis.schema_version),
         "message_uid": analysis.message_uid,
         "sent_at": analysis.sent_at,
         "subject": analysis.subject,
         "language": analysis.language,
-        "participants": [participant_to_dict(p) for p in analysis.participants],
+        "participants": [
+            _stored(participant_to_dict(p), PARTICIPANT_FIELDS_LEFT_OUT)
+            for p in analysis.participants
+        ],
         "gist": analysis.gist,
-        "events": [event_to_dict(e) for e in analysis.events],
-        "action_items": [action_item_to_dict(a) for a in analysis.action_items],
+        "events": [
+            _stored(event_to_dict(e), EVENT_FIELDS_LEFT_OUT) for e in analysis.events
+        ],
+        "action_items": [
+            _stored(action_item_to_dict(a), ACTION_ITEM_FIELDS_LEFT_OUT)
+            for a in analysis.action_items
+        ],
         "model": analysis.model,
         "generated_at": analysis.generated_at,
         "strategy": analysis.strategy,

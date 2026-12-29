@@ -174,5 +174,5 @@ def test_the_analyzer_adds_the_request_and_says_so(
 def test_the_summary_marks_an_added_request_and_only_that():
     """id: ADR-0007"""
     (added,) = requests_for_action_items((), (_item(),))
-    assert "_(added from an action item)_" in format_event(added)
+    assert "_added from an action item_" in format_event(added)
     assert "added from" not in format_event(_event(EventKind.REQUEST, ASK))

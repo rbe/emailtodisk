@@ -84,12 +84,13 @@ ZONE = "Europe/Berlin"
 
 #: The line under each sender's own text in the reply fixtures, and its quoted history's.
 RALF_TO_ANNA = (
-    r"by Ralf Bensmann \<ralf@example.test\> (headers)"
-    r" to Anna Schmidt \<anna@example.test\> (headers) · 2018-06-08 09:00:00 (headers)"
+    r"said by: Ralf Bensmann \<ralf@example.test\> (headers)"
+    r" · said to: Anna Schmidt \<anna@example.test\> (headers)"
+    " · said at: 2018-06-08 09:00:00 (headers)"
 )
 ANNA_QUOTED = (
-    r"by Anna Schmidt \<anna@example.test\> (quoted-header) to unknown"
-    " · 2018-06-07 10:00 (quoted-header) · from quoted history"
+    r"said by: Anna Schmidt \<anna@example.test\> (quoted-header) · said to: unknown"
+    " · said at: 2018-06-07 10:00 (quoted-header) · read from: quoted history"
 )
 
 
@@ -97,18 +98,37 @@ def summary(unit: Path) -> str:
     return (unit / "unit_summary.md").read_text(encoding="utf-8")
 
 
+#: The labels of the lines that say who said a record.
+SAID_LABELS = (
+    "said by: ",
+    "signed by: ",
+    "said to: ",
+    "said at: ",
+    "passed on by: ",
+    "read from: ",
+    "disputed: ",
+)
+
+
+def said_lines(text: str) -> list[str]:
+    """The lines of one bullet, or of the section "Who said it", that say who said it."""
+    lines = [line.strip().removeprefix("- ") for line in text.split("\n")]
+    return [line for line in lines if line.startswith(SAID_LABELS)]
+
+
 def said_for(text: str, quote: str) -> str:
-    """The ``said:`` line under the one record whose source line quotes ``quote``, without its label."""
-    lines = text.split("\n")
+    """Who said the one record whose quote is ``quote``: its own lines, or the shared ones."""
     found = [
-        index
-        for index, line in enumerate(lines)
-        if line.startswith("  - source: ") and line.endswith(f'— "{quote}"')
+        bullet
+        for bullet in re.split(r"\n(?!  )", text)
+        if f'\n  - quote: "{quote}"\n' in bullet
     ]
     assert len(found) == 1, (quote, found)
-    said = lines[found[0] + 1]
-    assert said.startswith("  - said: "), said
-    return said.removeprefix("  - said: ")
+    _, _, shared = text.partition("## Who said it")
+    shared, _, _ = shared.partition("\n## ")
+    said = said_lines(found[0]) or said_lines(shared)
+    assert said, found[0]
+    return " · ".join(said)
 
 
 def attach_letter(unit: Path) -> None:
@@ -155,8 +175,8 @@ def test_a_reply_s_quoted_history_is_its_author_s_and_says_so(tmp_path, settings
 
     # The original's own sentence: hers, to him, at her mail's time.
     assert said_for(summary(original), "Die Miete ist seit März offen.") == (
-        r"by Anna Schmidt \<anna@example.test\> (headers)"
-        r" to Ralf Bensmann \<ralf@example.test\> (headers) · 2018-06-07 10:00:00 (headers)"
+        r"said by: Anna Schmidt \<anna@example.test\> (headers)"
+        r" · said to: Ralf Bensmann \<ralf@example.test\> (headers) · said at: 2018-06-07 10:00:00 (headers)"
     )
     # In the reply, the replier's own text is his, and the sentence he quotes is
     # still hers - never the person quoting it - and is marked as quoted history.
@@ -177,9 +197,9 @@ def test_every_addressee_of_the_mail_is_named(tmp_path, settings_for):
     render_mailbox(settings_for(tmp_path))
 
     assert said_for(summary(unit), "ich habe die Rechnung am Montag bezahlt") == (
-        r"by Ralf Bensmann \<ralf@example.test\> (headers)"
-        r" to Anna Schmidt \<anna@example.test\> (headers), Bernd Krause \<bernd@example.test\> (headers)"
-        " · 2018-06-08 09:00:00 (headers)"
+        r"said by: Ralf Bensmann \<ralf@example.test\> (headers)"
+        r" · said to: Anna Schmidt \<anna@example.test\>; Bernd Krause \<bernd@example.test\> (headers)"
+        " · said at: 2018-06-08 09:00:00 (headers)"
     )
 
 
@@ -198,12 +218,12 @@ def test_a_time_is_the_declared_zone_s_clock_with_the_source_s_own_where_it_diff
     # The rule `Sent` is shown by: Berlin's clock, and the sender's own beside it.
     shown = time_frame.shown(stamp.isoformat(), ZONE)
     assert shown == "2018-06-08 09:00:00 (sent 2018-06-08 07:00:00 +00:00)"
-    assert said_for(text, "Gut so").endswith(f" · {shown} (headers)")
+    assert said_for(text, "Gut so").endswith(f" · said at: {shown} (headers)")
     # A time the attribution line states and this archive cannot read: unknown,
     # as written - escaped like any stranger's text, so "7." opens no list.
     assert said_for(text, "Die Heizung ist kalt") == (
-        r"by Anna Schmidt \<anna@example.test\> (quoted-header) to unknown"
-        r' · when unknown ("7\. Juni") · from quoted history'
+        r"said by: Anna Schmidt \<anna@example.test\> (quoted-header) · said to: unknown"
+        r' · said at: unknown ("7\. Juni") · read from: quoted history'
     )
 
 
@@ -254,14 +274,14 @@ def test_a_forwarded_message_is_its_author_s_passed_on_by_the_forwarder(
     text = summary(unit)
 
     assert said_for(text, "Die Miete für März ist weiterhin offen") == (
-        r"by Hausverwaltung Nord \<info@hv-nord.test\> (forwarded)"
-        r" to Ralf Bensmann \<ralf@example.test\> (forwarded) · 2018-06-05 08:30:00 (forwarded)"
-        r" · passed on by Ralf Bensmann \<ralf@example.test\> (headers) at 2018-06-08 09:00:00 (headers)"
-        " · forwarded"
+        r"said by: Hausverwaltung Nord \<info@hv-nord.test\> (forwarded)"
+        r" · said to: Ralf Bensmann \<ralf@example.test\> (forwarded) · said at: 2018-06-05 08:30:00 (forwarded)"
+        r" · passed on by: Ralf Bensmann \<ralf@example.test\> (headers) at 2018-06-08 09:00:00 (headers)"
+        " · read from: a forwarded message"
     )
     assert said_for(text, "Zur Info, siehe unten") == (
-        r"by Ralf Bensmann \<ralf@example.test\> (headers)"
-        r" to Bernd Krause \<bernd@example.test\> (headers) · 2018-06-08 09:00:00 (headers)"
+        r"said by: Ralf Bensmann \<ralf@example.test\> (headers)"
+        r" · said to: Bernd Krause \<bernd@example.test\> (headers) · said at: 2018-06-08 09:00:00 (headers)"
     )
 
 
@@ -289,13 +309,13 @@ def test_a_letter_is_its_writer_s_signed_by_its_signer_and_passed_on_by_the_mail
     # salutation says to whom; the date line says when, to the day; the mail's
     # sender passed it on, at the mail's time.
     assert said_for(text, "die Miete für März ist offen") == (
-        "by Hausverwaltung Nord GmbH (letter), signed by Weber (letter), to Frau Schmidt (letter)"
-        " · 2018-06-07 (letter)"
-        r" · passed on by Ralf Bensmann \<ralf@example.test\> (headers) at 2018-06-08 09:00:00 (headers)"
+        "said by: Hausverwaltung Nord GmbH (letter) · signed by: Weber (letter)"
+        " · said to: Frau Schmidt (letter) · said at: 2018-06-07 (letter)"
+        r" · passed on by: Ralf Bensmann \<ralf@example.test\> (headers) at 2018-06-08 09:00:00 (headers)"
     )
     assert said_for(text, "Anbei die Mahnung") == (
-        r"by Ralf Bensmann \<ralf@example.test\> (headers)"
-        r" to Bernd Krause \<bernd@example.test\> (headers) · 2018-06-08 09:00:00 (headers)"
+        r"said by: Ralf Bensmann \<ralf@example.test\> (headers)"
+        r" · said to: Bernd Krause \<bernd@example.test\> (headers) · said at: 2018-06-08 09:00:00 (headers)"
     )
 
 
@@ -323,7 +343,7 @@ def test_where_the_letter_and_the_model_disagree_both_are_shown_and_marked(
     render_mailbox(settings_for(tmp_path))
 
     assert (
-        " to Frau Schmidt (letter, disputed), Bernd Krause (named-in-text, disputed) · "
+        " · said to: Frau Schmidt (letter, disputed); Bernd Krause (named-in-text, disputed) · "
         in said_for(summary(unit), "die Miete für März ist offen")
     )
 
@@ -357,7 +377,7 @@ def test_an_imported_web_page_is_its_author_s_to_the_public(tmp_path, settings_f
     render_mailbox(settings_for(tmp_path))
 
     assert said_for(summary(unit), "Die Sprechstunde entfällt am Freitag") == (
-        "by Maria Weber (page) to the public · 2024-03-01 10:00:00 (page)"
+        "said by: Maria Weber (page) · said to: the public · said at: 2024-03-01 10:00:00 (page)"
     )
 
 
@@ -389,22 +409,23 @@ def test_a_chat_record_is_its_speaker_s_to_the_reply_target_or_the_conversation(
     # A reply names its target, at the line's minute.
     assert (
         said_for(one, "Danke dir")
-        == "by Bob (headers) to Anna (headers) · 2024-03-01 10:02:00 (headers)"
+        == "said by: Bob (headers) · said to: Anna (headers) · said at: 2024-03-01 10:02:00 (headers)"
     )
     # No target: everyone else who spoke in the conversation, in either burst.
     assert said_for(one, "Die Miete ist überwiesen") == (
-        "by Anna (headers) to Bob (conversation), Dora (conversation) · 2024-03-01 10:01:00 (headers)"
+        "said by: Anna (headers) · said to: Bob; Dora (conversation) · said at: 2024-03-01 10:01:00 (headers)"
     )
     assert said_for(two, "Wer zahlt die Nebenkosten?") == (
-        "by Dora (headers) to Anna (conversation), Bob (conversation) · 2024-03-02 15:00:00 (headers)"
+        "said by: Dora (headers) · said to: Anna; Bob (conversation) · said at: 2024-03-02 15:00:00 (headers)"
     )
     # A forward is the words of whom it came from, passed on by its poster at that minute.
     assert said_for(one, "Ich zahle ab Mai") == (
-        "by Carol (headers) to unknown · when unknown · passed on by Bob (headers) at 2024-03-01 10:03:00 (headers)"
+        "said by: Carol (headers) · said to: unknown · said at: unknown · passed on by: Bob (headers) at 2024-03-01 10:03:00 (headers)"
     )
     # Burst two's record of burst one's message, read from the marked context.
     assert said_for(two, "Danke dir") == (
-        "by Bob (headers) to Anna (headers) · 2024-03-01 10:02 (headers) · from the previous burst"
+        "said by: Bob (headers) · said to: Anna (headers) · said at: 2024-03-01 10:02 (headers)"
+        " · read from: the previous burst"
     )
 
 
@@ -435,14 +456,14 @@ def test_a_record_nobody_can_be_named_for_says_unknown_and_why(tmp_path, setting
     text = summary(unit)
 
     assert said_for(text, "Die Miete ist seit März offen") == (
-        "unknown (ambiguous: the quote is in text by more than one author)"
+        "said by: unknown (ambiguous: the quote is in text by more than one author)"
     )
     assert said_for(text, "Die Heizung ist kalt") == (
-        "unknown (unlocated: the quote is not found in any one author's text)"
+        "said by: unknown (unlocated: the quote is not found in any one author's text)"
     )
     assert (
         said_for(text, "nirgends")
-        == "unknown (no-source: the cited file is missing or empty)"
+        == "said by: unknown (no-source: the cited file is missing or empty)"
     )
 
 
@@ -456,7 +477,7 @@ def test_a_quote_not_in_one_passage_of_a_one_author_file_is_that_author_s_and_sa
     render_mailbox(settings_for(tmp_path))
 
     assert said_for(summary(unit), "Alles ist bezahlt") == (
-        f"{RALF_TO_ANNA} · quote not in one passage; the whole file is theirs"
+        f"{RALF_TO_ANNA} · read from: the whole file, the quote is not in one passage"
     )
 
 
@@ -522,8 +543,8 @@ def test_a_hostile_display_name_in_a_mail_header_is_escaped(tmp_path, settings_f
     said = said_for(summary(unit), "Zahlen Sie bis Freitag")
 
     assert said.startswith(
-        r"by \<img src=x onerror=alert(1)\> \*\*Boss\*\* \| \`tick\` \[link\](http://evil.test) # \_x\_"
-        r" \<boss@example.test\> (headers) to "
+        r"said by: \<img src=x onerror=alert(1)\> \*\*Boss\*\* \| \`tick\` \[link\](http://evil.test) # \_x\_"
+        r" \<boss@example.test\> (headers) · said to: "
     )
     assert re.search(r"(?<!\\)[<>|`*_\[\]]", said) is None
 
@@ -540,11 +561,31 @@ def test_a_crowd_of_addressees_is_counted_past_the_first_few():
         None,
     )
 
-    line = format_event(RECORD, said=said).split("\n")[-1]
+    [line] = [
+        at for at in said_lines(format_event(RECORD, said=said)) if "Person" in at
+    ]
 
-    last = f"Person {SAID_PARTIES_SHOWN - 1} (conversation)"
-    assert f"{last} and 3 more · when unknown" in line
+    assert line.endswith(f"; Person {SAID_PARTIES_SHOWN - 1} and 3 more (conversation)")
     assert f"Person {SAID_PARTIES_SHOWN} " not in line
+
+
+def test_parties_known_in_different_ways_each_say_how():
+    """id: ADR-0007"""
+    said = Attribution(
+        LOCATION_QUOTE,
+        Envelope(
+            authors=(Party(name="Anna", evidence="headers"),),
+            addressees=(
+                Party(name="Bob"),
+                Party(name="Weber, Cara", evidence="letter"),
+            ),
+        ),
+        None,
+    )
+
+    assert "said to: Bob (unknown); Weber, Cara (letter)" in said_lines(
+        format_event(RECORD, said=said)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -569,19 +610,22 @@ def test_without_attributions_every_renderer_is_what_it_was(tmp_path):
     analysis = store.load(unit)
     other = store.load(unit)  # equal, and not the same object
 
-    # The bullet exactly as it was before the line existed.
+    # One line for each fact, and none on who said it.
     assert format_event(RECORD) == (
-        "- **2024-01-10** `payment` Zahlung eingegangen — Anna\n"
-        '  - source: `message_body.txt` — "Zahlung eingegangen"'
+        "- **2024-01-10** Zahlung eingegangen\n"
+        "  - kind: `payment`\n"
+        "  - about: Anna\n"
+        '  - quote: "Zahlung eingegangen"\n'
+        "  - source: `message_body.txt`"
     )
     assert format_event(RECORD, said=None) == format_event(RECORD)
     assert format_action_item(item_record, said=None) == format_action_item(item_record)
     page = render_email_summary(analysis)
-    assert "said:" not in page
+    assert not said_lines(page)
     assert render_email_summary(analysis, said=None) == page
     assert render_email_summary(analysis, said={}) == page
     timeline = render_master_timeline([analysis])
-    assert "said:" not in timeline
+    assert not said_lines(timeline)
     assert render_master_timeline([analysis], said=WhoSaid()) == timeline
     # Attributions held for another analysis object are not this one's.
     said = {RECORD.source: Attribution(LOCATION_QUOTE, Envelope(), None)}
@@ -592,27 +636,50 @@ def test_without_attributions_every_renderer_is_what_it_was(tmp_path):
     shard = (tmp_path / SHARD_DIRNAME / "2024-01.md").read_bytes()
     write_timeline(storage, [analysis], said=None)
     assert (tmp_path / SHARD_DIRNAME / "2024-01.md").read_bytes() == shard
-    assert b"said:" not in shard
+    assert not said_lines(shard.decode("utf-8"))
 
 
-def test_the_line_is_added_and_nothing_else_moves(tmp_path, settings_for):
+def test_what_the_records_share_stands_once_and_nothing_else_moves(
+    tmp_path, settings_for
+):
     """id: ADR-0007"""
     unit = mail(tmp_path, "2018-06-08_0900_reply_0001", body=REPLY_BODY)
     save(
         unit,
-        events=[event("Die Miete ist seit März offen", actors=("Anna",))],
+        events=[
+            event("Die Miete ist seit März offen", actors=("Anna",)),
+            event("ich habe die Rechnung am Montag bezahlt"),
+        ],
         items=[item("Bitte zahlen Sie bis Freitag")],
     )
 
     render_mailbox(settings_for(tmp_path))
 
     without = render_email_summary(store.load(unit), zone=ZONE)
-    with_lines = summary(unit)
-    assert [
-        line for line in with_lines.split("\n") if not line.startswith("  - said: ")
-    ] == without.split("\n")
-    # The model's own `actors` suffix stays on the bullet, beside the derived line.
-    assert "`statement` something was stated — Anna\n" in with_lines
+    page = summary(unit)
+    head, _, rest = page.partition("## Who said it")
+    shared, _, records = rest.partition("## Events")
+    assert " · ".join(said_lines(shared)) == ANNA_QUOTED
+    # Only the record that differs says who said it.
+    assert " · ".join(said_lines(records)) == RALF_TO_ANNA
+    kept = [
+        line
+        for line in records.split("\n")
+        if not line.strip("- ").startswith(SAID_LABELS)
+    ]
+    assert head + "## Events" + "\n".join(kept) == without
+    assert "  - about: Anna\n" in page
+
+
+def test_one_record_says_itself_who_said_it(tmp_path, settings_for):
+    """id: ADR-0007"""
+    unit = mail(tmp_path, "2018-06-08_0900_reply_0001", body=REPLY_BODY)
+    save(unit, events=[event("Die Miete ist seit März offen")])
+
+    render_mailbox(settings_for(tmp_path))
+
+    assert "## Who said it" not in summary(unit)
+    assert said_for(summary(unit), "Die Miete ist seit März offen") == ANNA_QUOTED
 
 
 # ---------------------------------------------------------------------------
@@ -629,18 +696,17 @@ def test_a_timeline_shard_carries_the_line_between_the_source_and_the_message(
 
     render_mailbox(settings_for(tmp_path))
 
-    lines = (
-        (tmp_path / SHARD_DIRNAME / "2018-06.md")
-        .read_text(encoding="utf-8")
-        .split("\n")
-    )
-    [at] = [
-        i
-        for i, line in enumerate(lines)
-        if line.endswith('— "Die Miete ist seit März offen"')
+    text = (tmp_path / SHARD_DIRNAME / "2018-06.md").read_text(encoding="utf-8")
+    assert said_for(text, "Die Miete ist seit März offen") == ANNA_QUOTED
+    lines = [line.partition(":")[0].strip("- ") for line in text.split("\n")]
+    at = lines.index("source")
+    assert lines[at + 1 : at + 6] == [
+        "said by",
+        "said to",
+        "said at",
+        "read from",
+        "message",
     ]
-    assert lines[at + 1] == f"  - said: {ANNA_QUOTED}"
-    assert lines[at + 2].startswith("  - message: ")
 
 
 def test_two_units_under_one_folder_name_keep_their_own_speakers():
@@ -667,7 +733,7 @@ def test_two_units_under_one_folder_name_keep_their_own_speakers():
         said=WhoSaid([(one, {RECORD.source: anna}), (twin, {RECORD.source: bob})]),
     )
 
-    assert text.index("said: by Anna (headers)") < text.index("said: by Bob (headers)")
+    assert text.index("said by: Anna (headers)") < text.index("said by: Bob (headers)")
 
 
 def test_a_unit_whose_files_cannot_be_read_or_cut_renders_as_before_and_is_counted(
@@ -695,7 +761,7 @@ def test_a_unit_whose_files_cannot_be_read_or_cut_renders_as_before_and_is_count
     for unit in (broken, gone):
         assert summary(unit) == render_email_summary(store.load(unit), zone=ZONE)
     assert said_for(summary(fine), "Alles bezahlt").startswith(
-        r"by Ralf Bensmann \<ralf@example.test\> (headers)"
+        r"said by: Ralf Bensmann \<ralf@example.test\> (headers)"
     )
     assert "2 unit(s) are shown without who said each record" in capsys.readouterr().out
 
@@ -769,10 +835,10 @@ def test_summarize_writes_the_line_and_reads_the_conversation_once(
 
     assert len(calls) == 1
     assert said_for(summary(first), "Die Miete ist überwiesen") == (
-        "by Anna (headers) to Bob (conversation), Dora (conversation) · 2024-03-01 10:01:00 (headers)"
+        "said by: Anna (headers) · said to: Bob; Dora (conversation) · said at: 2024-03-01 10:01:00 (headers)"
     )
     assert said_for(summary(second), "Wer zahlt die Nebenkosten?") == (
-        "by Dora (headers) to Anna (conversation), Bob (conversation) · 2024-03-02 15:00:00 (headers)"
+        "said by: Dora (headers) · said to: Anna; Bob (conversation) · said at: 2024-03-02 15:00:00 (headers)"
     )
 
 
@@ -812,7 +878,7 @@ def test_the_line_and_the_index_agree(tmp_path, settings_for):
     for quote, location, record_id in rows:
         said = said_for(text, quote)
         if location in (LOCATION_QUOTE, LOCATION_CITATION):
-            by, _, rest = said.removeprefix("by ").partition(" to ")
+            by, _, rest = said.partition(" · said to: ")
             for role, shown in (("speaker", by), ("addressee", rest.split(" · ")[0])):
                 for (value,) in conn.execute(
                     "SELECT value FROM record_roles WHERE record_kind = 'event' AND record_id = ? AND role = ?",
@@ -820,4 +886,4 @@ def test_the_line_and_the_index_agree(tmp_path, settings_for):
                 ):
                     assert _escaped(value) in shown, (quote, role, value, said)
         else:
-            assert said.startswith(f"unknown ({location}: "), (quote, said)
+            assert said.startswith(f"said by: unknown ({location}: "), (quote, said)

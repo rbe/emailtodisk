@@ -230,11 +230,11 @@ copy: hidden by default, `--unanswered` included, and shown by
 `--with-quoted-copies`. `query` lists events; action items have role rows but
 no query surface.
 
-`render` writes a `said:` line under each record of `unit_summary.md` and of
-the timeline shards, worked out from the unit's own files by the same
+`render` writes the lines `said by:`, `said to:` and `said at:` under each record of the timeline
+shards, and in `unit_summary.md` once for the records that share them, worked out from the unit's own files by the same
 `unit_spans` and `attribute` (no index, no person model: names are as stated).
-`summarize` writes it into each summary, but its end-of-run timeline lacks it;
-`render` adds it. The same goes for `derived`
+`summarize` writes them into each summary, but its end-of-run timeline lacks them;
+`render` adds them. The same goes for `derived`
 (old wave 132): `render` stays
 pure and is handed a mapping of cited file to `transcript` (`DERIVED_TRANSCRIPT`; the folder is read
 by `pipeline._derived_in` with `attribution.source_of`, never by `render`), and a `DerivedFiles`,

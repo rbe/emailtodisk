@@ -102,7 +102,7 @@ STATED_FIELDS: dict[str, tuple[tuple[str, ...], EventKind]] = {
     "decision_outcome": (tuple(m.value for m in DecisionOutcome), EventKind.DECISION),
 }
 #: Who said a record and to whom (feature 40), overridable on the records
-#: that carry a ``said:`` line. Applied by the attribution step, not here.
+#: that say who said them. Applied by the attribution step, not here.
 OVERRIDES = ("said_by", "said_to")
 _OVERRIDABLE_RECORDS = frozenset({RECORD_EVENT, RECORD_ACTION_ITEM})
 #: What ``add`` needs at the least, beyond its quote.

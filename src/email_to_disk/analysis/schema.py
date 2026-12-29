@@ -567,6 +567,36 @@ class ActionItem:
     review_said: str = ""
 
 
+# What a field reads as when `analysis.json` does not hold it. The stored file
+# leaves a field out at exactly this value, so a record says only what applies to
+# it: no payment fields on a statement, no `source` on a header participant. By
+# value and not by kind, because an amount may stand on a deadline. The storage
+# schema requires every other field. `verified` is not here: a verdict is always
+# written.
+EVENT_FIELDS_LEFT_OUT: dict[str, Any] = {
+    "subtype": "",
+    "amount": None,
+    "currency": "",
+    "payment_direction": UNSTATED,
+    "payment_state": UNSTATED,
+    "decision_outcome": UNSTATED,
+    "verification_reason": "",
+    "overlap": UNMEASURED_OVERLAP,
+    "date_check": DATE_CHECK_UNCHECKED,
+    "added_from": "",
+}
+PARTICIPANT_FIELDS_LEFT_OUT: dict[str, Any] = {
+    "address": "",
+    "source": None,
+    "verification_reason": "",
+    "overlap": UNMEASURED_OVERLAP,
+}
+ACTION_ITEM_FIELDS_LEFT_OUT: dict[str, Any] = {
+    "verification_reason": "",
+    "overlap": UNMEASURED_OVERLAP,
+}
+
+
 @dataclass(frozen=True)
 class VerificationSummary:
     """Counts from the quote-verification pass, stored alongside the records.

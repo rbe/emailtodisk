@@ -196,7 +196,7 @@ def render_shard(
     captioned a near-miss "unverified" on the one path the pipeline writes
     (audit A1/A2). ``zone`` is the same kind of parameter: it chose the shard a
     message went to, and it has to be the clock its heading is shown in.
-    ``said`` gives each event of a unit it holds its ``said:`` line; ``derived``
+    ``said`` gives each event of a unit it holds who said it; ``derived``
     marks the ``source:`` line of a transcript.
     """
     return render_timeline_document(
@@ -293,8 +293,8 @@ def write_timeline(
     independently. The zone is the archive's own, ``storage.zone``.
 
     ``said`` is who said each record, computed by the caller for the units it
-    could attribute (feature 40); every event of those units gets its
-    ``said:`` line in its shard. ``derived`` is the same for which cited files
+    could attribute (feature 40); every event of those units says so in
+    its shard. ``derived`` is the same for which cited files
     are a machine transcript.
     """
     cut = (

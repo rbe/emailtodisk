@@ -186,6 +186,41 @@ def test_every_event_carries_its_source_quote(corpus):
     assert output.count(f"source: `{BODY}`") == 5
 
 
+def test_a_day_has_one_heading_and_the_time_stands_at_the_record():
+    """id: ADR-0007"""
+    one = analysis(
+        "2024-01-15_0930_X_1001",
+        "2024-01-15T09:30:00+01:00",
+        "X",
+        [
+            event("2024-02-01T14:00", EventKind.APPOINTMENT, "Treffen"),
+            event("2024-02-01", EventKind.REQUEST, "Bitte"),
+            event("2024-02", EventKind.STATEMENT, "Im Februar"),
+        ],
+    )
+
+    timeline = render_master_timeline([one]).partition("## Messages")[0]
+
+    headings = [line for line in timeline.split("\n") if line.startswith("### ")]
+    assert headings == ["### 2024-02", "### 2024-02-01"]
+    assert timeline.count("\n\n### ") == 2  # an empty line before each heading
+    assert "\n- Bitte\n" in timeline
+    assert "\n- **14:00** Treffen\n" in timeline
+
+
+def test_a_stated_amount_is_shown_on_any_kind():
+    """id: ADR-0007"""
+    owed = replace(
+        event("2024-02-01", EventKind.DEADLINE, "Kaution"),
+        amount=1299.5,
+        currency="EUR",
+    )
+    assert "\n  - amount: 1299.50 EUR\n" in format_event(owed)
+    rate = replace(owed, amount=0.3254, currency="")
+    assert "\n  - amount: 0.3254\n" in format_event(rate)
+    assert "amount" not in format_event(replace(owed, amount=None))
+
+
 # ---------------------------------------------------------------------------
 # Per-email summary
 # ---------------------------------------------------------------------------
@@ -264,9 +299,11 @@ def _one(*events) -> EmailAnalysis:
 
 
 def _line_for(output: str, description: str) -> str:
-    lines = [line for line in output.split("\n") if description in line]
-    assert len(lines) == 1, f"expected one line naming {description!r}, got {lines}"
-    return lines[0]
+    """The bullet that names ``description``, with the lines under it."""
+    bullets = re.split(r"\n(?!  )", output)
+    found = [bullet for bullet in bullets if description in bullet]
+    assert len(found) == 1, f"expected one bullet naming {description!r}, got {found}"
+    return found[0]
 
 
 def test_a_verbatim_quote_rejected_for_low_confidence_is_not_called_paraphrased():

@@ -130,7 +130,7 @@ def _write_rendered(
     same reason.
 
     ``said`` is who said each record (`_said_in`); None writes the summary
-    without the ``said:`` lines, as for a unit whose files cannot be read.
+    without who said each record, as for a unit whose files cannot be read.
     ``derived`` is `_derived_in`: which cited files are a machine transcript.
     ``archive_root`` is what a warning about an unreadable annotations file is
     relative to.
@@ -160,10 +160,8 @@ def _derived_in(unit_dir: Path, analysis: EmailAnalysis) -> dict[str, str]:
     unmarked.
     """
     found: dict[str, str] = {}
-    for record in (*analysis.events, *analysis.action_items):
-        name = record.source.file
-        if name in found:
-            continue
+    cited = {r.source.file for r in (*analysis.events, *analysis.action_items)}
+    for name in sorted(cited):
         try:
             if source_of(unit_dir, name)[1]:
                 found[name] = DERIVED_TRANSCRIPT
@@ -785,7 +783,7 @@ def _analyze_one(
     """Analyze, verify, and persist one email. Returns None if the model call failed.
 
     ``members`` is `conversation_members` for the archive, computed once per
-    run, for the ``said:`` lines in the summary written here. The model is
+    run, for who said each record in the summary written here. The model is
     asked about `model_input`; verification and the summary read ``ctx`` as
     loaded.
     """

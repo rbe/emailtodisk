@@ -33,7 +33,7 @@ Each row is one term that the user and the agents use for one thing. `r-record` 
 | query | A question that `corpus query` answers from the index, described by a `QuerySpec`. | `src/email_to_disk/index/query_spec.py` |
 | record | One typed item in `analysis.json`: an event, an action item, or a participant. | `src/email_to_disk/analysis/schema.py` |
 | refile | The command that changes the register of an existing unit between knowledge and correspondence. | `src/email_to_disk/archive/refile.py` |
-| upgrade | The command that rewrites `unit_metadata.json` of older units to what acquisition writes now. | `src/email_to_disk/archive/upgrade.py` |
+| upgrade | The command that rewrites `unit_metadata.json` and `analysis.json` of older units to what the pipeline writes now. | `src/email_to_disk/archive/upgrade.py` |
 | webpage | The unit kind of a page that `import-url` fetched and stored. | `src/email_to_disk/archive/units.py` |
 | register | The job of a unit: `correspondence` or `knowledge`. It differs from the kind, which names the source. | `src/email_to_disk/archive/units.py` |
 | remote provider | A hosted model that a run may use only when the operator passes `--remote PROVIDER` for that run. | `src/email_to_disk/llm/factory.py` |

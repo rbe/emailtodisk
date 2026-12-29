@@ -87,7 +87,7 @@ make corpus ARGS="nest --exports /path/to/exports"
 - If nothing settles the platform of a chat, name it: `--platform "NAME=whatsapp"`. If two conversations share a name, use `"NAME#<id>=telegram"`.
 - If the machine stops during `nest`, such as in a power cut, run `nest` again. It finishes the move from `.move-journal.json`. Never delete that file by hand.
 
-Then let `upgrade` give each web page from an older `import-url` the kind `webpage`. It changes only `unit_metadata.json`. Read the dry run first.
+Then let `upgrade` rewrite the JSON files of older units. Each web page from an older `import-url` gets the kind `webpage` in `unit_metadata.json`. Each `analysis.json` loses its empty fields, such as payment fields on a statement. No fact changes, and no model runs. Read the dry run first.
 
 ```bash
 make corpus ARGS="upgrade --dry-run"
