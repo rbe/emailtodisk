@@ -57,7 +57,7 @@ from email_to_disk.archive.storage import (
     atomic_write_text,
 )
 from email_to_disk.archive.units import write_json_document
-from email_to_disk.llm import create_provider
+from email_to_disk.llm import create_provider, settings_of
 from email_to_disk.settings import PipelineSettings
 
 # A ceiling, not a default, and set from a measurement rather than a guess.
@@ -179,8 +179,9 @@ def explain_mailbox(
             f"named with --unit; the rest are not traced.\n"
         )
 
-    llm = create_provider(settings.llm)
     try:
+        llm = create_provider(settings.llm)
+        settings = settings_of(llm, settings)
         llm.check_health()
     except RuntimeError as e:
         print(f"❌ Preflight check failed, aborting before tracing any email: {e}")

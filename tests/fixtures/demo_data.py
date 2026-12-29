@@ -45,9 +45,10 @@ from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.archive.time_frame import DEFAULT_TIME_ZONE
 from email_to_disk.archive.units import BODY_FILENAME, REGISTER_KNOWLEDGE, unit_register
 from email_to_disk.convert.driver import run_extraction
-from email_to_disk.index.build import build_index_for, current_prompt_id
+from email_to_disk.index.build import build_index_for
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
 from email_to_disk.settings import ImapSettings, PipelineSettings
+from tests.fixtures.ai_service import stored_prompt_id
 from tests.fixtures.chat import write_chat_export
 from tests.fixtures.demo_story import (
     OWNER,
@@ -192,7 +193,7 @@ def _import_sources(settings: PipelineSettings, story: DemoStory) -> None:
 def _write_analyses(
     settings: PipelineSettings, storage: ArchiveStorage, story: DemoStory
 ) -> None:
-    prompt = current_prompt_id(settings) or ""
+    prompt = stored_prompt_id(settings)
     units = [storage.load_unit(unit) for unit in storage.list_unit_dirs()]
     for reading in story.readings():
         # The next segment of a chat repeats the last lines, so the first unit counts.

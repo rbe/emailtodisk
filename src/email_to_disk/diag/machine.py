@@ -1,9 +1,9 @@
 """What the host and the settings were, at the moment a run behaved oddly.
 
-Every fact here is read locally. Nothing in this module opens a socket: the
-provider host is reported as configured, never contacted, because a diagnostic
-that probes the model would change the thing it is measuring - and would spend
-inference the owner did not ask for.
+Every fact here is read locally. Nothing in this module opens a socket: neither
+the AI service nor its model is asked, because a diagnostic that probes the
+model would change the thing it is measuring - and would spend inference the
+owner did not ask for.
 """
 
 from __future__ import annotations
@@ -79,32 +79,33 @@ def host_facts() -> list[Fact]:
 _VERSION = re.compile(r"\d+\.\d+")
 
 
-def provider_facts(provider: str) -> list[Fact]:
-    """The local binary behind the configured provider, when it reports a version.
+def provider_facts() -> list[Fact]:
+    """The local model servers that are installed here and report a version.
 
     Worth recording because a run is only reproducible against the engine that
     produced it: the backends differ in ways that change output, not just speed
     (see `docs/backends.md`), and "which version was this" is unanswerable after
     the fact from the archive alone.
 
-    Asked only of the provider actually in use, and only kept when the answer
-    looks like a version: `ollama --version` answers "could not connect to a
-    running Ollama instance" when the server is down, and reporting that as a
-    version reads as though the binary is missing when it is merely idle.
-    `omlx --version` prints a bare version and never contacts the server.
+    Both are asked, because only the AI service knows which one is in use, and a
+    container finds neither. An answer is kept only when it looks like a version:
+    `ollama --version` answers "could not connect to a running Ollama instance"
+    when the server is down, and reporting that as a version reads as though the
+    binary is missing when it is merely idle. `omlx --version` prints a bare
+    version and never contacts the server.
     """
-    binaries = {"ollama": ("ollama", "--version"), "omlx": ("omlx", "--version")}
-    argv = binaries.get(provider.lower())
-    if not argv:
-        return []
-    answer = _run(*argv)
-    if answer and _VERSION.search(answer):
-        return [Fact(f"{provider} binary", answer)]
-    if answer:
-        return [
-            Fact(f"{provider} binary", "present, but not answering a version query")
-        ]
-    return []
+    facts = []
+    for server in ("ollama", "omlx"):
+        answer = _run(server, "--version")
+        if answer:
+            known = bool(_VERSION.search(answer))
+            facts.append(
+                Fact(
+                    f"{server} binary",
+                    answer if known else "present, but not answering a version query",
+                )
+            )
+    return facts
 
 
 def _file_fact(value: str) -> str:
@@ -175,8 +176,7 @@ def settings_facts(settings: PipelineSettings) -> list[Fact]:
     """The five numbers that govern a run, plus where its output lives."""
     llm = settings.llm
     facts = [
-        Fact("Provider", f"{llm.provider} ({llm.host})"),
-        Fact("Model", llm.model),
+        Fact("Model", "named by the AI service; 'corpus budget' prints it"),
         Fact("Context window", f"{llm.num_ctx} tokens"),
         Fact("Timeout", f"{llm.timeout}s"),
         Fact("Retries", str(llm.max_retries)),

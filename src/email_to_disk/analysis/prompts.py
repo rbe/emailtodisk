@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 from string import Template
@@ -33,6 +34,7 @@ from typing import TYPE_CHECKING
 from email_to_disk.analysis import extraction_schema as _extraction_schema
 from email_to_disk.analysis.event_kind_text import EVENT_KINDS, parse_event_kinds
 from email_to_disk.analysis.schema import MAX_ACTION_ITEMS, MAX_EVENTS, EventKind
+from email_to_disk.llm.capabilities import ANTHROPIC, OLLAMA, OPENAI_COMPAT
 from email_to_disk.settings import AnalysisSettings, LLMSettings
 
 if TYPE_CHECKING:
@@ -262,11 +264,50 @@ def question_settings_id(settings: "PipelineSettings | None" = None) -> str:
         "llm": settings.llm if settings is not None else LLMSettings(),
         "analysis": settings.analysis if settings is not None else AnalysisSettings(),
     }
-    lines = [
-        f"{section}.{name}={getattr(sections[section], name)}"
+    values = {
+        (section, name): getattr(sections[section], name)
         for section, name in _QUESTION_SETTINGS
-    ]
+    }
+    values["llm", "provider"] = _digested_provider(sections["llm"])
+    lines = [f"{section}.{name}={value}" for (section, name), value in values.items()]
     return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()[:12]
+
+
+def _digested_provider(llm: LLMSettings) -> str:
+    """The provider under the name that the digest has always used for it.
+
+    The AI service calls one kind of server ``openai-compat``, local or hosted.
+    Before it, corpus called them ``omlx`` and ``openai``. The question is the
+    same, so an archive summarized then is not stale now. An empty provider,
+    where nobody asked the service, keeps the old default.
+    """
+    if llm.provider == OPENAI_COMPAT:
+        return "openai" if llm.allow_remote_providers else "omlx"
+    return llm.provider or OLLAMA
+
+
+def prompt_ids_of_any_model(
+    text: str, prompt_dir: str | None = None, *, settings: "PipelineSettings"
+) -> frozenset[str]:
+    """`prompt_id` for each kind of model that can have answered this question.
+
+    For a reader that calls no model, such as the index: it wants to know
+    whether an analysis comes from the prompt of today, whoever answered.
+    """
+    kinds = (
+        {"provider": OLLAMA, "allow_remote_providers": False},
+        {"provider": OPENAI_COMPAT, "allow_remote_providers": False},
+        {"provider": OPENAI_COMPAT, "allow_remote_providers": True},
+        {"provider": ANTHROPIC, "allow_remote_providers": True},
+    )
+    return frozenset(
+        prompt_id(
+            text,
+            prompt_dir,
+            settings=replace(settings, llm=replace(settings.llm, **kind)),
+        )
+        for kind in kinds
+    )
 
 
 def prompt_id(

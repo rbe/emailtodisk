@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
+from email_to_disk.llm.ai_service import AiService
 from email_to_disk.llm.budget import (
     PROBE_TOKENS,
     REPRESENTATIVE_CONTEXT,
@@ -31,6 +32,7 @@ from email_to_disk.analysis.schema import (
     TOKENS_PER_ACTION_ITEM,
     TOKENS_PER_EVENT,
 )
+from tests.fixtures.ai_service import LOCAL_OLLAMA, FakeAiService
 
 
 def _failing(checks):
@@ -350,41 +352,52 @@ class _Recorder:
         return "one two three"
 
 
-def test_a_model_the_server_does_not_serve_is_named_not_guessed(
-    tmp_path, settings_for, capsys
+@pytest.fixture
+def ollama_in_use(monkeypatch):
+    """The AI service says that a model of Ollama answers."""
+    service = FakeAiService(in_use=LOCAL_OLLAMA)
+    monkeypatch.setattr(AiService, "from_environment", lambda: service)
+
+
+def test_a_model_that_does_not_answer_is_named_not_guessed(
+    tmp_path, settings_for, capsys, ollama_in_use
 ):
-    """The report said "is the server reachable?" for every failure. The
-    health check had already composed the answer the operator needed - the
-    model it was asked for and the ones it serves - and it was dropped.
+    """The report said "is the server reachable?" for every failure, and dropped
+    the answer that the check had already composed.
 
     id: ADR-0011
     """
     provider = _Recorder()
 
-    def not_served():
-        raise RuntimeError(
-            "Model 'qwen-x' is not served by http://localhost:8000/v1.\n"
-            "Available: Qwen3.5-9B-8bit"
-        )
+    def not_there():
+        raise RuntimeError("Ollama does not have this model.\nLoad it first.")
 
-    provider.check_health = not_served
-    settings = settings_for(tmp_path, **{"llm.model": "qwen-x"})
+    provider.check_health = not_there
+    settings = settings_for(tmp_path)
     with patch("email_to_disk.llm.budget.create_provider", return_value=provider):
         measured = measure_throughput(settings)
         report_budget(settings, measure=True)
 
     assert not measured
-    assert "is not served" in measured.reason
+    assert "does not have this model" in measured.reason
     out = capsys.readouterr().out
     assert "Throughput  could not be measured:" in out
-    assert (
-        "            Model 'qwen-x' is not served by http://localhost:8000/v1." in out
-    )
-    assert "            Available: Qwen3.5-9B-8bit" in out
+    assert "            Ollama does not have this model.\n" in out
+    assert "            Load it first." in out
     assert "is the server reachable" not in out
-    assert f"(qwen-x) at {settings.llm.host}" in out, (
-        "the report names the server it asked"
-    )
+    assert "Model       qwen3:8b (ollama) at 127.0.0.1:11434" in out
+
+
+def test_without_the_ai_service_the_report_still_shows_the_checks(
+    tmp_path, settings_for, capsys
+):
+    """id: ADR-0011"""
+    report_budget(settings_for(tmp_path), measure=True)
+
+    out = capsys.readouterr().out
+    assert "Model       unknown:" in out
+    assert "corpus has no access to the AI service" in out
+    assert "Context     num_ctx" in out
 
 
 def test_a_probe_call_that_fails_after_the_health_check_says_so(tmp_path, settings_for):
@@ -627,12 +640,12 @@ def test_the_power_line_is_silent_where_it_cannot_be_read(
     assert "Machine" not in capsys.readouterr().out
 
 
-def test_budget_says_what_thinking_does_to_the_estimate(tmp_path, settings_for, capsys):
+def test_budget_says_what_thinking_does_to_the_estimate(
+    tmp_path, settings_for, capsys, ollama_in_use
+):
     """id: ADR-0011"""
     (tmp_path / "2026-01-01_msg_1").mkdir(parents=True)
-    settings = settings_for(
-        tmp_path, **{"llm.provider": "ollama", "llm.enable_thinking": True}
-    )
+    settings = settings_for(tmp_path, **{"llm.enable_thinking": True})
     with patch(
         "email_to_disk.llm.budget.measure_throughput", return_value=_measured(17.0)
     ):

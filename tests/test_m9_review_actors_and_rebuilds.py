@@ -20,7 +20,7 @@ from email_to_disk.analysis import store
 from email_to_disk.analysis.schema import EventKind
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index import build as build_module
-from email_to_disk.index.build import build_index, current_prompt_id, format_stats
+from email_to_disk.index.build import build_index, current_prompt_ids, format_stats
 from email_to_disk.index.record_roles import ABOUT_ACTORS
 from email_to_disk.index.schema import index_path
 from tests.test_index_relations import event, unit
@@ -54,7 +54,9 @@ def test_an_older_prompts_actors_are_not_read_as_about_and_are_counted(tmp_path)
     """id: ADR-0008"""
     _unit_with_actors(tmp_path, prompt_hash="old000000000")
 
-    stats = build_index(ArchiveStorage(tmp_path), actors_prompt="new111111111")
+    stats = build_index(
+        ArchiveStorage(tmp_path), actors_prompts=frozenset({"new111111111"})
+    )
 
     assert _actor_rows(tmp_path) == []
     assert stats.actors_older_prompt == 1
@@ -65,7 +67,9 @@ def test_the_current_prompts_actors_are_read_as_about(tmp_path):
     """id: ADR-0008"""
     _unit_with_actors(tmp_path, prompt_hash="new111111111")
 
-    stats = build_index(ArchiveStorage(tmp_path), actors_prompt="new111111111")
+    stats = build_index(
+        ArchiveStorage(tmp_path), actors_prompts=frozenset({"new111111111"})
+    )
 
     assert _actor_rows(tmp_path) == ["Maria Weber"]
     assert stats.actors_older_prompt == 0
@@ -88,8 +92,8 @@ def test_build_index_for_passes_the_owner_and_the_prompt_in_force(
 
     assert seen["owner_addresses"] == settings.archive_owner_addresses
     assert "anna@example.test" in seen["owner_addresses"]
-    assert seen["actors_prompt"] == current_prompt_id(settings)
-    assert seen["actors_prompt"]  # the structured strategy is the default
+    assert seen["actors_prompts"] == current_prompt_ids(settings)
+    assert seen["actors_prompts"]  # the structured strategy is the default
     assert seen["translation_languages"] == (settings.translation.target_language,)
 
 

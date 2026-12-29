@@ -7,6 +7,7 @@ Each row is one term that the user and the agents use for one thing. `r-record` 
 | acquire | The first pipeline stage: it copies mail, chats, files, or web pages into the archive as units. | `src/email_to_disk/acquire` |
 | action item | A record of a task that a message asks for, with a source reference to its quote. | `src/email_to_disk/analysis/schema.py` |
 | ADR | An architecture decision record: one file that states an architecture or development rule. | `docs/adr` |
+| AI service | The program of `rbe/orgme-ai` that holds the AI settings of the owner and asks the model for each app of OrgMe. | `src/email_to_disk/llm/ai_service.py` |
 | analysis.json | The file in a unit folder that holds the records that `summarize` extracted, with a schema version. | `src/email_to_disk/analysis/store.py` |
 | archive | The folder tree on disk that holds all units, their converted text, and the files derived from them. | `src/email_to_disk/archive/storage.py` |
 | attachment | A file that a message carries, saved in the unit folder and converted to a sidecar. | `src/email_to_disk/acquire/attachments.py` |
@@ -25,7 +26,7 @@ Each row is one term that the user and the agents use for one thing. `r-record` 
 | import job | One import that `corpus serve` runs beside its requests, with a state, a progress, and a result. | `src/email_to_disk/serve/import_jobs.py` |
 | index | The derived SQLite database `.index.sqlite3` that `corpus index` builds by reading the archive. | `src/email_to_disk/index/build.py` |
 | knowledge | The register of a unit that holds reference text, which `summarize` keeps searchable without a model call. | `src/email_to_disk/analysis/knowledge.py` |
-| local model | The language model that runs on the machine of the operator, by default through Ollama on localhost. | `src/email_to_disk/llm/factory.py` |
+| local model | The language model on the machine of the operator, such as one of Ollama or oMLX, that the AI service names. | `src/email_to_disk/llm/factory.py` |
 | No Text Found | The outcome of `convert` for an attachment that it read and that holds no text or no speech; only `convert --force` reads it again. | `src/email_to_disk/archive/provenance.py` |
 | people.json | The file in the archive root that holds the people, groups, and topics that the operator maintains. | `src/email_to_disk/index/people.py` |
 | person | One human being with names and addresses, an entry of the key `people` in `people.json`. | `src/email_to_disk/index/people_edit.py` |
@@ -36,7 +37,7 @@ Each row is one term that the user and the agents use for one thing. `r-record` 
 | upgrade | The command that rewrites `unit_metadata.json` of older units to what acquisition writes now. | `src/email_to_disk/archive/upgrade.py` |
 | webpage | The unit kind of a page that `import-url` fetched and stored. | `src/email_to_disk/archive/units.py` |
 | register | The job of a unit: `correspondence` or `knowledge`. It differs from the kind, which names the source. | `src/email_to_disk/archive/units.py` |
-| remote provider | A hosted model that a run may use only when the operator passes `--remote PROVIDER` for that run. | `src/email_to_disk/llm/factory.py` |
+| remote provider | A hosted model that a run may use only when the operator passes `--remote` for that run. | `src/email_to_disk/llm/factory.py` |
 | render | The pipeline stage that writes unit summaries and the timeline from stored records, with no model call. | `src/email_to_disk/analysis/render.py` |
 | reverify | The command that checks each record quote again against its source file and rewrites `analysis.json` if the result changed. | `src/email_to_disk/analysis/verify.py` |
 | roadmap | The files in `docs/roadmap/`, one for each open feature, defect, or question. | `docs/roadmap/` |

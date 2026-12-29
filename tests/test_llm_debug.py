@@ -8,28 +8,10 @@ scrollback or a redirected log must not carry message bodies.
 
 from __future__ import annotations
 
-import json
-from unittest.mock import MagicMock, patch
-
 import pytest
 
 from email_to_disk.llm.debug import describe_payload
-from email_to_disk.llm.ollama import OllamaProvider
-from email_to_disk.llm.omlx import OMLXProvider
-
-
-def _ok(payload: dict) -> MagicMock:
-    r = MagicMock()
-    r.read.return_value = json.dumps(payload).encode("utf-8")
-    r.__enter__.return_value = r
-    r.__exit__.return_value = False
-    return r
-
-
-_OMLX_OK = {
-    "choices": [{"message": {"content": '{"a": 1}'}, "finish_reason": "stop"}],
-    "usage": {"completion_tokens": 5},
-}
+from tests.fixtures.ai_service import answer, provider_with
 
 
 def test_message_content_is_never_printed():
@@ -89,120 +71,33 @@ def test_the_caller_is_named():
         (lambda p: p.generate("u"), "generate"),
         (
             lambda p: p.generate_structured("u", schema={"type": "object"}),
-            "1/3 json_schema",
+            "generate_structured[1/3 json_schema]",
         ),
         (lambda p: p.generate_explained("u"), "generate_explained"),
+        (lambda p: p.check_health(), "check_health"),
     ],
 )
-def test_omlx_names_the_path_that_sent_the_request(call, expected, capsys):
+def test_the_line_names_the_path_that_sent_the_request(call, expected, capsys):
     """id: ADR-0011"""
-    provider = OMLXProvider(
-        model="m", host="http://h/v1", api_key="k", debug_payloads=True
-    )
-    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
-        urlopen.return_value = _ok(_OMLX_OK)
-        call(provider)
+    call(provider_with(answer('{"a": 1}'), debug_payloads=True))
 
-    assert expected in capsys.readouterr().out
-
-
-def test_ollama_names_the_path_too(capsys):
-    """The same question is askable of the other provider, so it answers too.
-
-    id: ADR-0011
-    """
-    provider = OllamaProvider(
-        model="m", host="http://localhost:11434", debug_payloads=True
-    )
-    with patch("email_to_disk.llm.ollama.urlopen") as urlopen:
-        urlopen.return_value = _ok({"response": '{"a": 1}', "done_reason": "stop"})
-        provider.generate_structured("u", schema={"type": "object"})
-
-    assert "generate_structured[1/3 schema]" in capsys.readouterr().out
+    assert f"→ {expected}:" in capsys.readouterr().out
 
 
 def test_nothing_is_printed_when_the_flag_is_off(capsys):
     """id: ADR-0011"""
-    provider = OMLXProvider(model="m", host="http://h/v1", api_key="k")
-    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
-        urlopen.return_value = _ok(_OMLX_OK)
-        provider.generate("u")
+    provider_with(answer("ok")).generate("u")
 
     assert capsys.readouterr().out == ""
 
 
-def test_the_absent_fields_that_started_this_are_visible_by_their_absence(capsys):
+def test_an_absent_field_is_visible_by_its_absence(capsys):
     """The line shows that generate_explained sends no response_format.
 
     id: ADR-0011
     """
-    provider = OMLXProvider(
-        model="m", host="http://h/v1", api_key="k", debug_payloads=True
-    )
-    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
-        urlopen.return_value = _ok(_OMLX_OK)
-        provider.generate_explained("u")
+    provider_with(answer("ok"), debug_payloads=True).generate_explained("u")
 
     line = capsys.readouterr().out
     assert "generate_explained" in line
     assert "response_format" not in line
-
-
-# ---------------------------------------------------------------------------
-# Provider capabilities
-# ---------------------------------------------------------------------------
-
-
-def test_a_setting_a_provider_ignores_is_reported_not_swallowed():
-    """The hosted provider never asks for reasoning; both local ones do.
-
-    id: ADR-0011
-    """
-    from email_to_disk.llm.ollama import OllamaProvider
-    from email_to_disk.llm.omlx import OMLXProvider
-    from email_to_disk.llm.openai_provider import OpenAIProvider
-    from email_to_disk.settings import LLMSettings
-
-    wants_thinking = LLMSettings(enable_thinking=True)
-
-    ignored = OpenAIProvider.unsupported_settings(wants_thinking)
-    assert len(ignored) == 1
-    assert "enable_thinking" in ignored[0]
-
-    assert OpenAIProvider.from_settings(wants_thinking).enable_thinking is False
-    assert OllamaProvider.unsupported_settings(wants_thinking) == []
-    assert OMLXProvider.unsupported_settings(wants_thinking) == []
-
-
-def test_omlx_reports_a_top_k_it_cannot_send():
-    """id: ADR-0011"""
-    from email_to_disk.llm.ollama import OllamaProvider
-    from email_to_disk.llm.omlx import OMLXProvider
-    from email_to_disk.settings import LLMSettings
-
-    knobs = LLMSettings(top_k=40)
-    assert OllamaProvider.unsupported_settings(knobs) == []
-    notes = OMLXProvider.unsupported_settings(knobs)
-    assert any("top_k" in note for note in notes)
-
-
-def test_nothing_is_reported_when_the_setting_is_off():
-    """id: ADR-0011"""
-    from email_to_disk.llm.ollama import OllamaProvider
-    from email_to_disk.llm.omlx import OMLXProvider
-    from email_to_disk.settings import LLMSettings
-
-    assert OllamaProvider.unsupported_settings(LLMSettings()) == []
-    assert OMLXProvider.unsupported_settings(LLMSettings()) == []
-
-
-def test_each_provider_declares_where_deliberation_goes():
-    """id: ADR-0011"""
-    from email_to_disk.llm.factory import PROVIDER_REGISTRY
-
-    channels = {n: c.thinking_channel for n, c in PROVIDER_REGISTRY.items()}
-    assert channels["ollama"] == "separate_channel"
-    assert channels["omlx"] == "separate_channel"
-    for name, cls in PROVIDER_REGISTRY.items():
-        assert cls.thinking_channel in {"separate_channel", "none"}, name
-        assert cls.constrained_decoding in {"grammar", "best_effort", "none"}, name

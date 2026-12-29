@@ -524,7 +524,7 @@ def run_relate(settings, args=None) -> None:
     of local inference is not that command.
     """
     from email_to_disk.index.query_command import open_index
-    from email_to_disk.llm import create_provider
+    from email_to_disk.llm import create_provider, settings_of
     from email_to_disk.archive.storage import ArchiveStorage
 
     from email_to_disk.archive.move_journal import pending_refusal
@@ -552,13 +552,13 @@ def run_relate(settings, args=None) -> None:
             print("No undecided candidates. Nothing to ask.")
             return
         asking = len(pending) if limit is None else min(limit, len(pending))
-        print(
-            f"{len(pending)} undecided candidate(s); asking about {asking} "
-            f"with {settings.llm.provider} ({settings.llm.model}).\n"
-        )
-
-        llm = create_provider(settings.llm)
         try:
+            llm = create_provider(settings.llm)
+            settings = settings_of(llm, settings)
+            print(
+                f"{len(pending)} undecided candidate(s); asking about {asking} "
+                f"with {settings.llm.provider} ({settings.llm.model}).\n"
+            )
             llm.check_health()
         except RuntimeError as e:
             print(f"❌ Preflight check failed, asking nothing: {e}")

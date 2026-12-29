@@ -3,10 +3,6 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 import json
 import re
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from email_to_disk.settings import LLMSettings
 
 
 def parse_object(text: str, *, backend: str) -> dict:
@@ -89,22 +85,11 @@ class SchemaFormatUnsupported(Exception):
 
 
 class BaseLLMProvider(ABC):
-    """Contract every provider must satisfy.
+    """What the pipeline asks of a model. `service_provider` implements it; so do fakes.
 
-    ``is_local`` is a privacy marker, not a technical one: it tells
-    ``email_to_disk.llm.factory.create_provider`` whether this provider class can
-    ever keep data on this machine. Subclasses default to False (untrusted) and
-    must opt in explicitly. Providers whose locality also depends on runtime
-    configuration (e.g. a configurable host) should override ``is_local_for``.
+    What a kind of server can do is not here but in `capabilities`, because the
+    AI service names the server only at the start of a run.
     """
-
-    is_local: bool = False
-
-    #: How this backend constrains output to a schema, *at its best*.
-    #: "grammar"      - sampling is constrained; malformed output is impossible
-    #: "best_effort"  - the schema is passed along and may be ignored
-    #: "none"         - no constrained decoding at all
-    constrained_decoding: str = "none"
 
     #: Tokens one call may generate. Declared here because a caller that wants
     #: a generation *timed* rather than read has to cap it: the budget probe
@@ -130,9 +115,9 @@ class BaseLLMProvider(ABC):
 
     #: The privacy gate's verdict for the settings this was built from, or None
     #: when nothing recorded one. Deliberately the gate's own answer rather than
-    #: a stronger claim: it means "the host was this machine", which a loopback
-    #: proxy forwarding to a hosted API would also satisfy. ``inference_host``
-    #: is stored beside it so a reader can judge rather than take it on trust.
+    #: a stronger claim: it means that the AI service called its model local,
+    #: which a server of this machine that forwards to a hosted API would also
+    #: satisfy. ``inference_host`` is stored beside it so a reader can judge.
     inference_local: bool | None = None
 
     #: Seconds the backend says the most recent generation took, excluding the
@@ -152,45 +137,8 @@ class BaseLLMProvider(ABC):
     last_response_text: str = ""
     last_thinking_text: str = ""
 
-    #: Whether ``llm.enable_thinking`` means anything here.
-    #: "separate_channel" - reasoning arrives in a field beside the answer
-    #: "none"             - this provider never asks for reasoning
-    thinking_channel: str = "none"
-
     #: Whether each call of a run asks for reasoning before the answer.
     enable_thinking: bool = False
-
-    @classmethod
-    def unsupported_settings(cls, settings: "LLMSettings") -> list[str]:
-        """Configured values this provider will ignore, for the caller to report.
-
-        A setting that silently does nothing is worse than one that is refused.
-        """
-        ignored: list[str] = []
-        if (
-            getattr(settings, "enable_thinking", False)
-            and cls.thinking_channel == "none"
-        ):
-            ignored.append(
-                f"llm.enable_thinking is set, but {cls.__name__} never asks for "
-                f"reasoning, so it is ignored"
-            )
-        return ignored
-
-    @classmethod
-    def is_local_for(cls, settings: "LLMSettings") -> bool:
-        """Per-configuration locality check, used by the factory's privacy gate.
-
-        Default just returns the class-level ``is_local`` flag. Override this
-        when locality depends on settings (see OllamaProvider, which is only
-        local when ``settings.host`` is this machine).
-        """
-        return cls.is_local
-
-    @classmethod
-    def from_settings(cls, settings: "LLMSettings") -> "BaseLLMProvider":
-        """Build a provider instance from resolved LLMSettings."""
-        raise NotImplementedError(f"{cls.__name__} does not implement from_settings()")
 
     @abstractmethod
     def generate(self, prompt: str, system_prompt: str = "") -> str:
@@ -220,7 +168,7 @@ class BaseLLMProvider(ABC):
         """
         raise NotImplementedError(
             f"{type(self).__name__} does not expose a thinking channel, so there is "
-            "no reasoning to capture. This is a diagnostic for local Ollama models."
+            "no reasoning to capture."
         )
 
     def unload(self) -> str:

@@ -219,7 +219,7 @@ def _process(settings, created: list[str], watch: RunWatch) -> None:
         raise ImportRefused(
             503,
             f"{units} imported and converted, and not summarized. {no_model}\n"
-            "Start the model server, then run make corpus "
+            "Correct that, then run make corpus "
             'ARGS="summarize --archive-dir /path/to/archive".',
         )
 

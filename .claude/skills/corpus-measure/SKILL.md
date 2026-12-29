@@ -25,7 +25,7 @@ project five squinting rounds on one prompt fix.
    afterwards, and an "improvement" with no before is a claim, not a result.
 
    ```
-   uv run python scripts/bench_prompt.py --label before-<what-you-are-changing>
+   make bench ARGS="--label before-<what-you-are-changing>"
    ```
 
    It costs local inference over the fact corpus: about 22 analysed units at
@@ -33,8 +33,10 @@ project five squinting rounds on one prompt fix.
    skip it and diff against whatever record happens to be newest.
 
    **When the change is already made, or the before is another commit: `--src`.**
-   `git worktree add ../before <commit>`, then
-   `uv run python scripts/bench_prompt.py --src ../before/src --label before-X`.
+   `git worktree add .bench/before <commit>` (inside the checkout, because the container sees no
+   other folder), then
+   `make bench ARGS="--src .bench/before/src --label before-X"`.
+   The commit must ask the AI service too (version 0.11.0 or newer).
    This is the recommended route for two arms: the old package is measured
    with *this* checkout's corpus and script, so both arms see the same fixtures
    (including ones written for the change) and record the same things. Without
@@ -50,10 +52,10 @@ project five squinting rounds on one prompt fix.
 
 ## After the change
 
-4. Re-measure **in the same session**, with the same server process still up:
+4. Re-measure **in the same session**, with the same model server still up and the same AI settings:
 
    ```
-   uv run python scripts/bench_prompt.py --label after-<the-same-name>
+   make bench ARGS="--label after-<the-same-name>"
    ```
 
    It diffs against the newest record **of the same mode and source** on its own
@@ -98,14 +100,14 @@ project five squinting rounds on one prompt fix.
 ## The instrument
 
 ```
-uv run python scripts/bench_prompt.py                 # measure, save, diff vs newest
-uv run python scripts/bench_prompt.py --label NAME    # name the record
-uv run python scripts/bench_prompt.py --list          # what is stored
-uv run python scripts/bench_prompt.py --compare A B   # diff two stored records; runs nothing
-uv run python scripts/bench_prompt.py --src ../before/src --label NAME   # measure another checkout's package
-uv run python scripts/bench_prompt.py --relate fixtures --label NAME     # relate's adjudicator alone, 12 known pairs
+make bench                                      # measure, save, diff vs newest
+make bench ARGS="--label NAME"  # name the record
+make bench ARGS="--list"  # what is stored
+make bench ARGS="--compare A B"  # diff two stored records; runs nothing
+make bench ARGS="--src .bench/before/src --label NAME"  # measure another checkout's package
+make bench ARGS="--relate fixtures --label NAME"  # relate's adjudicator alone, 12 known pairs
 uv run python scripts/bench_prompt.py --dump-reply-edges ARCHIVE --limit 100 --label NAME  # read-only index; writes .bench/reply-edges-NAME.json
-uv run python scripts/bench_prompt.py --relate .bench/reply-edges-NAME.json --label NAME2  # the adjudicator over those pairs
+make bench ARGS="--relate .bench/reply-edges-NAME.json --label NAME2"  # the adjudicator over those pairs
 ```
 
 `--relate` records are for the adjudicator alone, so the extraction is held fixed

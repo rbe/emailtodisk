@@ -28,8 +28,9 @@ from email_to_disk.cli import (
     run_import_url,
     run_summarize,
 )
-from email_to_disk.llm.ollama import Completion
+from email_to_disk.llm.completion import Completion
 from email_to_disk.settings import PipelineSettings, build_overrides
+from tests.fixtures.ai_service import answer, provider_with
 from tests.test_analyzers import patch_provider
 from tests.test_call_progress import (
     BODY_SENTINEL,
@@ -146,51 +147,35 @@ def test_it_combines_with_remote():
 
     id: ADR-0010
     """
-    args = build_parser().parse_args(
-        ["summarize", "--remote", "openai", "--show-output"]
-    )
+    args = build_parser().parse_args(["summarize", "--remote", "--show-output"])
     settings = PipelineSettings.resolve(
         config_file=None, env={}, overrides=build_overrides(args)
     )
     assert settings.show_output is True
-    assert settings.llm.provider == "openai"
     assert settings.llm.allow_remote_providers is True
 
 
-def test_the_hosted_provider_prints_the_same_way(tmp_path: Path, settings_for, capsys):
-    """api.openai.com reports completion_tokens and no generation seconds: the
-    line shows tokens without a rate, and the response is printed as received.
+def test_a_server_that_reports_no_seconds_prints_the_same_way(
+    tmp_path: Path, settings_for, capsys
+):
+    """A cloud AI reports completion_tokens and no generation seconds: the line
+    shows tokens without a rate, and the response is printed as received.
 
     id: ADR-0010
     """
-    from unittest.mock import MagicMock, patch
-
     from email_to_disk.analysis.analyzers import StructuredAnalyzer
-    from email_to_disk.llm.openai_provider import OpenAIProvider
 
     root = tmp_path / "mailbox"
     unit_dir = sentinel_unit(root)
     ctx = ArchiveStorage(root).load_unit(unit_dir)
-    answer = json.dumps(quoting_the_body(""), ensure_ascii=False)
-    response = MagicMock()
-    response.read.return_value = json.dumps(
-        {
-            "choices": [{"message": {"content": answer}, "finish_reason": "stop"}],
-            "usage": {"completion_tokens": 77},
-        }
-    ).encode("utf-8")
-    response.__enter__.return_value = response
-    response.__exit__.return_value = False
-    provider = OpenAIProvider(model="gpt", api_key="k", timeout=5)
+    text = json.dumps(quoting_the_body(""), ensure_ascii=False)
+    provider = provider_with(answer(text, tokens=77, generation_seconds=None))
 
-    with patch("email_to_disk.llm.omlx.urlopen", return_value=response):
-        StructuredAnalyzer().analyze(
-            ctx, provider, settings_for(root, show_output=True)
-        )
+    StructuredAnalyzer().analyze(ctx, provider, settings_for(root, show_output=True))
 
     out = capsys.readouterr().out
     assert "   chunk 1/1 · 77 tokens · " in out and "tok/s" not in out
-    assert f"\n{answer}\n" in out
+    assert f"\n{text}\n" in out
 
 
 # ---------------------------------------------------------------------------

@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from unittest.mock import MagicMock, patch
 
 from email_to_disk.analysis.analyzers import StructuredAnalyzer
 from email_to_disk.analysis.analyzers.structured import chunk_prompts, system_prompt_for
@@ -23,9 +22,7 @@ from email_to_disk.analysis.progress import CallProgress, output_block, progress
 from email_to_disk.analysis.prompts import prompt_id
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.llm.base import BaseLLMProvider
-from email_to_disk.llm.ollama import OllamaProvider
-from email_to_disk.llm.omlx import OMLXProvider
-from email_to_disk.llm.openai_provider import OpenAIProvider
+from tests.fixtures.ai_service import answer, provider_with
 from tests.test_analyzers import (
     FakeProvider,
     large_document_context,
@@ -320,16 +317,8 @@ def test_a_knowledge_unit_prints_no_progress_line(tmp_path: Path, settings_for, 
 
 
 # ---------------------------------------------------------------------------
-# Where the counters and the text come from: each provider's _post
+# Where the counters and the text come from: the answer of the AI service
 # ---------------------------------------------------------------------------
-
-
-def _ok(payload: dict) -> MagicMock:
-    response = MagicMock()
-    response.read.return_value = json.dumps(payload).encode("utf-8")
-    response.__enter__.return_value = response
-    response.__exit__.return_value = False
-    return response
 
 
 def test_the_base_class_defaults_to_no_text():
@@ -338,23 +327,16 @@ def test_the_base_class_defaults_to_no_text():
     assert BaseLLMProvider.last_thinking_text == ""
 
 
-def test_ollama_records_the_response_it_parsed_and_its_thinking_field():
+def test_the_provider_records_the_answer_it_parsed_and_its_reasoning():
     """id: ADR-0007"""
-    provider = OllamaProvider(model="m", host="http://localhost:11434", timeout=5)
     raw = '{"language": "de",   "events": []}'
-    with patch("email_to_disk.llm.ollama.urlopen") as urlopen:
-        urlopen.return_value = _ok(
-            {
-                "response": f"  {raw}\n",
-                "thinking": "first the dates",
-                "done_reason": "stop",
-                "eval_count": 400,
-                "eval_duration": 20_000_000_000,
-            }
-        )
-        assert provider.generate_structured(
-            "u", schema={"type": "object"}
-        ) == json.loads(raw)
+    provider = provider_with(
+        answer(f"  {raw}\n", "first the dates", tokens=400, generation_seconds=20.0)
+    )
+
+    assert provider.generate_structured("u", schema={"type": "object"}) == json.loads(
+        raw
+    )
 
     assert provider.last_response_text == raw
     assert provider.last_thinking_text == "first the dates"
@@ -362,47 +344,13 @@ def test_ollama_records_the_response_it_parsed_and_its_thinking_field():
     assert provider.last_generation_seconds == 20.0
 
 
-def test_omlx_records_content_and_reasoning_content():
-    """id: ADR-0007"""
-    provider = OMLXProvider(
-        model="m", host="http://localhost:8000/v1", timeout=5, api_key="k"
-    )
-    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
-        urlopen.return_value = _ok(
-            {
-                "choices": [
-                    {
-                        "message": {"content": '{"a": 1}', "reasoning_content": "hm"},
-                        "finish_reason": "stop",
-                    }
-                ],
-                "usage": {"completion_tokens": 9, "total_time": 0.5},
-            }
-        )
-        provider.generate_structured("u", schema={"type": "object"})
-
-    assert provider.last_response_text == '{"a": 1}'
-    assert provider.last_thinking_text == "hm"
-    assert provider.last_completion_tokens == 9
-    assert provider.last_generation_seconds == 0.5
-
-
-def test_the_hosted_provider_inherits_the_recording_but_reports_no_seconds():
-    """api.openai.com sends completion_tokens but no total_time, so no rate.
+def test_a_server_that_reports_no_seconds_gives_no_rate():
+    """A cloud AI sends completion_tokens and no time.
 
     id: ADR-0007
     """
-    provider = OpenAIProvider(model="gpt", api_key="k", timeout=5)
-    with patch("email_to_disk.llm.omlx.urlopen") as urlopen:
-        urlopen.return_value = _ok(
-            {
-                "choices": [
-                    {"message": {"content": "Ein Text."}, "finish_reason": "stop"}
-                ],
-                "usage": {"completion_tokens": 3},
-            }
-        )
-        provider.generate("u")
+    provider = provider_with(answer("Ein Text.", tokens=3, generation_seconds=None))
+    provider.generate("u")
 
     assert provider.last_response_text == "Ein Text."
     assert provider.last_thinking_text == ""
@@ -421,32 +369,17 @@ def test_after_the_ladder_climbed_one_line_describes_the_last_attempt(
     root = small_mailbox(tmp_path)
     ctx = ArchiveStorage(root).load_unit(ArchiveStorage(root).list_unit_dirs()[0])
     settings = settings_for(root, show_output=True)
-    provider = OllamaProvider(model="m", host="http://localhost:11434", timeout=5)
-    answer = json.dumps(EMPTY_EXTRACTION)
-    with patch("email_to_disk.llm.ollama.urlopen") as urlopen:
-        urlopen.side_effect = [
-            _ok(
-                {
-                    "response": "{not json",
-                    "done_reason": "stop",
-                    "eval_count": 50,
-                    "eval_duration": 5_000_000_000,
-                }
-            ),
-            _ok(
-                {
-                    "response": answer,
-                    "done_reason": "stop",
-                    "eval_count": 400,
-                    "eval_duration": 20_000_000_000,
-                }
-            ),
-        ]
-        StructuredAnalyzer().analyze(ctx, provider, settings)
+    parsed = json.dumps(EMPTY_EXTRACTION)
+    provider = provider_with(
+        answer("{not json", tokens=50, generation_seconds=5.0),
+        answer(parsed, tokens=400, generation_seconds=20.0),
+    )
+
+    StructuredAnalyzer().analyze(ctx, provider, settings)
 
     out = capsys.readouterr().out
-    assert "retrying in loose JSON mode" in out
+    assert "retrying in JSON mode" in out
     assert [(i, n, tokens, rate) for i, n, tokens, rate, _ in lines(out)] == [
         (1, 1, "400", "20.0")
     ]
-    assert answer in out and "{not json" not in out
+    assert parsed in out and "{not json" not in out

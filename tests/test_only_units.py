@@ -165,8 +165,8 @@ def test_summarize_only_kind_and_unit_must_both_match(
     assert (other / "analysis.json").read_bytes() == before
 
 
-def test_unit_dest_does_not_clobber_llm_host():
-    """`--unit` must not clobber llm.host via CLI_ARG_MAPPING (the --bind trap).
+def test_unit_dest_is_only_units():
+    """`--unit` is no setting, so CLI_ARG_MAPPING does not know it.
 
     id: ADR-0010
     """
@@ -177,12 +177,10 @@ def test_unit_dest_does_not_clobber_llm_host():
     )
     assert converted.only_units == [SELECTED, OTHER]
     assert "only_units" not in CLI_ARG_MAPPING
-    assert not hasattr(converted, "host")
     assert not hasattr(converted, "unit")
 
     summarised = build_parser().parse_args(["summarize", "--unit", SELECTED])
     assert summarised.only_units == [SELECTED]
-    assert summarised.host is None
     assert not hasattr(summarised, "unit")
 
 

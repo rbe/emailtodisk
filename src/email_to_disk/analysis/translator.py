@@ -35,6 +35,7 @@ from email_to_disk.llm import (
     BaseLLMProvider,
     compute_chunk_budget,
     create_provider,
+    settings_of,
     split_text,
 )
 from email_to_disk.settings import PipelineSettings
@@ -444,13 +445,13 @@ def translate_files(settings: PipelineSettings) -> list[TranslationResult]:
         return []
 
     print(f"Targeting {len(sources)} Markdown file(s) for translation.")
-    print(
-        f"Translating: {from_lang} -> {to_lang} using {settings.llm.provider} model"
-        f" '{settings.llm.model}'...\n"
-    )
-
-    llm = create_provider(settings.llm)
     try:
+        llm = create_provider(settings.llm)
+        settings = settings_of(llm, settings)
+        print(
+            f"Translating: {from_lang} -> {to_lang} using {settings.llm.provider} model"
+            f" '{settings.llm.model}'...\n"
+        )
         llm.check_health()
     except RuntimeError as e:
         print(f"❌ Preflight check failed, aborting before translating any file: {e}")

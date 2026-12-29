@@ -150,7 +150,7 @@ def test_a_summarize_after_a_render_keeps_the_mark_in_the_timeline(
     def no_model(_settings):
         raise AssertionError("a reused analysis opens no model")
 
-    monkeypatch.setattr(pipeline, "_open_provider", no_model)
+    monkeypatch.setattr(pipeline, "create_provider", no_model)
     pipeline.process_mailbox_timeline(settings)
 
     shard = (tmp_path / SHARD_DIRNAME / "2018-06.md").read_text(encoding="utf-8")
