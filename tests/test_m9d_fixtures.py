@@ -152,7 +152,7 @@ def test_every_group_joins_exactly_the_units_it_should(corpus):
 
 def test_new_groups_are_appended_so_older_folders_keep_their_numbers():
     """id: ADR-0002"""
-    old = [g for g in ALL_GROUPS if g not in MODULE_9_GROUPS]
+    old = [g for g in ALL_GROUPS if g not in (*MODULE_9_GROUPS, "unsigned_payment")]
     assert list(ALL_GROUPS[: len(old)]) == old
     before = {
         m.raw: m.msg_id_str for m in build_messages(MailboxSpec(groups=frozenset(old)))

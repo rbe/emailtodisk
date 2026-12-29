@@ -74,6 +74,17 @@ def test_make_run_passes_no_network_option_to_its_pod_member(option):
     assert not any(option in value for value in values)
 
 
+@pytest.mark.parametrize("target", ["test-model test-relations", "bench"])
+def test_a_target_that_asks_the_model_passes_the_server_settings(target):
+    """The container reaches the model server of the machine only with these.
+
+    id: ADR-0001
+    """
+    makefile = (PROJECT / "Makefile").read_text(encoding="utf-8")
+    (added,) = re.findall(rf"^{target}: PYTHON_RUN_ARGS \+= (.*)$", makefile, re.M)
+    assert added.endswith("$(MAC_ENV) $(LLM_ENV)")
+
+
 def _recipe_text(name: str) -> str:
     """The value of a Makefile variable as the shell reads it."""
     text = (PROJECT / "Makefile").read_text(encoding="utf-8").replace("\\\n", " ")

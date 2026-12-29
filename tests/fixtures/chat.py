@@ -557,7 +557,31 @@ def fact_telegram_payment() -> ChatExportSpec:
     )
 
 
+def fact_private_chat() -> ChatExportSpec:
+    """A private chat with a promise and a denial, and nothing about business."""
+    start = datetime(2024, 4, 6, 19, 5)
+    return ChatExportSpec(
+        name="Chat_Wochenende",
+        kind="whatsapp",
+        clock="ios",
+        lines=(
+            ChatLine(
+                start,
+                "Miriam",
+                "Ich hole die Kinder am Samstag um 10 Uhr ab, versprochen.",
+            ),
+            ChatLine(
+                start + timedelta(minutes=3),
+                "Jonas",
+                "Das stimmt nicht, dass ich dir das Auto zugesagt habe. "
+                "Das habe ich nie gesagt.",
+            ),
+        ),
+    )
+
+
 FACT_SPECS: tuple[ChatExportSpec, ...] = (
     fact_whatsapp_request(),
     fact_telegram_payment(),
+    fact_private_chat(),
 )
