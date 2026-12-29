@@ -32,15 +32,14 @@ project five squinting rounds on one prompt fix.
    20-40 s each, 10-15 minutes a run. That is the price of the answer; do not
    skip it and diff against whatever record happens to be newest.
 
-   **When the change is already made, or the before is another commit: `--src`.**
-   `git worktree add .bench/before <commit>` (inside the checkout, because the container sees no
-   other folder), then
-   `make bench ARGS="--src .bench/before/src --label before-X"`.
-   The commit must ask the AI service too (version 0.11.0 or newer).
+   **When the change is already made, or the before is another commit: `BASE`.**
+   `make bench BASE=<commit> ARGS="--label before-X"`. Make writes the `src/` of
+   that commit below `.bench/` and passes it as `--src`. The commit must ask the AI service too
+   (version 0.11.0 or newer), because the container has no other way to a model.
    This is the recommended route for two arms: the old package is measured
    with *this* checkout's corpus and script, so both arms see the same fixtures
    (including ones written for the change) and record the same things. Without
-   `--src` the before is the old commit's own script and corpus, and only
+   `BASE` the before is the old commit's own script and corpus, and only
    fixtures both have can be compared. A group of two messages is measured on
    its first, as the fact test reads it; a record written before
    old wave 118 measured
@@ -100,13 +99,13 @@ project five squinting rounds on one prompt fix.
 ## The instrument
 
 ```
-make bench                                      # measure, save, diff vs newest
+make bench                                  # measure, save, diff vs newest
 make bench ARGS="--label NAME"  # name the record
 make bench ARGS="--list"  # what is stored
 make bench ARGS="--compare A B"  # diff two stored records; runs nothing
-make bench ARGS="--src .bench/before/src --label NAME"  # measure another checkout's package
+make bench BASE=COMMIT ARGS="--label NAME"  # measure the package of COMMIT
 make bench ARGS="--relate fixtures --label NAME"  # relate's adjudicator alone, 12 known pairs
-uv run python scripts/bench_prompt.py --dump-reply-edges ARCHIVE --limit 100 --label NAME  # read-only index; writes .bench/reply-edges-NAME.json
+make bench TOOLS=host ARGS="--dump-reply-edges ARCHIVE --limit 100 --label NAME"  # read-only index; writes .bench/reply-edges-NAME.json; on the host, because the image does not see ARCHIVE
 make bench ARGS="--relate .bench/reply-edges-NAME.json --label NAME2"  # the adjudicator over those pairs
 ```
 

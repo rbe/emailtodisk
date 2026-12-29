@@ -1,6 +1,8 @@
 EXTRACT STRUCTURED RECORDS FROM THE FOLLOWING TEXT.
 
 Message subject: ${subject}
+Message from: ${sender}
+Message to: ${recipients}
 Message timestamp: ${timestamp}
 Source file: ${filename}${part}
 

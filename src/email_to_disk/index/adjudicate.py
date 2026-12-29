@@ -66,14 +66,16 @@ NO_OUTCOME = "none"
 #: is required rather than conditional on ``answers``: an if/then is not
 #: something every constrained-decoding backend honours, and a field the model
 #: may skip is one it skips. With a false answer it is ``none`` and ignored.
+#: ``reason`` comes first because the order of the properties is the order the
+#: model writes them in: a reason after the verdict only defends it.
 ADJUDICATION_SCHEMA: dict = {
     "type": "object",
     "properties": {
+        "reason": {"type": "string", "maxLength": 300},
         "answers": {"type": "boolean"},
         "outcome": {"type": "string", "enum": [*OUTCOMES, NO_OUTCOME]},
-        "reason": {"type": "string", "maxLength": 300},
     },
-    "required": ["answers", "outcome", "reason"],
+    "required": ["reason", "answers", "outcome"],
 }
 
 

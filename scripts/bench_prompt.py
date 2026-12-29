@@ -45,11 +45,11 @@ Lives in `scripts/` because it imports the test corpus, and the package must not
 depend on `tests/`. If it ever earns promotion to a command, the corpus moves
 into the package first.
 
-    make bench                                 # measure, save, diff vs latest
+    make bench                                    # measure, save, diff vs latest
     make bench ARGS="--label after-fix"
     make bench ARGS="--list"
     make bench ARGS="--compare before after"
-    make bench ARGS="--compare before"         # vs the newest record
+    make bench ARGS="--compare before"   # vs the newest record
 
 **Two arms, one instrument (`--src`).** ``--src DIR`` measures the package in
 another checkout's ``src/`` - a ``git worktree`` of the commit before the change
@@ -60,7 +60,7 @@ corpus, and the diff can compare only the fixtures both records share; it does
 that, and lists the rest apart, but a fixture written for the change then has no
 before at all.
 
-    make bench ARGS="--src .bench/before/src --label before-x"
+    make bench BASE=COMMIT ARGS="--label before-x"
     make bench ARGS="--label after-x"
 
 **What a diff calls shared.** A group both records measured, from fixture
@@ -98,6 +98,7 @@ import datetime as dt
 import hashlib
 import json
 import math
+import os
 import sqlite3
 import subprocess
 import sys
@@ -188,10 +189,19 @@ def code_stamp(src: Path = SRC) -> dict:
             return ""
         return done.stdout.strip() if done.returncode == 0 else ""
 
+    # The tool image has no Git, so make bench passes the commit of the src/
+    # that it measures, with -dirty when src/ has changes.
+    given = os.environ.get("BENCH_CODE", "")
+    commit = given.removesuffix("-dirty") or git("rev-parse", "--short", "HEAD")
+    dirty = (
+        given.endswith("-dirty")
+        if given
+        else bool(git("status", "--porcelain", "--", "."))
+    )
     return {
         "src": "this checkout" if src == REPO / "src" else str(src),
-        "commit": git("rev-parse", "--short", "HEAD"),
-        "dirty": bool(git("status", "--porcelain", "--", ".")),
+        "commit": commit,
+        "dirty": dirty,
     }
 
 

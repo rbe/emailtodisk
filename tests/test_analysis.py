@@ -290,7 +290,7 @@ def test_the_prompt_presents_the_vocabulary_before_the_escape_hatch():
         assert kind.value in SYSTEM_PROMPT
     assert SYSTEM_PROMPT.index("appointment") < SYSTEM_PROMPT.index("last resort")
     # The message's own transmission is not one of the facts in it.
-    assert "filler, NOT business events" in SYSTEM_PROMPT
+    assert "filler, NOT events" in SYSTEM_PROMPT
 
 
 # ---------------------------------------------------------------------------
@@ -1371,7 +1371,7 @@ def test_an_event_must_earn_a_place_on_the_timeline():
     assert "Record distinct facts once" in SYSTEM_PROMPT
     # Filler must be named as filler, or every pleasantry becomes an event.
     assert "Greetings, signatures, pleasantries" in SYSTEM_PROMPT
-    assert "NOT business events" in SYSTEM_PROMPT
+    assert "business events" not in SYSTEM_PROMPT
 
 
 # --------------------------------------------------------------------------

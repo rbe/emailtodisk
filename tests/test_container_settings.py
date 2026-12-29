@@ -74,6 +74,19 @@ def test_make_run_passes_no_network_option_to_its_pod_member(option):
     assert not any(option in value for value in values)
 
 
+@pytest.mark.parametrize("target", ["test-model", "test-relations", "bench"])
+def test_a_target_that_asks_the_model_runs_beside_the_ai_service(target):
+    """id: ADR-0001"""
+    makefile = (PROJECT / "Makefile").read_text(encoding="utf-8")
+    (targets,) = re.findall(
+        r"^(.*): PYTHON_RUN_ARGS \+= --pod .* \$\(AI_CLIENT_ARGS\)$", makefile, re.M
+    )
+    (recipe,) = re.findall(rf"^{target}: ##.*\n((?:\t.*\n)+)", makefile, re.M)
+
+    assert target in targets.split()
+    assert "$(WITH_AI) $(DEV)" in recipe
+
+
 #: What the included makefiles of RalfSkills set.
 _OF_THE_SKILLS = {"NAME": "emailtodisk", "PORT": str(IMAGE_PORT), "POD": "test-pod"}
 
