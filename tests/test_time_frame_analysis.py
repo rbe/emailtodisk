@@ -146,13 +146,21 @@ def test_the_prompt_shows_the_writers_own_clock_in_the_shape_it_always_had():
     id: ADR-0007
     """
     mail = build_extraction_prompt(
-        SimpleNamespace(subject="s", sent_at=UTC_LATE, date_str=""), "body.txt", "x"
+        SimpleNamespace(
+            subject="s", sent_at=UTC_LATE, date_str="", sender="", recipients=()
+        ),
+        "body.txt",
+        "x",
     )
     assert "Message timestamp: 2024-03-13T23:30:00\n" in mail
     assert "+00:00" not in mail
 
     legacy = build_extraction_prompt(
-        SimpleNamespace(subject="s", sent_at=LEGACY, date_str=""), "body.txt", "x"
+        SimpleNamespace(
+            subject="s", sent_at=LEGACY, date_str="", sender="", recipients=()
+        ),
+        "body.txt",
+        "x",
     )
     assert "Message timestamp: 2024-03-13T23:40:00\n" in legacy
 

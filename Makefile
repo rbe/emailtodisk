@@ -275,6 +275,32 @@ quote-stall: ## Build one nested-quote unit into .bench/quote-stall/
 	@mkdir -p .bench
 	$(DEV) -c "from pathlib import Path; from tests.fixtures import write_quote_stall_mailbox; write_quote_stall_mailbox(Path('.bench/quote-stall'))"
 
+.PHONY: bench
+
+# The benchmark asks the model server of this machine, as test-model does. BASE
+# names a commit whose src/ is measured in place of this checkout. Git writes
+# that src/ below .bench/, which the container sees. The tool image has no Git,
+# so BENCH_CODE carries the commit that the record names.
+BASE =
+bench: tool-image
+bench: PYTHON_RUN_ARGS += -e BENCH_CODE $(MAC_ENV) $(LLM_ENV)
+bench: ## Measure the prompts with the model of config.json: ARGS="--label NAME", and BASE=COMMIT for older code
+	@set -eu; \
+	if [ -n "$(BASE)" ]; then \
+	  BENCH_CODE=$$(git rev-parse --short --verify "$(BASE)^{commit}"); \
+	  src=.bench/base-$$BENCH_CODE/src; \
+	  mkdir -p build "$$src"; \
+	  GIT_INDEX_FILE="$(CURDIR)/build/bench-base.index" git read-tree "$$BENCH_CODE:src"; \
+	  GIT_INDEX_FILE="$(CURDIR)/build/bench-base.index" git checkout-index --all --force --prefix="$$src/"; \
+	  set -- --src "$$src"; \
+	else \
+	  BENCH_CODE=$$(git rev-parse --short HEAD); \
+	  if [ -n "$$(git status --porcelain -- src)" ]; then BENCH_CODE=$$BENCH_CODE-dirty; fi; \
+	  set --; \
+	fi; \
+	export BENCH_CODE; \
+	$(DEV) scripts/bench_prompt.py "$$@" $(ARGS)
+
 test-ocr: ## Run the Tesseract tests over a rendered page
 	$(DEV) -m pytest -q -p no:cacheprovider -m ocr --run-ocr
 

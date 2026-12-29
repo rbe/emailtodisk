@@ -111,6 +111,23 @@ class ChunkRecords:
     action_items: tuple[ActionItem, ...] = ()
 
 
+#: Stands for a sender or a recipient that the unit does not have, as in a chat,
+#: where each line names its writer.
+NOT_STATED = "not stated"
+
+#: Enough to say who is addressed. A mailing to hundreds would fill the prompt.
+MAX_SHOWN_RECIPIENTS = 5
+
+
+def _shown_recipients(recipients: tuple[str, ...]) -> str:
+    """The first recipients, and how many more there are."""
+    shown = "; ".join(recipients[:MAX_SHOWN_RECIPIENTS])
+    more = len(recipients) - MAX_SHOWN_RECIPIENTS
+    if more > 0:
+        shown += f"; and {more} more"
+    return shown or NOT_STATED
+
+
 def build_extraction_prompt(
     ctx: "AnalysisUnit",
     filename: str,
@@ -142,6 +159,8 @@ def build_extraction_prompt(
         "structured_extraction",
         prompt_dir,
         subject=ctx.subject,
+        sender=ctx.sender or NOT_STATED,
+        recipients=_shown_recipients(ctx.recipients),
         # The writer's own clock, without its offset: the shape this line has
         # always had. It only resolves "morgen" and "diesen Freitag", which mean
         # the sender's day (ADR-0012; `time_frame.as_written`).
