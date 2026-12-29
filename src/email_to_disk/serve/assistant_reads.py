@@ -473,7 +473,8 @@ def people_answer(root: Path, query: Query) -> Answer:
     )
 
 
-def _mentions(root: Path) -> dict[str, int]:
+def indexed_mentions(root: Path) -> dict[str, int]:
+    """How often the index names each person; empty without an index."""
     conn: sqlite3.Connection | None = open_index(root, quiet=True)
     if conn is None:
         return {}
@@ -486,7 +487,7 @@ def _mentions(root: Path) -> dict[str, int]:
 def _people_found(root: Path, document: dict, wanted: str, offset: int) -> dict:
     found = [
         entry
-        for entry in list_entries(document, _mentions(root))
+        for entry in list_entries(document, indexed_mentions(root))
         if any(
             wanted in normalise(text)
             for text in (entry["name"], entry.get("address", ""), *entry["aliases"])

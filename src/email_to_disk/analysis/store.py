@@ -324,7 +324,8 @@ def load(
 
     try:
         raw = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as e:
+    except (OSError, ValueError) as e:
+        # ValueError: not JSON, or not UTF-8.
         # An OSError's own text repeats the absolute path just named.
         raise AnalysisReadError(
             f"Could not read {where}: {getattr(e, 'strerror', None) or e}"

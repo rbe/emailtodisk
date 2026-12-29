@@ -121,6 +121,19 @@ function WebpageFile({ file, t }: { file: UnitFile; t: Translate }) {
   );
 }
 
+// A file that is not text, or a text too large to load: the browser saves it.
+function DownloadFile({ file, t }: { file: UnitFile; t: Translate }) {
+  const href = fileHref(useApiBase(), file.path);
+  return (
+    <p className="muted">
+      {file.filename} ·{" "}
+      <a href={href} download={file.filename}>
+        {t("download")}
+      </a>
+    </p>
+  );
+}
+
 // One file of the unit, shown as its kind asks. The parent gives each file its
 // own key, so the state of one file never reaches another.
 export function FileStage({
@@ -153,5 +166,6 @@ export function FileStage({
       />
     );
   }
+  if (file.kind === "file") return <DownloadFile file={file} t={t} />;
   return <TextFile file={file} active={active} t={t} />;
 }

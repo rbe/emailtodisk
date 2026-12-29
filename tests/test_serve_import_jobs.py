@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import threading
 
 import pytest
@@ -14,6 +15,7 @@ from email_to_disk.run_watch import STEP_ACQUIRE, STEP_CONVERT, STEP_SUMMARIZE
 from email_to_disk.serve import job_output as output_module
 from email_to_disk.serve.import_jobs import JOBS, ImportJob
 from email_to_disk.serve.job_output import job_output, mark_server_thread
+from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 from tests.import_job import (
     PATIENCE_SECONDS,
     call,
@@ -34,7 +36,7 @@ def archive(tmp_path):
 
 
 @pytest.fixture
-def scans(tmp_path):
+def scans(tmp_path, import_folder):
     """A folder of three example documents: three units."""
     folder = tmp_path / "Scans"
     folder.mkdir()
@@ -382,13 +384,91 @@ def _place(root):
     return body["available"], body["kinds"], body["folder"]
 
 
-def test_the_host_imports_every_kind_from_the_whole_machine(archive, monkeypatch):
+def test_the_host_imports_every_kind_and_reads_one_named_folder(archive, monkeypatch):
     """id: ADR-2026-12-22-yzx"""
     monkeypatch.delenv("CORPUS_SERVE_CONTAINER", raising=False)
-    # The folder is a setting of the image only.
     monkeypatch.setenv("CORPUS_IMPORT_DIR", "/somewhere")
 
-    assert _place(archive) == (True, ["chat", "files", "imap", "url"], None)
+    assert _place(archive) == (
+        True,
+        ["chat", "files", "imap", "url"],
+        "/somewhere",
+    )
+
+
+@pytest.mark.parametrize("kind", ["files", "chat"])
+def test_the_host_without_a_folder_reads_no_folder_of_the_machine(
+    archive, settings_for, monkeypatch, kind
+):
+    """A request that reaches serve cannot copy any folder into the archive.
+
+    id: ADR-2026-12-22-yzx
+    """
+    monkeypatch.delenv("CORPUS_SERVE_CONTAINER", raising=False)
+    monkeypatch.delenv("CORPUS_IMPORT_DIR", raising=False)
+
+    status, body = call(
+        archive,
+        "POST",
+        "/api/import",
+        {"kind": kind, "source": "/etc"},
+        settings=settings_for(archive),
+    )
+
+    assert status == 503
+    assert "CORPUS_IMPORT_DIR=/path/to/folder" in body["error"]
+    assert _place(archive) == (True, ["imap", "url"], None)
+
+
+@pytest.mark.parametrize("source", ["/etc", "../other", "link"])
+def test_the_host_refuses_a_source_that_is_not_in_its_folder(
+    archive, tmp_path, settings_for, monkeypatch, source
+):
+    """id: ADR-2026-12-22-yzx"""
+    monkeypatch.delenv("CORPUS_SERVE_CONTAINER", raising=False)
+    folder = tmp_path / "Akten"
+    folder.mkdir()
+    (tmp_path / "other").mkdir()
+    (folder / "link").symlink_to(tmp_path / "other")
+    monkeypatch.setenv("CORPUS_IMPORT_DIR", str(folder))
+
+    status, body = call(
+        archive,
+        "POST",
+        "/api/import",
+        {"kind": "files", "source": source},
+        settings=settings_for(archive),
+    )
+
+    assert status == 400
+    assert "reads only" in body["error"]
+
+
+def test_a_web_page_on_a_private_address_is_refused_before_any_fetch(
+    archive, settings_for, monkeypatch
+):
+    """serve fetches only from a public address; the terminal has no such limit.
+
+    id: ADR-2026-12-22-yzx
+    """
+
+    def no_fetch(*args, **kwargs):
+        raise AssertionError("the refusal comes before any fetch")
+
+    monkeypatch.setattr("email_to_disk.acquire.import_url.fetch_https", no_fetch)
+
+    for source in (
+        "https://127.0.0.1:8447/",
+        "https://192.168.1.10/",
+        "https://[::1]/",
+    ):
+        job = finished_import(
+            archive, {"kind": "url", "source": source}, settings_for(archive)
+        )
+
+        assert job["state"] == "failed", source
+        assert "only from a public address" in job["error"]
+        assert "corpus import-url" in job["error"]
 
 
 @pytest.mark.parametrize(
@@ -555,7 +635,7 @@ def test_the_log_keeps_the_last_lines_and_leaves_the_server_its_terminal(
 
 
 def test_an_import_without_a_model_server_says_what_is_missing(
-    archive, tmp_path, settings_for
+    archive, tmp_path, settings_for, import_folder
 ):
     """The import is not reported as summarized.
 
@@ -584,3 +664,51 @@ def test_an_import_without_a_model_server_says_what_is_missing(
     )
     assert status == 503
     assert "Nothing was summarized." in body["error"]
+
+
+def test_a_stop_of_corpus_control_ends_a_files_import_and_is_consumed(
+    archive, scans, settings_for, monkeypatch
+):
+    """Without ``process`` no later step reads the request, so the job must.
+
+    id: ADR-2026-12-22-yzx
+    """
+    real = importer.import_unit
+
+    def stopped_in_a_terminal(*args, **kwargs):
+        control.write_state(archive, control.STOPPING)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(importer, "import_unit", stopped_in_a_terminal)
+    payload = {"kind": "files", "source": str(scans), "process": False}
+
+    job = finished_import(archive, payload, settings_for(archive))
+
+    assert job["state"] == "done", job["error"]
+    assert job["result"]["stopped"] is True
+    assert len(job["result"]["created"]) == 1
+    assert not control.control_path(archive).exists()
+
+
+def test_a_chat_import_with_an_unreadable_state_file_fails_with_the_reason(
+    archive, import_folder, settings_for
+):
+    """id: ADR-2026-12-22-yzx"""
+    lines = tuple(
+        ChatLine(datetime(2024, 3, 12, 18, minute), "Anna", f"Text {minute}")
+        for minute in range(3)
+    )
+    export = write_chat_export(
+        import_folder / "Anna",
+        ChatExportSpec(name="Anna", kind="whatsapp", lines=lines),
+    )
+    (archive / "chat_state.json").write_text('{"Anna": ', encoding="utf-8")
+
+    job = finished_import(
+        archive, {"kind": "chat", "source": str(export)}, settings_for(archive)
+    )
+
+    assert job["state"] == "failed"
+    assert job["error"] == (
+        "chat_state.json exists but is not readable JSON. Fix it by hand."
+    )

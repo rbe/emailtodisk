@@ -97,7 +97,10 @@ class FakeIMAP:
 
     instances: list["FakeIMAP"] = []
 
-    def __init__(self, host: str, port: int | None = None):
+    def __init__(
+        self, host: str, port: int | None = None, timeout: float | None = None
+    ):
+        self.timeout = timeout
         self.host = host
         self.port = port
         self.messages: dict[int, bytes] = dict(FakeIMAPConfig.messages)
@@ -748,6 +751,8 @@ def test_ssl_is_the_default_and_uses_the_ssl_port(tmp_path, fake_imap):
     server = FakeIMAP.instances[0]
     assert type(server) is FakeIMAP
     assert server.port == imaplib.IMAP4_SSL_PORT
+    # A dead connection ends the run; without a limit it blocked it for ever.
+    assert server.timeout == imap_module.IMAP_TIMEOUT_SECONDS
 
 
 def test_use_ssl_false_and_explicit_port_are_honoured(tmp_path, fake_imap, capsys):

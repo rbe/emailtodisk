@@ -175,3 +175,34 @@ def test_an_overlong_or_non_ascii_range_is_no_range_and_never_a_500(served_dir, 
 def test_tab_is_allowed_whitespace_in_a_range(served_dir):
     """id: ADR-0009"""
     assert _get(served_dir, "\tbytes=1-2\t").status == 206
+
+
+BIG = bytes(range(256)) * 12_000  # 3 MB, above the one chunk that is read at once
+
+
+@pytest.fixture
+def served_video(served_dir):
+    (served_dir / UNIT / "v.mp4").write_bytes(BIG)
+    return served_dir
+
+
+@pytest.mark.parametrize(
+    ("header", "status", "start"), [(None, 200, 0), ("bytes=5-", 206, 5)]
+)
+def test_a_large_file_is_not_read_into_the_answer(
+    served_video, monkeypatch, header, status, start
+):
+    """id: ADR-0009"""
+    from pathlib import Path
+
+    def refuse(self):
+        raise AssertionError("read_bytes of a large file")
+
+    monkeypatch.setattr(Path, "read_bytes", refuse)
+
+    served = _get(served_video, header, name="v.mp4")
+
+    assert served.status == status
+    assert not isinstance(served.body, bytes)
+    assert len(served.body) == len(BIG) - start
+    assert bytes(served.body) == BIG[start:]

@@ -27,6 +27,7 @@ from typing import Any
 
 from email_to_disk.acquire.import_url import (
     USER_AGENT,
+    WIRE_HEADERS,
     Fetched,
     HostPolicy,
     RefusedHost,
@@ -34,10 +35,6 @@ from email_to_disk.acquire.import_url import (
     without_userinfo,
 )
 
-#: Headers of the wire form: the body given to the browser is already decoded.
-_WIRE_HEADERS = frozenset(
-    {"transfer-encoding", "content-encoding", "content-length", "set-cookie"}
-)
 #: The browser resolves no name and sends nothing but through the handler.
 BROWSER_ARGS = (
     "--host-resolver-rules=MAP * ~NOTFOUND",
@@ -88,7 +85,7 @@ def browser_available() -> str:
 def _fulfil_headers(item: Fetched) -> dict[str, str]:
     headers: dict[str, str] = {}
     for name, value in item.headers:
-        if name.lower() in _WIRE_HEADERS:
+        if name.lower() in WIRE_HEADERS:
             continue
         headers[name] = f"{headers[name]}, {value}" if name in headers else value
     if item.content_type and not any(n.lower() == "content-type" for n in headers):

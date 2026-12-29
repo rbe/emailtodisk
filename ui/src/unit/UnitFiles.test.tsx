@@ -301,3 +301,19 @@ describe("the contents tab", () => {
     ).toBeVisible();
   });
 });
+
+describe("a file that is not a text", () => {
+  it("offers a download and does not fetch the file", async () => {
+    const api = server(
+      unitRoutes(unitOf({ body: "", files: [file("clip.mp4", "file")] })),
+      BASE,
+    );
+    renderPage(BASE);
+
+    const link = await screen.findByRole("link", { name: "download" });
+
+    expect(link).toHaveAttribute("href", fileUrl(BASE, "clip.mp4"));
+    expect(link).toHaveAttribute("download", "clip.mp4");
+    expect(api.to("GET", fileUrl("", "clip.mp4"))).toHaveLength(0);
+  });
+});

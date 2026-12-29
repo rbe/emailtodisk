@@ -60,6 +60,13 @@ class ImportJob:
             self.progress = round(max(self.progress or 0.0, min(reached, 1.0)), 4)
 
     def stopped(self) -> bool:
+        """A stop of this job, or of ``corpus control --stop``.
+
+        The control file is read here because a files import does not read it.
+        ``_end`` consumes the request.
+        """
+        if not self.stopping and control.read_state(self.root).is_stopping:
+            self.stopping = True
         return self.stopping
 
     def note_stop(self) -> None:

@@ -1851,7 +1851,7 @@
     "/api/import": {
       "get": {
         "tags": ["work"],
-        "summary": "available: whether an import can run on this server. kinds: the kinds that can. folder: the only folder that files and chat read, or null for the whole machine. job: the id of the running or the last import, or null.",
+        "summary": "available: whether an import can run on this server. kinds: the kinds that can. folder: the only folder that files and chat read, or null when this server reads no folder. job: the id of the running or the last import, or null.",
         "responses": {
           "200": {
             "$ref": "#/components/responses/Json"

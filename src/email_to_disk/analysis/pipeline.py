@@ -43,7 +43,11 @@ from email_to_disk.analysis.attribution import (
     source_of,
     unit_spans,
 )
-from email_to_disk.analysis.knowledge import is_knowledge_unit, knowledge_analysis
+from email_to_disk.analysis.knowledge import (
+    STRATEGY_KNOWLEDGE,
+    is_knowledge_unit,
+    knowledge_analysis,
+)
 from email_to_disk.analysis.progress import SHOW_OUTPUT_NOTICE
 from email_to_disk.analysis.quoted_readings import (
     QuotedOriginals,
@@ -305,6 +309,9 @@ def _prompt_changed_since_analysis(
     it is unknown - treated as stale, because the alternative is skipping the
     messages most likely to need redoing.
     """
+    if analysis.strategy == STRATEGY_KNOWLEDGE:
+        # Filed with no model call, so no prompt produced it.
+        return False
     return analysis.prompt_hash != prompt_id(
         system_prompt_for(settings),
         settings.analysis.prompt_dir or None,
@@ -385,6 +392,9 @@ def _model_changed_since_analysis(
     flag rather than an automatic check: switching qwen3.5:9b for
     Qwen3.5-9B-MLX-4bit is visible here, re-pulling either of them is not.
     """
+    if analysis.strategy == STRATEGY_KNOWLEDGE:
+        # Filed with no model call, so no model produced it.
+        return False
     return (analysis.model or "") != settings.llm.model
 
 
