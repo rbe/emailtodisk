@@ -20,6 +20,8 @@ python and shell: the language skills. `make bench ARGS="--label NAME"` measures
 
 Two fixtures are new: a private chat, and a payment without a signature. No prompt changes, so no stored analysis becomes stale. [P-2](../proposals/P-2.md) holds the result of the measurement.
 
+A promised refund is right as a `payment` or as a `commitment`, by the decision of the owner. As a `payment` it still needs the correct direction and state.
+
 The owner ran `make bench` with and without `BASE` in Podman on a Mac with oMLX. `r-review` runs the gates.
 
 ## Review

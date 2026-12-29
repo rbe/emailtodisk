@@ -284,6 +284,40 @@ def test_the_right_direction_and_state_pass():
     assert problems(expected, seen) == []
 
 
+def _promised_refund(kind: str, **fields) -> Observed:
+    return _seen(
+        kinds=frozenset({kind}),
+        amounts=frozenset({1500.0}),
+        currencies=frozenset({"EUR"}),
+        **fields,
+    )
+
+
+def test_a_promised_refund_is_right_as_a_commitment_too():
+    """The money has not moved yet, so the promise is a commitment as well.
+
+    id: ADR-0002
+    """
+    expected = EXPECTATIONS_BY_GROUP["deposit_refund_promised"]
+
+    assert problems(expected, _promised_refund("commitment")) == []
+    assert problems(expected, _promised_refund("statement"))[0] == (
+        "missing ['payment']"
+    )
+
+
+def test_a_promised_refund_as_a_payment_still_needs_its_direction():
+    """id: ADR-0002"""
+    expected = EXPECTATIONS_BY_GROUP["deposit_refund_promised"]
+    seen = _promised_refund(
+        "payment", payment_directions=("sender_receives",), payment_states=("due",)
+    )
+
+    assert problems(expected, seen) == [
+        "payment_direction ['sender_receives'], wanted 'sender_pays'"
+    ]
+
+
 def test_a_wrong_direction_fails_and_names_both_values():
     """id: ADR-0002"""
     expected = EXPECTATIONS_BY_GROUP["fee_received"]

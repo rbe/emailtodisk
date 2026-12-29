@@ -16,7 +16,7 @@ extraction.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 
 #: Where a fact fixture comes from. Mail is the original corpus; chat and
@@ -39,6 +39,10 @@ class FactExpectation:
     source: str = MAIL
     #: Kinds at least one event must carry.
     kinds: frozenset[str] = field(default_factory=frozenset)
+    #: A kind that is as right as the one in ``kinds``. An analysis that has it
+    #: and none of ``kinds`` meets the expectation, and then no payment has to
+    #: carry ``payment_direction`` and ``payment_state``. "" allows no other kind.
+    or_kind: str = ""
     #: Kinds no event may carry.
     forbidden_kinds: frozenset[str] = field(default_factory=frozenset)
     #: Date precisions at least one event must carry.
@@ -293,10 +297,11 @@ EXPECTATIONS: tuple[FactExpectation, ...] = (
         why=(
             "The sender undertakes to pay ('ueberweisen wir Ihnen'): the money "
             "goes FROM the sender, and it has not moved yet, so due. This is the "
-            "case 'you owe' / 'owed to you' turns on in --unanswered, and it is "
-            "honestly also a commitment, so the kind is not pinned beyond payment."
+            "case 'you owe' / 'owed to you' turns on in --unanswered. A promise to "
+            "pay is also a commitment, so that kind is as right."
         ),
         kinds=frozenset({"payment"}),
+        or_kind="commitment",
         amounts=frozenset({1500.00}),
         currencies=frozenset({"EUR"}),
         payment_direction="sender_pays",
@@ -488,6 +493,13 @@ def _every(
 
 def problems(expected: FactExpectation, seen: Observed) -> list[str]:
     """Everything ``seen`` fails of ``expected``; [] when it meets all of it."""
+    if expected.or_kind in seen.kinds and not expected.kinds & seen.kinds:
+        expected = replace(
+            expected,
+            kinds=frozenset({expected.or_kind}),
+            payment_direction="",
+            payment_state="",
+        )
     out: list[str] = []
     if expected.kinds - seen.kinds:
         out.append(f"missing {sorted(expected.kinds - seen.kinds)}")
