@@ -31,7 +31,7 @@ from email_to_disk.index.record_roles import ROLE_ABOUT
 from email_to_disk.index.build import (
     IndexStats,
     UnitBuild,
-    current_prompt_id,
+    current_prompt_ids,
     derive_across_units,
     index_unit,
 )
@@ -61,7 +61,7 @@ def refresh_unit_records(
     *,
     translation_languages: tuple[str, ...] = (),
     owner_addresses: tuple[str, ...] = (),
-    actors_prompt: str | None = None,
+    actors_prompts: frozenset[str] | None = None,
 ) -> bool:
     """Rewrite one unit's rows after a correction, then derive across units again.
 
@@ -84,7 +84,7 @@ def refresh_unit_records(
             conn,
             storage,
             translation_languages=translation_languages,
-            actors_prompt=actors_prompt,
+            actors_prompts=actors_prompts,
             members=_members_for(storage, metadata),
         )
         with conn:
@@ -134,7 +134,7 @@ def refresh_unit_records_for(
         unit_dir,
         translation_languages=(settings.translation.target_language,),
         owner_addresses=settings.archive_owner_addresses,
-        actors_prompt=current_prompt_id(settings),
+        actors_prompts=current_prompt_ids(settings),
     )
 
 
@@ -166,7 +166,7 @@ def _unit_build(
     storage: ArchiveStorage,
     *,
     translation_languages: tuple[str, ...] = (),
-    actors_prompt: str | None = None,
+    actors_prompts: frozenset[str] | None = None,
     members: dict[str, tuple[str, ...]] | None = None,
 ) -> UnitBuild:
     stats = IndexStats()
@@ -176,7 +176,7 @@ def _unit_build(
         stats=stats,
         translation_languages=translation_languages,
         members=members or {},
-        actors_prompt=actors_prompt,
+        actors_prompts=actors_prompts,
         trigram_mode=trigram.mode(conn),
     )
 

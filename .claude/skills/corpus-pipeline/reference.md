@@ -76,7 +76,9 @@ exit 1 (the workshop answers 409). `reorganize` has its own check and refuses on
 (its dry run prints the plan and exits 0); `import-chat --backfill-fingerprints` is not refused. A
 platform is never guessed from a conversation's name. old wave 99.
 
-`llm.enable_thinking` works the same on Ollama and on oMLX: the model reasons, then
+The AI service of `rbe/orgme-ai` names the model and asks it (`llm/ai_service.py`,
+`llm/service_provider.py`); `corpus` has no setting for either. `llm.enable_thinking`
+works the same on Ollama and on oMLX: the model reasons, then
 answers under the grammar. `check_health` asks one small question when it is on and
 refuses the run if the server does not do both (`llm/thinking.py`,
 [docs/backends.md](../../../docs/backends.md)).
@@ -94,9 +96,10 @@ Staleness axes besides `--force`: `--redo-before`, `--redo-changed-sources`,
 off — it explains the prompt, not a run); `--unit` picks which units.
 Each model call prints a content-free `chunk i/n` line. `--show-output`
 prints the model's words for that run only — never config, never a file.
-`--remote PROVIDER` on `summarize` / `relate` / `translate` / `budget` / `all`
+`--remote` on `summarize` / `relate` / `translate` / `budget` / `all`
 and on `import-* --process` sends correspondence off-machine for that run only.
-Config and env cannot open the gate. Not a fallback.
+Config and env cannot open the gate, and the switch of the AI service alone does not
+either. Not a fallback.
 
 ## Index, query, relate
 
@@ -108,7 +111,7 @@ is 17, and `query` refuses an index of another version. **Rebuild it with
 `index.build.build_index_for(settings, storage=None, *, destination=None)`, never a bare
 `build_index`:** it is what `index`, `nest`, `reorganize`, `refile` and the workshop run,
 and it passes the zone, translation languages, `owner_addresses` and the current
-prompt id (`current_prompt_id`), so no rebuild files the archive differently. A bare call loses tier 2's owner
+prompt ids (`current_prompt_ids`, one for each kind of model), so no rebuild files the archive differently. A bare call loses tier 2's owner
 people and the owner's side of a payment. The one bare call left is the workshop's, where there are no
 settings. A record's `date` is
 shown as written; `date_filed` (ISO, and not contradicted by its own quote, or

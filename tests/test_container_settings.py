@@ -68,55 +68,99 @@ def test_make_run_passes_no_network_option_to_its_pod_member(option):
     """
     makefile = (PROJECT / "Makefile").read_text(encoding="utf-8")
     joined = makefile.replace("\\\n", " ")
-    names = "RUN_ARGS|LLM_ENV|MAC_ENV|ON_MAC"
+    names = "RUN_ARGS|POD_MEMBER_ARGS|AI_CLIENT_ARGS|AI_SERVICE_ARGS|AI_ON_MAC"
     values = re.findall(rf"^(?:{names}) = (.*)$", joined, re.MULTILINE)
-    assert len(values) == 4
+    assert len(values) == 5
     assert not any(option in value for value in values)
 
 
-@pytest.mark.parametrize("target", ["test-model test-relations", "bench"])
-def test_a_target_that_asks_the_model_passes_the_server_settings(target):
-    """The container reaches the model server of the machine only with these.
-
-    id: ADR-0001
-    """
+@pytest.mark.parametrize("target", ["test-model", "test-relations", "bench"])
+def test_a_target_that_asks_the_model_runs_beside_the_ai_service(target):
+    """id: ADR-0001"""
     makefile = (PROJECT / "Makefile").read_text(encoding="utf-8")
-    (added,) = re.findall(rf"^{target}: PYTHON_RUN_ARGS \+= (.*)$", makefile, re.M)
-    assert added.endswith("$(MAC_ENV) $(LLM_ENV)")
+    (targets,) = re.findall(
+        r"^(.*): PYTHON_RUN_ARGS \+= --pod .* \$\(AI_CLIENT_ARGS\)$", makefile, re.M
+    )
+    (recipe,) = re.findall(rf"^{target}: ##.*\n((?:\t.*\n)+)", makefile, re.M)
+
+    assert target in targets.split()
+    assert "$(WITH_AI) $(DEV)" in recipe
+
+
+#: What the included makefiles of RalfSkills set.
+_OF_THE_SKILLS = {"NAME": "emailtodisk", "PORT": str(IMAGE_PORT), "POD": "test-pod"}
 
 
 def _recipe_text(name: str) -> str:
     """The value of a Makefile variable as the shell reads it."""
+    return _expanded(name).replace("$$", "$").replace("\\#", "#")
+
+
+def _expanded(name: str) -> str:
+    if name in _OF_THE_SKILLS:
+        return _OF_THE_SKILLS[name]
     text = (PROJECT / "Makefile").read_text(encoding="utf-8").replace("\\\n", " ")
-    (value,) = re.findall(rf"^{name} = (.*)$", text, re.MULTILINE)
-    value = re.sub(
-        r"\$\((ON_MAC|LLM_ENV|HUB_FIND|HUB_PATH|HUB_MOUNT)\)",
-        lambda name: _recipe_text(name[1]),
-        value,
-    )
-    return value.replace("$$", "$").replace("\\#", "#")
+    (value,) = re.findall(rf"^{name} \??= (.*)$", text, re.MULTILINE)
+    return re.sub(r"\$\(([A-Z_]+)\)", lambda found: _expanded(found[1]), value)
+
+
+#: Stands in for Podman: it keeps the words of each call, one line for one call.
+_PODMAN = """#!/bin/sh
+if [ "$1 $2" = "image exists" ]; then exit "${AI_IMAGE_MISSING:-0}"; fi
+if [ "$1" = logs ]; then echo "orgme-ai 1.0 at https://127.0.0.1:4175"; exit 0; fi
+{ printf '%s|' "$@"; echo; } >> "$PODMAN_CALLS"
+case "$*" in *IMAGE*)
+  if [ -n "${LAUNCHER_GETS:-}" ]; then kill -"$LAUNCHER_GETS" "$PPID"; exec sleep 2; fi
+  exit "${CORPUS_CODE:-0}" ;;
+esac
+"""
+
+
+@pytest.fixture
+def podman_calls(tmp_path):
+    """The calls of the stand-in for Podman, as lists of words."""
+    calls = tmp_path / "podman-calls"
+
+    def read() -> list[list[str]]:
+        lines = calls.read_text(encoding="utf-8").splitlines()
+        return [line.split("|")[:-1] for line in lines]
+
+    return read
 
 
 @pytest.fixture
 def launched(tmp_path):
-    """Runs the launcher lines with ``echo`` for Podman and answers its words."""
+    """Runs the launcher lines with ``echo`` for the last Podman and answers its words.
+
+    The image of the AI service is missing unless ``AI_IMAGE_MISSING`` is 0.
+    """
     script = tmp_path / "launch.sh"
     script.write_text(
-        "set -eu\n"
+        "set -eu\nimage=IMAGE\n"
         + _recipe_text("LAUNCH_PREPARE")
         + "\nprintf '%s\\n' "
         + _recipe_text("LAUNCH_ARGS")
         + ' IMAGE "$@"\n',
         encoding="utf-8",
     )
+    podman = tmp_path / "stand-in" / "podman"
+    podman.parent.mkdir()
+    podman.write_text(_PODMAN, encoding="utf-8")
+    podman.chmod(0o755)
     work = tmp_path / "work"
     work.mkdir()
 
     def launch(*arguments: str, **environment: str) -> subprocess.CompletedProcess:
+        path = environment.pop("PATH", os.environ["PATH"])
         return subprocess.run(
             ["sh", str(script), *arguments],
             cwd=work,
-            env={"PATH": os.environ["PATH"], **environment},
+            env={
+                "PATH": f"{podman.parent}:{path}",
+                "PODMAN_CALLS": str(tmp_path / "podman-calls"),
+                "AI_IMAGE_MISSING": "1",
+                **environment,
+            },
             capture_output=True,
             text=True,
         )
@@ -158,6 +202,29 @@ def test_a_chat_export_mounts_the_folder_that_holds_it(launched, tmp_path):
 
     assert f"{export.parent}:{export.parent}:ro" in words
     assert words[-2:] == ["--from", str(export)]
+
+
+@pytest.mark.parametrize("form", ["--prompt-dir {}", "--prompt-dir={}"])
+def test_a_folder_of_prompts_is_mounted_read_only(launched, tmp_path, form):
+    """id: ADR-0019"""
+    folder = tmp_path / "work" / "my prompts"
+    folder.mkdir()
+    option = [part.format("my prompts") for part in form.split(" ", 1)]
+
+    words = launched("summarize", *option, "--limit", "1").stdout.splitlines()
+
+    assert f"{folder}:/prompts:ro" in words
+    command = " ".join(words[words.index("IMAGE") + 1 :]).replace("=", " ")
+    assert command == "summarize --prompt-dir /prompts --limit 1"
+
+
+def test_a_folder_of_prompts_that_is_missing_starts_no_container(launched):
+    """id: ADR-0019"""
+    done = launched("summarize", "--prompt-dir", "missing", AI_IMAGE_MISSING="0")
+
+    assert done.returncode == 1
+    assert "missing is not a folder" in done.stderr
+    assert done.stdout == ""
 
 
 def test_a_source_that_is_missing_starts_no_container(launched):
@@ -257,17 +324,111 @@ def test_only_a_mail_import_gets_the_password_variable(launched):
     assert "IMAP_PASS" not in launched("query").stdout.splitlines()
 
 
-def test_the_key_of_the_model_server_is_named_and_not_shown(launched):
-    """id: ADR-0019"""
-    done = launched("summarize", EMAIL_TO_DISK_LLM_API_KEY="synthetic")
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["summarize"],
+        ["relate"],
+        ["translate"],
+        ["budget"],
+        ["all"],
+        ["import-chat", "--process"],
+        ["control", "--unload"],
+    ],
+)
+def test_a_command_that_asks_a_model_runs_beside_the_ai_service(
+    launched, podman_calls, tmp_path, arguments
+):
+    """id: ADR-0001"""
+    done = launched(*arguments, AI_IMAGE_MISSING="0", HOME=str(tmp_path))
 
-    assert "EMAIL_TO_DISK_LLM_API_KEY" in done.stdout.splitlines()
-    assert "synthetic" not in done.stdout
+    create, service, corpus, remove = podman_calls()
+    pod = create[create.index("--name") + 1]
+    assert create[:2] == ["pod", "create"] and "-p" not in create
+    assert service[service.index("--pod") + 1] == pod
+    assert corpus[corpus.index("--pod") + 1] == pod
+    assert corpus[corpus.index("IMAGE") + 1 :] == arguments
+    assert remove == ["pod", "rm", "-f", pod]
+    assert (done.returncode, done.stdout) == (0, ""), "corpus ran a second time"
+
+
+@pytest.mark.parametrize("signal, code", [("TERM", 143), ("HUP", 129)])
+def test_a_signal_ends_the_launcher_and_removes_its_pod(
+    launched, podman_calls, tmp_path, signal, code
+):
+    """id: ADR-0019"""
+    done = launched(
+        "serve", AI_IMAGE_MISSING="0", HOME=str(tmp_path), LAUNCHER_GETS=signal
+    )
+
+    assert done.returncode == code
+    assert podman_calls()[-1][:3] == ["pod", "rm", "-f"]
+
+
+def test_corpus_sees_its_own_client_folder_and_no_key(launched, podman_calls, tmp_path):
+    """The key of the service and the tokens of other apps stay with the service.
+
+    id: ADR-0001
+    """
+    launched("summarize", AI_IMAGE_MISSING="0", HOME=str(tmp_path))
+
+    _create, service, corpus, _remove = podman_calls()
+    data = f"{tmp_path}/.local/state/orgme-ai/test-pod"
+    assert f"{data}:/data:z" in service
+    assert f"{tmp_path}/.config/orgme-ai:/settings:z" in service
+    assert f"{data}/clients/emailtodisk:/ai-client:ro,z" in corpus
+    assert not any(word.startswith(f"{data}:") for word in corpus)
+    assert Path(data).stat().st_mode & 0o777 == 0o700
+
+
+def test_the_exit_code_of_corpus_is_the_exit_code_of_the_launcher(
+    launched, podman_calls, tmp_path
+):
+    """id: ADR-0019"""
+    done = launched(
+        "summarize", AI_IMAGE_MISSING="0", CORPUS_CODE="3", HOME=str(tmp_path)
+    )
+
+    assert done.returncode == 3
+    assert podman_calls()[-1][:2] == ["pod", "rm"]
+
+
+@pytest.mark.parametrize("arguments", [[], ["serve"]])
+def test_serve_publishes_its_port_with_the_pod(
+    launched, podman_calls, tmp_path, arguments
+):
+    """Podman takes no port for a container in a pod.
+
+    id: ADR-0019
+    """
+    launched(*arguments, AI_IMAGE_MISSING="0", HOME=str(tmp_path))
+
+    create, _service, corpus, _remove = podman_calls()
+    assert create[-2:] == ["-p", f"127.0.0.1:{DEFAULT_PORT}:{IMAGE_PORT}"]
+    assert "-p" not in corpus
+
+
+@pytest.mark.parametrize("arguments", [["query", "text"], ["control"], ["convert"]])
+def test_a_command_without_a_model_starts_no_ai_service(launched, tmp_path, arguments):
+    """id: ADR-0001"""
+    done = launched(*arguments, AI_IMAGE_MISSING="0", HOME=str(tmp_path))
+
+    assert not (tmp_path / "podman-calls").exists()
+    assert done.stdout.splitlines()[-len(arguments) :] == arguments
+
+
+def test_without_the_image_of_the_ai_service_corpus_runs_and_says_so(launched):
+    """id: ADR-0001"""
+    done = launched("summarize")
+
+    assert done.stdout.splitlines()[-1] == "summarize"
+    assert "there is no model" in done.stderr
+    assert "rbe/orgme-ai" in done.stderr
 
 
 @pytest.mark.parametrize("system, passed", [("Darwin", True), ("Linux", False)])
-def test_a_container_on_a_mac_knows_that_it_runs_there(
-    launched, tmp_path, system, passed
+def test_the_ai_service_on_a_mac_knows_that_it_runs_there(
+    launched, podman_calls, tmp_path, system, passed
 ):
     """id: ADR-0001"""
     uname = tmp_path / "bin" / "uname"
@@ -275,11 +436,15 @@ def test_a_container_on_a_mac_knows_that_it_runs_there(
     uname.write_text(f"#!/bin/sh\necho {system}\n", encoding="utf-8")
     uname.chmod(0o755)
 
-    words = launched(
-        "summarize", PATH=f"{uname.parent}:{os.environ['PATH']}"
-    ).stdout.splitlines()
+    launched(
+        "summarize",
+        AI_IMAGE_MISSING="0",
+        HOME=str(tmp_path),
+        PATH=f"{uname.parent}:{os.environ['PATH']}",
+    )
 
-    assert ("CORPUS_PODMAN_MACHINE=1" in words) is passed
+    _create, service, _corpus, _remove = podman_calls()
+    assert ("ORGME_PODMAN_MACHINE=1" in service) is passed
 
 
 def test_config_is_refused_because_the_container_would_lose_the_file(launched):

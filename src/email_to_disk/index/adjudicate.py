@@ -425,6 +425,7 @@ def adjudicate(
     same price, which at this size is nothing.
     """
     from email_to_disk.analysis.prompts import load_template, prompt_id
+    from email_to_disk.llm import ModelChanged
 
     template, _source = load_template("relation_adjudication", prompt_dir)
     question = prompt_id(template.strip(), prompt_dir)
@@ -440,12 +441,16 @@ def adjudicate(
     todo = undecided if limit is None else undecided[:limit]
     stats.candidates_remaining = len(undecided) - len(todo)
 
-    for row in todo:
+    for position, row in enumerate(todo):
         key = pair_key(row)
         try:
             answer = llm.generate_structured(
                 build_prompt(row, prompt_dir), schema=ADJUDICATION_SCHEMA
             )
+        except ModelChanged as e:  # true for every pair that follows
+            stats.candidates_remaining += len(todo) - position
+            stats.errors.insert(0, str(e))
+            break
         except Exception as e:  # a provider failure must not lose the decided ones
             stats.failed += 1
             stats.errors.append(str(e)[:200])
@@ -526,7 +531,7 @@ def run_relate(settings, args=None) -> None:
     of local inference is not that command.
     """
     from email_to_disk.index.query_command import open_index
-    from email_to_disk.llm import create_provider
+    from email_to_disk.llm import create_provider, settings_of
     from email_to_disk.archive.storage import ArchiveStorage
 
     from email_to_disk.archive.move_journal import pending_refusal
@@ -554,13 +559,13 @@ def run_relate(settings, args=None) -> None:
             print("No undecided candidates. Nothing to ask.")
             return
         asking = len(pending) if limit is None else min(limit, len(pending))
-        print(
-            f"{len(pending)} undecided candidate(s); asking about {asking} "
-            f"with {settings.llm.provider} ({settings.llm.model}).\n"
-        )
-
-        llm = create_provider(settings.llm)
         try:
+            llm = create_provider(settings.llm)
+            settings = settings_of(llm, settings)
+            print(
+                f"{len(pending)} undecided candidate(s); asking about {asking} "
+                f"with {settings.llm.provider} ({settings.llm.model}).\n"
+            )
             llm.check_health()
         except RuntimeError as e:
             print(f"❌ Preflight check failed, asking nothing: {e}")

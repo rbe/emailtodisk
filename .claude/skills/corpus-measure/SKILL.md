@@ -34,7 +34,8 @@ project five squinting rounds on one prompt fix.
 
    **When the change is already made, or the before is another commit: `BASE`.**
    `make bench BASE=<commit> ARGS="--label before-X"`. Make writes the `src/` of
-   that commit below `.bench/` and passes it as `--src`.
+   that commit below `.bench/` and passes it as `--src`. The commit must ask the AI service too
+   (version 0.11.0 or newer), because the container has no other way to a model.
    This is the recommended route for two arms: the old package is measured
    with *this* checkout's corpus and script, so both arms see the same fixtures
    (including ones written for the change) and record the same things. Without
@@ -50,7 +51,7 @@ project five squinting rounds on one prompt fix.
 
 ## After the change
 
-4. Re-measure **in the same session**, with the same server process still up:
+4. Re-measure **in the same session**, with the same model server still up and the same AI settings:
 
    ```
    make bench ARGS="--label after-<the-same-name>"

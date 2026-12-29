@@ -1,3 +1,6 @@
+import pytest
+
+
 def test_every_mailbox_command_accepts_dir_and_verbose():
     """The allow-list this replaces was hand-maintained, so a new command
     shipped without --dir until someone tried it - which is how `dedupe` was
@@ -37,7 +40,6 @@ def test_no_subcommand_is_an_error_not_a_missing_menu():
 
     id: ADR-0010
     """
-    import pytest
 
     from email_to_disk.cli import build_parser
 
@@ -241,8 +243,6 @@ def test_main_turns_a_bad_config_value_into_an_error_exit(tmp_path, monkeypatch)
     """
     import json
 
-    import pytest
-
     from email_to_disk.cli import main
 
     (tmp_path / "config.json").write_text(
@@ -411,32 +411,32 @@ def test_remote_is_on_the_commands_that_call_the_model():
     for name in llm_commands:
         dests = _parser_dests(name)
         assert "remote" in dests, name
-        assert "host" in dests, name
     for name in ("query", "index", "render", "report", "annotate"):
         dests = _parser_dests(name)
         assert "remote" not in dests, name
 
 
-def test_remote_flag_parses_the_provider_and_not_a_boolean():
-    """id: ADR-0010"""
-    from email_to_disk.cli import build_parser
+def test_remote_is_a_flag_without_a_value(capsys):
+    """The AI service names the cloud AI, so an older ``--remote PROVIDER`` is refused.
 
-    args = build_parser().parse_args(
-        ["summarize", "--remote", "openai", "--model", "gpt-4o"]
-    )
-    assert args.remote == "openai"
-    assert args.model == "gpt-4o"
-
-
-def test_remote_rejects_an_unknown_provider():
-    """id: ADR-0010"""
-    import pytest
-
+    id: ADR-0010
+    """
     from email_to_disk.cli import build_parser
 
     parser = build_parser()
+    assert parser.parse_args(["summarize", "--remote"]).remote is True
+    assert parser.parse_args(["summarize"]).remote is None
     with pytest.raises(SystemExit):
-        parser.parse_args(["summarize", "--remote", "anthropic"])
+        parser.parse_args(["summarize", "--remote", "openai"])
+
+
+@pytest.mark.parametrize("option", ["--model", "--host"])
+def test_no_command_names_a_model(option, capsys):
+    """id: ADR-0001"""
+    from email_to_disk.cli import build_parser
+
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["summarize", option, "x"])
 
 
 def test_nest_is_the_command_and_nest_mail_its_alias(tmp_path, capsys):
@@ -480,8 +480,6 @@ def test_nest_takes_exports_a_date_order_and_repeated_platforms(tmp_path, capsys
     id: ADR-0010
     """
     import json
-
-    import pytest
 
     from email_to_disk.cli import COMMANDS_BY_NAME, build_parser
     from email_to_disk.settings import PipelineSettings
@@ -539,7 +537,6 @@ def test_nest_refuses_a_flag_that_would_do_nothing(tmp_path, capsys, monkeypatch
 
     id: ADR-0010
     """
-    import pytest
 
     from email_to_disk.cli import COMMANDS_BY_NAME, build_parser
     from email_to_disk.settings import PipelineSettings

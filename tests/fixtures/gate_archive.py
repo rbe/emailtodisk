@@ -46,8 +46,8 @@ from email_to_disk.analysis.schema import (
 from email_to_disk.analysis.verify import quote_occurs
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.archive.units import BODY_FILENAME, REGISTER_KNOWLEDGE, unit_register
-from email_to_disk.index.build import current_prompt_id
 from email_to_disk.settings import PipelineSettings
+from tests.fixtures.ai_service import stored_prompt_id
 from tests.fixtures.chat import (
     COVERAGE_SPECS,
     ChatExportSpec,
@@ -183,7 +183,7 @@ def build_gate_archive(
         )
 
     # Stamped as `summarize` stamps it, so the index reads the records as current.
-    prompt = current_prompt_id(settings) or ""
+    prompt = stored_prompt_id(settings)
     counts = {"mail": 0, "chat": 0, "knowledge": 0}
     analysed = {"mail": 0, "chat": 0, "knowledge": 0}
     sidecars = events = items = 0

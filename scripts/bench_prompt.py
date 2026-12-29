@@ -70,9 +70,8 @@ the diff says so). The distribution and the shares bug 39 is about are printed
 twice: over each whole record, and over the shared fixtures only. Only the
 second is a before/after.
 
-**Response sizes (bug 99).** Every model call's completion tokens - Ollama's
-``eval_count``, oMLX's ``completion_tokens``, read off the provider after the
-call - and its generation seconds are recorded, and the summary prints max and
+**Response sizes (bug 99).** Every model call's completion tokens, read off the
+provider after the call, and its generation seconds are recorded, and the summary prints max and
 p95 against ``num_predict``. When the fallback ladder retries inside one call,
 the count is the last attempt's. A synthetic corpus is short mail: these are a
 floor for the default, not the default; the archive run's ``summarize`` prints
@@ -431,6 +430,16 @@ def _record_lines(analysis) -> list[str]:
     return lines
 
 
+def with_model_of(provider, settings: PipelineSettings) -> PipelineSettings:
+    """The settings with the model that the AI service named, for the stamp.
+
+    Not `llm.settings_of`: a package from before the AI service (--src) has none,
+    and its settings name the model themselves.
+    """
+    resolved = getattr(provider, "settings", None)
+    return settings if resolved is None else replace(settings, llm=resolved)
+
+
 def measure(settings: PipelineSettings, label: str) -> dict:
     """Analyse every fact fixture once and return a stamped record."""
     archive = BENCH_DIR / f"corpus-{label}"
@@ -438,6 +447,7 @@ def measure(settings: PipelineSettings, label: str) -> dict:
     run_settings = replace(settings, output_dir=archive)
     materialise_fact_corpus(archive, sources, run_settings)
     provider = RecordingProvider(create_provider(settings.llm))
+    settings = with_model_of(provider, settings)
     provider.check_health()
     provider.take_calls()
     analyzer = StructuredAnalyzer()
@@ -916,6 +926,7 @@ def measure_relate(settings: PipelineSettings, label: str, source: str) -> dict:
 
     pairs = relation_pairs(source)
     provider = RecordingProvider(create_provider(settings.llm))
+    settings = with_model_of(provider, settings)
     provider.check_health()
     provider.take_calls()
     prompt_dir = settings.analysis.prompt_dir or None

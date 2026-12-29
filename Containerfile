@@ -15,7 +15,8 @@
 # whisper.cpp with ffmpeg transcribes audio on the CPU, because a container on
 # a Mac reaches no GPU. The image holds no model: the speech model comes from
 # the Hugging Face cache of the host, which is mounted read-only, and make
-# speech-model fills that cache. The model server of the host summarizes. A
+# speech-model fills that cache. The AI service of
+# rbe/orgme-ai names the model that summarizes (docs/adr/ADR-0001.md). A
 # folder to import from is mounted read-only.
 #
 # serve binds loopback only. The one exception is this image: it sets

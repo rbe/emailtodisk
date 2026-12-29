@@ -9,6 +9,7 @@ from email_to_disk import settings as settings_module
 from email_to_disk.archive import layout
 from email_to_disk.settings import (
     ImapSettings,
+    LLMSettings,
     PipelineSettings,
     _default_layer,
     build_overrides,
@@ -38,7 +39,7 @@ def test_defaults_only_when_nothing_else_present(tmp_path: Path):
 
     assert settings.imap.server == ""
     assert settings.imap.folders == ()
-    assert settings.llm.model == "gemma4:12b"
+    assert settings.llm == LLMSettings()
     assert settings.translation.target_language == "German"
     assert str(settings.output_dir) == "Organized_Mailbox"
     # Sampling defaults: deterministic and with the model's own aggressive
@@ -69,7 +70,7 @@ def test_config_json_overrides_defaults(tmp_path: Path):
     assert str(settings.output_dir) == "out"
     assert settings.translation.target_language == "French"
     # Untouched fields keep their built-in defaults.
-    assert settings.llm.model == "gemma4:12b"
+    assert settings.llm == LLMSettings()
 
 
 def test_env_overrides_config_json(tmp_path: Path):
@@ -189,14 +190,14 @@ def test_nested_config_form_is_read_when_no_flat_key_present(tmp_path: Path):
     config_file = write_config(
         tmp_path,
         {
-            "llm": {"model": "llama3", "host": "http://example:1234"},
+            "llm": {"num_ctx": 4096, "timeout": 1234},
             "output_dir": "./nested-out",
         },
     )
     settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
 
-    assert settings.llm.model == "llama3"
-    assert settings.llm.host == "http://example:1234"
+    assert settings.llm.num_ctx == 4096
+    assert settings.llm.timeout == 1234
     assert str(settings.output_dir) == "nested-out"
 
 
@@ -258,12 +259,9 @@ def test_parse_token_count_error_names_the_field():
 def test_num_ctx_shorthand_in_config_json(tmp_path):
     """id: ADR-0010"""
     config = tmp_path / "config.json"
-    config.write_text(
-        json.dumps({"llm": {"model": "gemma4:12b", "num_ctx": "32k"}}), encoding="utf-8"
-    )
+    config.write_text(json.dumps({"llm": {"num_ctx": "32k"}}), encoding="utf-8")
     settings = PipelineSettings.resolve(config_file=config, env={}, overrides={})
 
-    assert settings.llm.model == "gemma4:12b"
     assert settings.llm.num_ctx == 32768
 
 
@@ -734,7 +732,7 @@ def test_non_object_config_json_falls_back_to_defaults_with_a_warning(
     # No crash, and every field is at its built-in default.
     assert str(settings.output_dir) == "Organized_Mailbox"
     assert settings.imap.server == ""
-    assert settings.llm.model == "gemma4:12b"
+    assert settings.llm == LLMSettings()
 
     captured = capsys.readouterr()
     assert "Warning" in captured.out
@@ -867,12 +865,9 @@ def test_generated_config_names_folders_not_folder():
 
 def test_config_cannot_open_the_remote_gate(tmp_path, capsys):
     """id: ADR-0010"""
-    path = write_config(
-        tmp_path, {"llm": {"allow_remote_providers": True, "provider": "openai"}}
-    )
+    path = write_config(tmp_path, {"llm": {"allow_remote_providers": True}})
     settings = PipelineSettings.resolve(config_file=path, env={}, overrides={})
     assert settings.llm.allow_remote_providers is False
-    assert settings.llm.provider == "openai"
     assert (
         "llm.allow_remote_providers in config.json is ignored"
         in capsys.readouterr().out
@@ -881,25 +876,41 @@ def test_config_cannot_open_the_remote_gate(tmp_path, capsys):
 
 def test_remote_flag_opens_the_gate_for_one_invocation(tmp_path):
     """id: ADR-0010"""
-    args = argparse.Namespace(remote="openai", model="gpt-4o", dir=str(tmp_path))
+    args = argparse.Namespace(remote=True, dir=str(tmp_path))
     settings = PipelineSettings.resolve(
         config_file=None, env={}, overrides=build_overrides(args)
     )
     assert settings.llm.allow_remote_providers is True
-    assert settings.llm.provider == "openai"
-    assert settings.llm.model == "gpt-4o"
-    assert settings.llm.host == "https://api.openai.com/v1"
 
 
-def test_remote_openai_keeps_a_host_the_operator_named(tmp_path):
-    """id: ADR-0010"""
-    args = argparse.Namespace(
-        remote="openai", host="https://api.together.xyz/v1", dir=str(tmp_path)
-    )
-    settings = PipelineSettings.resolve(
-        config_file=None, env={}, overrides=build_overrides(args)
-    )
-    assert settings.llm.host == "https://api.together.xyz/v1"
+@pytest.mark.parametrize("name", ["provider", "model", "host"])
+def test_a_model_in_config_json_is_named_and_not_used(tmp_path, capsys, name):
+    """An older config.json has all three, because ``corpus config`` wrote them.
+
+    id: ADR-0001
+    """
+    path = write_config(tmp_path, {"llm": {name: "value-of-the-owner"}})
+    settings = PipelineSettings.resolve(config_file=path, env={}, overrides={})
+
+    assert settings.llm == LLMSettings()
+    out = capsys.readouterr().out
+    assert f"sets llm.{name}, which corpus no longer reads" in out
+    assert "AI settings" in out
+    assert "value-of-the-owner" not in out
+    assert "unknown keys" not in out
+
+
+@pytest.mark.parametrize("name", ["PROVIDER", "MODEL", "HOST", "API_KEY"])
+def test_a_model_in_the_environment_is_named_and_not_used(capsys, name):
+    """id: ADR-0001"""
+    env = {f"EMAIL_TO_DISK_LLM_{name}": "synthetic"}
+    settings = PipelineSettings.resolve(config_file=None, env=env, overrides={})
+
+    assert settings.llm == LLMSettings()
+    out = capsys.readouterr().out
+    assert f"EMAIL_TO_DISK_LLM_{name}, which corpus no longer reads" in out
+    assert "synthetic" not in out
+    assert "unknown keys" not in out
 
 
 def test_remote_without_the_dest_does_not_open_the_gate(tmp_path):
@@ -934,9 +945,6 @@ NON_DEFAULT_VALUES = {
     "imap.username": "someone@example.invalid",
     "imap.use_ssl": False,
     "imap.port": 993,
-    "llm.provider": "openai",
-    "llm.model": "some-other-model",
-    "llm.host": "http://127.0.0.1:99",
     "llm.num_ctx": 8192,
     "llm.timeout": 900,
     "llm.max_retries": 5,
@@ -1515,9 +1523,9 @@ def test_a_file_of_typos_warns_and_resolves_like_no_file(tmp_path, capsys):
 
 def test_unknown_nested_key_warns_and_known_keys_still_apply(tmp_path, capsys):
     """id: ADR-0010"""
-    config_file = write_config(tmp_path, {"llm": {"model": "kept:1", "modle": "typo"}})
+    config_file = write_config(tmp_path, {"llm": {"timeout": 77, "modle": "typo"}})
     settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
-    assert settings.llm.model == "kept:1"
+    assert settings.llm.timeout == 77
     out = capsys.readouterr().out
     assert "llm.modle" in out
     assert "unknown keys (ignored)" in out
@@ -1578,7 +1586,7 @@ def test_non_object_section_warns_and_is_ignored(tmp_path, capsys):
     """id: ADR-0010"""
     config_file = write_config(tmp_path, {"llm": "ollama"})
     settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
-    assert settings.llm.model == "gemma4:12b"
+    assert settings.llm == LLMSettings()
     out = capsys.readouterr().out
     assert "must be a JSON object" in out
     assert "str" in out
@@ -1587,10 +1595,10 @@ def test_non_object_section_warns_and_is_ignored(tmp_path, capsys):
 def test_underscore_comment_keys_are_not_a_convention(tmp_path, capsys):
     """id: ADR-0010"""
     config_file = write_config(
-        tmp_path, {"_comment": "not a setting", "llm": {"model": "kept:1"}}
+        tmp_path, {"_comment": "not a setting", "llm": {"timeout": 77}}
     )
     settings = PipelineSettings.resolve(config_file=config_file, env={}, overrides={})
-    assert settings.llm.model == "kept:1"
+    assert settings.llm.timeout == 77
     out = capsys.readouterr().out
     assert "_comment" in out
     assert "unknown keys (ignored)" in out
@@ -1602,13 +1610,13 @@ def test_unknown_env_var_warns_and_known_env_vars_still_apply(tmp_path, capsys):
     settings = PipelineSettings.resolve(
         config_file=missing,
         env={
-            "EMAIL_TO_DISK_LLM_MODEL": "kept:1",
+            "EMAIL_TO_DISK_LLM_TIMEOUT": "77",
             "EMAIL_TO_DISK_LLM_MODLE": "typo",
             "PATH": "/usr/bin",
         },
         overrides={},
     )
-    assert settings.llm.model == "kept:1"
+    assert settings.llm.timeout == 77
     out = capsys.readouterr().out
     assert "EMAIL_TO_DISK_LLM_MODLE" in out
     assert "environment has unknown keys (ignored)" in out
@@ -1621,7 +1629,7 @@ def test_known_env_vars_including_the_api_key_do_not_warn(tmp_path, capsys):
     PipelineSettings.resolve(
         config_file=missing,
         env={
-            "EMAIL_TO_DISK_LLM_MODEL": "kept:1",
+            "EMAIL_TO_DISK_LLM_TIMEOUT": "77",
             "EMAIL_TO_DISK_LLM_API_KEY": "not-a-real-key",
             "IMAP_PASS": "secret",
             "IMAP_SERVER": "s",
