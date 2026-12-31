@@ -17,6 +17,7 @@ import {
   formatNumber,
   translator,
 } from "../language";
+import { valueName } from "../valueNames";
 import { useOverview } from "./useOverview";
 
 interface Shown {
@@ -93,7 +94,7 @@ function Kinds({ overview, language, t }: Shown & { overview: Overview }) {
           <tbody>
             {kinds.map((row) => (
               <tr key={row.kind}>
-                <td>{row.kind}</td>
+                <td>{valueName(row.kind, t)}</td>
                 <td className="number">
                   {formatNumber(row.records, language)}
                 </td>
@@ -293,7 +294,7 @@ function Groups({ overview, language, t }: Shown & { overview: Overview }) {
         ))}
       </div>
       <p>
-        <a href="/groups">{t("manageGroups")}</a>
+        <a href="groups">{t("manageGroups")}</a>
       </p>
     </section>
   );

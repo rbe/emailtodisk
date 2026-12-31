@@ -16,6 +16,7 @@ import {
 } from "../language";
 import { NO_FILTER } from "../timeline/filter";
 import { TimelineView } from "../timeline/TimelinePage";
+import { valueName } from "../valueNames";
 import {
   type MembershipState,
   personNameFromLocation,
@@ -57,7 +58,7 @@ function CardFacts({
     <>
       <dl className="facts">
         <dt>{t("personKind")}</dt>
-        <dd>{card.kind}</dd>
+        <dd>{valueName(card.kind, t)}</dd>
         <dt>{t("personMentions")}</dt>
         <dd>{formatNumber(card.mentions, language)}</dd>
         <dt>{t("personUnits")}</dt>
@@ -167,7 +168,7 @@ function PersonView({ name, language }: { name: string; language: Language }) {
   return (
     <>
       <h1>{name}</h1>
-      <section className="card" aria-labelledby="person-card">
+      <section className="card spaced" aria-labelledby="person-card">
         <h2 id="person-card">{t("person")}</h2>
         <Card
           name={name}
@@ -177,7 +178,7 @@ function PersonView({ name, language }: { name: string; language: Language }) {
           reload={reload}
         />
       </section>
-      <section className="card" aria-labelledby="person-groups">
+      <section className="card spaced" aria-labelledby="person-groups">
         <h2 id="person-groups">{t("personGroups")}</h2>
         <Memberships membership={membership} t={t} />
       </section>

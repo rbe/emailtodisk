@@ -6,6 +6,7 @@ import {
   unitHref,
 } from "../api";
 import type { Translate } from "../language";
+import { valueName } from "../valueNames";
 import { NoteForm, OutcomeOptions } from "./NoteForm";
 import { Refused } from "./Refused";
 import { ReviewControls } from "./ReviewControls";
@@ -225,7 +226,7 @@ function Summary({ record, t }: { record: TimelineRecord; t: Translate }) {
   const label =
     record.subtype && record.kind === "other"
       ? record.subtype
-      : record.kind || t("recordFallback");
+      : valueName(record.kind ?? "", t) || t("recordFallback");
   const when = formatWhen(record.date);
   return (
     <>

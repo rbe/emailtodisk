@@ -9,9 +9,12 @@ const STORAGE_KEY = "corpus.language";
 
 const TEXTS = {
   en: {
+    languageCode: "en",
     appName: "corpus",
     skipToContent: "Skip to content",
     navigation: "Pages",
+    openMenu: "Open menu",
+    closeMenu: "Close menu",
     overview: "Overview",
     language: "Language",
     german: "Deutsch",
@@ -725,9 +728,12 @@ const TEXTS = {
     chronologyWriteLink: "Write a chronology",
   },
   de: {
+    languageCode: "de",
     appName: "corpus",
     skipToContent: "Zum Inhalt springen",
     navigation: "Seiten",
+    openMenu: "Menü öffnen",
+    closeMenu: "Menü schließen",
     overview: "Übersicht",
     language: "Sprache",
     german: "Deutsch",

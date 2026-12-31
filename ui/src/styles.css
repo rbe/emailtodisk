@@ -24,7 +24,7 @@
   --colour-pink: #ad1457;
   --colour-grey: #616161;
   font-family: var(--font);
-  font-size: 16px;
+  font-size: 14px;
   line-height: 1.5;
   color: var(--ink);
 }
@@ -57,110 +57,61 @@
 
 /* Every rule below is nested in .emailtodisk-ui. */
 .emailtodisk-ui {
-  * {
-    box-sizing: border-box;
-  }
-
-  a {
-    color: var(--accent);
-  }
-
-  :focus-visible {
-    outline: 3px solid var(--accent);
-    outline-offset: 2px;
-  }
-
-  .skip {
-    position: absolute;
-    left: -100vw;
-  }
-
-  .skip:focus {
-    left: 1rem;
-    top: 0.5rem;
-    background: var(--surface);
-    padding: 0.4rem 0.7rem;
-    z-index: 1;
-  }
-
-  .top {
-    display: flex;
-    flex-wrap: wrap;
+  /* The look of .ui-btn of the design package. */
+  button:where(:not([class^="ui-"])),
+  a.button {
+    display: inline-flex;
     align-items: center;
-    gap: 0.5rem 1.5rem;
-    padding: 0.75rem 1.5rem;
-    background: var(--surface);
-    border-bottom: 1px solid var(--line);
-  }
-
-  .mark {
-    margin: 0;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-  }
-
-  .top nav {
-    display: flex;
-    gap: 1rem;
-    flex: 1;
-  }
-
-  .top nav a {
-    padding: 0.25rem 0;
-    text-decoration: none;
-    border-bottom: 2px solid transparent;
-  }
-
-  .top nav a[aria-current="page"] {
-    color: var(--ink);
-    font-weight: 600;
-    border-bottom-color: var(--accent);
-  }
-
-  .languages {
-    display: flex;
-    gap: 0.25rem;
-  }
-
-  button {
-    font: inherit;
-    padding: 0.3rem 0.8rem;
+    gap: 6px;
+    padding: 6px 12px;
+    font-weight: 500;
     color: var(--ink);
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 999px;
-    cursor: pointer;
+    border-radius: var(--r-sm);
+    text-decoration: none;
   }
 
-  button[aria-pressed="true"] {
+  button[type="submit"] {
     color: var(--accent-ink);
     background: var(--accent);
     border-color: var(--accent);
-    font-weight: 600;
   }
 
-  main {
-    max-width: 68rem;
-    margin: 0 auto;
-    padding: 1.5rem;
+  button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
 
-  main:focus {
-    outline: none;
+  /* A choice has the look of .ui-chip. */
+  button[aria-pressed]:not(.person-row, .ui-chip) {
+    padding: 4px 12px;
+    font-size: 13px;
+    font-weight: 400;
+    border-radius: 999px;
+  }
+
+  button[aria-pressed="true"]:not(.person-row, .ui-chip) {
+    color: var(--page);
+    background: var(--ink);
+    border-color: var(--ink);
   }
 
   h1 {
-    margin: 0 0 1rem;
-    font-size: 1.6rem;
+    margin: 0 0 12px;
+  }
+
+  h1 + .caption {
+    margin-top: -8px;
   }
 
   h2 {
-    margin: 0 0 0.5rem;
-    font-size: 0.85rem;
+    margin: 0 0 10px;
+    font-size: 13px;
     font-weight: 600;
     color: var(--muted);
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.07em;
   }
 
   .figures,
@@ -181,7 +132,7 @@
 
   .card,
   .notice {
-    padding: 1rem 1.25rem;
+    padding: 16px;
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--radius);
@@ -193,31 +144,9 @@
 
   .figure {
     margin: 0;
-    font-size: 1.5rem;
-    font-weight: 600;
+    font-size: 18px;
+    font-weight: 700;
     font-variant-numeric: tabular-nums;
-  }
-
-  table {
-    width: 100%;
-    border-collapse: collapse;
-  }
-
-  th,
-  td {
-    padding: 0.4rem 0;
-    text-align: left;
-    border-bottom: 1px solid var(--line);
-  }
-
-  tbody tr:last-child td {
-    border-bottom: 0;
-  }
-
-  th {
-    font-size: 0.85rem;
-    color: var(--muted);
-    font-weight: 600;
   }
 
   .number {
@@ -229,19 +158,19 @@
     margin: 0.5rem 0 0;
     padding: 0.6rem 0.8rem;
     background: var(--page);
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     overflow-x: auto;
   }
 
   .where,
   .caption {
     color: var(--muted);
-    font-size: 0.9rem;
+    font-size: 13px;
   }
 
   h3 {
     margin: 0 0 0.25rem;
-    font-size: 1rem;
+    font-size: 14px;
   }
 
   .groups {
@@ -301,16 +230,6 @@
     border-left: 6px solid var(--group-colour);
   }
 
-  select,
-  textarea {
-    font: inherit;
-    padding: 0.3rem 0.6rem;
-    color: var(--ink);
-    background: var(--page);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-  }
-
   textarea {
     min-width: 16rem;
     max-width: 100%;
@@ -318,13 +237,14 @@
   }
 
   h2.name {
-    font-size: 1.15rem;
+    font-size: 16px;
     color: var(--ink);
     text-transform: none;
     letter-spacing: 0;
   }
 
   .card.group,
+  .card.spaced,
   form.card,
   .saved {
     margin-bottom: 1rem;
@@ -342,30 +262,37 @@
   }
 
   input:not([type="checkbox"], [type="radio"]) {
-    font: inherit;
-    padding: 0.3rem 0.6rem;
-    color: var(--ink);
-    background: var(--page);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    min-width: 12rem;
+    min-width: min(12rem, 100%);
   }
 
-  button:disabled {
-    opacity: 0.6;
-    cursor: default;
+  /* A label beside its field. The forms below put the label above it. */
+  label > :where(input:not([type="checkbox"], [type="radio"]), select) {
+    margin-inline-start: 8px;
+  }
+
+  .query-form label > *,
+  .editor-form label > *,
+  .review-form label > *,
+  .note-form label > * {
+    margin-inline-start: 0;
+  }
+
+  .picker > label,
+  .picker > button,
+  .picker > div:not(.row) {
+    margin-top: 8px;
   }
 
   fieldset {
     margin: 0.75rem 0;
     padding: 0.5rem 0.75rem;
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: var(--r-sm);
   }
 
   legend {
     padding: 0 0.25rem;
-    font-size: 0.85rem;
+    font-size: 12px;
     color: var(--muted);
   }
 
@@ -384,7 +311,7 @@
 
   dl.figures dt {
     margin: 0 0 0.5rem;
-    font-size: 0.85rem;
+    font-size: 12px;
     font-weight: 600;
     color: var(--muted);
     text-transform: uppercase;
@@ -410,13 +337,13 @@
     display: block;
     width: 100%;
     box-sizing: border-box;
-    font-family: var(--font-mono, monospace);
+    font-family: var(--mono);
   }
 
   .chronology-preview {
     padding: 0.5rem 0.75rem;
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     overflow-wrap: anywhere;
   }
 
@@ -428,7 +355,7 @@
     margin-top: 0.75rem;
     padding: 0.5rem 0.75rem;
     border: 2px solid var(--ink);
-    border-radius: 6px;
+    border-radius: var(--r-sm);
   }
 
   .refused p {
@@ -444,12 +371,15 @@
   .facts {
     display: flex;
     flex-wrap: wrap;
+    align-items: baseline;
     gap: 0.25rem 1.5rem;
     margin: 0 0 0.5rem;
   }
 
+  /* A name stands closer to its value than to the value before it. */
   .facts dt {
-    font-size: 0.85rem;
+    margin-inline-end: -1rem;
+    font-size: 12px;
     color: var(--muted);
   }
 
@@ -496,12 +426,12 @@
 
   .record h3 {
     margin: 0.25rem 0;
-    font-size: 1.05rem;
+    font-size: 14px;
   }
 
   .record h4 {
     margin: 0.75rem 0 0.25rem;
-    font-size: 0.85rem;
+    font-size: 12px;
     color: var(--muted);
   }
 
@@ -512,7 +442,7 @@
   .record .kind,
   .record .selected,
   .record .stamp {
-    font-size: 0.85rem;
+    font-size: 12px;
     color: var(--muted);
   }
 
@@ -531,7 +461,7 @@
     padding: 0 0.5rem;
     border: 1px solid var(--ink);
     border-radius: 999px;
-    font-size: 0.85rem;
+    font-size: 12px;
   }
 
   .evidence,
@@ -555,7 +485,7 @@
 
   .edge {
     text-align: left;
-    border-radius: 6px;
+    border-radius: var(--r-sm);
   }
 
   .record-item > .review {
@@ -573,7 +503,7 @@
   .note-form label {
     display: grid;
     gap: 0.2rem;
-    font-size: 0.9rem;
+    font-size: 13px;
   }
 
   .grid {
@@ -582,21 +512,11 @@
     gap: 0.5rem;
   }
 
-  textarea,
-  select {
-    font: inherit;
-    padding: 0.3rem 0.6rem;
-    color: var(--ink);
-    background: var(--page);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-  }
-
   .error {
     margin: 0;
     padding: 0.4rem 0.75rem;
     border: 2px solid var(--ink);
-    border-radius: 6px;
+    border-radius: var(--r-sm);
   }
 
   .tight {
@@ -632,15 +552,11 @@
     list-style: none;
   }
 
-  .picker .directory button[aria-pressed="true"] {
-    border: 2px solid var(--ink);
-  }
-
   .badge {
     padding: 0 0.4rem;
     border: 1px solid var(--line);
     border-radius: 999px;
-    font-size: 0.8rem;
+    font-size: 11px;
   }
 
   .more-filters {
@@ -671,7 +587,7 @@
 
   .hit h3 {
     margin: 0.25rem 0;
-    font-size: 1.05rem;
+    font-size: 14px;
   }
 
   .hit p {
@@ -681,7 +597,7 @@
   .hit .kind,
   .hit .stamp,
   .hit .path {
-    font-size: 0.85rem;
+    font-size: 12px;
     color: var(--muted);
   }
 
@@ -703,16 +619,7 @@
 
   .refused-heading {
     margin: 0;
-    font-size: 1rem;
-  }
-
-  a.button {
-    display: inline-block;
-    padding: 0.3rem 0.8rem;
-    color: var(--ink);
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    text-decoration: none;
+    font-size: 14px;
   }
 
   /* The unit. A tab, a pressed file, and a hidden record each have a text or */
@@ -720,23 +627,33 @@
   .unit-header .kind,
   .unit-header .stamp {
     margin: 0.25rem 0;
-    font-size: 0.85rem;
+    font-size: 12px;
     color: var(--muted);
   }
 
   .tabs {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    gap: 4px;
     margin: 1rem 0 0.75rem;
+    border-bottom: 1px solid var(--line);
   }
 
-  .tabs [role="tab"][aria-selected="true"] {
-    color: var(--accent-ink);
-    background: var(--accent);
+  /* The look of .ui-tab. */
+  .tabs button[role="tab"] {
+    padding: 8px 12px;
+    font-weight: 400;
+    color: var(--muted);
+    background: none;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+  }
+
+  .tabs button[role="tab"][aria-selected="true"] {
+    color: var(--ink);
     border-color: var(--accent);
     font-weight: 600;
-    text-decoration: underline;
   }
 
   [role="tabpanel"]:focus-visible {
@@ -763,7 +680,7 @@
     width: 100%;
     min-height: 32rem;
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     background: #fff;
   }
 
@@ -811,7 +728,7 @@
 
   .review-heading {
     margin: 1rem 0 0.25rem;
-    font-size: 1rem;
+    font-size: 14px;
   }
 
   .review-entries {
@@ -886,7 +803,7 @@
     align-items: start;
   }
 
-  @media (max-width: 52rem) {
+  @media (max-width: 900px) {
     .people-panes {
       grid-template-columns: 1fr;
     }
@@ -917,7 +834,8 @@
   }
 
   .people-panes .directory .person-row[aria-pressed="true"] {
-    border: 2px solid var(--ink);
+    background: var(--accent-soft);
+    border-color: var(--accent);
   }
 
   .editor-form {
@@ -931,12 +849,7 @@
   }
 
   .editor-form textarea {
-    font: inherit;
     min-height: 5rem;
-    color: var(--ink);
-    background: var(--page);
-    border: 1px solid var(--line);
-    border-radius: 6px;
   }
 
   .merge-panel {
@@ -952,14 +865,10 @@
     margin: 0.25rem 0 0.75rem;
   }
 
-  .chips .chip[aria-pressed="true"] {
-    border: 2px solid var(--ink);
-  }
-
   .card .kind,
   .card .stamp {
     margin: 0;
-    font-size: 0.85rem;
+    font-size: 12px;
     color: var(--muted);
   }
 
@@ -970,7 +879,7 @@
     margin: 0.75rem 0 0;
     padding: 0;
     list-style: none;
-    font-size: 0.85rem;
+    font-size: 12px;
     color: var(--muted);
   }
 
@@ -979,10 +888,18 @@
     border: 1px solid var(--line);
     border-radius: 4px;
     font-family: inherit;
-    font-size: 0.85rem;
+    font-size: 12px;
   }
 
   .bulk {
     margin-top: 1.5rem;
+  }
+
+  /* Phone: a control is at least 40 px high, as in the design package. */
+  @media (max-width: 700px) {
+    button:where(:not([class^="ui-"])),
+    a.button {
+      min-height: 40px;
+    }
   }
 }

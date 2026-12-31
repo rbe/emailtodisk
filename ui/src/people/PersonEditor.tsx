@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import type { DirectoryRow, LookupOption } from "../api";
 import type { TextKey, Translate } from "../language";
+import { valueName } from "../valueNames";
 import { MergePanel } from "./MergePanel";
 import { type Selection, aliasValues, identitiesOf } from "./directory";
 import type { PeopleWrite } from "./usePeopleWrite";
@@ -109,7 +110,8 @@ export function PersonEditor({
     >
       <h2>{row.name}</h2>
       <p className="caption">
-        {row.status} · {t("peopleMentions", { count: row.mentions })}
+        {valueName(row.status, t)} ·{" "}
+        {t("peopleMentions", { count: row.mentions })}
       </p>
       <p className="caption">{t("peopleEditorIntro")}</p>
       <div className="editor-form">
@@ -130,7 +132,7 @@ export function PersonEditor({
           >
             {statuses.map((option) => (
               <option key={option.value} value={option.value}>
-                {option.label}
+                {valueName(option.value, t, option.label)}
               </option>
             ))}
           </select>

@@ -10,6 +10,7 @@ import {
   translator,
 } from "../language";
 import { NameField } from "../query/NameField";
+import { valueName } from "../valueNames";
 import { chronologyHtml, documentTitle, downloadHtml } from "./exportHtml";
 import { Markdown } from "./markdown";
 import {
@@ -129,6 +130,7 @@ function DraftForm({
             people={control.people}
             placeholder={t("namePlaceholder")}
             onChange={setPerson}
+            t={t}
           />
         ) : (
           <label>
@@ -216,7 +218,7 @@ function Files({
                 aria-current={control.opened?.file === entry.file}
                 onClick={() => void control.open(entry.file)}
               >
-                <span className="badge">{entry.kind}</span>{" "}
+                <span className="badge">{valueName(entry.kind, t)}</span>{" "}
                 <span className="who-name">{entry.title || entry.file}</span>
               </button>{" "}
               <span className="caption">

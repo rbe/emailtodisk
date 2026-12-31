@@ -139,6 +139,7 @@ export function SearchForm({
             people={people}
             placeholder={t("namePlaceholder")}
             onChange={(value) => change({ saidBy: value })}
+            t={t}
           />
           <NameField
             label={t("labelSaidTo")}
@@ -146,6 +147,7 @@ export function SearchForm({
             people={people}
             placeholder={t("namePlaceholder")}
             onChange={(value) => change({ saidTo: value })}
+            t={t}
           />
           <NameField
             label={t("labelAbout")}
@@ -153,6 +155,7 @@ export function SearchForm({
             people={people}
             placeholder={t("namePlaceholder")}
             onChange={(value) => change({ about: value })}
+            t={t}
           />
           <div className="grid">
             <DateInput

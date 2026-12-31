@@ -1,7 +1,18 @@
-/* The page of corpus serve on its own: the body around .emailtodisk-ui. */
-/* Inside OrgMe the shell owns the body, so the UI package does not load this file. */
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--fg);
+/* The page of corpus serve on its own. Inside OrgMe the shell has its own */
+/* link to the content, so the UI package does not load this file. */
+.skip {
+  position: absolute;
+  left: -100vw;
+}
+
+.skip:focus {
+  left: 1rem;
+  top: 0.5rem;
+  z-index: 60;
+  padding: 6px 12px;
+  background: var(--surface);
+}
+
+#main:focus {
+  outline: none;
 }

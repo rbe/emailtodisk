@@ -85,6 +85,9 @@ describe("the frame of the page", () => {
     await userEvent.tab();
     expect(screen.getByRole("link", { name: "Skip to content" })).toHaveFocus();
     await userEvent.tab();
+    // The style sheet shows this button only on a phone. jsdom loads no style.
+    expect(screen.getByRole("button", { name: "Open menu" })).toHaveFocus();
+    await userEvent.tab();
     expect(screen.getByRole("link", { name: "Overview" })).toHaveFocus();
     await userEvent.tab();
     expect(screen.getByRole("link", { name: "Groups" })).toHaveFocus();

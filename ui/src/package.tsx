@@ -13,7 +13,7 @@ import { type ComponentType, useMemo } from "react";
 import "@rbe/orgme-ui/tokens.css";
 import { StaleIndex } from "./StaleIndex";
 import { ApiBase } from "./apiBase";
-import { type Language, translator } from "./language";
+import { type Language, type TextKey, translator } from "./language";
 import { LanguageSwitch, useLanguage } from "./LanguageSwitch";
 import { ChronologyPage } from "./chronology/ChronologyPage";
 import { GroupsPage } from "./groups/GroupsPage";
@@ -27,18 +27,22 @@ import { TimelinePage } from "./timeline/TimelinePage";
 import { UnitPage } from "./unit/UnitPage";
 import "./styles.css";
 
-// One page of the package: the API of the shell, the switch between German
-// and English, and the page. The shell owns the navigation and the body.
+// One page of the package: the API of the shell and the page. The shell owns
+// the navigation, the body, and the language. Without a language of the shell,
+// the page has its own switch.
 function packagePage(
   Page: ComponentType<{ language: Language }>,
 ): ComponentType<SubsystemPageProps> {
-  function PackagePage({ apiBase }: SubsystemPageProps) {
-    const [language, choose] = useLanguage();
+  function PackagePage({ apiBase, language: ofShell }: SubsystemPageProps) {
+    const [chosen, choose] = useLanguage();
+    const language = ofShell ?? chosen;
     const t = useMemo(() => translator(language), [language]);
     return (
       <ApiBase.Provider value={apiBase}>
         <div className="emailtodisk-ui" lang={language}>
-          <LanguageSwitch language={language} choose={choose} t={t} />
+          {!ofShell && (
+            <LanguageSwitch language={language} choose={choose} t={t} />
+          )}
           <StaleIndex t={t} />
           <Page language={language} />
         </div>
@@ -76,20 +80,37 @@ export const routes: SubsystemRoute[] = [
 ];
 
 /** The group of corpus serve in the sidebar. Each href is relative to the mount place. */
-export const navGroup: SubsystemNavGroup = {
-  id: "emailtodisk",
-  title: "EmailToDisk",
-  items: [
-    { id: "emailtodisk-overview", label: "Übersicht", href: "" },
-    { id: "emailtodisk-groups", label: "Gruppen", href: "groups" },
-    { id: "emailtodisk-notes", label: "Notizen", href: "notes" },
-    { id: "emailtodisk-timeline", label: "Zeitleiste", href: "timeline" },
-    { id: "emailtodisk-query", label: "Suche", href: "query" },
-    { id: "emailtodisk-people", label: "Personen", href: "people" },
-    { id: "emailtodisk-queue", label: "Warteschlange", href: "queue" },
-    { id: "emailtodisk-chronology", label: "Chronologie", href: "chronology" },
-  ],
-};
+function navGroupIn(language: Language): SubsystemNavGroup {
+  const t = translator(language);
+  const item = (id: string, label: TextKey, href: string) => ({
+    id: `emailtodisk-${id}`,
+    label: t(label),
+    href,
+  });
+  return {
+    id: "emailtodisk",
+    title: "EmailToDisk",
+    items: [
+      item("overview", "overview", ""),
+      item("groups", "groups", "groups"),
+      item("notes", "notes", "notes"),
+      item("timeline", "timeline", "timeline"),
+      item("query", "query", "query"),
+      item("people", "peopleNav", "people"),
+      item("queue", "queueNav", "queue"),
+      item("chronology", "chronology", "chronology"),
+    ],
+  };
+}
+
+export const navGroups = { de: navGroupIn("de"), en: navGroupIn("en") };
+
+/** The group for a shell without languages. */
+export const navGroup = navGroups.de;
 
 /** The whole package, for a shell that takes the exports as one value. */
-export const emailtodiskUi: SubsystemUiPackage = { navGroup, routes };
+export const emailtodiskUi: SubsystemUiPackage = {
+  navGroup,
+  navGroups,
+  routes,
+};

@@ -3,6 +3,7 @@ import type { UnitCorrectionBody } from "../api";
 import type { Translate } from "../language";
 import { Refused } from "../timeline/Refused";
 import type { Refusal } from "../timeline/useTimeline";
+import { valueName } from "../valueNames";
 import {
   type FieldSpec,
   type Values,
@@ -38,7 +39,7 @@ function Select({
       {value ? null : <option value="">—</option>}
       {options.map((option) => (
         <option key={option} value={option}>
-          {option}
+          {valueName(option, t)}
         </option>
       ))}
     </select>
