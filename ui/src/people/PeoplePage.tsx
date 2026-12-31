@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useApiBase } from "../apiBase";
 import { Failed } from "../Failed";
 import { type Language, translator } from "../language";
+import { valueName } from "../valueNames";
 import { PeopleCounts } from "./PeopleCounts";
 import { PersonEditor } from "./PersonEditor";
 import { UndoBar, WriteFailed, type WriteLabel } from "./UndoBar";
@@ -79,7 +80,7 @@ export function PeoplePage({ language }: { language: Language }) {
                       choose({ name: row.name, status: row.status })
                     }
                   >
-                    <span className="badge">{row.status}</span>{" "}
+                    <span className="badge">{valueName(row.status, t)}</span>{" "}
                     <span className="who-name">{row.name}</span>{" "}
                     <span className="muted">{row.mentions}</span>
                   </button>

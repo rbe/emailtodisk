@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useState } from "react";
 import type { DirectoryRow } from "../api";
 import type { Translate } from "../language";
+import { valueName } from "../valueNames";
 import {
   type Selection,
   mergeCandidates,
@@ -119,7 +120,7 @@ export function MergePanel({
         <ul className="directory">
           {shown.map((row) => (
             <li key={`${row.kind}|${row.name}|${row.status}`}>
-              <span className="badge">{row.status}</span>
+              <span className="badge">{valueName(row.status, t)}</span>
               {queue ? (
                 <button
                   type="button"

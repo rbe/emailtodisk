@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import type { PersonEntry } from "../api";
 import type { Translate } from "../language";
+import { valueName } from "../valueNames";
 import type { QueryForm } from "./form";
 
 // The page shows people and topics. Another kind of entry is not a name to ask for.
@@ -109,7 +110,9 @@ export function PersonPicker({
                   aria-pressed={entry.name === chosen}
                   onClick={() => change({ person: entry.name })}
                 >
-                  <span className="badge">{entry.status}</span>{" "}
+                  <span className="badge">
+                    {valueName(entry.status ?? "", t)}
+                  </span>{" "}
                   <span className="who-name">{entry.name}</span>
                 </button>
               </li>

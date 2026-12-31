@@ -10,6 +10,7 @@ import {
   formatNumber,
   translator,
 } from "../language";
+import { valueName } from "../valueNames";
 import { type NotesControl, type Refused, noteKey, useNotes } from "./useNotes";
 
 interface Shown {
@@ -98,7 +99,7 @@ function CitingRecords({ note, language, t }: Shown & { note: Note }) {
         {note.records.map((record, position) => (
           <li key={position}>
             {record.date ? `${formatDay(record.date, language)}, ` : ""}
-            {record.kind}: {record.description}
+            {valueName(record.kind ?? "", t)}: {record.description}
           </li>
         ))}
       </ul>

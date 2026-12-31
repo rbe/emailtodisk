@@ -54,6 +54,7 @@ export function FilterBar({
           people={control.people}
           placeholder={t("namePlaceholder")}
           onChange={setPeople}
+          t={t}
         />
         <label>
           {t("timelineFilterGroup")}

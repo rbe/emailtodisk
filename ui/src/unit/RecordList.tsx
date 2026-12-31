@@ -2,6 +2,7 @@ import type { UnitActionItem, UnitDetail, UnitEvent } from "../api";
 import type { Translate } from "../language";
 import { formatWhen } from "../timeline/when";
 import { WhoLine } from "../timeline/WhoLine";
+import { valueName } from "../valueNames";
 import type { ReviewKind } from "./fields";
 import { ReviewCard, type Writer } from "./ReviewCard";
 
@@ -13,7 +14,7 @@ function EventBody({ event, t }: { event: UnitEvent; t: Translate }) {
       : "";
   return (
     <>
-      <strong>{event.kind}</strong>{" "}
+      <strong>{valueName(event.kind, t)}</strong>{" "}
       {when ? <span className="record-when">{when} </span> : null}
       {event.description + amount}
       <WhoLine record={event} t={t} links />

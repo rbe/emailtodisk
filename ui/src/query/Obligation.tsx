@@ -1,16 +1,19 @@
 import type { ClosedBy, QueryNote, QueryRecord, RecordRef } from "../api";
 import type { Translate } from "../language";
 import { clip } from "../timeline/RecordCard";
+import { valueName } from "../valueNames";
 import { oneLine } from "./hitText";
 
-function refLabel(ref: RecordRef): string {
-  return ref.kind === "other" && ref.subtype ? ref.subtype : (ref.kind ?? "");
+function refLabel(ref: RecordRef, t: Translate): string {
+  return ref.kind === "other" && ref.subtype
+    ? ref.subtype
+    : valueName(ref.kind ?? "", t);
 }
 
 // "<unit path>#<ordinal> kind "description" (detail)".
-function recordRefText(ref: RecordRef): string {
+function recordRefText(ref: RecordRef, t: Translate): string {
   const detail = ref.detail ? ` (${ref.detail})` : "";
-  return `${ref.record ?? ""} ${refLabel(ref)} "${clip(oneLine(ref.description), 160)}"${detail}`;
+  return `${ref.record ?? ""} ${refLabel(ref, t)} "${clip(oneLine(ref.description), 160)}"${detail}`;
 }
 
 // The words of the owner, whole.
@@ -34,7 +37,7 @@ export function closedByText(closed: ClosedBy, t: Translate): string {
       : derivation === "model"
         ? t("refusedByRelate")
         : t("refusedBy", { derivation });
-  return closed.record ? `${words}: ${recordRefText(closed)}` : words;
+  return closed.record ? `${words}: ${recordRefText(closed, t)}` : words;
 }
 
 // Under an obligation that the question lists: whether it is uncertain,
@@ -59,7 +62,7 @@ export function ObligationLines({
   const lines: string[] = [];
   if (record.uncertain_because) lines.push(record.uncertain_because);
   for (const ref of record.candidates) {
-    lines.push(t("candidateLine", { ref: recordRefText(ref) }));
+    lines.push(t("candidateLine", { ref: recordRefText(ref, t) }));
   }
   for (const written of record.notes ?? []) {
     lines.push(t("noteNoOutcome", { note: noteText(written, t) }));

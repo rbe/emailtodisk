@@ -280,7 +280,7 @@ describe("the groups on the page Overview", () => {
     expect(within(groups).getByText("No group exists.")).toBeVisible();
     expect(
       within(groups).getByRole("link", { name: "Create and change groups" }),
-    ).toHaveAttribute("href", "/groups");
+    ).toHaveAttribute("href", "groups");
     expect(
       screen.getByRole("region", { name: "People with the most records" }),
     ).toBeVisible();

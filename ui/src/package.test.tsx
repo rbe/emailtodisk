@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Overview } from "./api";
-import { emailtodiskUi, navGroup, routes } from "./package";
+import { emailtodiskUi, navGroup, navGroups, routes } from "./package";
 
 const API_BASE = "/api/subsystems/emailtodisk";
 
@@ -55,7 +55,50 @@ describe("the UI package emailtodisk/ui", () => {
         .filter((route) => route.path !== "unit" && route.path !== "person")
         .map((route) => route.path),
     );
-    expect(emailtodiskUi).toEqual({ navGroup, routes });
+    expect(emailtodiskUi).toEqual({ navGroup, navGroups, routes });
+  });
+
+  it("has the same items in German and in English, with the labels of each language", () => {
+    const places = (group: typeof navGroup) =>
+      group.items.map(({ id, href }) => ({ id, href }));
+
+    expect(places(navGroups.en)).toEqual(places(navGroups.de));
+    expect(navGroup).toBe(navGroups.de);
+    expect(navGroups.de.items[0]!.label).toBe("Übersicht");
+    expect(navGroups.en.items[0]!.label).toBe("Overview");
+  });
+
+  it("follows the language of the shell and shows no switch then", async () => {
+    window.localStorage.setItem("corpus.language", "en");
+    serverAnswers(OVERVIEW);
+    const Overview = routes[0]!.Page;
+
+    const { rerender } = render(<Overview apiBase={API_BASE} language="de" />);
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Übersicht" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "English" })).toBeNull();
+
+    rerender(<Overview apiBase={API_BASE} language="en" />);
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Overview" }),
+    ).toBeVisible();
+    expect(window.localStorage.getItem("corpus.language")).toBe("en");
+  });
+
+  it("keeps its own switch in a shell that gives no language", async () => {
+    window.localStorage.setItem("corpus.language", "en");
+    serverAnswers(OVERVIEW);
+    const Overview = routes[0]!.Page;
+
+    render(<Overview apiBase={API_BASE} />);
+    await userEvent.click(screen.getByRole("button", { name: "Deutsch" }));
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Übersicht" }),
+    ).toBeVisible();
   });
 
   it("asks the API under apiBase and links a person to the relative page of that person", async () => {

@@ -1,5 +1,6 @@
 import type { LookupOption } from "../api";
 import type { Translate } from "../language";
+import { valueName } from "../valueNames";
 import {
   GRADES,
   type DateField,
@@ -14,11 +15,13 @@ function Choices({
   options,
   chosen,
   change,
+  t,
 }: {
   legend: string;
   options: LookupOption[];
   chosen: string[];
   change: (values: string[]) => void;
+  t: Translate;
 }) {
   if (options.length === 0) return null;
   return (
@@ -38,7 +41,7 @@ function Choices({
                 )
               }
             />{" "}
-            {option.label || option.value}
+            {valueName(option.value, t, option.label || option.value)}
           </label>
         ))}
       </div>
@@ -96,12 +99,14 @@ export function MoreFilters({
         options={kinds}
         chosen={form.kinds}
         change={(values) => change({ kinds: values })}
+        t={t}
       />
       <Choices
         legend={t("sourceLegend")}
         options={sources}
         chosen={form.sourceKinds}
         change={(values) => change({ sourceKinds: values })}
+        t={t}
       />
       {grain === "records" ? (
         <Choices
@@ -109,6 +114,7 @@ export function MoreFilters({
           options={registers}
           chosen={form.registers}
           change={(values) => change({ registers: values })}
+          t={t}
         />
       ) : null}
       <div className="row tight">
@@ -145,7 +151,7 @@ export function MoreFilters({
             >
               {GRADES.map((grade) => (
                 <option key={grade} value={grade}>
-                  {grade}
+                  {valueName(grade, t)}
                 </option>
               ))}
             </select>

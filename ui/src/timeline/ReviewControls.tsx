@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import type { CorrectionBody, TimelineRecord } from "../api";
 import type { Translate } from "../language";
+import { valueName } from "../valueNames";
 import {
   type CorrectionValues,
   changedValues,
@@ -15,10 +16,12 @@ function KindSelect({
   value,
   kinds,
   onChange,
+  t,
 }: {
   value: string;
   kinds: string[];
   onChange: (value: string) => void;
+  t: Translate;
 }) {
   const options = value && !kinds.includes(value) ? [value, ...kinds] : kinds;
   return (
@@ -26,7 +29,7 @@ function KindSelect({
       {value ? null : <option value="">—</option>}
       {options.map((kind) => (
         <option key={kind} value={kind}>
-          {kind}
+          {valueName(kind, t)}
         </option>
       ))}
     </select>
@@ -133,6 +136,7 @@ function CorrectForm({
             value={values.kind}
             kinds={control.eventKinds}
             onChange={set("kind")}
+            t={t}
           />
         </label>
         <label>

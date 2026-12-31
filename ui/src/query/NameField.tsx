@@ -1,5 +1,7 @@
 import { type FocusEvent, useRef, useState } from "react";
 import type { PersonEntry } from "../api";
+import type { Translate } from "../language";
+import { valueName } from "../valueNames";
 import { isAskable } from "./PersonPicker";
 
 // The most suggestions under a field.
@@ -29,12 +31,14 @@ export function NameField({
   people,
   placeholder,
   onChange,
+  t,
 }: {
   label: string;
   value: string;
   people: PersonEntry[];
   placeholder: string;
   onChange: (value: string) => void;
+  t: Translate;
 }) {
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -84,7 +88,9 @@ export function NameField({
                 className="secondary"
                 onClick={() => pick(entry.name)}
               >
-                <span className="badge">{entry.status}</span>{" "}
+                <span className="badge">
+                  {valueName(entry.status ?? "", t)}
+                </span>{" "}
                 <span className="who-name">{entry.name}</span>
               </button>
             </li>
