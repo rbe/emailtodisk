@@ -399,6 +399,17 @@ date_labels = [
     "datum",
 ]
 
+# Words that may stand between a place and a date.
+date_connectors = [
+    "am",
+    "den",
+]
+
+# Those of them that may follow the place with no comma: "Berlin den 7. Juni".
+connectors_after_a_place = [
+    "den",
+]
+
 # Formal salutation openers; an inflection ending r or s may follow.
 greeting_formal = [
     "sehr geehrte",
@@ -575,3 +586,64 @@ tail_words = [
     "für",
     "funk",
 ]
+
+[attachment_claim]
+# Forms that claim a file came with the message. index/attachment_claim.py has the rule, and the
+# words that are left out on purpose.
+claims = [
+    "anbei",
+    "beigefügt",
+    "beigefügte",
+    "beigefügtem",
+    "beigefügten",
+    "beigefügter",
+    "beigefügtes",
+    "beigefuegt",
+    "beigefuegte",
+    "beigefuegtem",
+    "beigefuegten",
+    "beigefuegter",
+    "beigefuegtes",
+    "im anhang",
+    "als anhang",
+    "in der anlage",
+    "als anlage",
+]
+
+# Words that claim a file only before a colon: 'Anlagen: rechnung.pdf'.
+labels = [
+    "anlage",
+    "anlagen",
+    "anhang",
+]
+
+[whatsapp]
+# What a WhatsApp export writes itself, when the phone has this language.
+# acquire/chat/whatsapp.py has the rules.
+# What a system note says where a message would name its sender. Each entry is a regular expression.
+system_notes = [
+    # Gruppenname, Betreff, Beschreibung, Bild, Einstellungen: 'Anna hat ...', 'Du hast ...'
+    '\bha(?:t|st)\b.*\bge(?:ä|ae)ndert\b',
+    '\bha(?:t|st)\b.*\b(?:erstellt|hinzugef(?:ü|ue)gt|entfernt|verlassen|gewechselt|gel(?:ö|oe)scht)\b',
+    '\b(?:ist|bist)\b.*\bbeigetreten\b',
+    '\bSicherheitsnummer\b',
+    '\bEnde-zu-Ende-verschl(?:ü|ue)sselt\b',
+    '\b(?:ist|bist) jetzt (?:ein )?Admin\b',
+    # 'Du wurdest hinzugefügt'
+    '\bwurde(?:st|n)?\b.*\b(?:hinzugef(?:ü|ue)gt|entfernt)\b',
+]
+
+# What stands in place of a message its sender deleted. Each entry is a regular expression.
+deleted_messages = [
+    '\bNachricht wurde gel(?:ö|oe)scht\b',
+    '\bhast diese Nachricht gel(?:ö|oe)scht\b',
+]
+
+# The word before the file name in '<angehängt: NAME>'.
+attached = ["angehängt"]
+
+# The phrase after the file name in 'NAME (Datei angehängt)'.
+file_attached = ["Datei angehängt"]
+
+# The whole text of a message whose media the export left out, between angle brackets.
+media_left_out = ["Medien ausgeschlossen"]

@@ -17,38 +17,27 @@ investment, an appendix) and bare ``Anhang`` ("siehe Anhang A des Vertrags"
 names a section of a document, not a file). They are matched only in the forms
 that do claim something arrived - ``im Anhang``, ``als Anhang``, ``in der
 Anlage``, ``als Anlage``, and the ``Anlagen:`` header convention.
+
+The words are in the table ``[attachment_claim]`` of each file in
+``archive/languages/`` (ADR-0003).
 """
 
 from __future__ import annotations
 
 import re
 
-#: Forms that must end on a word boundary. Ordering between them only matters
-#: where two start at the same character; Python's ``re`` takes the leftmost
-#: match, so ``im Anhang`` wins over ``Anhang`` by starting earlier.
-_WORDS = (
-    # English
-    r"attachments?",
-    r"attached",
-    r"enclosed",
-    r"enclosing",
-    # German
-    r"anbei",
-    r"beigef(?:ü|ue)gt(?:e[mnrs]?)?",
-    r"(?:im|als)\s+anhang",
-    r"(?:in\s+der|als)\s+anlage",
-)
+from email_to_disk.archive.language_words import alternation, words
 
-#: The German header convention, which ends on the colon rather than on a word
-#: boundary: ``Anlagen: rechnung.pdf``, and the same without the space.
-_LABELS = (
-    r"anlagen?\s*:",
-    r"anhang\s*:",
-)
+#: Forms that must end on a word boundary.
+_CLAIMS = alternation(words("attachment_claim", "claims"), spaces="flexible")
+
+#: The header convention, which ends on the colon rather than on a word boundary:
+#: ``Anlagen: rechnung.pdf``, and the same without the space.
+_LABELS = alternation(words("attachment_claim", "labels"))
 
 _PATTERN = re.compile(
-    r"\b(?:" + "|".join(_WORDS) + r")(?!\w)"
-    r"|\b(?:" + "|".join(_LABELS) + r")",
+    rf"\b(?:{_CLAIMS})(?!\w)"
+    rf"|\b(?:{_LABELS})\s*:",
     re.IGNORECASE,
 )
 

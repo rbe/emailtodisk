@@ -72,11 +72,12 @@ def test_merged_words_hold_the_words_of_every_language():
         ("phantoms", "suspect", {"Vielen Dank", "Thanks for watching"}),
         ("compounds", "prefixes", {"ab", "ein"}),
         ("compounds", "denied", {"legende"}),
+        ("attachment_claim", "claims", {"im anhang", "attached"}),
+        ("whatsapp", "file_attached", {"Datei angehängt", "file attached"}),
+        ("letter_cues", "date_connectors", {"den", "on"}),
     ],
 )
-def test_the_word_lists_of_the_search_and_of_the_speech_are_there(
-    module, key, expected
-):
+def test_each_word_list_holds_words_of_its_languages(module, key, expected):
     """id: ADR-0003"""
     assert expected <= language_words.words(module, key)
 

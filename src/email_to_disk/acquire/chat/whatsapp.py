@@ -70,6 +70,7 @@ import re
 
 from email_to_disk.acquire.chat.messages import ChatMessage, ChatConversation
 from email_to_disk.archive import layout, time_frame
+from email_to_disk.archive.language_words import alternation, words
 
 #: Marks an export inserts that carry no information and confuse matching.
 _INVISIBLE = dict.fromkeys(map(ord, "‎‏‪‬﻿"), None)
@@ -109,30 +110,12 @@ _SENDER = re.compile(r"^(?P<sender>[^:\n]{1,60}?):\s(?P<text>.*)$", re.DOTALL)
 #: who writes "Bob hat die Gruppe verlassen: schade" is still its sender. A
 #: name never says "hat ... geändert", which is what makes the list safe.
 #:
-#: **To recognise another note, add its phrase here**, in the language the
+#: **To recognise another note, add its phrase to** ``[whatsapp] system_notes`` of
+#: the file in ``archive/languages/`` (ADR-0003) for the language the
 #: exporting phone used, and a case to ``tests/test_chat_text_integrity.py``'s
 #: ``SYSTEM_NOTES``. An archive imported before the addition needs
 #: ``import-chat --refresh --reparse`` for that conversation.
-SYSTEM_NOTE_PHRASES: tuple[str, ...] = (
-    # German. "hat"/"hast": Anna hat ..., Du hast ...
-    r"\bha(?:t|st)\b.*\bge(?:ä|ae)ndert\b",  # Gruppenname, Betreff, Beschreibung, Bild, Einstellungen
-    r"\bha(?:t|st)\b.*\b(?:erstellt|hinzugef(?:ü|ue)gt|entfernt|verlassen|gewechselt|gel(?:ö|oe)scht)\b",
-    r"\b(?:ist|bist)\b.*\bbeigetreten\b",
-    r"\bSicherheitsnummer\b",
-    r"\bEnde-zu-Ende-verschl(?:ü|ue)sselt\b",
-    r"\b(?:ist|bist) jetzt (?:ein )?Admin\b",
-    r"\bwurde(?:st|n)?\b.*\b(?:hinzugef(?:ü|ue)gt|entfernt)\b",  # Du wurdest hinzugefügt
-    # English.
-    r"\bchanged\b.*\b(?:group|subject|description|icon|settings|number)\b",
-    r"\bcreated\b.*\bgroup\b",
-    r"\b(?:added|removed)\b",
-    r"\bleft(?: the group)?$",
-    r"\bjoined\b",
-    r"\bsecurity code\b",
-    r"\bend-to-end encrypted\b",
-    r"\bdeleted this message\b",
-    r"\b(?:are|is) now an admin\b",
-)
+SYSTEM_NOTE_PHRASES: tuple[str, ...] = tuple(sorted(words("whatsapp", "system_notes")))
 
 _SYSTEM_NOTE = re.compile(
     "|".join(f"(?:{p})" for p in SYSTEM_NOTE_PHRASES), re.IGNORECASE
@@ -153,8 +136,7 @@ _EXPORT_MARK = re.compile(r":[^\S\n]*" + chr(0x200E))
 #: Lines the export marks that are still their sender's: a message its sender
 #: deleted is theirs, deleted ("Anna: <U+200E>Diese Nachricht wurde gelöscht.").
 _STILL_THEIRS = re.compile(
-    r"\bdeleted this message\b|\bmessage was deleted\b"
-    r"|\bNachricht wurde gel(?:ö|oe)scht\b|\bhast diese Nachricht gel(?:ö|oe)scht\b",
+    "|".join(f"(?:{p})" for p in sorted(words("whatsapp", "deleted_messages"))),
     re.IGNORECASE,
 )
 
@@ -181,8 +163,9 @@ def _note_under_a_name(raw_line: str, sender: str, text: str) -> bool:
 
 
 _ATTACHMENT = re.compile(
-    r"<(?:angehängt|attached):\s*(?P<name>[^>]+)>"
-    r"|(?P<name2>[\w.\-]+\.\w{2,4})\s*\((?:Datei angehängt|file attached)\)",
+    rf"<(?:{alternation(words('whatsapp', 'attached'))}):\s*(?P<name>[^>]+)>"
+    rf"|(?P<name2>[\w.\-]+\.\w{{2,4}})\s*"
+    rf"\((?:{alternation(words('whatsapp', 'file_attached'))})\)",
     re.IGNORECASE,
 )
 

@@ -210,6 +210,10 @@ _NAME_TAIL = re.compile(r",|\s[-–—]\s")
 _NOT_IN_NAMES = frozenset(":·•|§%€$£=<>{}[]#*@")
 #: Lowercase parts of a title or a name: "Dr. med.", "Dr. h.c.", "i. L.".
 _TITLE_PARTS = words("letter_cues", "title_parts")
+#: Words between a place and a date: "Berlin, den 7. Juni".
+_DATE_CONNECTORS = words("letter_cues", "date_connectors")
+#: Those that may follow the place with no comma: "Berlin den 7. Juni".
+_CONNECTORS_AFTER_A_PLACE = words("letter_cues", "connectors_after_a_place")
 _INITIAL = re.compile(r"[^\W\d_]\.")
 
 
@@ -601,12 +605,12 @@ def _qualifier(prefix: str) -> str | None:
         return "qualified"
     words = prefix.split()
     connector = words[-1].casefold() if words else ""
-    if connector in {"den", "am", "the", "on"}:
+    if connector in _DATE_CONNECTORS:
         words = words[:-1]
     text = " ".join(words)
     if text.endswith(","):
         text = text[:-1].rstrip()
-    elif connector != "den":
+    elif connector not in _CONNECTORS_AFTER_A_PLACE:
         return None  # "Berlin den 07.06.2018" needs no comma; "Fällig am" is no place
     return "qualified" if text and _place(text) else None
 
