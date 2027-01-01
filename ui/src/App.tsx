@@ -48,7 +48,7 @@ function ownNavGroup(language: Language) {
 }
 
 // The page of corpus serve on its own: the bar of the design package with only
-// this group (ADR-0026 decision 6 of rbe/finanzdesk). Inside OrgMe,
+// this group (ADR-0026 decision 6 of rbe/orgme). Inside OrgMe,
 // src/package.tsx shows the same pages in the shell of OrgMe.
 export function App() {
   const [language, choose] = useLanguage();
