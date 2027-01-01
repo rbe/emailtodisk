@@ -69,12 +69,21 @@ from email_to_disk.index.refresh import (
 from email_to_disk.index.overview import archive_overview
 from email_to_disk.index.disputes import DISPUTES_FILENAME, load_disputes_document
 from email_to_disk.index.disputes import UNREADABLE as DISPUTES_UNREADABLE
+from email_to_disk.index.people import LINK_KEY
 from email_to_disk.index.people_draft import (
     ignore_below,
     load_people_document,
     write_people_document,
 )
 from email_to_disk.index.people_groups import follow_people
+from email_to_disk.index.people_link import (
+    INVALID_ID,
+    MAX_PERSON_ID,
+    NO_SUCH_PERSON,
+    is_person_id,
+    link_person,
+    linked_persons,
+)
 from email_to_disk.index.people_queue import (
     FREQUENT_MENTIONS,
     attach_to_address,
@@ -592,6 +601,23 @@ def _handle_people_get(root: Path, parsed) -> ServeResponse:
     return _json_ok(_state_payload(root, document))
 
 
+def _linked_persons_get(call: _Call) -> ServeResponse:
+    """``GET /persons`` (rule 19 of rbe/orgme-contract, ADR-2027-01-01-uph)."""
+    person_id = call.query_value("id")
+    if not is_person_id(person_id):
+        return _json_error(
+            400, f"id must be a text of 1 to {MAX_PERSON_ID} characters."
+        )
+    document, error = _load_people(call.root)
+    if error is not None and error.status == 404:
+        # An archive without people.json links nobody.
+        return _json_ok({"persons": []})
+    if error is not None:
+        return error
+    assert document is not None
+    return _json_ok({"persons": linked_persons(document, person_id)})
+
+
 def _handle_people_post(
     root: Path, parsed, payload: dict, settings=None
 ) -> ServeResponse:
@@ -649,6 +675,15 @@ def _handle_people_post(
             notes=str(payload.get("notes") or ""),
             display=str(payload.get("display") or ""),
         )
+    elif path == "/api/people/link":
+        person_id = payload.get(LINK_KEY)
+        if not is_person_id(person_id):
+            return _json_error(400, INVALID_ID)
+        document, message = link_person(
+            document, str(payload.get("name") or ""), str(person_id)
+        )
+    elif path == "/api/people/unlink":
+        document, message = link_person(document, str(payload.get("name") or ""), "")
     elif path == "/api/people/status":
         document, message = set_status(
             document,
@@ -682,6 +717,8 @@ def _handle_people_post(
         )
     else:
         return _json_error(404, "No such people action.")
+    if message == NO_SUCH_PERSON:
+        return _json_error(404, message)
     if message:
         return _json_error(400, message)
     _save(root, follow_people(original, document))
@@ -1643,6 +1680,7 @@ def _paths(*paths: str) -> frozenset[str]:
 _ROUTES: tuple[_Route, ...] = (
     _Route("GET", lambda call: _json_ok(health_body()), _paths("/health")),
     _Route("GET", lambda call: _json_ok(tool_list()), _paths("/tools")),
+    _Route("GET", _linked_persons_get, _paths("/persons")),
     _Route("GET", _assistant_records_get, _paths("/api/assistant/records")),
     _Route(
         "GET",

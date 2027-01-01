@@ -393,6 +393,30 @@ def test_ignore_below_still_moves_stubs_after_they_were_indexed(
     assert "die Sachbearbeiterin" in names
 
 
+def test_a_forced_draft_with_a_linked_person_warns_until_the_index_is_rebuilt(
+    tmp_path, settings_for, capsys
+):
+    """id: ADR-2027-01-01-uph"""
+    unit(
+        tmp_path,
+        "2024-01-15_0930_a_1001",
+        [Participant("Anna Beispiel", "anna@example.test", "sender")],
+        [event(actors=("die Sachbearbeiterin",)), event(actors=("der Nachbar",))],
+    )
+    people = [
+        {"name": "Nachbar", "aliases": ["der Nachbar"], "orgme_person": "id-1"},
+        {"name": "Amt", "aliases": ["die Sachbearbeiterin"]},
+    ]
+    path = tmp_path / MANUAL_PEOPLE_FILENAME
+    path.write_text(json.dumps({"people": people}), "utf-8")
+    build_index(ArchiveStorage(tmp_path))
+
+    run_people(settings_for(tmp_path), args(draft=True, replace=True))
+
+    assert "Wrote nothing" in capsys.readouterr().out
+    assert json.loads(path.read_text("utf-8"))["people"] == people
+
+
 def test_redraft_after_deleting_people_json_warns_until_the_index_is_rebuilt(
     tmp_path, settings_for, capsys
 ):

@@ -14,9 +14,11 @@ import {
   formatNumber,
   translator,
 } from "../language";
+import { useShellPersons } from "../shellPersons";
 import { NO_FILTER } from "../timeline/filter";
 import { TimelineView } from "../timeline/TimelinePage";
 import { valueName } from "../valueNames";
+import { LinkedShellPerson } from "./LinkedShellPerson";
 import {
   type MembershipState,
   personNameFromLocation,
@@ -45,6 +47,16 @@ function Identity({
   );
 }
 
+// A part of its own, so that only a linked person asks OrgMe for its persons.
+function CardLink({ id, t }: { id: string; t: Translate }) {
+  const shellPersons = useShellPersons();
+  return (
+    <LinkedShellPerson id={id} control={shellPersons} t={t}>
+      <a href="people">{t("orgmeRemoveOnPeople")}</a>
+    </LinkedShellPerson>
+  );
+}
+
 function CardFacts({
   card,
   language,
@@ -56,6 +68,7 @@ function CardFacts({
 }) {
   return (
     <>
+      {card.orgme_person ? <CardLink id={card.orgme_person} t={t} /> : null}
       <dl className="facts">
         <dt>{t("personKind")}</dt>
         <dd>{valueName(card.kind, t)}</dd>

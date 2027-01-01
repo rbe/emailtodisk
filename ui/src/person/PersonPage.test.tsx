@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Groups, PersonCard, Timeline } from "../api";
 import { fakeServer, json } from "../fakeServer";
+import { ReadShellPersons } from "../shellPersons";
 import { PersonPage } from "./PersonPage";
 
 const NAME = "Anna Example";
@@ -271,5 +272,44 @@ describe("the page of one person", () => {
     expect(
       await screen.findByRole("button", { name: "Apply filter" }),
     ).not.toHaveAttribute("tabindex", "-1");
+  });
+});
+
+// id: ADR-2027-01-01-uph
+describe("the link to OrgMe on the page of a person", () => {
+  async function openCard(orgme_person: string) {
+    fakeServer(
+      routes({ [`GET ${CARD_URL}`]: () => ({ ...CARD, orgme_person }) }),
+    );
+    const read = vi.fn(async () => [
+      { id: "id-anna", name: "Anna in OrgMe", href: "/entity/id-anna" },
+    ]);
+    render(
+      <ReadShellPersons.Provider value={read}>
+        <PersonPage language="en" />
+      </ReadShellPersons.Provider>,
+    );
+    await screen.findByText("anna@example.test", { exact: false });
+    return read;
+  }
+
+  it("leads to the linked person", async () => {
+    await openCard("id-anna");
+    expect(
+      await screen.findByRole("link", { name: "Anna in OrgMe" }),
+    ).toHaveAttribute("href", "/entity/id-anna");
+  });
+
+  it("leads to the page People when the linked person is deleted", async () => {
+    await openCard("id-gone");
+    expect(
+      await screen.findByRole("link", {
+        name: "Remove the link on the page People",
+      }),
+    ).toHaveAttribute("href", "people");
+  });
+
+  it("does not ask OrgMe without a link", async () => {
+    expect(await openCard("")).not.toHaveBeenCalled();
   });
 });

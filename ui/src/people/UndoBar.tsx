@@ -13,6 +13,8 @@ export type WriteLabel =
   | { kind: "ignored"; name: string }
   | { kind: "filed"; name: string; topic: string }
   | { kind: "attached"; name: string; address: string }
+  | { kind: "linked"; name: string; target: string }
+  | { kind: "unlinked"; name: string }
   | { kind: "distinct"; name: string }
   | { kind: "ignoredBelow"; count: number };
 
@@ -34,6 +36,10 @@ export function writeLabelText(label: WriteLabel, t: Translate): string {
     return t("peopleAdded", { name: label.name, alias: label.alias });
   if (label.kind === "merged")
     return t("peopleMerged", { source: label.source, target: label.target });
+  if (label.kind === "linked")
+    return t("orgmeLinked", { name: label.name, target: label.target });
+  if (label.kind === "unlinked")
+    return t("orgmeUnlinked", { name: label.name });
   return t("peopleStatusSet", { name: label.name, status: label.status });
 }
 

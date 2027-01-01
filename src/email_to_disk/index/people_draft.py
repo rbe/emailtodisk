@@ -22,7 +22,12 @@ from pathlib import Path
 
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.units import load_json_document, write_json_document
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME, is_address, normalise
+from email_to_disk.index.people import (
+    LINK_KEY,
+    MANUAL_PEOPLE_FILENAME,
+    is_address,
+    normalise,
+)
 from email_to_disk.index.query_command import open_index
 from email_to_disk.index.query_spec import QuerySpec
 from email_to_disk.index.unresolved_people import UnresolvedPeople, unresolved_people
@@ -92,7 +97,8 @@ def build_draft(
     """``(document, stubs_added, review_rows)``.
 
     ``replace`` rebuilds the people list from the listing; ``ignore`` is kept
-    either way so a name you rejected does not come back.
+    either way so a name you rejected does not come back. A person that the
+    operator linked to OrgMe is kept too (ADR-2027-01-01-uph).
     """
     ignore = [
         str(item).strip()
@@ -106,7 +112,11 @@ def build_draft(
         if str(item).strip()
     ]
     distinct_keys = {normalise(item) for item in distinct}
-    people = [] if replace else _people_entries(existing)
+    people = [
+        entry
+        for entry in _people_entries(existing)
+        if not replace or entry.get(LINK_KEY)
+    ]
     claimed = (
         _claimed_keys(people) | ignore_keys | distinct_keys | _topic_keys(existing)
     )
@@ -191,8 +201,8 @@ def unresolved_keys(conn: sqlite3.Connection) -> set[str]:
 
 
 def is_unedited_stub(entry: dict) -> bool:
-    """A draft row nobody has kept, given an address, or given an extra alias."""
-    if entry.get("kept"):
+    """A draft row nobody has kept, linked, given an address, or given an extra alias."""
+    if entry.get("kept") or entry.get(LINK_KEY):
         return False
     name = str(entry.get("name") or "").strip()
     aliases = [str(a).strip() for a in _as_list(entry.get("aliases")) if str(a).strip()]
@@ -411,7 +421,9 @@ def run_people(settings, args=None) -> None:
     document, added, review_n = build_draft(
         listing, existing, replace=replace, min_mentions=min_mentions
     )
-    if leftover_manual and not document["people"]:
+    # With --force the linked persons stay, so they do not show that the draft found a name.
+    drafted = added if replace else len(document["people"])
+    if leftover_manual and not drafted:
         print(
             f"This index still resolves {leftover_manual} name(s) via a previous "
             "people.json, so unknown stubs look empty. Wrote nothing. Rebuild, "

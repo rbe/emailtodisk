@@ -59,6 +59,8 @@ def health_body() -> dict:
         "import": True,
         # Rule 17: tools for the OrgMe assistant and /mcp (ADR-2026-12-22-z3g).
         "tools": True,
+        # Rule 19: persons linked to a person of OrgMe (ADR-2027-01-01-uph).
+        "persons": True,
     }
 
 

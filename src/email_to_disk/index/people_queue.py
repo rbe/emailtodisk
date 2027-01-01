@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from email_to_disk.index.people import is_address, normalise
+from email_to_disk.index.people import LINK_KEY, is_address, normalise
 from email_to_disk.index.people_draft import (
     _as_list,
     _people_entries,
@@ -20,6 +20,7 @@ from email_to_disk.index.people_draft import (
 )
 
 # Explicit aliases: the server and the tests import these names from here.
+from email_to_disk.index.people_link import link_of, merged_link
 from email_to_disk.index.people_edit import (
     _review_value,
     detach_alias as detach_alias,
@@ -247,6 +248,9 @@ def merge_names(document: dict, source: str, target: str) -> tuple[dict, str]:
         return document, "Merge into a person who is already in people.json."
     if source_entry is None:
         return document, "That name is not in people.json."
+    link, problem = merged_link(source_entry, target_entry)
+    if problem:
+        return document, problem
     aliases: list[str] = []
     seen: set[str] = set()
     for raw in (
@@ -264,6 +268,7 @@ def merge_names(document: dict, source: str, target: str) -> tuple[dict, str]:
     merged = {
         **source_entry,
         **target_entry,
+        **link,
         "aliases": aliases,
         "kept": True,
     }
@@ -407,6 +412,7 @@ def list_entries(document: dict, counts: dict[str, int]) -> list[dict]:
                 "address": address,
                 "notes": "" if entry.get("notes") is None else str(entry.get("notes")),
                 "mentions": counts.get(key, 0),
+                LINK_KEY: link_of(entry),
             }
         )
     for row in _as_list(document.get("review")):
