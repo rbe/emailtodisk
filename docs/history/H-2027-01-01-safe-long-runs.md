@@ -67,6 +67,8 @@ python: the language skill for the Python files.
 - Decided: `summarize` ends after three analyses in a row that the archive did not store. If wrong: a run ends although the next unit could be stored.
 - Decided: a chat burst with a file that cannot be copied fails as a whole and is tried again by the next import, because a burst without its file would count as imported for ever. If wrong: the text of that burst is missing until the file can be read.
 - Decided: a text that a worker finished after Ctrl-C is not stored, because Ctrl-C also ends the tools, and the text can lack a part. If wrong: the next run reads those files again.
+- Decided: in a ZIP, three files that ran into the limit end the attempts for that kind of file, and the ZIP counts as converted when another file gave text, because its good text is worth more. If wrong: a picture in that ZIP stays unread until `convert --force`.
+- Decided: a mail that could not be fetched and a file that could not be converted do not make an import job `failed`, as before this change, because the next import or `convert` tries them again. If wrong: the person sees them only in the log.
 - Failed: one test that raised the interrupt inside a worker thread, because Ctrl-C reaches only the main thread. The test now sends the real signal.
 - Missed check: no test started a program that hangs, and no test let a step other than the model call fail. Both groups of tests exist now.
 

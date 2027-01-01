@@ -1259,7 +1259,7 @@ Poppler after 5 minutes on one page, ffmpeg after 5 minutes plus 6 seconds for e
 `asr_max_minutes`, and whisper-cli after 10 minutes plus five times the length of the recording.
 The file is then counted as failed, with that reason. In a PDF that also has a text layer, the page is
 marked as not read instead, and after three such pages the rest is not tried. The files in a ZIP are
-treated as such pages are. Any other error of one
+treated as such pages are, each kind of file by itself. Any other error of one
 file is counted in the same way, and the run goes on. Ctrl-C ends the run and keeps the record of
 every finished file; the same command continues. `import-files`, `import-chat`, `summarize`,
 `render` and `reverify` also go on after an item that fails, name it, and count it in their last lines.

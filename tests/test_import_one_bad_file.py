@@ -8,8 +8,10 @@ import shutil
 
 import pytest
 
+from email_to_disk.acquire.chat import importer
 from email_to_disk.acquire.chat.importer import run_chat_import
 from email_to_disk.acquire.importer import run_import
+from email_to_disk.analysis.pipeline import SummarizeOutcome
 from email_to_disk.archive.storage import ArchiveStorage
 from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 from tests.import_job import ended_job, started_import
@@ -242,3 +244,56 @@ def test_a_chat_file_with_a_name_of_the_archive_is_kept_under_another_name(
     (kept,) = root.rglob(f"{stem}_2.{suffix}")
     assert kept.read_bytes() == content.read_bytes()
     assert "Hallo 1" in next(iter(bodies(root).values())).decode("utf-8")
+
+
+def test_a_new_picture_goes_when_the_text_of_its_burst_cannot_be_written(
+    root, tmp_path, settings_for, monkeypatch
+):
+    """id: ADR-0005"""
+    run_chat_import(settings_for(root), export(tmp_path / "export", picture=False))
+    before = bodies(root)
+
+    def full(_path, _text):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(importer, "atomic_write_text", full)
+    chat = export(tmp_path / "export", picture=True)
+
+    report = run_chat_import(settings_for(root), chat, refresh=True)
+
+    assert report.failed >= 1
+    assert bodies(root) == before
+    assert unit_files(root, "*.jpg") == set()
+
+
+def test_a_chat_file_named_like_a_converted_text_does_not_block_the_conversion(
+    root, tmp_path, settings_for
+):
+    """id: ADR-0005"""
+    chat = export(
+        tmp_path / "export", picture=True, files=("scan.html", "scan.html.md")
+    )
+
+    run_chat_import(settings_for(root), chat)
+
+    assert unit_files(root, "scan.html*") == {"scan.html", "scan.html_2.md"}
+
+
+def test_an_import_that_cannot_summarize_still_names_what_it_could_not_read(
+    root, documents, settings_for, disk, monkeypatch
+):
+    """id: ADR-2026-12-22-yzx"""
+    root.mkdir()
+    disk.add("b.txt")
+    monkeypatch.setattr(
+        "email_to_disk.acquire.process.process_mailbox_timeline",
+        lambda *a, **k: SummarizeOutcome("No model."),
+    )
+    payload = {"kind": "files", "source": str(documents), "process": True}
+
+    job = ended_job(root, started_import(root, payload, settings_for(root)))
+
+    assert job["state"] == "failed"
+    assert "1 could not be read or stored" in job["error"]
+    assert "2 units were imported and converted" in job["error"]
+    assert "No model." in job["error"]

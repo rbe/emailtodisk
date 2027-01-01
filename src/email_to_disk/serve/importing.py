@@ -184,10 +184,18 @@ def _run_import(settings, request: ImportRequest, watch: RunWatch) -> dict:
     processed = request.process and not watch.stopped()
     faults = [_not_imported(acquired)] if acquired.failed else []
     if processed:
-        faults += _process(settings, created, watch)
+        try:
+            faults += _process(settings, created, watch)
+        except ImportRefused as refused:
+            raise ImportRefused(
+                refused.status, " ".join([*faults, refused.message])
+            ) from refused
     if faults:
+        stopped = "The import was stopped. " if watch.stopped() else ""
         raise ImportRefused(
-            500, f"{_units(created)} imported. {' '.join(faults)} The log names each."
+            500,
+            f"{stopped}{_units(created)} imported. {' '.join(faults)} "
+            "The log names each.",
         )
     return {
         "kind": request.kind,

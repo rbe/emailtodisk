@@ -25,6 +25,7 @@ message - which on a slow archive is a couple of minutes.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import json
 import threading
 import time
@@ -140,12 +141,14 @@ def wait_while_paused(
     *,
     poll_seconds: float = POLL_SECONDS,
     model_backed: bool = False,
+    ended: Callable[[], bool] = lambda: False,
 ) -> ControlState:
     """Block while the run is paused. Returns the state that ended the wait.
 
     Prints once on entering and once on leaving, never per poll: a run left
     paused overnight must not fill a terminal, and a run that was never paused
     must print nothing at all. Safe to call from several threads.
+    ``ended`` also ends the wait: a worker thread does not hear Ctrl-C itself.
 
     ``model_backed`` decides whether the "this does not free the model's memory"
     caveat is printed, because it is only true where a model is loaded.
@@ -157,11 +160,11 @@ def wait_while_paused(
         return read_state(output_dir)
 
     with _wait_lock:
-        return _wait_locked(output_dir, poll_seconds, model_backed)
+        return _wait_locked(output_dir, poll_seconds, model_backed, ended)
 
 
 def _wait_locked(
-    output_dir, poll_seconds: float, model_backed: bool = False
+    output_dir, poll_seconds: float, model_backed: bool, ended: Callable[[], bool]
 ) -> ControlState:
     state = read_state(output_dir)
     if not state.is_paused:
@@ -179,6 +182,8 @@ def _wait_locked(
         flush=True,
     )
     while state.is_paused:
+        if ended():
+            return state
         time.sleep(poll_seconds)
         state = read_state(output_dir)
 

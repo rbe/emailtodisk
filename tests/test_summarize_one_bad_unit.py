@@ -370,3 +370,20 @@ def test_an_import_job_names_the_units_that_are_not_summarized(
 
     assert job["state"] == "failed"
     assert f"1 unit was imported. {words}" in job["error"]
+
+
+def test_an_error_of_the_analysis_shows_no_text_of_the_mail(
+    archive, summarize, monkeypatch, capsys
+):
+    """id: ADR-0007"""
+
+    def broken(*_args):
+        raise ValueError("Words of a private letter")
+
+    monkeypatch.setattr(pipeline.StructuredAnalyzer, "analyze", broken)
+
+    assert summarize().failed == 4
+
+    out = capsys.readouterr().out
+    assert "ValueError" in out
+    assert "private letter" not in out

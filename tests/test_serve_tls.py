@@ -137,3 +137,28 @@ def test_an_expired_pair_that_cannot_be_replaced_stays_whole(tmp_path, monkeypat
 
     assert (cert.read_bytes(), key.read_bytes()) == before
     assert {p.name for p in (tmp_path / "tls").iterdir()} == {"cert.pem", "key.pem"}
+
+
+def test_a_key_that_a_killed_run_left_behind_is_not_kept(tmp_path, monkeypatch):
+    """``openssl`` writes into a file that exists and keeps its permissions.
+
+    id: ADR-0020
+    """
+    folder = tmp_path / "tls"
+    folder.mkdir()
+    seen = []
+    write = tls._write_pair
+
+    def write_seen(openssl, cert, key) -> None:
+        seen.append((cert.exists(), key.exists()))
+        write(openssl, cert, key)
+
+    monkeypatch.setattr(tls, "_write_pair", write_seen)
+    for name in ("cert", "key"):
+        left_over = folder / f".new-{name}.pem"
+        left_over.write_text("half", encoding="utf-8")
+
+    cert, key = certificate_files(folder)
+
+    assert seen == [(False, False)]
+    assert sorted(p.name for p in folder.iterdir()) == sorted([cert.name, key.name])

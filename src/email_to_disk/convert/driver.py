@@ -303,7 +303,9 @@ def _convert_all(
         as a failure.
         """
         nonlocal stopped_early
-        state = control.wait_while_paused(settings.output_dir)
+        state = control.wait_while_paused(
+            settings.output_dir, ended=lambda: manifests.interrupted
+        )
         if must_stop(state, watch) or manifests.interrupted:
             stopped_early = True
             manifests.add(path, _untouched(path))

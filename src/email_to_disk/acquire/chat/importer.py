@@ -1304,7 +1304,7 @@ def import_segment(
                 stored=stored.metadata if stored is not None else None,
                 shown_dir=storage.relative_dir(unit_dir),
             )
-        atomic_write_text(unit_dir / BODY_FILENAME, body)
+            atomic_write_text(unit_dir / BODY_FILENAME, body)
         computed = lines = media_lines_for(
             part, body, destinations, by_id=by_id, zone=zone
         )

@@ -40,7 +40,7 @@ export function ImportResult({
       ) : null}
       <section aria-label={t("importResult")}>
         <p className="caption" role="status">
-          {result ? metaText(result, t) : t("importNothingYet")}
+          {result ? metaText(result, t) : failure ? "" : t("importNothingYet")}
         </p>
         {result ? (
           <ul className="files">

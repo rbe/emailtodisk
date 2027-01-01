@@ -52,6 +52,7 @@ a member is shown under is kept per thread by `shown_as`, for that member's read
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field, replace
 import os
 from pathlib import Path, PurePosixPath
@@ -164,8 +165,8 @@ class _Walk:
     system_files: int = 0
     not_documents: int = 0
     attempted_ocr: bool = False
-    #: Members that ran into the time limit of a program.
-    timed_out: int = 0
+    #: For each converter, its members that ran into the time limit of a program.
+    timed_out: Counter[str] = field(default_factory=Counter)
     read: list[_Read] = field(default_factory=list)
     not_read: list[_NotRead] = field(default_factory=list)
 
@@ -345,10 +346,15 @@ class ZipConverter(Converter):
             reason = _ENCRYPTED
         elif nested and level.depth >= MAX_DEPTH:
             reason = f"a ZIP nested more than {MAX_DEPTH} deep is not opened"
-        elif walk.timed_out >= limits.MAX_TIMED_OUT_MEMBERS and not nested:
-            reason = "not tried, because other files in this ZIP took too long"
         elif converter is None and not nested:
             reason = f"no extractor for {suffix or '(no suffix)'}"
+        elif (
+            converter is not None
+            and walk.timed_out[converter.name] >= limits.MAX_TIMED_OUT_MEMBERS
+        ):
+            reason = (
+                "not tried, because other files of this kind in this ZIP took too long"
+            )
         else:
             reason = _declared_over_limit(info, walk.total_bytes)
         if reason:
@@ -404,7 +410,7 @@ class ZipConverter(Converter):
             )
         else:
             reason = result.error_message or "Extraction produced no text"
-            walk.timed_out += limits.DID_NOT_FINISH in reason
+            walk.timed_out[converter.name] += limits.DID_NOT_FINISH in reason
             walk.not_read.append(_NotRead(label, walk.tidy(reason, label, target)))
 
 

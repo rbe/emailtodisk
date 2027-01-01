@@ -42,7 +42,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from email_to_disk.acquire.attachments import collision_candidates
+from email_to_disk.acquire.attachments import collision_candidates, is_sidecar_shaped
 from email_to_disk.acquire.chat import whatsapp
 from email_to_disk.acquire.chat.messages import ChatMessage
 from email_to_disk.archive import layout
@@ -267,6 +267,11 @@ _OWN_NAMES = frozenset(
 )
 
 
+def _written_over(name: str) -> bool:
+    """``convert`` also writes ``scan.pdf.md`` beside ``scan.pdf``."""
+    return name.casefold() in _OWN_NAMES or is_sidecar_shaped(name)
+
+
 def _copy_whole(source: Path, target: Path) -> None:
     """Copy a file, and leave no part of it under its name when that fails.
 
@@ -307,8 +312,6 @@ class Destinations:
         return None
 
     def _free_for(self, candidate: str, name: str) -> bool:
-        if candidate.casefold() in _OWN_NAMES:
-            return False
         return self.taken.get(candidate, name) == name
 
     def place(self, name: str, resolved: Path) -> tuple[str, bool]:
@@ -324,7 +327,7 @@ class Destinations:
         if stored is not None:
             return stored, False
         for candidate in collision_candidates(Path(name).name):
-            if not self._free_for(candidate, name):
+            if _written_over(candidate) or not self._free_for(candidate, name):
                 continue
             path = self.unit_dir / candidate
             if not path.exists():

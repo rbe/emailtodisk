@@ -7,12 +7,14 @@ import os
 from pathlib import Path
 import signal
 import threading
+import time
 import zipfile
 
 import pytest
 
+from email_to_disk.archive import control
 from email_to_disk.archive.provenance import SIDECAR_MANIFEST_NAME, read_manifest
-from email_to_disk.convert import driver, limits
+from email_to_disk.convert import driver, limits, pdf
 from email_to_disk.convert.base import ConversionResult, Converter
 from email_to_disk.convert.driver import run_extraction
 from email_to_disk.convert.registry import ConverterRegistry
@@ -222,11 +224,73 @@ def test_the_rest_of_a_zip_is_not_tried_after_three_files_that_hang(
         archive.writestr("brief.txt", "Bitte zahlen.")
         for number in range(6):
             archive.writestr(f"foto{number}.png", b"png")
+        archive.writestr("zuletzt.txt", "Nach den Bildern.")
 
     run_extraction(settings_for(tmp_path), registry=found)
 
     text = (folder / "post.zip.md").read_text(encoding="utf-8")
     assert len(tried) == limits.MAX_TIMED_OUT_MEMBERS
     assert "Bitte zahlen." in text
+    assert "Nach den Bildern." in text
     assert text.count("did not finish within its time limit") == 3
-    assert text.count("not tried, because other files in this ZIP took too long") == 3
+    assert (
+        text.count(
+            "not tried, because other files of this kind in this ZIP took too long"
+        )
+        == 3
+    )
+
+
+def test_ctrl_c_ends_a_paused_run_and_lets_no_program_start(
+    tmp_path, settings_for, monkeypatch, ctrl_c_as_convert_gets_it
+):
+    """A worker thread does not hear Ctrl-C, and nobody may come to resume the run.
+
+    id: ADR-0006
+    """
+    unit(tmp_path, "2026-03-01_0900_A_1", "a", "b", "c")
+    control.write_state(tmp_path, control.PAUSED)
+    waited = []
+
+    def press_ctrl_c(_seconds) -> None:
+        if not waited:
+            os.kill(os.getpid(), signal.SIGINT)
+        waited.append(1)
+        if len(waited) > 100:
+            control.write_state(tmp_path, control.RUNNING)
+        pause(0.05)
+
+    pause = time.sleep
+    monkeypatch.setattr(control.time, "sleep", press_ctrl_c)
+
+    with pytest.raises(KeyboardInterrupt):
+        run_extraction(
+            settings_for(tmp_path, **{"extraction.workers": 2}), registry=registry()
+        )
+
+    assert len(waited) < 100
+    with pytest.raises(limits.Interrupted):
+        limits.Deadline("Tesseract", 60).remaining()
+
+
+def test_a_run_after_ctrl_c_may_start_programs(tmp_path, settings_for):
+    """``corpus serve`` converts again in the same process.
+
+    id: ADR-0006
+    """
+    unit(tmp_path, "2026-03-01_0900_A_1", "a")
+    limits.interrupted.set()
+
+    run_extraction(settings_for(tmp_path), registry=registry())
+
+    assert limits.Deadline("Tesseract", 60).remaining() > 0
+
+
+def test_no_page_of_a_pdf_is_looked_at_after_ctrl_c(tmp_path):
+    """id: ADR-0006"""
+    limits.interrupted.set()
+
+    with pytest.raises(limits.Interrupted):
+        pdf._page_count(tmp_path / "a.pdf")
+    with pytest.raises(limits.Interrupted):
+        pdf._page_images(tmp_path / "a.pdf", 1)
