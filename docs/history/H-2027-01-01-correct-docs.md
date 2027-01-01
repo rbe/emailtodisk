@@ -11,7 +11,7 @@ proposals: []
 
 ## Plan
 
-README, `UPDATING_ARCHIVE.md`, `docs/artifacts.md`, four ADRs, one proposal, and four roadmap rows say again what the code of `main` at `0b4b441` does. Out of scope: each change of code or behaviour, the fix of [W-38](../roadmap/W-38.md), and the links of `docs/artifacts.md` and `docs/backends.md` to the old board, which `docs/README.md` explains.
+README, `UPDATING_ARCHIVE.md`, `docs/artifacts.md`, four ADRs, one proposal, four roadmap rows, and the reference of the project skill `corpus-pipeline` say again what the code of `main` at `0b4b441` does. Out of scope: each change of code or behaviour, the fix of [W-38](../roadmap/W-38.md), and the links of `docs/artifacts.md` and `docs/backends.md` to the old board, which `docs/README.md` explains.
 
 The owner read the report of the differences on 1 January 2027 and answered: "Correct docs".
 

@@ -1409,7 +1409,8 @@ make corpus ARGS="summarize --prompt-dir my-prompts --explain 1 --unit 2024-01-1
 ```
 
 `relate` and `translate` take `--prompt-dir` too, and `analysis.prompt_dir` in
-`config.json` sets it for every run. `--explain` shows one unit and changes no stored
+`config.json` sets it for every run outside the container. In the container only the option works.
+`--explain` shows one unit and changes no stored
 analysis. A changed `summarize` prompt makes every stored analysis stale; the changed
 units run again with `--redo-changed-prompt`.
 
@@ -1845,9 +1846,9 @@ make corpus ARGS="import-imap --archive-dir ~/EmailToDisk"   # asks for the pass
 ```
 
 Each command reads `config.json` of the folder where you run it, and `output_dir` in it names the
-archive when no `--archive-dir` does. The container has no Keychain. It sees only the archive,
-`config.json`, the Hugging Face cache, and the path of `--from`, of `nest --exports`, of
-`import-url --cookies`, or of `--prompt-dir`. Another path of this machine does not work there, in an
+archive when no `--archive-dir` does. The container has no Keychain. Of your files it sees only
+the archive, `config.json`, the Hugging Face cache, the import folder, and the path of `--from`, of
+`nest --exports`, of `import-url --cookies`, or of `--prompt-dir`. Another path of this machine does not work there, in an
 option such as `--asr-model` or in a setting such as `search.word_list`. `corpus config` does not work
 either: use `make config`.
 
