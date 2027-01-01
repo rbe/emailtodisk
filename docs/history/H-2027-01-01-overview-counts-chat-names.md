@@ -28,7 +28,7 @@ The owner wrote on 1 January 2027: "Fix-W38." The rule is in [ADR-0008](../adr/A
 - The tests are in `tests/test_serve_groups.py`. `r-python` applied.
 - The version is 0.15.1, because the fix changes what the page and the query show. `docs/groups-guide.de.md` has the counting rule.
 - Missed check: no test of a group had a member without a mail address. The new tests have one.
-- Decided: nothing without the owner.
+- Decided: the join also holds for `--person`, `--sender`, `--recipient`, `--said-by`, `--said-to`, `--about`, the timeline, and the chronology, because [ADR-0009](../adr/ADR-0009.md) says that a person counts the records that `query --person` selects. If wrong: these filters show more chat records than the owner expects.
 
 ## Review
 
