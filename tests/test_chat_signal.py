@@ -213,6 +213,9 @@ def test_two_people_of_one_group_with_one_name_stay_two_speakers(root, imported)
         ),
         ("Bob (forwarded from Anna)", "Bob forwarded from Anna)"),
         ("Bob (( (reply to Anna)", "Bob reply to Anna)"),
+        ("Bob (forwarded  from Anna)", "Bob forwarded from Anna)"),
+        ("Bob (forwarded: from Anna)", "Bob forwarded from Anna)"),
+        ("Bob (reply\u00a0to Anna)", "Bob reply to Anna)"),
         ("\u2068Anna\u2069", "Anna"),
     ],
 )
@@ -519,7 +522,7 @@ def test_a_unit_whose_metadata_cannot_be_read_stops_the_import_before_a_write(
 def test_a_whatsapp_chat_with_the_same_name_stays_another_conversation(
     root, imported, tmp_path, settings_for
 ):
-    """id: ADR-2027-01-01-wxp, ADR-0005"""
+    """id: ADR-2027-01-01-wxp"""
     imported(said("1", ANNA, 0, "From Signal"))
     folder = tmp_path / "Anna"
     folder.mkdir()
@@ -642,6 +645,7 @@ def test_a_chat_is_found_after_its_account_id_appeared_and_its_number_changed(
     imported(one, two, three, people=people(aci=aci, e164="4915550199"))
 
     assert [u["conversation"] for u in metadata(root)] == ["+4915550100"] * 3
+    assert sum(len(u["message_ids"]) for u in metadata(root)) == 3
     assert len({u["conversation_fingerprint"] for u in metadata(root)}) == 1
 
 
@@ -739,13 +743,17 @@ def test_a_message_whose_long_text_cannot_be_read_waits_for_the_next_import(
     whole = export.media(b"The whole text", "text/x-signal-plain", ".txt")["pointer"]
     items = [said("1", ANNA, 0, "Hello"), said("1", ANNA, 1, "The", longText=whole)]
 
-    def broken(self, path):
-        raise ValueError("a text that cannot be read")
+    def refusing(path, *args, **options):
+        if str(path).endswith(".txt"):
+            raise PermissionError(13, "Permission denied")
+        return open(path, *args, **options)
 
     with monkeypatch.context() as patch:
-        patch.setattr(signal_app._MediaFiles, "text_of", broken)
+        patch.setattr(signal_app, "open", refusing, raising=False)
         imported(*items)
-    assert "Their numbers: 11." in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "of the export: Permission denied" in out
+    assert "Their numbers: 11." in out
 
     imported(*items)
     assert bodies(root)["Anna"].endswith("Anna: The whole text")
@@ -771,7 +779,7 @@ def _written(folder: Path, lines: str) -> Path:
 def test_the_page_import_says_why_an_export_was_refused(
     root, settings_for, import_folder
 ):
-    """id: ADR-2027-01-01-wxp, ADR-0009"""
+    """id: ADR-2027-01-01-wxp"""
     root.mkdir()
     folder = SignalFolder(import_folder / "signal-export").write(version="2")
 
@@ -786,7 +794,7 @@ def test_the_page_import_says_why_an_export_was_refused(
 def test_the_fingerprint_backfill_leaves_signal_out(
     root, imported, settings_for, tmp_path, capsys
 ):
-    """id: ADR-2027-01-01-wxp, ADR-0005"""
+    """id: ADR-2027-01-01-wxp"""
     folder = tmp_path / "Anna"
     folder.mkdir()
     (folder / "_chat.txt").write_text(
@@ -805,3 +813,115 @@ def test_the_fingerprint_backfill_leaves_signal_out(
     assert "SKIP" not in capsys.readouterr().out
     stored = json.loads(unit.read_text(encoding="utf-8"))
     assert stored["conversation_fingerprint"] == fingerprint
+
+
+def _people(first: dict, second: dict | None = None) -> list[dict]:
+    """The two contacts with exactly these keys and names."""
+    return [
+        *PEOPLE[:2],
+        {"recipient": {"id": ANNA, "contact": first}},
+        {"recipient": {"id": BOB, "contact": second or {}}},
+        *PEOPLE[4:],
+        {"chat": {"id": "9", "recipientId": BOB}},
+    ]
+
+
+ACCOUNT = {n: PEOPLE[int(n)]["recipient"]["contact"]["aci"] for n in (ANNA, BOB)}
+
+
+def test_a_number_that_another_person_got_mixes_no_two_people(root, imported):
+    """id: ADR-2027-01-01-wxp"""
+    anna = {"aci": ACCOUNT[ANNA], "profileGivenName": "Anna"}
+    bob = {"aci": ACCOUNT[BOB], "profileGivenName": "Bob"}
+    first = [said("1", ANNA, 0, "I am Anna"), said("2", ANNA, 1, "Anna in the group")]
+    imported(*first, people=_people(anna | {"e164": "4915550100"}))
+
+    second = [said("9", BOB, 2, "I am Bob"), said("2", BOB, 3, "Bob in the group")]
+    imported(
+        *first,
+        *second,
+        people=_people(anna | {"e164": "4915550199"}, bob | {"e164": "4915550100"}),
+    )
+
+    found = bodies(root)
+    assert set(found) == {"Anna", "Bob", "Garden-club"}
+    assert found["Bob"] == "[2025-01-01 11:02] Bob: I am Bob"
+    assert found["Garden-club"].endswith("Bob: Bob in the group")
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ({"e164": "4915550100"}, {"aci": ACCOUNT[ANNA], "e164": "4915550199"}),
+        ({"aci": ACCOUNT[ANNA], "profileGivenName": "Anna"}, {}),
+        ({}, {"aci": ACCOUNT[ANNA], "profileGivenName": "Anna"}),
+    ],
+    ids=["another number", "a deleted contact", "a key appears"],
+)
+def test_a_chat_whose_keys_all_changed_is_found_by_its_messages(
+    root, imported, before, after
+):
+    """id: ADR-2027-01-01-wxp"""
+    lines = [said("1", ANNA, minute, f"Words {minute}") for minute in range(4)]
+    imported(*lines[:3], people=_people(before))
+
+    assert imported(*lines[1:], people=_people(after)).imported == 1
+
+    assert len({unit["conversation"] for unit in metadata(root)}) == 1
+    assert sum(len(unit["message_ids"]) for unit in metadata(root)) == 4
+    assert len({name for unit in metadata(root) for name in unit["participants"]}) == 1
+
+
+def test_a_reply_keeps_its_edge_to_a_message_that_disappeared(root, imported):
+    """id: ADR-2027-01-01-wxp"""
+    imported(said("2", BOB, 0, "Gone tomorrow"))
+    quote = {"targetSentTimestamp": sent(0), "authorId": BOB}
+
+    imported(said("2", ANNA, 1, "I saw it", quote=quote))
+
+    first, second = metadata(root)
+    assert second["in_reply_to"] == [first["message_id"]]
+
+
+def test_a_mention_has_the_name_that_the_person_has_in_the_chat(root, imported):
+    """Also the owner, whose account id no frame states: no contact has it.
+
+    id: ADR-2027-01-01-wxp
+    """
+    owner = "AAAAAAAAAAAAAAAAAAAAAA=="
+    group = json.loads(json.dumps(PEOPLE[4]))
+    group["recipient"]["group"]["snapshot"]["members"] = [
+        {"userId": account} for account in (*ACCOUNT.values(), owner)
+    ]
+    people = [*PEOPLE[:3], contact(BOB, profileGivenName="Anna"), group, *PEOPLE[5:]]
+
+    def asks(minute, author, account):
+        text = {"body": "\ufffc?", "bodyRanges": [{"length": 1, "mentionAci": account}]}
+        return item("2", author, minute, standardMessage={"text": text})
+
+    imported(
+        said("2", BOB, 0, "I am B"),
+        asks(1, ANNA, ACCOUNT[BOB]),
+        asks(2, BOB, owner),
+        people=people,
+    )
+
+    assert bodies(root)["Garden-club"].split("\n")[1:] == [
+        "[2025-01-01 11:01] Anna: @Anna (2)?",
+        "[2025-01-01 11:02] Anna (2): @Example Owner?",
+    ]
+
+
+def test_a_mention_in_the_missing_rest_of_a_text_changes_nothing(root, imported):
+    """id: ADR-2027-01-01-wxp"""
+    gone = attachment(b"gone", "text/x-signal-plain")["pointer"]
+    text = {
+        "body": "Cut",
+        "bodyRanges": [{"start": 9, "length": 1, "mentionAci": ACCOUNT[BOB]}],
+    }
+    imported(item("2", ANNA, 0, standardMessage={"text": text, "longText": gone}))
+
+    assert bodies(root)["Garden-club"] == (
+        "[2025-01-01 11:00] Anna: Cut\n"
+        "<the rest of the text is not included in the export>"
+    )

@@ -1123,11 +1123,12 @@ def _write_metadata(
     }
     if conversation.stated_fingerprint:
         # What a later export of the account is compared with (``account_import``).
-        metadata[MESSAGE_IDS] = [i for m in part.messages for i in m.stated_ids]
+        metadata[MESSAGE_IDS] = [m.message_id for m in part.messages]
         metadata[CHAT_KEYS] = list(conversation.account_keys)
         metadata[SPEAKER_KEYS] = {
-            name: list(conversation.speakers[name].keys)
-            for name in sorted({m.sender for m in part.messages} - {""})
+            name: list(speaker.keys)
+            for name, speaker in conversation.speakers.items()
+            if any(name == m.sender or f"@{name}" in m.text for m in part.messages)
         }
     if conversation.threshold is not None:
         metadata[BURST_SILENCE] = int(conversation.threshold.total_seconds())

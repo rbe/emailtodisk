@@ -16,7 +16,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import timedelta, tzinfo
 from pathlib import Path
+import re
 
+from email_to_disk.acquire.chat.account_match import matches
 from email_to_disk.acquire.chat.importer import (
     BURST_SILENCE,
     CHAT_KEYS,
@@ -37,11 +39,15 @@ from email_to_disk.acquire.chat.segmentation import (
     segment,
     widen_context,
 )
+from email_to_disk.acquire.chat.signal_app import MENTION
 from email_to_disk.archive import layout
 from email_to_disk.archive.display import copy_fault, shown_path
 from email_to_disk.archive.identity import digest_text
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.run_watch import STEP_ACQUIRE, RunWatch
+
+#: How much of the digest of its speaker's name the id of a message carries.
+ID_DIGITS = 12
 
 
 class UnreadableUnit(Exception):
@@ -51,17 +57,15 @@ class UnreadableUnit(Exception):
 @dataclass
 class _StoredChat:
     name: str
-    #: False when Signal stated nothing to know the chat by, as after a deleted contact.
-    has_keys: bool = False
+    #: Every key that the chat was ever known by.
+    keys: set[str] = field(default_factory=set)
     units: int = 0
     #: The silence that the first import cut this chat at.
     threshold: timedelta | None = None
     #: message id -> the id of the unit that holds it, for the reply graph.
     owners: dict[str, str] = field(default_factory=dict)
-    #: digest of a person -> the name in this chat.
-    speakers: dict[str, str] = field(default_factory=dict)
-    #: Names of people that no digest tells apart.
-    unknown_speakers: set[str] = field(default_factory=set)
+    #: name of a person in this chat -> every key that the person was ever known by.
+    speakers: dict[str, set[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -70,8 +74,6 @@ class _Archive:
 
     #: fingerprint -> chat, for the units of this messenger.
     chats: dict[str, _StoredChat] = field(default_factory=dict)
-    #: every digest a chat was ever known by -> its fingerprint.
-    fingerprints: dict[str, str] = field(default_factory=dict)
     #: The identity of every unit, as ``import_segment`` needs it.
     identities: dict[str, str] = field(default_factory=dict)
 
@@ -151,14 +153,9 @@ def _remember(archive: _Archive, metadata: dict) -> None:
         chat.threshold = timedelta(seconds=silence)
     for message_id in metadata.get(MESSAGE_IDS) or ():
         chat.owners[message_id] = str(metadata.get("message_id") or "")
-    for key in metadata.get(CHAT_KEYS) or ():
-        chat.has_keys = True
-        archive.fingerprints.setdefault(key, fingerprint)
+    chat.keys.update(metadata.get(CHAT_KEYS) or ())
     for name, keys in (metadata.get(SPEAKER_KEYS) or {}).items():
-        for key in keys:
-            chat.speakers.setdefault(key, name)
-        if not keys:
-            chat.unknown_speakers.add(name)
+        chat.speakers.setdefault(name, set()).update(keys)
 
 
 def _named(
@@ -171,12 +168,11 @@ def _named(
     """
     taken = {chat.name.casefold() for chat in archive.chats.values()}
     folders = {_folder(chat.name) for chat in archive.chats.values()}
-    claimed: set[str] = set()
+    stored = _stored_chats(conversations, archive)
     named = []
-    for conversation in conversations:
-        known = _stored_fingerprint(conversation, archive, claimed)
+    for number, conversation in enumerate(conversations):
+        known = stored.get(str(number), "")
         if known:
-            claimed.add(known)
             name = archive.chats[known].name
         else:
             name = free_name(conversation.name, taken)
@@ -189,37 +185,52 @@ def _named(
             replace(
                 conversation,
                 name=name,
-                stated_fingerprint=known or _new_fingerprint(conversation),
+                stated_fingerprint=known or _new_fingerprint(conversation, name),
             )
         )
     return named
 
 
-def _new_fingerprint(conversation: ChatConversation) -> str:
-    if conversation.account_keys:
-        return conversation.account_keys[0]
-    return digest_text(f"first:{conversation.messages[0].message_id}")
-
-
-def _stored_fingerprint(
-    conversation: ChatConversation, archive: _Archive, claimed: set[str]
-) -> str:
-    """The fingerprint of the stored chat that this is, or "" for a new chat."""
+def _new_fingerprint(conversation: ChatConversation, name: str) -> str:
     for key in conversation.account_keys:
-        if archive.fingerprints.get(key, key) in archive.chats:
-            return archive.fingerprints.get(key, key)
-    if conversation.account_keys:
-        return ""
-    # Nothing names this chat, so it is the one that holds most of its messages.
-    # A message that the owner forwarded to two chats can be in both.
-    ids = {i for message in conversation.messages for i in message.stated_ids}
-    shared = {
-        fingerprint: len(ids & chat.owners.keys())
+        return digest_text(key)
+    return digest_text(f"first:{conversation.messages[0].message_id}:{name}")
+
+
+def _stored_chats(
+    conversations: list[ChatConversation], archive: _Archive
+) -> dict[str, str]:
+    """number of a chat in the export -> fingerprint of the stored chat that it is."""
+    chats = {str(number): chat for number, chat in enumerate(conversations)}
+    sent = {number: set(map(_time_of, chat.messages)) for number, chat in chats.items()}
+    held = {
+        fingerprint: {_time(message_id) for message_id in chat.owners}
         for fingerprint, chat in archive.chats.items()
-        if not chat.has_keys and fingerprint not in claimed
     }
-    best = max(shared, key=shared.__getitem__, default="")
-    return best if best and shared[best] else ""
+
+    def shared(number: str, fingerprint: str) -> int:
+        """A message that somebody sent to two chats at once is in both, so half must be there."""
+        times = held[fingerprint]
+        if not times:
+            return 0
+        first, last = min(times), max(times)
+        then = {time for time in sent[number] if first <= time <= last}
+        both = len(then & times)
+        return both if 2 * both >= len(then) else 0
+
+    return matches(
+        {number: chat.account_keys for number, chat in chats.items()},
+        {fingerprint: chat.keys for fingerprint, chat in archive.chats.items()},
+        shared,
+    )
+
+
+def _time_of(message: ChatMessage) -> int:
+    return int(message.message_id.split(" ", 1)[0])
+
+
+def _time(stored_id: str) -> int:
+    return int(stored_id.split("-", 1)[0])
 
 
 def free_name(name: str, taken: set[str]) -> str:
@@ -230,35 +241,72 @@ def free_name(name: str, taken: set[str]) -> str:
     return candidate
 
 
-def _with_speaker_names(
+def _speaker_names(
     conversation: ChatConversation, stored: _StoredChat
-) -> ChatConversation:
-    """The chat with a name for each person, the one that the archive has for them if any.
+) -> dict[str, str]:
+    """person of the export -> the name in this chat, the one that the archive has if any.
 
     The owner comes first, so that nobody can take their name by choosing it.
     """
-    names = {"": ""}
-    taken = {
-        n.casefold() for n in (*stored.speakers.values(), *stored.unknown_speakers)
-    }
-    unknown = set(stored.unknown_speakers)
-    people = sorted(
-        conversation.speakers.items(),
-        key=lambda item: (not item[1].is_owner, item[1].keys or ("~",), item[0]),
-    )
-    for author, speaker in people:
-        name = next(
-            (stored.speakers[k] for k in speaker.keys if k in stored.speakers), ""
-        )
-        if not name and not speaker.keys and speaker.name in unknown:
-            name = speaker.name
-            unknown.remove(name)
-        names[author] = name or free_name(speaker.name, taken)
-        taken.add(names[author].casefold())
+    times: dict[str, set[int]] = {}
+    for message in conversation.messages:
+        times.setdefault(message.sender, set()).add(_time_of(message))
+    held = {_time(message_id) for message_id in stored.owners}
+
+    def shared(person: str, name: str) -> int:
+        then = times.get(person, set()) & held
+        both = sum(_stored_id(str(time), name) in stored.owners for time in then)
+        return both if 2 * both >= len(then) else 0
+
+    people = conversation.speakers
+    names = matches({p: s.keys for p, s in people.items()}, stored.speakers, shared)
+    taken = {name.casefold() for name in stored.speakers}
+    for person, speaker in sorted(
+        people.items(), key=lambda p: (not p[1].is_owner, p[1].keys or ("~",), p[0])
+    ):
+        if person in names:
+            continue
+        if not speaker.keys and not stored.speakers.get(speaker.name, {""}):
+            # Nothing tells two such people apart, so they stay one speaker.
+            names[person] = speaker.name
+            continue
+        names[person] = free_name(speaker.name, taken)
+        taken.add(names[person].casefold())
+    return names | {"": ""}
+
+
+def _stored_id(time: str, name: str) -> str:
+    """The id of a message in the archive: its send time, and a digest of its speaker's name."""
+    return f"{time}-{digest_text(name)[:ID_DIGITS]}"
+
+
+def _with_names(
+    conversation: ChatConversation, names: dict[str, str]
+) -> ChatConversation:
+    """The chat with names where the export has its own number for a person."""
+
+    def stored_id(stated: str) -> str:
+        if not stated:
+            return ""
+        time, person, *number = stated.split(" ")
+        return ".".join([_stored_id(time, names[person]), *number])
+
+    def mention(found: re.Match[str]) -> str:
+        return f"@{names[found[1]]}" if found[1] in names else found[0]
+
     return replace(
         conversation,
-        messages=[replace(m, sender=names[m.sender]) for m in conversation.messages],
-        speakers={names[a]: speaker for a, speaker in conversation.speakers.items()},
+        messages=[
+            replace(
+                message,
+                sender=names[message.sender],
+                text=MENTION.sub(mention, message.text),
+                message_id=stored_id(message.message_id),
+                reply_to=stored_id(message.reply_to),
+            )
+            for message in conversation.messages
+        ],
+        speakers={names[p]: speaker for p, speaker in conversation.speakers.items()},
     )
 
 
@@ -270,21 +318,16 @@ def _new_part(
     conversation: ChatConversation, archive: _Archive, overlap: int
 ) -> _NewPart:
     stored = archive.chats.get(conversation.stated_fingerprint, _StoredChat(""))
-    conversation = _with_speaker_names(conversation, stored)
+    conversation = _with_names(conversation, _speaker_names(conversation, stored))
     messages = conversation.messages
-    owners = {
-        m.message_id: stored.owners[known]
-        for m in messages
-        if (known := next((i for i in m.stated_ids if i in stored.owners), ""))
-    }
-    new = [m for m in messages if m.message_id not in owners]
+    new = [m for m in messages if m.message_id not in stored.owners]
     threshold = stored.threshold or adaptive_threshold(messages)
     cut = segment(new, threshold, overlap_messages=0)
     parts = _with_contexts(cut, messages, overlap)
     return _NewPart(
         replace(conversation, threshold=threshold),
         parts,
-        stored.owners | owners | owners_by_message_id(conversation.name, parts),
+        stored.owners | owners_by_message_id(conversation.name, parts),
         stored.units,
         len(messages) - len(new),
     )

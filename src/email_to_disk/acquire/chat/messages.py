@@ -40,9 +40,6 @@ class ChatMessage:
     #: same reason: a synthesised id would create a second, incompatible notion
     #: of "the same message".
     message_id: str = ""
-    #: Further ids that another export of the same account can state for this
-    #: message, because it knows the sender by another key (Signal).
-    other_ids: tuple[str, ...] = ()
     #: The `message_id` this message was a reply to, when the export says so.
     #: A *stated* fact, never inferred: see
     #: feature 33
@@ -63,10 +60,6 @@ class ChatMessage:
     second_stated: bool = field(default=False, compare=False)
 
     @property
-    def stated_ids(self) -> tuple[str, ...]:
-        return (self.message_id, *self.other_ids) if self.message_id else ()
-
-    @property
     def is_system_note(self) -> bool:
         return not self.sender
 
@@ -76,7 +69,7 @@ class Speaker:
     """One person of a chat whose export states an id for each person."""
 
     name: str
-    #: Digests of what the app knows this person by, the strongest first.
+    #: What the app knows this person by, each as ``<kind>:<digest>``.
     keys: tuple[str, ...] = ()
     is_owner: bool = False
 
@@ -91,12 +84,12 @@ class ChatConversation:
     #: the parser that recognised the export. It decides the tree a new burst is
     #: filed under, so a conversation nobody parsed has none and cannot be filed.
     platform: str = ""
-    #: Digests of what the app itself knows this chat by, the strongest first: an
-    #: account id, a group key. Only an export of a whole account states them, and
+    #: What the app itself knows this chat by, each as ``<kind>:<digest>``: an
+    #: account id, a group key, a phone number. Only an export of a whole account states them, and
     #: ``account_import`` finds the stored chat by them. Empty for every other export.
     account_keys: tuple[str, ...] = ()
-    #: What ``conversation_fingerprint`` is for such a chat: one of ``account_keys``
-    #: instead of a digest of its opening, which an edit or a new name changes.
+    #: What ``conversation_fingerprint`` is for such a chat, instead of a digest of
+    #: its opening, which an edit or a new name changes.
     stated_fingerprint: str = ""
     #: Who ``ChatMessage.sender`` is. The parser names a person by the id that the
     #: export uses, and ``account_import`` puts the name of this chat there.
