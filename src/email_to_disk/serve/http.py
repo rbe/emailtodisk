@@ -981,8 +981,14 @@ def _handle_reanalyze_job(
     if outcome.failed:
         return _json_error(
             500,
-            "The unit could not be summarized, and its earlier analysis is unchanged. "
+            "The unit could not be summarized. An earlier analysis is unchanged. "
             "The terminal running corpus serve says why.",
+        )
+    if outcome.unreadable:
+        return _json_error(
+            500,
+            "Nothing was summarized. The analysis.json of this unit could not be "
+            "read and is left as it is. The terminal running corpus serve says why.",
         )
     if outcome.unrendered:
         return _json_error(

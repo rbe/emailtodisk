@@ -21,7 +21,7 @@ from email_to_disk.archive.units import REGISTER_KNOWLEDGE
 from email_to_disk.llm.service_provider import AiServiceProvider
 from email_to_disk.settings import LLMSettings
 from tests.fixtures.ai_service import LOCAL_OLLAMA, FakeAiService, answer
-from tests.import_job import call
+from tests.import_job import call, ended_job, started_import
 from tests.test_index_query import event, unit
 
 NAMES = [f"2024-01-1{n}_0930_{name}_100{n}" for n, name in enumerate("abcd", start=1)]
@@ -178,7 +178,7 @@ def test_a_summary_that_cannot_be_written_keeps_the_new_analysis(
 
     outcome = summarize()
 
-    assert outcome == SummarizeOutcome("", failed=0, unrendered=1)
+    assert outcome == SummarizeOutcome(unrendered=1)
     assert set(gists(archive).values()) == {"a new gist"}
     out = capsys.readouterr().out
     assert f"{B}: the analysis is stored, but unit_summary.md was not written" in out
@@ -272,7 +272,7 @@ def test_redo_says_that_the_unit_kept_its_earlier_analysis(
     status, body = redo(archive, settings_for(archive))
 
     assert status == 500
-    assert "its earlier analysis is unchanged" in body["error"]
+    assert "An earlier analysis is unchanged" in body["error"]
 
 
 def test_redo_says_that_the_summary_is_not_written(archive, settings_for, service):
@@ -295,3 +295,78 @@ def test_refile_says_that_the_knowledge_analysis_is_not_written(
 
     assert (result.register, result.summarized) == (REGISTER_KNOWLEDGE, False)
     assert "the knowledge analysis could not be written" in result.note
+
+
+def test_redo_and_refile_say_that_the_stored_analysis_cannot_be_read(
+    archive, settings_for, service
+):
+    """id: ADR-0009"""
+    (archive / B / "analysis.json").write_text("{", encoding="utf-8")
+
+    status, body = redo(archive, settings_for(archive))
+    result = refile_unit(settings_for(archive), B, REGISTER_KNOWLEDGE)
+
+    assert status == 500 and set(body) == {"error"}
+    assert "Nothing was summarized." in body["error"]
+    assert result.summarized is False
+    assert "analysis.json of this unit could not be read" in result.note
+
+
+def test_an_answer_that_is_no_json_is_not_printed(archive, summarize, service, capsys):
+    """id: ADR-0007"""
+    service.replies = [answer("Words of a private letter")]
+
+    outcome = summarize()
+
+    assert outcome.failed == 4
+    out = capsys.readouterr().out
+    assert "--show-output" in out
+    assert "private letter" not in out
+
+
+def test_an_archive_whose_conversations_cannot_be_read_ends_the_run_once(
+    archive, summarize, service, monkeypatch, capsys
+):
+    """id: ADR-0007"""
+    asked = []
+
+    def broken(_storage):
+        asked.append(1)
+        raise ValueError("private")
+
+    monkeypatch.setattr(pipeline, "conversation_members", broken)
+
+    outcome = summarize()
+
+    out = capsys.readouterr().out
+    assert len(asked) == 1 and "Analyzing:" not in out
+    assert "conversations of the archive could not be read" in outcome.ended_because
+    assert "Timeline written with 4 message(s)" in out
+
+
+@pytest.mark.parametrize(
+    ("outcome", "words"),
+    [
+        (SummarizeOutcome(failed=2), "2 could not be summarized."),
+        (SummarizeOutcome(unreadable=1), "1 could not be summarized."),
+        (SummarizeOutcome(unrendered=1), "1 have an analysis and no unit_summary.md"),
+    ],
+)
+def test_an_import_job_names_the_units_that_are_not_summarized(
+    tmp_path, settings_for, import_folder, monkeypatch, outcome, words
+):
+    """id: ADR-2026-12-22-yzx"""
+    monkeypatch.setattr(
+        "email_to_disk.acquire.process.process_mailbox_timeline",
+        lambda *a, **k: outcome,
+    )
+    root, source = tmp_path / "archive", tmp_path / "Scans"
+    root.mkdir()
+    source.mkdir()
+    (source / "a.txt").write_text("Example text", encoding="utf-8")
+    payload = {"kind": "files", "source": str(source), "process": True}
+
+    job = ended_job(root, started_import(root, payload, settings_for(root)))
+
+    assert job["state"] == "failed"
+    assert f"1 unit was imported. {words}" in job["error"]

@@ -119,6 +119,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
+from collections.abc import Iterator
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import re
@@ -150,7 +152,7 @@ from email_to_disk.acquire.chat.state import (
 )
 from email_to_disk.archive.carrying_line import LINE_SECONDS
 from email_to_disk.archive.chat_spans import CHAT_LINE as _CHAT_LINE
-from email_to_disk.archive.display import fault_reason, shown_path
+from email_to_disk.archive.display import copy_fault, shown_path
 from email_to_disk.archive.identity import digest_text, identity_for_documents
 from email_to_disk.archive.nest_mail import RelocationRefused, refuse_until_nested
 from email_to_disk.archive import layout, time_frame
@@ -910,6 +912,22 @@ def _copy_media(
     return destinations
 
 
+@contextmanager
+def _new_files_removed(unit_dir: Path) -> Iterator[None]:
+    """Remove the files that the block brought into a stored burst when it fails.
+
+    Neither the body nor the metadata names them yet, and ``convert`` would read
+    them as documents of the burst.
+    """
+    before = set(unit_dir.iterdir())
+    try:
+        yield
+    except BaseException:
+        for added in set(unit_dir.iterdir()) - before:
+            added.unlink(missing_ok=True)
+        raise
+
+
 def _known_destinations(
     part: Segment, source_root: Path, unit_dir: Path, stored: dict
 ) -> dict[str, str]:
@@ -1277,14 +1295,15 @@ def import_segment(
     with whole_or_removed(unit_dir):
         # Before the body: a file that cannot be read then leaves a stored burst as
         # it was, and the next refresh still sees that its messages changed.
-        destinations = _copy_media(
-            part,
-            source_root,
-            unit_dir,
-            report,
-            stored=stored.metadata if stored is not None else None,
-            shown_dir=storage.relative_dir(unit_dir),
-        )
+        with _new_files_removed(unit_dir):
+            destinations = _copy_media(
+                part,
+                source_root,
+                unit_dir,
+                report,
+                stored=stored.metadata if stored is not None else None,
+                shown_dir=storage.relative_dir(unit_dir),
+            )
         atomic_write_text(unit_dir / BODY_FILENAME, body)
         computed = lines = media_lines_for(
             part, body, destinations, by_id=by_id, zone=zone
@@ -2266,7 +2285,7 @@ def _import_segments(
                 # that must not happen while a part that replaces it is missing.
                 raise
             report.failed += 1
-            print(f"  ❌ Could not import segment {index}: {fault_reason(e)}")
+            print(f"  ❌ Could not import segment {index}: {copy_fault(e)}")
             continue
         if status == "imported":
             report.imported += 1

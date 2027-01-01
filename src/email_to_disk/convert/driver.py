@@ -26,6 +26,7 @@ from email_to_disk.archive import control
 from email_to_disk.archive.annotations import AnnotationError, resolve_unit_dirs
 from email_to_disk.archive.display import fault_reason, shown_path
 from email_to_disk.archive.email_tools import normalise_filename
+from email_to_disk.convert import limits
 from email_to_disk.convert.audio import given_lines, given_text
 from email_to_disk.convert.base import ConversionResult, emit
 from email_to_disk.convert.registry import ConverterRegistry, default_registry
@@ -547,6 +548,7 @@ class _FolderManifests:
     def interrupt(self) -> None:
         """Write what is known now. A file still in work no longer writes its text."""
         self.interrupted = True
+        limits.interrupted.set()
         with self._lock:
             for folder in {path.parent for path in self.outcomes} - self._written:
                 self._write(folder)
@@ -776,6 +778,7 @@ def run_extraction(
         print_stats_summary(history, storage=storage, verbose=verbose)
         return history
 
+    limits.interrupted.clear()
     manifests = _FolderManifests(all_files, settings, storage)
     stopped_early = _convert_all(
         settings,

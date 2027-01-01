@@ -101,6 +101,8 @@ def write_self_signed(cert: Path, key: Path) -> None:
     cert.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     new_cert, new_key = (p.with_name(f".new-{p.name}") for p in (cert, key))
     try:
+        for left_over in (new_cert, new_key):
+            left_over.unlink(missing_ok=True)
         _write_pair(openssl, new_cert, new_key)
         new_key.chmod(0o600)
         new_key.replace(key)

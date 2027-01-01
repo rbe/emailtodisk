@@ -166,12 +166,29 @@ def _placed(request: ImportRequest, place: ImportPlace) -> ImportRequest:
     return replace(request, source=str(source))
 
 
+@dataclass(frozen=True)
+class _Acquired:
+    created: list[str]
+    #: Units that could not be read or stored, each named in the log.
+    failed: int = 0
+
+
 def _run_import(settings, request: ImportRequest, watch: RunWatch) -> dict:
-    """Run one import and answer what it made. Raises ``ImportRefused`` with a text for a person."""
-    created = _acquire(settings, request, watch)
+    """Run one import and answer what it made. Raises ``ImportRefused`` with a text for a person.
+
+    What could be imported is on disk, converted and summarized before a failure
+    of a part is raised: the page shows a finished job as a success.
+    """
+    acquired = _acquire(settings, request, watch)
+    created = acquired.created
     processed = request.process and not watch.stopped()
+    faults = [_not_imported(acquired)] if acquired.failed else []
     if processed:
-        _process(settings, created, watch)
+        faults += _process(settings, created, watch)
+    if faults:
+        raise ImportRefused(
+            500, f"{_units(created)} imported. {' '.join(faults)} The log names each."
+        )
     return {
         "kind": request.kind,
         "created": created,
@@ -180,7 +197,18 @@ def _run_import(settings, request: ImportRequest, watch: RunWatch) -> dict:
     }
 
 
-def _acquire(settings, request: ImportRequest, watch: RunWatch) -> list[str]:
+def _units(created: list[str]) -> str:
+    return "1 unit was" if len(created) == 1 else f"{len(created):,} units were"
+
+
+def _not_imported(acquired: _Acquired) -> str:
+    return (
+        f"{acquired.failed:,} could not be read or stored; "
+        "run the same import again to try them again."
+    )
+
+
+def _acquire(settings, request: ImportRequest, watch: RunWatch) -> _Acquired:
     """The new units of one import kind.
 
     Every import refuses while ``corpus nest`` has something to move
@@ -192,22 +220,23 @@ def _acquire(settings, request: ImportRequest, watch: RunWatch) -> list[str]:
 
     try:
         if request.kind == "imap":
-            return _import_imap(settings, watch)
+            return _Acquired(_import_imap(settings, watch))
         if request.kind == "files":
             return _import_files(settings, request, watch)
         if request.kind == "chat":
             return _import_chat(settings, request, watch)
-        return _import_url(settings, request)
+        return _Acquired(_import_url(settings, request))
     except (ChatStateUnreadable, RelocationRefused) as exc:
         raise ImportRefused(409, exc.message) from exc
 
 
-def _process(settings, created: list[str], watch: RunWatch) -> None:
+def _process(settings, created: list[str], watch: RunWatch) -> list[str]:
+    """Convert and summarize the new units. Answers what failed, as sentences."""
     from email_to_disk.acquire.process import process_new_units
     from email_to_disk.convert.speech import UnknownEngine
 
     # The import is on disk when a later step fails; each error says so.
-    units = "1 unit was" if len(created) == 1 else f"{len(created):,} units were"
+    units = _units(created)
     try:
         outcome = process_new_units(settings, created, watch)
     except UnknownEngine as exc:
@@ -222,6 +251,17 @@ def _process(settings, created: list[str], watch: RunWatch) -> None:
             "Correct that, then run make corpus "
             'ARGS="summarize --archive-dir /path/to/archive".',
         )
+    faults = []
+    if outcome.failed or outcome.unreadable:
+        faults.append(
+            f"{outcome.failed + outcome.unreadable:,} could not be summarized."
+        )
+    if outcome.unrendered:
+        faults.append(
+            f"{outcome.unrendered:,} have an analysis and no unit_summary.md; "
+            "corpus render writes it."
+        )
+    return faults
 
 
 def _import_imap(settings, watch: RunWatch) -> list[str]:
@@ -247,7 +287,7 @@ def _import_imap(settings, watch: RunWatch) -> list[str]:
     return list(created or [])
 
 
-def _import_files(settings, request: ImportRequest, watch: RunWatch) -> list[str]:
+def _import_files(settings, request: ImportRequest, watch: RunWatch) -> _Acquired:
     from email_to_disk.acquire.importer import run_import
 
     plan = run_import(
@@ -256,22 +296,16 @@ def _import_files(settings, request: ImportRequest, watch: RunWatch) -> list[str
         register=REGISTER_KNOWLEDGE if request.knowledge else REGISTER_CORRESPONDENCE,
         watch=watch,
     )
-    if plan.failed and not plan.created:
-        raise ImportRefused(
-            500,
-            f"{len(plan.failed):,} document(s) could not be read or stored, and "
-            "nothing new was imported. The log names each one.",
-        )
-    return list(plan.created)
+    return _Acquired(list(plan.created), len(plan.failed))
 
 
-def _import_chat(settings, request: ImportRequest, watch: RunWatch) -> list[str]:
+def _import_chat(settings, request: ImportRequest, watch: RunWatch) -> _Acquired:
     from email_to_disk.acquire.chat.importer import run_chat_import
 
     report = run_chat_import(
         settings, request.source, refresh=request.refresh, watch=watch
     )
-    return list(report.created)
+    return _Acquired(list(report.created), report.failed)
 
 
 def _import_url(settings, request: ImportRequest) -> list[str]:

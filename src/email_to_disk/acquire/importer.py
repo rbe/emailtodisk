@@ -63,7 +63,7 @@ import shutil
 from pathlib import Path
 
 from email_to_disk.acquire.attachments import clear_of_pipeline_names
-from email_to_disk.archive.display import fault_reason, shown_path
+from email_to_disk.archive.display import copy_fault, shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive.identity import digest_file, identity_for_documents
 from email_to_disk.archive.nest_mail import refuse_until_nested
@@ -571,7 +571,7 @@ def run_import(
             )
         except OSError as e:
             plan.failed.append(unit.title)
-            print(f"  ❌ Could not import {unit.title}: {fault_reason(e)}")
+            print(f"  ❌ Could not import {unit.title}: {copy_fault(e)}")
             continue
         if status == "already_present":
             already += 1

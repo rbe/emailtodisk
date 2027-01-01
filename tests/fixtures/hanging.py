@@ -9,6 +9,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import pytest
+
 #: Far above every limit that a test sets, and short enough not to outlive a run.
 HANGS_SECONDS = 20
 
@@ -26,6 +28,6 @@ def hanging(folder: Path, *names: str) -> Path:
     return folder
 
 
-def first_on_path(monkeypatch, folder: Path) -> None:
+def first_on_path(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
     """Programs are looked up in ``folder`` before the folders of this machine."""
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")

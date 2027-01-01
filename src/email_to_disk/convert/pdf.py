@@ -54,10 +54,12 @@ from email_to_disk.convert.base import (
 )
 from email_to_disk.convert.engine import markitdown_engine
 from email_to_disk.convert.limits import (
+    Interrupted,
     MAX_TIMED_OUT_PAGES,
     POPPLER_DOCUMENT_SECONDS,
     POPPLER_PAGE_SECONDS,
     ToolTimeout,
+    refuse_when_interrupted,
 )
 from email_to_disk.convert.underline import remove_underlines, without_underline
 from pdf2image import convert_from_path, pdfinfo_from_path
@@ -325,6 +327,7 @@ def _with_comments(text: str, pdf_path: Path, shown: str) -> str:
 
 def _page_count(pdf_path: Path) -> int:
     """Pages in the document, without rasterising any of them."""
+    refuse_when_interrupted()
     try:
         info = pdfinfo_from_path(str(pdf_path), timeout=POPPLER_PAGE_SECONDS)
     except PDFPopplerTimeoutError:
@@ -338,6 +341,7 @@ def _page_images(pdf_path: Path, seconds: int, **pages: int) -> list:
     ``convert_from_path`` first asks for the page count itself, without a limit.
     So ``_page_count``, which has one, must have answered for this file before.
     """
+    refuse_when_interrupted()
     try:
         return convert_from_path(str(pdf_path), timeout=seconds, **pages)
     except PDFPopplerTimeoutError:
@@ -532,7 +536,7 @@ def _ocr_listed_pages(
             if position == 0:
                 _require_page_count(pdf_path)
             section = _ocr_page(pdf_path, index, lang, auto_rotate)
-        except (TesseractNotFoundError, PopplerNotInstalledError) as e:
+        except (TesseractNotFoundError, PopplerNotInstalledError, Interrupted) as e:
             first_error = first_error or e
             unread.extend(pages[position:])
             sections.extend(_unread_page_marker(i) for i in pages[position:])

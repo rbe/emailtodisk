@@ -127,7 +127,7 @@ class AudioConverter(Converter):
                             limits.decoding_seconds(extraction.asr_max_minutes),
                         ),
                     )
-                with _time_limit_as(f"{engine.name} did not finish in time"):
+                with _time_limit_as(f"{engine.name} {limits.DID_NOT_FINISH} in time"):
                     heard = engine.transcribe(
                         wav,
                         language=extraction.asr_lang,

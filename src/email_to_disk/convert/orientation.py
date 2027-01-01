@@ -41,6 +41,7 @@ from PIL import Image, ImageOps
 import pytesseract
 from pytesseract import Output
 
+from email_to_disk.convert.base import emit
 from email_to_disk.convert.limits import OCR_PAGE_SECONDS, Deadline, ToolTimeout
 
 #: Mean per-word confidence at or above which a page is read as upright and
@@ -151,6 +152,10 @@ def read_page(
     try:
         return _read_upright(image, text, lang, deadline)
     except ToolTimeout:
+        emit(
+            "   Tesseract took too long to look for the rotation of a page;"
+            " its text is kept as it was read."
+        )
         return text, 0
 
 

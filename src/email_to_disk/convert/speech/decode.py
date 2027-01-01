@@ -24,7 +24,7 @@ from email_to_disk.convert.speech.base import Runner, SpeechError
 FFMPEG = "ffmpeg"
 NO_FFMPEG = "ffmpeg not found (brew install ffmpeg)"
 NOT_AUDIO = "ffmpeg could not decode this file as audio"
-TOOK_TOO_LONG = "ffmpeg did not finish in time"
+TOOK_TOO_LONG = "ffmpeg did not finish in time"  # holds limits.DID_NOT_FINISH
 #: Like ``NO_SOUND_TRACK``, a reason `convert` counts as "No Text Found".
 NOTHING_HEARD = NO_SPEECH
 

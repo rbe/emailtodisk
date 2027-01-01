@@ -1,7 +1,7 @@
 ---
 id: H-2027-01-01-safe-long-runs
 title: One bad file or one tool that hangs no longer stops a run
-adrs: [ADR-0005, ADR-0006, ADR-0007, ADR-0020]
+adrs: [ADR-0005, ADR-0006, ADR-0007, ADR-0009, ADR-0012, ADR-0020, ADR-2026-12-22-yzx]
 skills: [r-plan, r-record, r-develop, r-python, r-review, r-security, r-privacy, r-ux-ui-design, r-api-design, r-observability, r-performance]
 roadmap: [W-2026-12-27-eud, W-2026-12-27-t4t]
 proposals: []
@@ -15,7 +15,7 @@ One file that cannot be read or written, or one external tool that hangs, counts
 
 Out of scope: a library inside the Python process that hangs (MarkItDown, pdfminer), the build of the index, a time limit that the owner can set, and the Keychain call of `secrets.py`, which waits for a person. [W-2026-12-27-jee](../roadmap/W-2026-12-27-jee.md) is about a page that contacts a host, so it is no part of this slice.
 
-Ralf asked for it on 1 January 2027: one bad file or a hanging tool no longer stops a whole import or summary run.
+The owner asked for it on 1 January 2027: one bad file or a hanging tool no longer stops a whole import or summary run.
 
 - size: large, because tests and code together are more than 20 files. No storage format changes.
 - plan review: eight findings of an independent agent. Seven changed the plan: the meaning of an `openssl` that hangs, a half-written certificate pair, the page count inside Poppler calls, a rotation that was not measured, Ctrl-C with several workers, an analysis that is stored while its summary is not, and the callers that would report success. One was not adopted, the mixed PDF in `Decided:` of Develop.
@@ -24,7 +24,7 @@ Ralf asked for it on 1 January 2027: one bad file or a hanging tool no longer st
 What changes:
 
 1. `summarize`: an error of one unit, before or after the model call, counts the unit as failed, prints its name, and goes on. When the archive refuses to store the answer for three units in a row, the run ends with that reason, because each further answer of the model would be lost.
-2. The page Redo answers an error when its one unit failed, and `refile` says so in its note. Without this, both would report success, because the error no longer reaches them.
+2. The page Import names what failed, and the page Redo answers an error when its one unit failed, and `refile` says so in its note. Without this, they would report success, because the error no longer reaches them.
 3. `reverify` and `render`: the same for one unit. `render` still shows such a unit in the timeline.
 4. `convert`: an unexpected error around one file counts the file as failed. The manifest of a folder is written when the last file of the folder is done. Ctrl-C writes the rows of the finished files of the other folders and then ends the run.
 5. `import-files`: a unit with a file that cannot be read counts as failed, its half-copied folder is removed, and the import goes on. `import-chat`: a burst with a media file that cannot be copied counts as failed, and the next import tries it again.
@@ -39,7 +39,7 @@ Questions and answers:
 
 - The row asks `r-plan` for the limits. They are constants, easy to change later, so the agent chose them (see `Decided:` in Develop).
 - A limit for sound from `asr_max_minutes` alone would let a voice note of 20 seconds wait for hours. So whisper-cli gets a limit from the length of the recording, which is known before it starts and is never above `asr_max_minutes`.
-- Two Ctrl-C: the second one ends the wait for files in work, and the finished rows are still written.
+- Ctrl-C with several workers: the files in work end soon, because no further program starts after it. A file that Python itself reads is read to its end.
 - The same run again: a failed file has no sidecar, so the next `convert` reads it again, as today.
 
 Checks:

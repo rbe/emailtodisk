@@ -56,7 +56,11 @@ from email_to_disk.archive.storage import (
     ArchiveStorage,
     UnitKind,
 )
-from email_to_disk.archive.units import atomic_write_text, read_unit_kind
+from email_to_disk.archive.units import (
+    PIPELINE_OUTPUT_NAMES,
+    atomic_write_text,
+    read_unit_kind,
+)
 
 #: Where a link came from.
 HOW_EXPORT = "export"
@@ -256,6 +260,13 @@ def stored_sources(metadata: dict) -> dict[str, str]:
     return found
 
 
+#: Names that the import or a later step writes into the unit itself. A file of the
+#: export never gets one, because it would be written over.
+_OWN_NAMES = frozenset(
+    name.casefold() for name in (BODY_FILENAME, *PIPELINE_OUTPUT_NAMES)
+)
+
+
 def _copy_whole(source: Path, target: Path) -> None:
     """Copy a file, and leave no part of it under its name when that fails.
 
@@ -296,6 +307,8 @@ class Destinations:
         return None
 
     def _free_for(self, candidate: str, name: str) -> bool:
+        if candidate.casefold() in _OWN_NAMES:
+            return False
         return self.taken.get(candidate, name) == name
 
     def place(self, name: str, resolved: Path) -> tuple[str, bool]:

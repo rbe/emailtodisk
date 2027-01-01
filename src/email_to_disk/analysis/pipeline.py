@@ -480,6 +480,8 @@ class SummarizeOutcome:
     failed: int = 0
     #: Units with a new analysis whose ``unit_summary.md`` could not be written.
     unrendered: int = 0
+    #: Units left alone because their ``analysis.json`` could not be read.
+    unreadable: int = 0
 
 
 class AnalysisNotStored(Exception):
@@ -732,10 +734,20 @@ def process_mailbox_timeline(
                     no_model = _report_no_model(e)
                     stopped_early = True
                     break
-                if members is None:
-                    members = conversation_members(storage)
-                if originals is None:
-                    originals = QuotedOriginals.of(storage)
+                try:
+                    if members is None:
+                        members = conversation_members(storage)
+                    if originals is None:
+                        originals = QuotedOriginals.of(storage)
+                except Exception as e:
+                    # One question to the whole archive, and each unit needs its answer.
+                    no_model = (
+                        "The conversations of the archive could not be read "
+                        f"({fault_reason(e)})."
+                    )
+                    print(f"⏹  {no_model}")
+                    stopped_early = True
+                    break
                 print(
                     f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] "
                     f"Analyzing: {shown_path(unit_dir, root)}..."
@@ -875,7 +887,7 @@ def process_mailbox_timeline(
             f"{unrendered} message(s) analyzed without a new unit_summary.md."
             " Run 'render' to write it."
         )
-    return SummarizeOutcome(no_model, failed, unrendered)
+    return SummarizeOutcome(no_model, failed, unrendered, skipped)
 
 
 def _analyze_knowledge(ctx: AnalysisUnit, settings: PipelineSettings) -> EmailAnalysis:
@@ -935,9 +947,10 @@ def _analyze_one(
     except ModelChanged:
         raise  # true for every unit that follows, so the run ends
     except Exception as e:
-        print(
-            f"❌ Error processing {shown_path(ctx.unit_dir, settings.output_dir)}: {e}"
-        )
+        # These two are texts of this program that name the remedy. Another
+        # message can quote the mail.
+        reason = str(e) if isinstance(e, (RuntimeError, TypeError)) else fault_reason(e)
+        _report_failed_unit(ctx.unit_dir, Path(settings.output_dir), reason)
         return None
 
     readings = marker_free_readings(ctx)

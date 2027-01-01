@@ -7,14 +7,16 @@ import os
 from pathlib import Path
 import signal
 import threading
+import zipfile
 
 import pytest
 
 from email_to_disk.archive.provenance import SIDECAR_MANIFEST_NAME, read_manifest
-from email_to_disk.convert import driver
+from email_to_disk.convert import driver, limits
 from email_to_disk.convert.base import ConversionResult, Converter
 from email_to_disk.convert.driver import run_extraction
 from email_to_disk.convert.registry import ConverterRegistry
+from email_to_disk.convert.zipped import ZipConverter
 
 
 class Told(Converter):
@@ -131,6 +133,12 @@ def ctrl_c_as_convert_gets_it():
     signal.signal(signal.SIGINT, before)
 
 
+@pytest.fixture(autouse=True)
+def programs_may_start_again():
+    yield
+    limits.interrupted.clear()
+
+
 def test_ctrl_c_with_workers_records_no_text_that_was_finished_after_it(
     tmp_path, settings_for, monkeypatch, ctrl_c_as_convert_gets_it
 ):
@@ -169,3 +177,56 @@ def test_ctrl_c_with_workers_records_no_text_that_was_finished_after_it(
     sidecars = {p.name for p in folder.glob("*.txt.md")}
     rows = json.loads((folder / SIDECAR_MANIFEST_NAME).read_text(encoding="utf-8"))
     assert sidecars == set(rows["sidecars"])
+
+
+def test_no_program_starts_after_ctrl_c():
+    """A worker that waited for the transcriber would hear its whole recording.
+
+    id: ADR-0006
+    """
+    started = []
+    run = limits.limited(lambda argv, timeout: started.append(argv), 60)
+    page = limits.Deadline("Tesseract", 60)
+    run(["before"])
+
+    limits.interrupted.set()
+
+    with pytest.raises(limits.Interrupted):
+        run(["after"])
+    with pytest.raises(limits.Interrupted):
+        page.remaining()
+    assert started == [["before"]]
+
+
+def test_the_rest_of_a_zip_is_not_tried_after_three_files_that_hang(
+    tmp_path, settings_for
+):
+    """id: ADR-0006"""
+    tried = []
+
+    class Hanging(Converter):
+        name = "hanging"
+        suffixes = (".png",)
+
+        def to_markdown(self, path, settings):
+            tried.append(path)
+            return ConversionResult.failure(
+                self.name, str(limits.ToolTimeout("Tesseract"))
+            )
+
+    found = registry()
+    found.register(Hanging())
+    found.register(ZipConverter(found))
+    folder = unit(tmp_path, "2026-03-01_0900_A_1")
+    with zipfile.ZipFile(folder / "post.zip", "w") as archive:
+        archive.writestr("brief.txt", "Bitte zahlen.")
+        for number in range(6):
+            archive.writestr(f"foto{number}.png", b"png")
+
+    run_extraction(settings_for(tmp_path), registry=found)
+
+    text = (folder / "post.zip.md").read_text(encoding="utf-8")
+    assert len(tried) == limits.MAX_TIMED_OUT_MEMBERS
+    assert "Bitte zahlen." in text
+    assert text.count("did not finish within its time limit") == 3
+    assert text.count("not tried, because other files in this ZIP took too long") == 3

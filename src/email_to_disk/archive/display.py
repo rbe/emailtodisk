@@ -54,3 +54,12 @@ def fault_reason(error: Exception) -> str:
         f" at {Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else ""
     )
     return f"{type(error).__name__}{where}"
+
+
+def copy_fault(error: OSError) -> str:
+    """``fault_reason``, and the bare name of the source file the system named.
+
+    The person who reads it has to look for that file in what they import.
+    """
+    reason = fault_reason(error)
+    return f"{reason} ({Path(error.filename).name})" if error.filename else reason
