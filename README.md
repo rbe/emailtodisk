@@ -1254,6 +1254,16 @@ long it took, so a long OCR is never mistaken for a hang on the file printed bef
 `convert --verbose` and `stats --verbose` list what failed under
 `FAILED / UNCONVERTED ATTACHMENTS:`, by the same paths.
 
+A file that makes a program hang costs that file and not the run. `convert` ends Tesseract and
+Poppler after 5 minutes on one page, ffmpeg after 5 minutes plus 6 seconds for each minute of
+`asr_max_minutes`, and whisper-cli after 10 minutes plus five times the length of the recording.
+The file is then counted as failed, with that reason. In a PDF that also has a text layer, the page is
+marked as not read instead, and after three such pages the rest is not tried. Any other error of one
+file is counted in the same way, and the run goes on. Ctrl-C ends the run and keeps the record of
+every finished file; the same command continues. `import-files`, `import-chat`, `summarize`,
+`render` and `reverify` also go on after an item that fails, name it, and count it in their last lines.
+`summarize` ends early only when the archive cannot store three analyses in a row.
+
 An archive converted before these existed picks them up with a plain `convert` (they
 have no sidecar yet, so nothing else is re-extracted), then `summarize
 --redo-changed-sources`.

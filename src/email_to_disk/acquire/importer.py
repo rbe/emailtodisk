@@ -63,7 +63,7 @@ import shutil
 from pathlib import Path
 
 from email_to_disk.acquire.attachments import clear_of_pipeline_names
-from email_to_disk.archive.display import shown_path
+from email_to_disk.archive.display import fault_reason, shown_path
 from email_to_disk.archive.email_tools import EmailTools
 from email_to_disk.archive.identity import digest_file, identity_for_documents
 from email_to_disk.archive.nest_mail import refuse_until_nested
@@ -82,6 +82,7 @@ from email_to_disk.archive.units import (
     REGISTER_KNOWLEDGE,
     atomic_write_text,
     unit_register,
+    whole_or_removed,
 )
 
 #: Above this many files, a subdirectory is refused rather than made one unit.
@@ -142,6 +143,8 @@ class ImportPlan:
     links: list[str] = field(default_factory=list)
     #: Archive-relative paths of units this run actually wrote.
     created: list[str] = field(default_factory=list)
+    #: Titles of the units whose files could not be read or copied.
+    failed: list[str] = field(default_factory=list)
 
 
 def _is_our_own_folder(directory: Path) -> bool:
@@ -393,18 +396,30 @@ def import_unit(
         return "already_present", None
 
     unit_dir = _fresh_unit_dir(storage, unit, identity, sequence, tree)
+    with whole_or_removed(unit_dir):
+        copied = _copy_files(unit, unit_dir)
+        write_unit_metadata(
+            unit_dir,
+            unit,
+            identity,
+            copied,
+            digests,
+            register=register,
+            zone=storage.zone,
+        )
+    if identity:
+        known[identity] = storage.relative_dir(unit_dir)
+    return "imported", unit_dir
+
+
+def _copy_files(unit: UnitPlan, unit_dir: Path) -> list[str]:
+    """Copy the unit's files in, and name the copies in the same order."""
     copied: list[str] = []
     for path in unit.files:
         destination = EmailTools.unique_path(unit_dir, _safe_name(path.name))
         shutil.copy2(path, destination)
         copied.append(destination.name)
-
-    write_unit_metadata(
-        unit_dir, unit, identity, copied, digests, register=register, zone=storage.zone
-    )
-    if identity:
-        known[identity] = storage.relative_dir(unit_dir)
-    return "imported", unit_dir
+    return copied
 
 
 def write_unit_metadata(
@@ -550,9 +565,14 @@ def run_import(
             print("\n⏹  Stopped early. Import the folder again to continue.")
             break
         watch.report(STEP_ACQUIRE, sequence - 1, len(plan.units))
-        status, unit_dir = import_unit(
-            storage, unit, sequence, known, tree=tree, register=register
-        )
+        try:
+            status, unit_dir = import_unit(
+                storage, unit, sequence, known, tree=tree, register=register
+            )
+        except OSError as e:
+            plan.failed.append(unit.title)
+            print(f"  ❌ Could not import {unit.title}: {fault_reason(e)}")
+            continue
         if status == "already_present":
             already += 1
             print(f"  Already imported: {unit.title}")
@@ -565,8 +585,10 @@ def run_import(
 
     print(
         f"\nFinished. Imported {imported}, skipped {already} already present, "
-        f"{len(plan.refused)} refused."
+        f"{len(plan.refused)} refused, {len(plan.failed)} failed."
     )
+    if plan.failed:
+        print("Import the folder again to try the failed ones again.")
     print(
         "Next: 'convert' then 'summarize' (walks the archive), "
         "or pass --process on this import for only these new units."

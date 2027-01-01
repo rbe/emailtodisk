@@ -256,6 +256,19 @@ def stored_sources(metadata: dict) -> dict[str, str]:
     return found
 
 
+def _copy_whole(source: Path, target: Path) -> None:
+    """Copy a file, and leave no part of it under its name when that fails.
+
+    ``convert`` would read the part, and the next import would take it for
+    another file of the same name.
+    """
+    try:
+        shutil.copy2(source, target)
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+
+
 class Destinations:
     """Where each export path of one burst lands in its unit, decided once per write.
 
@@ -303,7 +316,7 @@ class Destinations:
             path = self.unit_dir / candidate
             if not path.exists():
                 # The resolved path, so what is copied is what was checked.
-                shutil.copy2(resolved, path)
+                _copy_whole(resolved, path)
                 self.taken[candidate] = name
                 return candidate, True
             if path.is_file() and filecmp.cmp(path, resolved, shallow=False):

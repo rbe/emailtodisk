@@ -209,16 +209,16 @@ def _process(settings, created: list[str], watch: RunWatch) -> None:
     # The import is on disk when a later step fails; each error says so.
     units = "1 unit was" if len(created) == 1 else f"{len(created):,} units were"
     try:
-        no_model = process_new_units(settings, created, watch)
+        outcome = process_new_units(settings, created, watch)
     except UnknownEngine as exc:
         raise ImportRefused(
             400,
             f"{exc}. {units} imported; nothing was converted or summarized.",
         ) from exc
-    if no_model:
+    if outcome.ended_because:
         raise ImportRefused(
             503,
-            f"{units} imported and converted, and not summarized. {no_model}\n"
+            f"{units} imported and converted, and not all summarized. {outcome.ended_because}\n"
             "Correct that, then run make corpus "
             'ARGS="summarize --archive-dir /path/to/archive".',
         )
@@ -256,6 +256,12 @@ def _import_files(settings, request: ImportRequest, watch: RunWatch) -> list[str
         register=REGISTER_KNOWLEDGE if request.knowledge else REGISTER_CORRESPONDENCE,
         watch=watch,
     )
+    if plan.failed and not plan.created:
+        raise ImportRefused(
+            500,
+            f"{len(plan.failed):,} document(s) could not be read or stored, and "
+            "nothing new was imported. The log names each one.",
+        )
     return list(plan.created)
 
 

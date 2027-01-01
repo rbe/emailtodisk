@@ -1,0 +1,171 @@
+"""An error of one file, and Ctrl-C, leave ``convert`` with what it did so far."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import signal
+import threading
+
+import pytest
+
+from email_to_disk.archive.provenance import SIDECAR_MANIFEST_NAME, read_manifest
+from email_to_disk.convert import driver
+from email_to_disk.convert.base import ConversionResult, Converter
+from email_to_disk.convert.driver import run_extraction
+from email_to_disk.convert.registry import ConverterRegistry
+
+
+class Told(Converter):
+    """Reads a file, and first does what the test registered for its name."""
+
+    name = "told"
+    suffixes = (".txt",)
+
+    def __init__(self, **before) -> None:
+        self.before = before
+
+    def to_markdown(self, path, settings):
+        self.before.get(path.stem, lambda: None)()
+        return ConversionResult.success(path.read_text(encoding="utf-8"), self.name)
+
+
+def registry(**before) -> ConverterRegistry:
+    found = ConverterRegistry()
+    found.register(Told(**before))
+    return found
+
+
+def unit(root: Path, name: str, *stems: str) -> Path:
+    folder = root / name
+    folder.mkdir(parents=True)
+    (folder / "unit_metadata.json").write_text('{"kind": "mail"}', encoding="utf-8")
+    for stem in stems:
+        (folder / f"{stem}.txt").write_text(f"Text {stem}", encoding="utf-8")
+    return folder
+
+
+def statuses(folder: Path) -> dict[str, str]:
+    return {name: row.status for name, row in read_manifest(folder).items()}
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_an_unexpected_error_of_one_file_fails_that_file_only(
+    tmp_path, settings_for, monkeypatch, capsys, workers
+):
+    """id: ADR-0006"""
+    folder = unit(tmp_path, "2026-03-01_0900_A_1", "a", "b", "c")
+    digest = driver.sidecar_digest
+
+    def unreadable_for_b(path):
+        if Path(path).name.startswith("b."):
+            raise OSError(5, "Input/output error", str(path))
+        return digest(path)
+
+    monkeypatch.setattr(driver, "sidecar_digest", unreadable_for_b)
+
+    history = run_extraction(
+        settings_for(tmp_path, **{"extraction.workers": workers}), registry=registry()
+    )
+
+    assert (history.converted, history.failed) == (2, 1)
+    out = capsys.readouterr().out
+    assert (
+        "❌ Error converting [2026-03-01_0900_A_1/b.txt]: Input/output error\n" in out
+    )
+    assert str(tmp_path) not in out
+    found = statuses(folder)
+    assert (found["a.txt.md"], found["c.txt.md"]) == ("converted", "converted")
+
+
+def test_a_folder_has_its_manifest_before_the_next_folder_starts(
+    tmp_path, settings_for
+):
+    """A closed terminal then costs the folder in work, and no folder before it.
+
+    id: ADR-0006
+    """
+    first = unit(tmp_path, "2026-03-01_0900_A_1", "a")
+    unit(tmp_path, "2026-03-02_0900_B_2", "b")
+    seen = []
+
+    run_extraction(
+        settings_for(tmp_path),
+        registry=registry(b=lambda: seen.append(statuses(first))),
+    )
+
+    assert seen == [{"a.txt.md": "converted"}]
+
+
+def interrupt() -> None:
+    raise KeyboardInterrupt
+
+
+def test_ctrl_c_keeps_the_rows_of_the_files_that_are_done(
+    tmp_path, settings_for, capsys
+):
+    """id: ADR-0006"""
+    folder = unit(tmp_path, "2026-03-01_0900_A_1", "a", "b", "c")
+
+    with pytest.raises(KeyboardInterrupt):
+        run_extraction(settings_for(tmp_path), registry=registry(b=interrupt))
+
+    assert statuses(folder) == {"a.txt.md": "converted"}
+    assert "run the same command again to continue" in capsys.readouterr().out
+
+    run_extraction(settings_for(tmp_path), registry=registry())
+
+    assert statuses(folder) == {
+        "a.txt.md": "skipped",
+        "b.txt.md": "converted",
+        "c.txt.md": "converted",
+    }
+
+
+@pytest.fixture
+def ctrl_c_as_convert_gets_it():
+    """A ``summarize`` in an earlier test leaves its own handler of Ctrl-C behind."""
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield
+    signal.signal(signal.SIGINT, before)
+
+
+def test_ctrl_c_with_workers_records_no_text_that_was_finished_after_it(
+    tmp_path, settings_for, monkeypatch, ctrl_c_as_convert_gets_it
+):
+    """The terminal ends the tools of the other workers too, so their text can lack a part.
+
+    id: ADR-0006
+    """
+    folder = unit(tmp_path, "2026-03-01_0900_A_1", "a", "b", "c", "d", "e")
+    b_is_read, interrupted = threading.Event(), threading.Event()
+    real = driver._FolderManifests.interrupt
+
+    def interrupt_seen(manifests) -> None:
+        real(manifests)
+        interrupted.set()
+
+    monkeypatch.setattr(driver._FolderManifests, "interrupt", interrupt_seen)
+
+    def wait_in_b() -> None:
+        b_is_read.set()
+        assert interrupted.wait(10)
+
+    def press_ctrl_c_while_b_is_read() -> None:
+        assert b_is_read.wait(10)
+        os.kill(os.getpid(), signal.SIGINT)
+
+    with pytest.raises(KeyboardInterrupt):
+        run_extraction(
+            settings_for(tmp_path, **{"extraction.workers": 2}),
+            registry=registry(b=wait_in_b, c=press_ctrl_c_while_b_is_read),
+        )
+
+    assert statuses(folder)["a.txt.md"] == "converted"
+    assert not (folder / "b.txt.md").exists()
+    assert statuses(folder).get("b.txt.md") is None
+    # Every text on disk has a row that says where it came from.
+    sidecars = {p.name for p in folder.glob("*.txt.md")}
+    rows = json.loads((folder / SIDECAR_MANIFEST_NAME).read_text(encoding="utf-8"))
+    assert sidecars == set(rows["sidecars"])

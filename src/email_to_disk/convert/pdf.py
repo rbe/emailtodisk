@@ -53,9 +53,15 @@ from email_to_disk.convert.base import (
     emit,
 )
 from email_to_disk.convert.engine import markitdown_engine
+from email_to_disk.convert.limits import (
+    MAX_TIMED_OUT_PAGES,
+    POPPLER_DOCUMENT_SECONDS,
+    POPPLER_PAGE_SECONDS,
+    ToolTimeout,
+)
 from email_to_disk.convert.underline import remove_underlines, without_underline
 from pdf2image import convert_from_path, pdfinfo_from_path
-from pdf2image.exceptions import PopplerNotInstalledError
+from pdf2image.exceptions import PDFPopplerTimeoutError, PopplerNotInstalledError
 from pytesseract import TesseractNotFoundError
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -319,7 +325,23 @@ def _with_comments(text: str, pdf_path: Path, shown: str) -> str:
 
 def _page_count(pdf_path: Path) -> int:
     """Pages in the document, without rasterising any of them."""
-    return int(pdfinfo_from_path(str(pdf_path))["Pages"])
+    try:
+        info = pdfinfo_from_path(str(pdf_path), timeout=POPPLER_PAGE_SECONDS)
+    except PDFPopplerTimeoutError:
+        raise ToolTimeout("Poppler") from None
+    return int(info["Pages"])
+
+
+def _page_images(pdf_path: Path, seconds: int, **pages: int) -> list:
+    """The pages as bitmaps. Raises ``ToolTimeout`` after ``seconds``.
+
+    ``convert_from_path`` first asks for the page count itself, without a limit.
+    So ``_page_count``, which has one, must have answered for this file before.
+    """
+    try:
+        return convert_from_path(str(pdf_path), timeout=seconds, **pages)
+    except PDFPopplerTimeoutError:
+        raise ToolTimeout("Poppler") from None
 
 
 def _ocr_pdf_pages(
@@ -336,10 +358,13 @@ def _ocr_pdf_pages(
     """
     try:
         total = _page_count(pdf_path)
+    except ToolTimeout:
+        # The whole-document form starts with the same question.
+        raise
     except Exception:
         # No page count means no bounded loop; fall back to the whole-document
         # form rather than losing the OCR entirely.
-        images = convert_from_path(str(pdf_path))
+        images = _page_images(pdf_path, POPPLER_DOCUMENT_SECONDS)
         pages = []
         for idx, img in enumerate(images, 1):
             text, rotation = read_page(img, lang, auto_rotate=auto_rotate)
@@ -362,7 +387,9 @@ def _ocr_page(pdf_path: Path, index: int, lang: str, auto_rotate: bool) -> str:
     Shared by the whole-document fallback and the mixed-document path, so a
     page reads the same, under the same marker, whichever route reached it.
     """
-    images = convert_from_path(str(pdf_path), first_page=index, last_page=index)
+    images = _page_images(
+        pdf_path, POPPLER_PAGE_SECONDS, first_page=index, last_page=index
+    )
     if not images:
         return ""
     try:
@@ -466,6 +493,21 @@ def _unread_page_marker(index: int) -> str:
     return f"<!-- Page {index} not read: no text layer, and OCR failed -->"
 
 
+class _NoPageCount(ToolTimeout):
+    """Poppler did not say in time how many pages the document has."""
+
+
+def _require_page_count(pdf_path: Path) -> None:
+    """Ask for the page count once, so that ``_page_images`` cannot hang on it."""
+    try:
+        _page_count(pdf_path)
+    except ToolTimeout:
+        raise _NoPageCount("Poppler") from None
+    except Exception:
+        # The page itself is still tried, and it names the better reason.
+        return
+
+
 def _ocr_listed_pages(
     pdf_path: Path, pages: list[int], lang: str, auto_rotate: bool, shown: str
 ) -> tuple[list[str], bool]:
@@ -476,20 +518,40 @@ def _ocr_listed_pages(
     page is still tried - a bad page costs its own text, no more. The
     exception is a missing Tesseract or Poppler: no later page can succeed
     either, and each attempt would still rasterise its page first, so the
-    remaining pages are marked without trying them.
+    remaining pages are marked without trying them. The same holds when Poppler
+    cannot say how many pages there are within its time limit, and after
+    ``MAX_TIMED_OUT_PAGES`` pages that ran into theirs.
     """
     sections: list[str] = []
     unread: list[int] = []
     first_error: Exception | None = None
     read_any = False
+    timed_out = 0
     for position, index in enumerate(pages):
         try:
+            if position == 0:
+                _require_page_count(pdf_path)
             section = _ocr_page(pdf_path, index, lang, auto_rotate)
         except (TesseractNotFoundError, PopplerNotInstalledError) as e:
             first_error = first_error or e
             unread.extend(pages[position:])
             sections.extend(_unread_page_marker(i) for i in pages[position:])
             break
+        except _NoPageCount as e:
+            first_error = e
+            unread.extend(pages)
+            sections.extend(_unread_page_marker(i) for i in pages)
+            break
+        except ToolTimeout as e:
+            first_error = first_error or e
+            timed_out += 1
+            given_up = timed_out == MAX_TIMED_OUT_PAGES
+            lost = pages[position:] if given_up else [index]
+            unread.extend(lost)
+            sections.extend(_unread_page_marker(i) for i in lost)
+            if given_up:
+                break
+            continue
         except Exception as e:
             first_error = first_error or e
             unread.append(index)

@@ -20,6 +20,8 @@ TLS_DIR_VARIABLE = "CORPUS_SERVE_TLS_DIR"
 CERT_FILE = "cert.pem"
 KEY_FILE = "key.pem"
 VALID_DAYS = 825
+#: How long serve waits for ``openssl``, which answers in well under a second.
+OPENSSL_SECONDS = 30
 SUBJECT_ALT_NAMES = "subjectAltName=IP:127.0.0.1,IP:::1,DNS:localhost"
 
 
@@ -59,16 +61,37 @@ def certificate_expired(cert: Path) -> bool:
     openssl = shutil.which("openssl")
     if openssl is None:
         return False
-    completed = subprocess.run(
-        [openssl, "x509", "-checkend", "0", "-noout", "-in", str(cert)],
-        capture_output=True,
-        check=False,
+    completed = _run_openssl(
+        [openssl, "x509", "-checkend", "0", "-noout", "-in", str(cert)]
     )
     return completed.returncode != 0
 
 
+def _run_openssl(argv: list[str]) -> "subprocess.CompletedProcess[str]":
+    """Run ``openssl`` with a time limit. No answer is never read as an answer."""
+    try:
+        return subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            check=False,
+            # The key is never readable by another user, also while openssl writes it.
+            umask=0o077,
+            timeout=OPENSSL_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        raise CertificateNotReady(
+            f"openssl did not finish within {OPENSSL_SECONDS} seconds. "
+            "Start serve again."
+        ) from None
+
+
 def write_self_signed(cert: Path, key: Path) -> None:
-    """Write a self-signed pair; the key is readable by the owner only."""
+    """Write a self-signed pair; the key is readable by the owner only.
+
+    ``openssl`` writes both files under other names first. So a run that fails
+    leaves the folder as it was, and not one file of two.
+    """
     openssl = shutil.which("openssl")
     if openssl is None:
         raise CertificateNotReady(
@@ -76,9 +99,19 @@ def write_self_signed(cert: Path, key: Path) -> None:
             "installed. Install openssl, or put both files there."
         )
     cert.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    cert.unlink(missing_ok=True)
-    key.unlink(missing_ok=True)
-    completed = subprocess.run(
+    new_cert, new_key = (p.with_name(f".new-{p.name}") for p in (cert, key))
+    try:
+        _write_pair(openssl, new_cert, new_key)
+        new_key.chmod(0o600)
+        new_key.replace(key)
+        new_cert.replace(cert)
+    finally:
+        new_cert.unlink(missing_ok=True)
+        new_key.unlink(missing_ok=True)
+
+
+def _write_pair(openssl: str, cert: Path, key: Path) -> None:
+    completed = _run_openssl(
         [
             openssl,
             "req",
@@ -98,18 +131,13 @@ def write_self_signed(cert: Path, key: Path) -> None:
             str(key),
             "-out",
             str(cert),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        # The key is never readable by another user, also while openssl writes it.
-        umask=0o077,
+        ]
     )
     if completed.returncode != 0 or not cert.exists() or not key.exists():
         raise CertificateNotReady(
-            f"openssl could not write {cert}: {completed.stderr.strip()}"
+            f"openssl could not write the certificate in {cert.parent}: "
+            f"{completed.stderr.strip()}"
         )
-    key.chmod(0o600)
 
 
 def server_context(cert: Path, key: Path) -> ssl.SSLContext:

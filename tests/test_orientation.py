@@ -43,14 +43,14 @@ class FakeTess:
         self._text = text
         self.osd_calls = 0
 
-    def image_to_string(self, image, lang=None):
+    def image_to_string(self, image, lang=None, timeout=0):
         return self._text.get(image.label, "")
 
-    def image_to_osd(self, image, output_type=None):
+    def image_to_osd(self, image, output_type=None, timeout=0):
         self.osd_calls += 1
         return {"rotate": self._rotate}
 
-    def image_to_data(self, image, lang=None, output_type=None):
+    def image_to_data(self, image, lang=None, output_type=None, timeout=0):
         return {"text": ["wort"], "conf": [self._conf.get(image.label, 0)]}
 
 
@@ -169,13 +169,13 @@ def test_a_page_tesseract_cannot_judge_is_read_as_it_came(monkeypatch):
     """
 
     class Exploding:
-        def image_to_string(self, image, lang=None):
+        def image_to_string(self, image, lang=None, timeout=0):
             return "some text"
 
-        def image_to_osd(self, image, output_type=None):
+        def image_to_osd(self, image, output_type=None, timeout=0):
             raise RuntimeError("Too few characters. Skipping this page")
 
-        def image_to_data(self, image, lang=None, output_type=None):
+        def image_to_data(self, image, lang=None, output_type=None, timeout=0):
             raise RuntimeError("same")
 
     monkeypatch.setattr(orientation, "pytesseract", Exploding())

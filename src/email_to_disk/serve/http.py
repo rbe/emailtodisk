@@ -975,9 +975,21 @@ def _handle_reanalyze_job(
         )
     from email_to_disk.analysis.pipeline import process_mailbox_timeline
 
-    no_model = process_mailbox_timeline(job, only_units=(normalised,))
-    if no_model:
-        return _json_error(503, f"Nothing was summarized. {no_model}")
+    outcome = process_mailbox_timeline(job, only_units=(normalised,))
+    if outcome.ended_because:
+        return _json_error(503, f"Nothing was summarized. {outcome.ended_because}")
+    if outcome.failed:
+        return _json_error(
+            500,
+            "The unit could not be summarized, and its earlier analysis is unchanged. "
+            "The terminal running corpus serve says why.",
+        )
+    if outcome.unrendered:
+        return _json_error(
+            500,
+            "The unit has a new analysis, but its unit_summary.md could not be "
+            "written. Run corpus render to write it.",
+        )
     return _json_ok({"path": normalised, "action": "summarize"})
 
 
