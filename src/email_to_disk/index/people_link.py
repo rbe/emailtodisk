@@ -67,26 +67,30 @@ def merged_link(source: dict, target: dict) -> tuple[dict, str]:
 def linked_persons(document: dict, person_id: str) -> list[dict]:
     """The persons of the archive that are linked to ``person_id`` (rule 19).
 
-    Two rows can have one name. They are one person, and the later row adds
-    nothing that the page of the person does not show.
+    Two rows can have one name. They are one person with the names of both.
     """
-    found: dict[str, dict] = {}
+    names: dict[str, list[str]] = {}
     for entry in _people_entries(document):
         name = str(entry.get("name") or "").strip()
         if not name or link_of(entry) != person_id:
             continue
-        found.setdefault(
-            normalise(name),
-            {
-                "title": name,
-                "text": ", ".join(_other_names(entry, name)),
-                "href": f"person?name={quote(name, safe='')}",
-            },
-        )
-    return [found[key] for key in sorted(found)][:MAX_LINKED_PERSONS]
+        row = names.setdefault(normalise(name), [name])
+        row.extend(str(item).strip() for item in _as_list(entry.get("aliases")))
+    rows = [
+        {
+            "title": row[0],
+            "text": ", ".join(_other_names(row)),
+            "href": f"person?name={quote(row[0], safe='')}",
+        }
+        for _, row in sorted(names.items())
+    ]
+    return rows[:MAX_LINKED_PERSONS]
 
 
-def _other_names(entry: dict, name: str) -> list[str]:
-    """The first three other names and addresses of the person."""
-    aliases = [str(item).strip() for item in _as_list(entry.get("aliases"))]
-    return [item for item in aliases if item and normalise(item) != normalise(name)][:3]
+def _other_names(names: list[str]) -> list[str]:
+    """The first three other names and addresses of the person of the first name."""
+    other: dict[str, str] = {}
+    for item in names[1:]:
+        if item and normalise(item) != normalise(names[0]):
+            other.setdefault(normalise(item), item)
+    return list(other.values())[:3]

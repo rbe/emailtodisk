@@ -98,6 +98,20 @@ describe("the link of a person to OrgMe", () => {
     });
   });
 
+  it("numbers two persons of OrgMe with one name", async () => {
+    const twin = { id: "id-2", name: "Anna Beispiel", href: "/entity/id-2" };
+    const { api, user } = await openPerson(ANNA, async () => [...SHELL, twin]);
+    await user.click(
+      await within(await linkPanel()).findByRole("button", {
+        name: "Link to Anna Beispiel (2)",
+      }),
+    );
+    expect(api.to("POST", "/api/people/link")[0]?.body).toEqual({
+      name: "Anna Beispiel",
+      orgme_person: "id-2",
+    });
+  });
+
   it("names loading and an empty list", async () => {
     let answer: (persons: ShellPerson[]) => void = () => {};
     await openPerson(ANNA, () => new Promise((done) => (answer = done)));

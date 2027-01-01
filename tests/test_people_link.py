@@ -124,11 +124,10 @@ def test_persons_of_an_archive_without_people_json_is_empty(tmp_path):
 def test_persons_names_a_person_with_two_rows_once(tmp_path):
     """id: ADR-2027-01-01-uph"""
     stub = {"name": "Bernd", "aliases": ["Bernd"]}
-    root = _archive(tmp_path, {**stub, "aliases": ["b@example.test"]}, stub)
+    root = _archive(tmp_path, stub, {**stub, "aliases": ["b@example.test"]})
     _post(root, "link", {"name": "Bernd", "orgme_person": ID})
-    assert [row["title"] for row in _get(root, f"/persons?id={ID}")[1]["persons"]] == [
-        "Bernd"
-    ]
+    (person,) = _get(root, f"/persons?id={ID}")[1]["persons"]
+    assert (person["title"], person["text"]) == ("Bernd", "b@example.test")
 
 
 def test_persons_holds_at_most_200_persons_and_three_other_names():

@@ -421,7 +421,9 @@ def run_people(settings, args=None) -> None:
     document, added, review_n = build_draft(
         listing, existing, replace=replace, min_mentions=min_mentions
     )
-    if leftover_manual and not document["people"]:
+    # With --force the linked persons stay, so they do not show that the draft found a name.
+    drafted = added if replace else len(document["people"])
+    if leftover_manual and not drafted:
         print(
             f"This index still resolves {leftover_manual} name(s) via a previous "
             "people.json, so unknown stubs look empty. Wrote nothing. Rebuild, "

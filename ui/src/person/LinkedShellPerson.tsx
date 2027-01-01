@@ -39,7 +39,7 @@ export function LinkedShellPerson({
   }
   return (
     <p>
-      {t("orgmeLinkedTo")} <a href={person.href}>{person.name}</a>
+      {t("orgmeLinkedTo")} <a href={person.href}>{person.label}</a>
     </p>
   );
 }

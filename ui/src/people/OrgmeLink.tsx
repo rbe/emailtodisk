@@ -53,13 +53,13 @@ export function OrgmeLink({
       ) : (
         sameName(persons, names).map((person) => (
           <p key={person.id}>
-            {t("orgmeSameName")} <a href={person.href}>{person.name}</a>{" "}
+            {t("orgmeSameName")} <a href={person.href}>{person.label}</a>{" "}
             <button
               type="button"
               disabled={control.busy}
               onClick={() => link(person.id, person.name)}
             >
-              {t("orgmeLink", { name: person.name })}
+              {t("orgmeLink", { name: person.label })}
             </button>
           </p>
         ))
@@ -80,7 +80,7 @@ export function OrgmeLink({
                 .filter((person) => person.id !== linked)
                 .map((person) => (
                   <option key={person.id} value={person.id}>
-                    {person.name}
+                    {person.label}
                   </option>
                 ))}
             </select>
