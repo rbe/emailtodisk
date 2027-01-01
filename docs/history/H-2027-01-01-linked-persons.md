@@ -36,7 +36,7 @@ The operator links a person of `people.json` to a person of OrgMe on the page Pe
 
 ## Review
 
-- gates: all six ran with `TOOLS=host` and passed. Skipped tests need whisper.cpp, LibreOffice, or other tools of the host, and none of them proves a part of this change. CI runs the gates in Podman.
+- gates: all six ran with `TOOLS=host` and passed. The 33 skipped tests need a local model (27), tesseract (4), or whisper.cpp (1), and 1 waits for an old form of the prompt. None of them proves a part of this change. CI runs the gates in Podman.
 - security: no secret, the same listener, the id is a text of 1 to 200 characters, and the routes need the token.
 - privacy: the archive stores only the id. `GET /persons` answers names and at most three addresses to OrgMe on the same machine.
 - ux-ui-design: each state has a text, and two persons of OrgMe with one name have a number.
