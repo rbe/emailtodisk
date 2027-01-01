@@ -22,7 +22,7 @@ import-imap  →  convert  →  summarize  →  render        (translate is opt-
 
 | stage | what it does | output |
 |---|---|---|
-| `import-imap` | UID-based incremental IMAP download | `<account>/<folder>/YYYY-MM-DD/<date>_<time>_<subject>_<uid>/` with `email.eml`, `message_body.txt`, `message_body.html`, `unit_metadata.json`, attachments. Every stream gets its own `<account>/<folder>/` from its first export. Older archives keep mail at the root, under `<folder>/` or under `<account>/` until `nest` is run, and use `YYYY-MM/` until `reorganize` is run. The other imports file under `whatsapp/`, `telegram/`, `files/` and `web/` (see below) |
+| `import-imap` | UID-based incremental IMAP download | `<account>/<folder>/YYYY-MM-DD/<date>_<time>_<subject>_<uid>/` with `email.eml`, `message_body.txt`, `message_body.html`, `unit_metadata.json`, attachments. Every stream gets its own `<account>/<folder>/` from its first export. Older archives keep mail at the root, under `<folder>/` or under `<account>/` until `nest` is run, and use `YYYY-MM/` until `reorganize` is run. The other imports file under `whatsapp/`, `telegram/`, `signal/`, `messages/`, `files/` and `web/` (see below) |
 | `convert` | registry-driven text extraction | `<attachment>.<ext>.md` sidecars, `.sidecars.json` per-folder manifest |
 | `summarize` | typed fact extraction via a local LLM | `analysis.json` per unit |
 | `render` | pure, deterministic rendering — **no LLM calls** | `unit_summary.md`, `timeline/YYYY-MM.md`, `MASTER_TIMELINE.md` |
@@ -61,11 +61,13 @@ The minimum you need to edit:
   "OUTPUT_DIR": "./Mailbox_vN",
   "TARGET_LANGUAGE": "German",
   "llm": {
-    "model": "gemma4:12b",
     "num_ctx": "16k"
   }
 }
 ```
+
+The model is not named here. You choose it in the AI settings (*Container image*, "Summaries in the
+container").
 
 INBOX is exported only when you name it in `imap.folders` (legacy `FOLDER` /
 `imap.folder` still count as names in that list).
@@ -513,7 +515,7 @@ make corpus ARGS="summarize --force --redo-before 2026-08-11T17:00"
 # No model call, so an existing archive is fixed in seconds.
 uv run corpus reverify
 
-# Write a config.json holding all 36 settings at their defaults (refuses to
+# Write a config.json holding every setting at its default (refuses to
 # overwrite an existing one without --force).
 uv run corpus config
 ```
@@ -1407,7 +1409,8 @@ make corpus ARGS="summarize --prompt-dir my-prompts --explain 1 --unit 2024-01-1
 ```
 
 `relate` and `translate` take `--prompt-dir` too, and `analysis.prompt_dir` in
-`config.json` sets it for every run. `--explain` shows one unit and changes no stored
+`config.json` sets it for every run outside the container. In the container only the option works.
+`--explain` shows one unit and changes no stored
 analysis. A changed `summarize` prompt makes every stored analysis stale; the changed
 units run again with `--redo-changed-prompt`.
 
@@ -1574,6 +1577,9 @@ One `lemma<TAB>form` pair per line (UniMorph German is 19 MB; the cap is 64 MiB,
 refused with a note naming the cap). The project ships none and fetches none; what licence the file
 carries is yours to read. Empty by default, no command-line option or environment variable, and a
 value containing `://` is refused.
+
+The container mounts neither file, so a path such as `~/lists/openthesaurus.txt` is not found there
+(*Container image*). The query then runs without the list, and a note says so.
 
 The programs are found on `PATH`; no setting names one. A transcript is a machine's hearing, as
 OCR is a machine's reading: a record "verified" against it says what the transcript says. Which
@@ -1840,10 +1846,11 @@ make corpus ARGS="import-imap --archive-dir ~/EmailToDisk"   # asks for the pass
 ```
 
 Each command reads `config.json` of the folder where you run it, and `output_dir` in it names the
-archive when no `--archive-dir` does. The container has no Keychain. It sees only the archive,
-`config.json`, and the path of `--from`, of `nest --exports`, or of `import-url --cookies`. An option
-that names another path of this machine, such as `--asr-model`, does not work there. `corpus config`
-does not either: use `make config`.
+archive when no `--archive-dir` does. The container has no Keychain. Of your files it sees only
+the archive, `config.json`, the Hugging Face cache, the import folder, and the path of `--from`, of
+`nest --exports`, of `import-url --cookies`, or of `--prompt-dir`. Another path of this machine does not work there, in an
+option such as `--asr-model` or in a setting such as `search.word_list`. `corpus config` does not work
+either: use `make config`.
 
 **Audio in the container.** Download the speech models once. The command loads about 1.6 GB from
 `huggingface.co` into the Hugging Face cache of this machine, `~/.cache/huggingface/hub`:

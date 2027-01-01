@@ -107,7 +107,7 @@ either. Not a fallback.
 documents, events, actors, participants, reply edges, human off-channel notes,
 who said each record, FTS5. It reads and never
 writes the mailbox (asserted). Disposable: delete it and rebuild. `INDEX_VERSION`
-is 17, and `query` refuses an index of another version. **Rebuild it with
+is in `index/schema.py`, and `query` refuses an index of another version. **Rebuild it with
 `index.build.build_index_for(settings, storage=None, *, destination=None)`, never a bare
 `build_index`:** it is what `index`, `nest`, `reorganize`, `refile` and the workshop run,
 and it passes the zone, translation languages, `owner_addresses` and the current
