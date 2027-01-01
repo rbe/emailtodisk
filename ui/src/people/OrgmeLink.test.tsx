@@ -82,6 +82,32 @@ describe("the link of a person to OrgMe", () => {
     });
   });
 
+  it("changes the link of a linked person in one step", async () => {
+    const row = { ...ANNA, orgme_person: "id-anna" };
+    const { api, user } = await openPerson(row, async () => SHELL);
+    const panel = within(await linkPanel());
+    const choice = await panel.findByRole("combobox", {
+      name: "Another person",
+    });
+    expect(within(choice).queryByRole("option", { name: /anna/ })).toBeNull();
+    await user.selectOptions(choice, "Carla Muster");
+    await user.click(panel.getByRole("button", { name: "Link" }));
+    expect(api.to("POST", "/api/people/link")[0]?.body).toEqual({
+      name: "Anna Beispiel",
+      orgme_person: "id-carla",
+    });
+  });
+
+  it("names loading and an empty list", async () => {
+    let answer: (persons: ShellPerson[]) => void = () => {};
+    await openPerson(ANNA, () => new Promise((done) => (answer = done)));
+    expect(
+      await screen.findByText("Loading the persons of OrgMe."),
+    ).toBeVisible();
+    answer([]);
+    expect(await screen.findByText("OrgMe has no persons yet.")).toBeVisible();
+  });
+
   it("says that a linked person is deleted in OrgMe and keeps the link", async () => {
     const row = { ...ANNA, orgme_person: "id-gone" };
     const { api } = await openPerson(row, async () => SHELL);
@@ -96,13 +122,22 @@ describe("the link of a person to OrgMe", () => {
 
   it("does not say deleted when the persons of OrgMe did not load", async () => {
     const row = { ...ANNA, orgme_person: "id-anna" };
-    await openPerson(row, async () => {
-      throw new Error("offline");
-    });
+    const read = vi
+      .fn<() => Promise<ShellPerson[]>>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(SHELL);
+    const { user } = await openPerson(row, read);
     expect(
       await screen.findByText(/persons of OrgMe did not load/),
     ).toBeVisible();
     expect(screen.queryByText(/is deleted in OrgMe/)).toBeNull();
+
+    await user.click(
+      within(await linkPanel()).getByRole("button", { name: "Reload" }),
+    );
+    expect(
+      await screen.findByRole("link", { name: "anna beispiel" }),
+    ).toBeVisible();
   });
 
   it("shows nothing of OrgMe when the page runs on its own", async () => {

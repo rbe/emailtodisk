@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
 from email_to_disk.index.freshness import people_digest
-from email_to_disk.index.people_draft import is_unedited_stub
+from email_to_disk.index.people_draft import build_draft, is_unedited_stub
+from email_to_disk.index.people_link import linked_persons
 from email_to_disk.index.people_queue import merge_names
+from email_to_disk.index.unresolved_people import UnresolvedPeople
 from email_to_disk.serve.http import dispatch
 from tests.test_serve import _req
 
@@ -118,6 +121,63 @@ def test_persons_of_an_archive_without_people_json_is_empty(tmp_path):
     assert _get(tmp_path, f"/persons?id={ID}") == (200, {"persons": []})
 
 
+def test_persons_names_a_person_with_two_rows_once(tmp_path):
+    """id: ADR-2027-01-01-uph"""
+    stub = {"name": "Bernd", "aliases": ["Bernd"]}
+    root = _archive(tmp_path, {**stub, "aliases": ["b@example.test"]}, stub)
+    _post(root, "link", {"name": "Bernd", "orgme_person": ID})
+    assert [row["title"] for row in _get(root, f"/persons?id={ID}")[1]["persons"]] == [
+        "Bernd"
+    ]
+
+
+def test_persons_holds_at_most_200_persons_and_three_other_names():
+    """id: ADR-2027-01-01-uph"""
+    people = [
+        {"name": f"P{number}", "aliases": list("abcd"), "orgme_person": ID}
+        for number in range(201)
+    ]
+    rows = linked_persons({"people": people}, ID)
+    assert len(rows) == 200
+    assert rows[0]["text"] == "a, b, c"
+
+
+def test_persons_answers_as_the_contract_file_says(tmp_path):
+    """id: ADR-2026-12-13-r22"""
+    spec = json.loads(Path("shared/openapi.json").read_text("utf-8"))
+    row = spec["components"]["schemas"]["LinkedPersons"]["properties"]["persons"]
+    root = _archive(tmp_path, {**ANNA, "orgme_person": ID})
+    (person,) = _get(root, f"/persons?id={ID}")[1]["persons"]
+    assert set(person) == set(row["items"]["required"])
+    assert all(isinstance(value, str) for value in person.values())
+
+    (root / "people.json").write_text("{", "utf-8")
+    status, answer = _get(root, f"/persons?id={ID}")
+    assert status == 409
+    assert str(status) in spec["paths"]["/persons"]["get"]["responses"]
+    assert set(answer) == {"error"}
+
+
+def test_a_person_that_leaves_people_loses_the_link_until_the_undo(tmp_path):
+    """id: ADR-2027-01-01-uph"""
+    row = {**ANNA, "orgme_person": ID}
+    root = _archive(tmp_path, row)
+    status, answer = _post(root, "ignore", {"name": "Anna Beispiel"})
+    assert status == 200
+    assert _get(root, f"/persons?id={ID}") == (200, {"persons": []})
+    _post(root, "restore", {"undo": answer["undo"]})
+    assert _people(root) == [row]
+
+
+def test_a_new_draft_keeps_the_linked_persons():
+    """id: ADR-2027-01-01-uph"""
+    linked = {**ANNA, "orgme_person": ID}
+    document, _, _ = build_draft(
+        UnresolvedPeople(), {"people": [linked, BERND]}, replace=True, min_mentions=1
+    )
+    assert document["people"] == [linked]
+
+
 def test_a_rename_keeps_the_link(tmp_path):
     """id: ADR-2027-01-01-uph"""
     root = _archive(tmp_path, {**ANNA, "orgme_person": ID})
@@ -143,6 +203,14 @@ def test_a_merge_keeps_the_one_link(linked):
     assert document["people"][0].get("orgme_person") == (ID if linked else None)
 
 
+def test_a_merge_of_two_equal_links_keeps_the_link():
+    """id: ADR-2027-01-01-uph"""
+    people = [{**row, "orgme_person": ID} for row in (ANNA, BERND)]
+    document, problem = merge_names({"people": people}, "Bernd Muster", "Anna Beispiel")
+    assert problem == ""
+    assert [row["orgme_person"] for row in document["people"]] == [ID]
+
+
 def test_a_merge_of_two_different_links_is_refused(tmp_path):
     """id: ADR-2027-01-01-uph"""
     people = [{**ANNA, "orgme_person": ID}, {**BERND, "orgme_person": OTHER_ID}]
@@ -164,9 +232,10 @@ def test_a_linked_person_is_not_a_stub():
 def test_a_link_does_not_make_the_index_old(tmp_path):
     """id: ADR-2027-01-01-uph"""
     root = _archive(tmp_path, ANNA)
+    _post(root, "unlink", {"name": "Anna Beispiel"})  # writes the program's layout
+    unlinked = people_digest(root)
     _post(root, "link", {"name": "Anna Beispiel", "orgme_person": ID})
     linked = people_digest(root)
-    _post(root, "unlink", {"name": "Anna Beispiel"})
-    assert people_digest(root) == linked
+    assert linked == unlinked
     _post(root, "keep", {"name": "Anna Beispiel"})
     assert people_digest(root) != linked

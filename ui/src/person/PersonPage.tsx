@@ -47,6 +47,16 @@ function Identity({
   );
 }
 
+// A part of its own, so that only a linked person asks OrgMe for its persons.
+function CardLink({ id, t }: { id: string; t: Translate }) {
+  const shellPersons = useShellPersons();
+  return (
+    <LinkedShellPerson id={id} control={shellPersons} t={t}>
+      <a href="people">{t("orgmeRemoveOnPeople")}</a>
+    </LinkedShellPerson>
+  );
+}
+
 function CardFacts({
   card,
   language,
@@ -56,16 +66,9 @@ function CardFacts({
   language: Language;
   t: Translate;
 }) {
-  const shellPersons = useShellPersons();
   return (
     <>
-      {card.orgme_person ? (
-        <LinkedShellPerson
-          id={card.orgme_person}
-          control={shellPersons}
-          t={t}
-        />
-      ) : null}
+      {card.orgme_person ? <CardLink id={card.orgme_person} t={t} /> : null}
       <dl className="facts">
         <dt>{t("personKind")}</dt>
         <dd>{valueName(card.kind, t)}</dd>

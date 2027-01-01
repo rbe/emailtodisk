@@ -42,56 +42,59 @@ export function OrgmeLink({
     );
   }
 
-  const picked = persons.find((person) => person.id === chosen);
+  const picked = persons.find(
+    (person) => person.id === chosen && person.id !== linked,
+  );
   return (
     <section className="picker" aria-label={t("orgmePerson")}>
       <h3>{t("orgmePerson")}</h3>
       {linked || shell.phase !== "loaded" ? (
         <LinkedShellPerson id={linked} control={shellPersons} t={t} />
       ) : (
-        <>
-          {sameName(persons, names).map((person) => (
-            <p key={person.id}>
-              {t("orgmeSameName")} <a href={person.href}>{person.name}</a>{" "}
-              <button
-                type="button"
-                disabled={control.busy}
-                onClick={() => link(person.id, person.name)}
-              >
-                {t("orgmeLink", { name: person.name })}
-              </button>
-            </p>
-          ))}
-          {persons.length === 0 ? (
-            <p className="muted">{t("orgmeNoPersons")}</p>
-          ) : (
-            <div className="row">
-              <label>
-                {t("orgmeChoose")}
-                <select
-                  value={chosen}
-                  onChange={(event) => setChosen(event.target.value)}
-                >
-                  <option value="">{t("orgmeNobody")}</option>
-                  {persons.map((person) => (
-                    <option key={person.id} value={person.id}>
-                      {person.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                type="button"
-                className="secondary"
-                disabled={control.busy || !picked}
-                onClick={() => picked && link(picked.id, picked.name)}
-              >
-                {t("orgmeLinkChosen")}
-              </button>
-            </div>
-          )}
-        </>
+        sameName(persons, names).map((person) => (
+          <p key={person.id}>
+            {t("orgmeSameName")} <a href={person.href}>{person.name}</a>{" "}
+            <button
+              type="button"
+              disabled={control.busy}
+              onClick={() => link(person.id, person.name)}
+            >
+              {t("orgmeLink", { name: person.name })}
+            </button>
+          </p>
+        ))
       )}
+      {shell.phase === "loaded" && persons.length === 0 ? (
+        <p className="muted">{t("orgmeNoPersons")}</p>
+      ) : null}
+      {persons.length > 0 ? (
+        <div className="row">
+          <label>
+            {t("orgmeChoose")}
+            <select
+              value={chosen}
+              onChange={(event) => setChosen(event.target.value)}
+            >
+              <option value="">{t("orgmeNobody")}</option>
+              {persons
+                .filter((person) => person.id !== linked)
+                .map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="secondary"
+            disabled={control.busy || !picked}
+            onClick={() => picked && link(picked.id, picked.name)}
+          >
+            {t("orgmeLinkChosen")}
+          </button>
+        </div>
+      ) : null}
       {linked ? (
         <button
           type="button"

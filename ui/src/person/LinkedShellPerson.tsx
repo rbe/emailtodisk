@@ -1,15 +1,19 @@
+import type { ReactNode } from "react";
 import type { Translate } from "../language";
 import type { ShellPersonsControl } from "../shellPersons";
 
-// The person of OrgMe that a person of people.json is linked to.
+// The person of OrgMe that a person of people.json is linked to. The children
+// say where to remove the link of a deleted person.
 export function LinkedShellPerson({
   id,
   control,
   t,
+  children,
 }: {
   id: string;
   control: ShellPersonsControl;
   t: Translate;
+  children?: ReactNode;
 }) {
   const { shell, reload } = control;
   if (shell.phase === "alone") return null;
@@ -26,7 +30,13 @@ export function LinkedShellPerson({
     );
   }
   const person = shell.persons.find((item) => item.id === id);
-  if (!person) return <p>{t("orgmePersonDeleted")}</p>;
+  if (!person) {
+    return (
+      <p>
+        {t("orgmePersonDeleted")} {children}
+      </p>
+    );
+  }
   return (
     <p>
       {t("orgmeLinkedTo")} <a href={person.href}>{person.name}</a>

@@ -65,19 +65,25 @@ def merged_link(source: dict, target: dict) -> tuple[dict, str]:
 
 
 def linked_persons(document: dict, person_id: str) -> list[dict]:
-    """The persons of the archive that are linked to ``person_id`` (rule 19)."""
-    rows = [
-        {
-            "title": name,
-            "text": ", ".join(_other_names(entry, name)),
-            "href": f"person?name={quote(name, safe='')}",
-        }
-        for entry in _people_entries(document)
-        if link_of(entry) == person_id
-        and (name := str(entry.get("name") or "").strip())
-    ]
-    rows.sort(key=lambda row: normalise(row["title"]))
-    return rows[:MAX_LINKED_PERSONS]
+    """The persons of the archive that are linked to ``person_id`` (rule 19).
+
+    Two rows can have one name. They are one person, and the later row adds
+    nothing that the page of the person does not show.
+    """
+    found: dict[str, dict] = {}
+    for entry in _people_entries(document):
+        name = str(entry.get("name") or "").strip()
+        if not name or link_of(entry) != person_id:
+            continue
+        found.setdefault(
+            normalise(name),
+            {
+                "title": name,
+                "text": ", ".join(_other_names(entry, name)),
+                "href": f"person?name={quote(name, safe='')}",
+            },
+        )
+    return [found[key] for key in sorted(found)][:MAX_LINKED_PERSONS]
 
 
 def _other_names(entry: dict, name: str) -> list[str]:

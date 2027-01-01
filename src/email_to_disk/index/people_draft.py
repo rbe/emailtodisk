@@ -97,7 +97,8 @@ def build_draft(
     """``(document, stubs_added, review_rows)``.
 
     ``replace`` rebuilds the people list from the listing; ``ignore`` is kept
-    either way so a name you rejected does not come back.
+    either way so a name you rejected does not come back. A person that the
+    operator linked to OrgMe is kept too (ADR-2027-01-01-uph).
     """
     ignore = [
         str(item).strip()
@@ -111,7 +112,11 @@ def build_draft(
         if str(item).strip()
     ]
     distinct_keys = {normalise(item) for item in distinct}
-    people = [] if replace else _people_entries(existing)
+    people = [
+        entry
+        for entry in _people_entries(existing)
+        if not replace or entry.get(LINK_KEY)
+    ]
     claimed = (
         _claimed_keys(people) | ignore_keys | distinct_keys | _topic_keys(existing)
     )
