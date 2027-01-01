@@ -40,4 +40,27 @@ proposals: []
 
 ## Review
 
-Not invoked yet.
+Two rounds of agents read the diff. Each finding was checked and fixed in this change.
+
+- security: a strange name or text cannot forge a speaker, a forward, or a reply; a link in the export is not followed; half of a surrogate pair ends no import; no secret in the diff.
+- privacy: fixtures are invented; errors hold no message text; keys are stored as digests. The name of a chat and a path can hold a phone number when Signal states no name, and the ADR says so.
+- ux-ui: the page Import shows the reason of a refused export, and the command names the chat of a failed burst.
+- api-design: no route changes; no private name is imported from another module.
+- observability: a file of the export that cannot be read is named with its cause.
+- performance: no finding. Measured with invented data: 50,000 messages in 50 chats take 3 seconds, and the same import again takes 1 second. 500,000 messages were read in 4.5 seconds.
+- finding, fixed: the desktop app names the owner as the author of each call. The direction now decides.
+- finding, fixed: mentions lost the name, and equal names of two speakers could swap in a later import.
+- finding, fixed: a changed or a reused phone number could double a chat or mix two people.
+- finding, fixed: `--backfill-fingerprints` refused a WhatsApp chat with the name of a Signal chat.
+- plan: proven: each chat becomes a conversation under `signal/`, `test_each_chat_of_the_export_is_a_conversation_of_its_own`.
+- plan: proven: an empty export and a refused version write nothing, `test_an_export_with_no_message_says_so` and `test_another_version_or_format_is_refused_and_writes_nothing`.
+- plan: proven: the same import twice writes nothing, `test_a_second_import_writes_only_the_new_messages`.
+- plan: proven: a stop keeps the written bursts, `test_a_stop_ends_the_import_and_the_next_one_goes_on`.
+- plan: proven: two messages with one time stay two messages, `test_two_messages_of_one_millisecond_are_told_apart_by_their_author`.
+- plan: proven: only files of the export are read, `test_a_linked_media_folder_is_not_read` and `test_a_link_in_the_folder_is_not_followed`.
+- plan: proven: errors name the line number and no content, `test_notices_and_lines_that_cannot_be_read_are_counted_and_quoted_nowhere`.
+- plan: proven: a failed burst is named and costs only itself, `test_a_burst_that_cannot_be_written_costs_that_burst_only`.
+- plan: proven: the page names what each app gives in both languages, `says what each chat app gives` in `ui/src/import/ImportPage.test.tsx`.
+- plan: proven: a later import changes no stored unit, `test_what_changed_in_signal_after_the_import_changes_no_stored_unit`.
+- regression: none, this change fixes no fault.
+- gates: `make gates` passed with the tools of the cloud machine instead of Podman: 6645 tests passed. 33 were skipped, because they need a program or a model that this machine does not have: the data of Tesseract, ffmpeg, whisper.cpp, or a local model. One of them waits for an old form of the prompt. Each changed file has more than 96 percent of its lines tested.
