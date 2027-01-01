@@ -28,4 +28,22 @@ The owner answered the question of the row W-2027-01-01-5e9 on 1 January 2027: "
 
 ## Review
 
-Not invoked yet.
+- security: does not apply, no listener, input, or secret changes.
+- privacy: does not apply, no personal data is stored, logged, or shown in a new place.
+- ux-ui-design: does not apply, no screen changes.
+- api-design: does not apply, no route changes.
+- observability: does not apply, no message changes.
+- performance: the files are read once at import, as before, and no gain is claimed.
+- rules: each new test names [ADR-0003](../adr/ADR-0003.md). The modules ask `archive/language_words.py` for their words, as the boundary says.
+- gates: `editorconfig`, `format`, `lint`, `test`, and `coverage` passed with `TOOLS=host`. `integration` passed with `Skipped tests: unknown`, because no runner named a result.
+- skipped tests: 33 of `test`, and none proves an id of this change. 27 need a local model (`--run-model`), 4 need Tesseract (`--run-ocr`), 1 needs whisper.cpp (`--run-asr`), and 1 finds no flat shape in the prompt example (`tests/test_verify_strict.py`).
+- tests of ADRs: [ADR-0015](../adr/ADR-0015.md) and [ADR-0017](../adr/ADR-0017.md) have no test. Both are rules about how to work.
+- finding, fixed: `letter_cues` held the connectors of a date line in a function.
+- finding, fixed: the first version added two exceptions to [ADR-0003](../adr/ADR-0003.md). The phrases of `attachment_claim` and of the WhatsApp reader moved in place of that.
+- finding, fixed: the description of `acquire/chat/whatsapp.py` named the old place of the phrases.
+- plan: proven: the word lists are in `de.toml` and `en.toml`, `test_each_word_list_holds_words_of_its_languages` and `test_every_language_file_has_the_same_tables_and_keys`.
+- plan: proven: nothing matches differently, the comparison of the old and the new code in the Develop section, and `tests/test_query_inside_words.py`, `tests/test_speech.py`, and `tests/test_chat_text_integrity.py`.
+- plan: proven: the documents name the new place, `README.md`, `docs/adr/ADR-0003.md`, and `.claude/skills/corpus-pipeline/reference.md`.
+- same rule: [ADR-0003](../adr/ADR-0003.md): only the text under "Why" changed.
+- regression: none, this change fixes no fault.
+- left alone: the word endings in one step of `index/compound.py`, and the exceptions that [ADR-0003](../adr/ADR-0003.md) named before.
