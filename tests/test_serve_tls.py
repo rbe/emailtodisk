@@ -11,9 +11,11 @@ import socket
 import ssl
 import stat
 import threading
+import time
 
 import pytest
 
+from email_to_disk.serve import tls
 from email_to_disk.serve.http import make_server
 from email_to_disk.serve.tls import (
     CertificateNotReady,
@@ -21,6 +23,8 @@ from email_to_disk.serve.tls import (
     default_tls_dir,
     server_context,
 )
+
+from tests.fixtures.hanging import HANGS_SECONDS, first_on_path, hanging
 
 
 @contextmanager
@@ -90,3 +94,71 @@ def test_a_plain_http_request_gets_no_page(tmp_path, settings_for):
             except ConnectionResetError:
                 reply = b""
     assert b"HTTP/1.0 200" not in reply
+
+
+def openssl_hangs(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(tls, "OPENSSL_SECONDS", 0.3)
+    first_on_path(monkeypatch, hanging(tmp_path / "bin", "openssl"))
+
+
+def test_serve_ends_when_openssl_hangs_and_leaves_no_half_pair(tmp_path, monkeypatch):
+    """id: ADR-0020"""
+    openssl_hangs(tmp_path, monkeypatch)
+    started = time.monotonic()
+
+    with pytest.raises(CertificateNotReady, match="openssl did not finish within"):
+        certificate_files(tmp_path / "tls")
+
+    assert time.monotonic() - started < HANGS_SECONDS
+    assert list((tmp_path / "tls").iterdir()) == []
+
+
+def test_a_date_that_openssl_does_not_tell_replaces_no_pair(tmp_path, monkeypatch):
+    """id: ADR-0020"""
+    cert, key = certificate_files(tmp_path / "tls")
+    before = cert.read_bytes(), key.read_bytes()
+    openssl_hangs(tmp_path, monkeypatch)
+
+    with pytest.raises(CertificateNotReady, match="openssl did not finish within"):
+        certificate_files(tmp_path / "tls")
+
+    assert (cert.read_bytes(), key.read_bytes()) == before
+
+
+def test_an_expired_pair_that_cannot_be_replaced_stays_whole(tmp_path, monkeypatch):
+    """id: ADR-0020"""
+    cert, key = certificate_files(tmp_path / "tls")
+    before = cert.read_bytes(), key.read_bytes()
+    monkeypatch.setattr(tls, "certificate_expired", lambda cert: True)
+    monkeypatch.setattr(tls, "SUBJECT_ALT_NAMES", "subjectAltName=nonsense")
+
+    with pytest.raises(CertificateNotReady, match="could not write the certificate"):
+        certificate_files(tmp_path / "tls")
+
+    assert (cert.read_bytes(), key.read_bytes()) == before
+    assert {p.name for p in (tmp_path / "tls").iterdir()} == {"cert.pem", "key.pem"}
+
+
+def test_a_key_that_a_killed_run_left_behind_is_not_kept(tmp_path, monkeypatch):
+    """``openssl`` writes into a file that exists and keeps its permissions.
+
+    id: ADR-0020
+    """
+    folder = tmp_path / "tls"
+    folder.mkdir()
+    seen = []
+    write = tls._write_pair
+
+    def write_seen(openssl, cert, key) -> None:
+        seen.append((cert.exists(), key.exists()))
+        write(openssl, cert, key)
+
+    monkeypatch.setattr(tls, "_write_pair", write_seen)
+    for name in ("cert", "key"):
+        left_over = folder / f".new-{name}.pem"
+        left_over.write_text("half", encoding="utf-8")
+
+    cert, key = certificate_files(folder)
+
+    assert seen == [(False, False)]
+    assert sorted(p.name for p in folder.iterdir()) == sorted([cert.name, key.name])

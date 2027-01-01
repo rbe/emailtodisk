@@ -94,8 +94,20 @@ def refile_unit(settings: PipelineSettings, token: str, register: str) -> Refile
         from email_to_disk.analysis.pipeline import process_mailbox_timeline
 
         job = replace(settings, output_dir=Path(storage.base_path), force=True)
-        process_mailbox_timeline(job, only_units=(relative,))
-        summarized = True
+        outcome = process_mailbox_timeline(job, only_units=(relative,))
+        summarized = not (outcome.failed or outcome.unreadable)
+        if outcome.failed:
+            note = (
+                "The register changed, but the knowledge analysis could not be "
+                "written. Run summarize --unit with --force for this unit."
+            )
+        elif outcome.unreadable:
+            note = (
+                "The register changed, but analysis.json of this unit could not be "
+                "read and is left as it is."
+            )
+        elif outcome.unrendered:
+            note = "unit_summary.md could not be written. Run render to write it."
     elif previous == REGISTER_KNOWLEDGE:
         queued_redo, note = _queue_correspondence(storage, relative)
     from email_to_disk.index.build import build_index_for

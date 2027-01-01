@@ -407,7 +407,12 @@ def load(
         # the batch — audit A4.
         raise AnalysisReadError(f"Could not read {where}: {e}") from e
     if migrated and upgrade_in_place:
-        save(unit_dir, analysis)
+        try:
+            save(unit_dir, analysis)
+        except OSError as e:
+            # The file was read, and the next run upgrades it. Raising here ended
+            # a whole run over one folder that cannot be written.
+            print(f"⚠️  Could not write {where} in its current form: {e.strerror}")
     if remind_reverify:
         _remind_reverify(analysis, where)
     return analysis

@@ -33,11 +33,16 @@ behind ``summarize --redo-changed-sources``.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from statistics import mean
+from typing import Any
 
 from PIL import Image, ImageOps
 import pytesseract
 from pytesseract import Output
+
+from email_to_disk.convert.base import emit
+from email_to_disk.convert.limits import OCR_PAGE_SECONDS, Deadline, ToolTimeout
 
 #: Mean per-word confidence at or above which a page is read as upright and
 #: left alone. Measured: ~95 for upright pages, ~40 for rotated ones, at both
@@ -66,24 +71,59 @@ def upright_image(image: Image.Image) -> Image.Image:
         return image
 
 
-def proposed_rotation(image: Image.Image) -> int:
+#: What pytesseract raises when it ended Tesseract at its time limit. It has no
+#: type of its own, and ``TesseractError`` is a ``RuntimeError`` too.
+_PYTESSERACT_TIMEOUT = "Tesseract process timeout"
+
+
+def _tesseract(call: Callable[..., Any], *args: Any, deadline: Deadline, **kwargs: Any):
+    """One call of pytesseract that ends at ``deadline`` with ``ToolTimeout``."""
+    try:
+        return call(*args, timeout=deadline.remaining(), **kwargs)
+    except RuntimeError as e:
+        if str(e) == _PYTESSERACT_TIMEOUT:
+            raise ToolTimeout("Tesseract") from None
+        raise
+
+
+def proposed_rotation(image: Image.Image, deadline: Deadline) -> int:
     """Degrees Tesseract thinks the page must turn to stand up, or 0.
 
     Every failure reads as 0 - no OSD language data installed, too few
     characters to judge, an unreadable page. None of those is a reason to fail
     the extraction, and all of them mean the same thing here: no proposal.
+    Only a time limit is raised, because no further call may follow it.
     """
     try:
-        osd = pytesseract.image_to_osd(image, output_type=Output.DICT)
+        osd = _tesseract(
+            pytesseract.image_to_osd,
+            image,
+            deadline=deadline,
+            output_type=Output.DICT,
+        )
         return int(osd.get("rotate", 0)) % 360
+    except ToolTimeout:
+        raise
     except Exception:
         return 0
 
 
-def confidence(image: Image.Image, lang: str) -> float:
-    """Mean Tesseract confidence over the words it recognised, 0.0 for none."""
+def confidence(image: Image.Image, lang: str, deadline: Deadline) -> float:
+    """Mean Tesseract confidence over the words it recognised, 0.0 for none.
+
+    A time limit is raised and not read as 0.0: a page that was not measured
+    would lose to any rotation of it.
+    """
     try:
-        data = pytesseract.image_to_data(image, lang=lang, output_type=Output.DICT)
+        data = _tesseract(
+            pytesseract.image_to_data,
+            image,
+            deadline=deadline,
+            lang=lang,
+            output_type=Output.DICT,
+        )
+    except ToolTimeout:
+        raise
     except Exception:
         return 0.0
     scores = [
@@ -101,26 +141,45 @@ def read_page(
 
     ``degrees_rotated`` is 0 whenever the page was read as it came, including
     every case where a rotation was proposed and then measured to be no better.
+    Raises ``ToolTimeout`` when Tesseract does not finish reading the page. When
+    only the look for a rotation takes too long, the text already read stands.
     """
     image = upright_image(image)
-    text = pytesseract.image_to_string(image, lang=lang)
+    deadline = Deadline("Tesseract", OCR_PAGE_SECONDS)
+    text = _tesseract(pytesseract.image_to_string, image, deadline=deadline, lang=lang)
     if not auto_rotate:
         return text, 0
+    try:
+        return _read_upright(image, text, lang, deadline)
+    except ToolTimeout:
+        emit(
+            "   Tesseract took too long to look for the rotation of a page;"
+            " its text is kept as it was read."
+        )
+        return text, 0
 
-    angle = proposed_rotation(image)
+
+def _read_upright(
+    image: Image.Image, text: str, lang: str, deadline: Deadline
+) -> tuple[str, int]:
+    """``text``, or what the page reads as once it is turned, when that is better."""
+    angle = proposed_rotation(image, deadline)
     if not angle:
         return text, 0
 
-    as_read = confidence(image, lang)
+    as_read = confidence(image, lang, deadline)
     if as_read >= UPRIGHT_CONFIDENCE:
         # Already legible. A proposal against a page that reads well is the
         # case where acting would do the damage.
         return text, 0
 
     turned = image.rotate(-angle, expand=True)
-    if confidence(turned, lang) < as_read + ACCEPT_MARGIN:
+    if confidence(turned, lang, deadline) < as_read + ACCEPT_MARGIN:
         return text, 0
-    return pytesseract.image_to_string(turned, lang=lang), angle
+    return (
+        _tesseract(pytesseract.image_to_string, turned, deadline=deadline, lang=lang),
+        angle,
+    )
 
 
 def page_marker(index: int, rotation: int) -> str:

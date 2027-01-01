@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import traceback
 
 
 def shown_path(path: str | Path, archive_root: str | Path) -> str:
@@ -38,3 +39,27 @@ def shown_path(path: str | Path, archive_root: str | Path) -> str:
             except ValueError:
                 continue
     return str(path)
+
+
+def fault_reason(error: Exception) -> str:
+    """Why one item failed, in a form that quotes neither the archive nor a path.
+
+    The system's own words for an error of a file, else the type of the error
+    and the place in the code: its message can hold text of a mail.
+    """
+    if isinstance(error, OSError) and error.strerror:
+        return error.strerror
+    frames = traceback.extract_tb(error.__traceback__)
+    where = (
+        f" at {Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else ""
+    )
+    return f"{type(error).__name__}{where}"
+
+
+def copy_fault(error: OSError) -> str:
+    """``fault_reason``, and the bare name of the source file the system named.
+
+    The person who reads it has to look for that file in what they import.
+    """
+    reason = fault_reason(error)
+    return f"{reason} ({Path(error.filename).name})" if error.filename else reason

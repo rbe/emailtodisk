@@ -21,8 +21,12 @@ no extra library at start.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+import os
+import signal
+import threading
 from typing import Any
 
 from email_to_disk.acquire.import_url import (
@@ -206,6 +210,48 @@ def _route_handler(answerer: RequestAnswerer) -> Callable[[Any], None]:
     return handle
 
 
+def _browser_pid(browser: Any) -> int:
+    """The process id of the browser that Playwright started, as the browser says it."""
+    answer = browser.new_browser_cdp_session().send("SystemInfo.getProcessInfo")
+    return next(
+        int(process["id"])
+        for process in answer["processInfo"]
+        if process["type"] == "browser"
+    )
+
+
+@contextmanager
+def _browser_ends_after(pid: int, seconds: float) -> Iterator[None]:
+    """End the browser process when the block takes longer than ``seconds``.
+
+    Playwright waits without a limit for the HTML of a page, and a page whose
+    script never ends never hands it over. The waiting call raises as soon as
+    the browser is gone.
+    """
+    ended = threading.Event()
+
+    def end_browser() -> None:
+        ended.set()
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass  # it ended by itself in the meantime
+
+    timer = threading.Timer(seconds, end_browser)
+    timer.daemon = True
+    timer.start()
+    try:
+        yield
+    except Exception as exc:
+        if ended.is_set():
+            raise TimeoutError(
+                f"the page kept the browser busy for more than {seconds:g} seconds"
+            ) from exc
+        raise
+    finally:
+        timer.cancel()
+
+
 def _run_browser(url: str, answerer: RequestAnswerer, timeout_seconds: float) -> str:
     from playwright.sync_api import TimeoutError as PlaywrightTimeout
     from playwright.sync_api import sync_playwright
@@ -216,6 +262,7 @@ def _run_browser(url: str, answerer: RequestAnswerer, timeout_seconds: float) ->
             headless=True, args=list(BROWSER_ARGS), proxy=DEAD_PROXY
         )
         try:
+            pid = _browser_pid(browser)
             context = browser.new_context(
                 service_workers="block",
                 accept_downloads=False,
@@ -235,6 +282,7 @@ def _run_browser(url: str, answerer: RequestAnswerer, timeout_seconds: float) ->
             except PlaywrightTimeout:
                 # A page that never idles (a poll, a ticker) is taken as it is now.
                 pass
-            return browser_page.content()
+            with _browser_ends_after(pid, timeout_seconds):
+                return browser_page.content()
         finally:
             browser.close()

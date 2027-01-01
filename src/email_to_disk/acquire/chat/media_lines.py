@@ -42,7 +42,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from email_to_disk.acquire.attachments import collision_candidates
+from email_to_disk.acquire.attachments import collision_candidates, is_sidecar_shaped
 from email_to_disk.acquire.chat import whatsapp
 from email_to_disk.acquire.chat.messages import ChatMessage
 from email_to_disk.archive import layout
@@ -56,7 +56,11 @@ from email_to_disk.archive.storage import (
     ArchiveStorage,
     UnitKind,
 )
-from email_to_disk.archive.units import atomic_write_text, read_unit_kind
+from email_to_disk.archive.units import (
+    PIPELINE_OUTPUT_NAMES,
+    atomic_write_text,
+    read_unit_kind,
+)
 
 #: Where a link came from.
 HOW_EXPORT = "export"
@@ -256,6 +260,31 @@ def stored_sources(metadata: dict) -> dict[str, str]:
     return found
 
 
+#: Names that the import or a later step writes into the unit itself. A file of the
+#: export never gets one, because it would be written over.
+_OWN_NAMES = frozenset(
+    name.casefold() for name in (BODY_FILENAME, *PIPELINE_OUTPUT_NAMES)
+)
+
+
+def _written_over(name: str) -> bool:
+    """``convert`` also writes ``scan.pdf.md`` beside ``scan.pdf``."""
+    return name.casefold() in _OWN_NAMES or is_sidecar_shaped(name)
+
+
+def _copy_whole(source: Path, target: Path) -> None:
+    """Copy a file, and leave no part of it under its name when that fails.
+
+    ``convert`` would read the part, and the next import would take it for
+    another file of the same name.
+    """
+    try:
+        shutil.copy2(source, target)
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+
+
 class Destinations:
     """Where each export path of one burst lands in its unit, decided once per write.
 
@@ -298,12 +327,12 @@ class Destinations:
         if stored is not None:
             return stored, False
         for candidate in collision_candidates(Path(name).name):
-            if not self._free_for(candidate, name):
+            if _written_over(candidate) or not self._free_for(candidate, name):
                 continue
             path = self.unit_dir / candidate
             if not path.exists():
                 # The resolved path, so what is copied is what was checked.
-                shutil.copy2(resolved, path)
+                _copy_whole(resolved, path)
                 self.taken[candidate] = name
                 return candidate, True
             if path.is_file() and filecmp.cmp(path, resolved, shallow=False):

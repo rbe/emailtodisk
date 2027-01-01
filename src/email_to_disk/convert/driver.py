@@ -14,16 +14,19 @@ notice so the user is not surprised later.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import replace
 import itertools
 from pathlib import Path
+import threading
 
 from email_to_disk.archive import control
 from email_to_disk.archive.annotations import AnnotationError, resolve_unit_dirs
-from email_to_disk.archive.display import shown_path
+from email_to_disk.archive.display import fault_reason, shown_path
 from email_to_disk.archive.email_tools import normalise_filename
+from email_to_disk.convert import limits
 from email_to_disk.convert.audio import given_lines, given_text
 from email_to_disk.convert.base import ConversionResult, emit
 from email_to_disk.convert.registry import ConverterRegistry, default_registry
@@ -65,6 +68,10 @@ from email_to_disk.convert.sidecar import (
     edited_by_hand,
 )
 
+
+#: One file's status, its sidecar, its result (None: left untouched by a stop),
+#: and the digest of the sidecar that was written.
+Outcome = tuple[str, Path, ConversionResult | None, str]
 
 #: Why a ``keep_transcripts`` run skipped a file; ``kept_transcripts`` reads it back.
 TRANSCRIPT_KEPT = "Transcript kept"
@@ -172,7 +179,8 @@ def _extract_or_pass_over(
     target_set: set[Path],
     keep_transcripts: bool,
     discard_edits: bool,
-) -> tuple[str, Path, ConversionResult, str]:
+    manifests: _FolderManifests,
+) -> Outcome:
     """One file's outcome, plus the digest of the sidecar it wrote ("" otherwise)."""
     overwrite = settings.force
     retry_failed_only = settings.retry_failed
@@ -204,8 +212,12 @@ def _extract_or_pass_over(
             registry=registry,
             overwrite=(overwrite or retry_failed_only or renewed),
             discard_edits=discard_edits,
-            accept=_heard_members_guard(path, storage),
+            accept=_unless_interrupted(manifests, _heard_members_guard(path, storage)),
         )
+        if status == STATUS_FAILED and manifests.interrupted:
+            # Ctrl-C reaches the tools too, so this failure says nothing about
+            # the file.
+            return _untouched(path)
         # Taken here, in the worker, straight after the write: read at the
         # end of a long run instead, it could record an edit made meanwhile
         # as convert's own text, and that file would never be protected.
@@ -241,6 +253,26 @@ def _extract_or_pass_over(
     )
 
 
+def _failed_outcome(
+    path: Path,
+    error: Exception,
+    registry: ConverterRegistry,
+    settings: PipelineSettings,
+) -> Outcome:
+    """What a file counts as when an error came past ``convert_file``, which raises none."""
+    reason = fault_reason(error)
+    emit(f"❌ Error converting [{shown_path(path, settings.output_dir)}]: {reason}")
+    extractor = registry.for_path(path)
+    return (
+        STATUS_FAILED,
+        ArchiveStorage.sidecar_path_for(path),
+        ConversionResult.failure(
+            extractor.name if extractor is not None else "none", reason
+        ),
+        "",
+    )
+
+
 def _convert_all(
     settings: PipelineSettings,
     registry: ConverterRegistry,
@@ -250,8 +282,13 @@ def _convert_all(
     keep_transcripts: bool,
     discard_edits: bool,
     watch: RunWatch,
-) -> tuple[dict[Path, tuple[str, Path, ConversionResult | None, str]], bool]:
-    """Convert every file, in one thread or a pool; return the outcomes and whether a stop cut the run short."""
+    manifests: _FolderManifests,
+) -> bool:
+    """Convert every file, in one thread or a pool, and hand each outcome to ``manifests``.
+
+    Answers whether a stop cut the run short. Ctrl-C ends the run with
+    ``KeyboardInterrupt``, after the rows of the finished files are written.
+    """
     workers = max(1, settings.extraction.workers)
     stopped_early = False
     started = itertools.count()
@@ -266,34 +303,62 @@ def _convert_all(
         as a failure.
         """
         nonlocal stopped_early
-        state = control.wait_while_paused(settings.output_dir)
-        if must_stop(state, watch):
-            stopped_early = True
-            return ("skipped", ArchiveStorage.sidecar_path_for(path), None, "")
-        watch.report(STEP_CONVERT, next(started), len(all_files))
-        return _extract_or_pass_over(
-            path,
-            settings,
-            registry,
-            storage,
-            target_set,
-            keep_transcripts,
-            discard_edits,
+        state = control.wait_while_paused(
+            settings.output_dir, ended=lambda: manifests.interrupted
         )
+        if must_stop(state, watch) or manifests.interrupted:
+            stopped_early = True
+            manifests.add(path, _untouched(path))
+            return
+        watch.report(STEP_CONVERT, next(started), len(all_files))
+        try:
+            outcome = _extract_or_pass_over(
+                path,
+                settings,
+                registry,
+                storage,
+                target_set,
+                keep_transcripts,
+                discard_edits,
+                manifests,
+            )
+        except Exception as e:  # one file must not end the run
+            outcome = _failed_outcome(path, e, registry, settings)
+        manifests.add(path, outcome)
 
-    if workers > 1:
-        print(f"Converting with {workers} workers.")
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            # Results are collected into a dict and read back below in
-            # `all_files` order, never in completion order. Two runs over the
-            # same mailbox must produce the same records in the same order, or
-            # the printed summary varies between runs for no reason - and a
-            # record read back against the wrong file would write a manifest
-            # row naming another folder's attachment.
-            outcomes = dict(zip(all_files, pool.map(process_with_control, all_files)))
-    else:
-        outcomes = {path: process_with_control(path) for path in all_files}
-    return outcomes, stopped_early
+    if workers == 1:
+        with _rows_kept_on_interrupt(manifests):
+            for path in all_files:
+                process_with_control(path)
+        return stopped_early
+
+    print(f"Converting with {workers} workers.")
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        # Inside the pool, whose end waits for the files in work: the rows are
+        # written before that wait, so nothing that ends the wait can lose them.
+        with _rows_kept_on_interrupt(manifests):
+            for _ in pool.map(process_with_control, all_files):
+                pass
+    return stopped_early
+
+
+@contextmanager
+def _rows_kept_on_interrupt(manifests: _FolderManifests) -> Iterator[None]:
+    """Write the rows of the finished files when Ctrl-C ends the block."""
+    try:
+        yield
+    except KeyboardInterrupt:
+        manifests.interrupt()
+        print(
+            "\n⏹  Interrupted. What was converted is recorded; run the same command"
+            " again to continue."
+        )
+        raise
+
+
+def _untouched(path: Path) -> Outcome:
+    """A file that a stop left as it was: nothing to record."""
+    return ("skipped", ArchiveStorage.sidecar_path_for(path), None, "")
 
 
 def _acknowledge_stop(settings: PipelineSettings) -> None:
@@ -449,17 +514,110 @@ def _sidecar_row_for_failure(
     )
 
 
-def _record_outcomes(
+class _FolderManifests:
+    """The outcomes of one run, and each folder's manifest as soon as the folder is done.
+
+    A run that ends in any way, a closed terminal included, so loses at most the
+    rows of the folders in work. Ctrl-C loses none of a finished file. One write
+    for each folder, under one lock: the workers run concurrently and would race
+    each other over the one file of a folder.
+    """
+
+    def __init__(
+        self, all_files: list[Path], settings: PipelineSettings, storage: ArchiveStorage
+    ) -> None:
+        self._settings = settings
+        self._storage = storage
+        self._files: dict[Path, list[Path]] = {}
+        for path in all_files:
+            self._files.setdefault(path.parent, []).append(path)
+        self._left = {folder: len(files) for folder, files in self._files.items()}
+        self._written: set[Path] = set()
+        self._lock = threading.Lock()
+        self.outcomes: dict[Path, Outcome] = {}
+        #: Suffixes of passed-over transcripts that another engine or model made.
+        self.other_engine: list[str] = []
+        self.interrupted = False
+
+    def add(self, path: Path, outcome: Outcome) -> None:
+        folder = path.parent
+        with self._lock:
+            self.outcomes[path] = outcome
+            self._left[folder] -= 1
+            if self._left[folder] == 0 or self.interrupted:
+                self._write(folder)
+
+    def interrupt(self) -> None:
+        """Write what is known now. A file still in work no longer writes its text."""
+        self.interrupted = True
+        limits.interrupted.set()
+        with self._lock:
+            for folder in {path.parent for path in self.outcomes} - self._written:
+                self._write(folder)
+
+    def _write(self, folder: Path) -> None:
+        done = [path for path in self._files[folder] if path in self.outcomes]
+        try:
+            rows, other_engine = _manifest_rows(done, self.outcomes, self._settings)
+        except Exception as e:  # one folder must not end the run
+            emit(
+                f"⚠️  Could not record sidecar provenance in"
+                f" {shown_path(folder, self._settings.output_dir)}: {fault_reason(e)}"
+            )
+            return
+        self.other_engine.extend(other_engine)
+        _write_manifests(rows, self._settings.output_dir)
+        self._written.add(folder)
+
+
+def _unless_interrupted(
+    manifests: _FolderManifests,
+    accept: Callable[[ConversionResult], str | None] | None,
+) -> Callable[[ConversionResult], str | None]:
+    """``accept``, and a refusal of each text that was read while Ctrl-C ended the run.
+
+    The terminal sends Ctrl-C to the tools too. A killed Poppler looks like a
+    page without text, so a text finished after that can lack a part.
+    """
+
+    def refusal(result: ConversionResult) -> str | None:
+        if manifests.interrupted:
+            return "interrupted"
+        return accept(result) if accept is not None else None
+
+    return refusal
+
+
+def _record_history(
     history: ConversionHistory,
     all_files: list[Path],
-    outcomes: dict[Path, tuple[str, Path, ConversionResult | None, str]],
-    settings: PipelineSettings,
+    outcomes: dict[Path, Outcome],
     storage: ArchiveStorage,
+) -> None:
+    """Append each outcome to ``history``, in the order of ``all_files``.
+
+    Never in completion order: two runs over the same mailbox must print the
+    same records in the same order.
+    """
+    for path in all_files:
+        status, sidecar, result, _digest = outcomes[path]
+        if result is None:
+            # Left untouched by a stop; nothing to record, and the next run
+            # picks it up exactly as it would have without this one.
+            continue
+        history.records.append(
+            _conversion_record(
+                storage, path, sidecar, _counted_status(status, result), result
+            )
+        )
+
+
+def _manifest_rows(
+    files: list[Path],
+    outcomes: dict[Path, Outcome],
+    settings: PipelineSettings,
 ) -> tuple[dict[Path, dict[str, SidecarRecord]], list[str]]:
-    """Append each outcome to ``history``; return the manifest rows per folder and the suffixes of transcripts made by another engine."""
-    # Collected here and written once per directory below, rather than from
-    # inside `process`: the workers run concurrently and would race each other
-    # over one shared file per folder.
+    """The manifest rows per folder of ``files``, and the suffixes of transcripts made by another engine."""
     manifest_records: dict[Path, dict[str, SidecarRecord]] = {}
     # Each folder's rows as they stood before this run's merge: what a skip
     # carries forward, and what tells a legacy row (no digest) from one that
@@ -470,11 +628,9 @@ def _record_outcomes(
     # the suffixes to name in the notice, and how many.
     other_engine: list[str] = []
 
-    for path in all_files:
+    for path in files:
         status, sidecar, result, digest = outcomes[path]
         if result is None:
-            # Left untouched by a stop; nothing to record, and the next run
-            # picks it up exactly as it would have without this one.
             continue
         if status == "skipped":
             old = _previous_row(previous, sidecar)
@@ -484,11 +640,6 @@ def _record_outcomes(
                 and _made_otherwise(old, settings)
             ):
                 other_engine.append(path.suffix.lower().lstrip("."))
-        history.records.append(
-            _conversion_record(
-                storage, path, sidecar, _counted_status(status, result), result
-            )
-        )
 
         # Recorded for a skip as well as a conversion. A skip means "the
         # sidecar is already there", which is the same fact - and recording it
@@ -629,7 +780,9 @@ def run_extraction(
         print_stats_summary(history, storage=storage, verbose=verbose)
         return history
 
-    outcomes, stopped_early = _convert_all(
+    limits.interrupted.clear()
+    manifests = _FolderManifests(all_files, settings, storage)
+    stopped_early = _convert_all(
         settings,
         registry,
         storage,
@@ -638,16 +791,14 @@ def run_extraction(
         keep_transcripts,
         discard_edits,
         watch,
+        manifests,
     )
     if stopped_early:
         _acknowledge_stop(settings)
 
-    manifest_records, other_engine = _record_outcomes(
-        history, all_files, outcomes, settings, storage
-    )
-    _write_manifests(manifest_records, settings.output_dir)
+    _record_history(history, all_files, manifests.outcomes, storage)
     _count_outcomes(history)
-    _print_follow_up_notices(other_engine)
+    _print_follow_up_notices(manifests.other_engine)
 
     print_stats_summary(history, storage=storage, verbose=verbose)
     return history

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from email_to_disk.analysis.pipeline import process_mailbox_timeline
+from email_to_disk.analysis.pipeline import SummarizeOutcome, process_mailbox_timeline
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.convert.driver import run_extraction
 from email_to_disk.run_watch import UNWATCHED, RunWatch
@@ -36,7 +36,7 @@ def process_new_units(
     settings: PipelineSettings,
     unit_dirs: Sequence[str | Path | None],
     watch: RunWatch = UNWATCHED,
-) -> str:
+) -> SummarizeOutcome:
     """Convert then summarize the named units; do not walk the rest of the archive.
 
     Empty means this import wrote nothing new, so both stages are skipped
@@ -44,13 +44,12 @@ def process_new_units(
     on so a chat ``--refresh`` that rewrote a body is re-analysed; a brand-new
     unit has no analysis yet, so the flag is a no-op there.
 
-    Answers why nothing was summarized when no model server could be used,
-    else an empty text.
+    Answers what ``summarize`` did with the units.
     """
     only = _tokens(settings, unit_dirs)
     if not only:
         print("No new units to convert or summarize.")
-        return ""
+        return SummarizeOutcome()
     print(f"\nConvert and summarize {len(only)} new unit(s) only.")
     # Raises `speech.UnknownEngine` before anything is converted, and so before
     # anything is summarized: an analysis made now would lack its attachments'
@@ -64,12 +63,12 @@ def process_new_units(
         # `convert` has read the stop request and deleted it, so `summarize`
         # would run to its end.
         print("Stopped before summarize.")
-        return ""
-    no_model = process_mailbox_timeline(
+        return SummarizeOutcome()
+    outcome = process_mailbox_timeline(
         settings,
         only_units=only,
         redo_changed_sources=True,
         watch=watch,
     )
     print("Next: 'index' if you query this archive.")
-    return no_model
+    return outcome

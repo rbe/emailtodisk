@@ -102,7 +102,7 @@ class Tesseract:
     def __init__(self, text: str) -> None:
         self.text = text
 
-    def image_to_string(self, image, lang=None):
+    def image_to_string(self, image, lang=None, timeout=0):
         return self.text
 
 
@@ -323,7 +323,7 @@ def test_a_header_printed_for_the_file_decides_the_continuation_not_used_ocr(
     monkeypatch.setattr(
         pdf_module,
         "convert_from_path",
-        lambda _path, first_page=None, last_page=None: [
+        lambda _path, first_page=None, last_page=None, timeout=None: [
             Image.new("RGB", (40, 20), "white")
         ],
     )

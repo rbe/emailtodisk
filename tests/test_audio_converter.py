@@ -846,7 +846,7 @@ def test_the_converter_never_raises(tmp_path, settings_for, engine, monkeypatch)
     folder = unit(tmp_path)
     note = audio(folder)
 
-    def broken(argv):
+    def broken(argv, timeout=None):
         raise OSError("exec format error")
 
     monkeypatch.setattr(state, "runner", broken)

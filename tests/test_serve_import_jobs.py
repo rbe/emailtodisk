@@ -9,6 +9,7 @@ import pytest
 
 from email_to_disk.acquire import importer
 from email_to_disk.analysis import pipeline
+from email_to_disk.analysis.pipeline import SummarizeOutcome
 from email_to_disk.archive import control
 from email_to_disk.convert import driver
 from email_to_disk.run_watch import STEP_ACQUIRE, STEP_CONVERT, STEP_SUMMARIZE
@@ -506,7 +507,9 @@ def test_the_container_imports_converts_and_summarizes_from_its_folder(
     summarized = []
     container.setattr(
         "email_to_disk.acquire.process.process_mailbox_timeline",
-        lambda settings, only_units, **_: summarized.extend(only_units),
+        lambda settings, only_units, **_: (
+            summarized.extend(only_units) or SummarizeOutcome()
+        ),
     )
     folder = tmp_path / "Akten"
     (folder / "2024").mkdir(parents=True)
@@ -650,7 +653,7 @@ def test_an_import_without_the_ai_service_says_what_is_missing(
     job = ended_job(archive, started_import(archive, payload, settings))
 
     assert (job["state"], job["result"]) == ("failed", None)
-    assert "1 unit was imported and converted, and not summarized." in job["error"]
+    assert "1 unit was imported and converted, and not all summarized." in job["error"]
     assert "corpus has no access to the AI service" in job["error"]
     assert "summarize --archive-dir" in job["error"]
     (unit,) = archive.rglob("note.txt")

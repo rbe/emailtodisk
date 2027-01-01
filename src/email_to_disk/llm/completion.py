@@ -19,9 +19,10 @@ def lenient_json_parse(raw: str, *, backend: str) -> dict:
     try:
         return parse_object(text, backend=backend)
     except json.JSONDecodeError as e:
+        # Not the answer itself: it quotes the mail, and this text is printed.
         raise RuntimeError(
-            f"Could not parse a structured JSON response from {backend}: {e}\n"
-            f"Raw response (truncated): {raw[:500]!r}"
+            f"Could not parse a structured JSON response from {backend}: {e}. "
+            "Run summarize with --show-output to see the answer."
         ) from e
 
 
