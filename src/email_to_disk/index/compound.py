@@ -50,6 +50,7 @@ The split is memoized per call, so its time is polynomial in the word's length.
 
 from __future__ import annotations
 
+from email_to_disk.archive.language_words import words
 from email_to_disk.index.stop_words import STOP_WORDS
 
 #: The shortest list word or stem that is a head piece without being a non-function 3-letter word.
@@ -61,28 +62,23 @@ SHORT_PIECE = 3
 MAXIMUM_WORD = 120
 
 #: What may stand between two pieces.
-LINKING = ("s", "es", "n", "en", "e", "er")
+LINKING = words("compounds", "linking")
 
 #: What may close the last piece: the inflection of the whole compound.
-ENDINGS = ("e", "en", "n", "s", "es", "er", "ern")
+ENDINGS = words("compounds", "endings")
 
 #: A closed-class prefix directly before the typed word counts only when the typed word has at least
 #: this many letters: Abrechnung and Einzahlung, but not Aufwand/wand, Beispiel/spiel or Anzug/zug.
 PREFIX_MINIMUM = 6
 
 #: Separable verb prefixes: a closed class, accepted directly before the typed word.
-PREFIXES = ("ab", "an", "auf", "aus", "bei", "ein", "mit", "nach", "vor", "zu")
+PREFIXES = words("compounds", "prefixes")
 
 #: Derivational suffixes that are also list words: no part of anything when they close a word.
-SUFFIXES = frozenset({"bar", "haft", "los", "sam", "schaft", "tum", "ling", "ade"})
+SUFFIXES = words("compounds", "suffixes")
 
-#: Words, folded, whose letters cover as a compound of something but are not
-#: one: Legende is not leg(en) + ende, Dividende not divid + ende, Etage not
-#: e + tage, insgesamt not ins + gesamt. Kept short and by hand: a word added here
-#: is never offered as a part of anything, so it is listed by letters only.
-DENIED: frozenset[str] = frozenset(
-    {"legende", "dividende", "spende", "etage", "insgesamt"}
-)
+#: Words, folded, whose letters cover as a compound of something but are not one.
+DENIED = words("compounds", "denied")
 
 _UMLAUT = (("ae", "a"), ("oe", "o"), ("ue", "u"))
 _VOWELS = "aeiou"

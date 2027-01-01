@@ -863,7 +863,8 @@ uv run corpus query --text Kündigung --passages 5 --by-relevance
   `--said-by`, `--said-to`, `--said-since` and `--said-until` rules apply to them. Expect noise
   from other short words, which the second pass finds inside accent-folded words (`ü` is `u`);
   a longer word is the remedy. Common function words, German and English (`der`, `und`, `ich`,
-  `the`, `and`; the list is `src/email_to_disk/index/stop_words.py`), get **no** second pass:
+  `the`, `and`; the list is the table `[stop_words]` of `de.toml` and `en.toml` in
+  `src/email_to_disk/archive/languages/`), get **no** second pass:
   `der` finds "der", never "fordert". Such a word still has to hold as a word, in the same
   passage, and `query` says which words it did not search inside longer words ("Not searched
   inside longer words, as common function words: der, und (each still has to hold as a word)").

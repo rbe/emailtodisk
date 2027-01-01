@@ -33,6 +33,7 @@ from __future__ import annotations
 from pathlib import Path, PurePath
 import re
 
+from email_to_disk.archive.language_words import alternation, words
 from email_to_disk.archive.layout import CHAT_PLATFORMS, TELEGRAM, WHATSAPP
 from email_to_disk.archive.units import BODY_FILENAME
 
@@ -104,9 +105,9 @@ _MESSAGE_LINE = re.compile(
 #: it. ``<Medien ausgeschlossen>`` is the whole text of a message whose media
 #: the export left out; ``telegram.py`` names it as WhatsApp's own marker.
 _WHATSAPP_MARKER = re.compile(
-    r"^(?:<(?:angehängt|attached):\s*[^>]+>"
-    r"|[\w.\-]+\.\w{2,4}\s*\((?:Datei angehängt|file attached)\)"
-    r"|<Medien ausgeschlossen>$)",
+    rf"^(?:<(?:{alternation(words('whatsapp', 'attached'))}):\s*[^>]+>"
+    rf"|[\w.\-]+\.\w{{2,4}}\s*\((?:{alternation(words('whatsapp', 'file_attached'))})\)"
+    rf"|<(?:{alternation(words('whatsapp', 'media_left_out'))})>$)",
     re.IGNORECASE,
 )
 #: The whole text ``telegram.py``'s ``_placeholder`` gives a message that is
