@@ -32,4 +32,24 @@ The owner wrote on 1 January 2027: "Fix-W38." The rule is in [ADR-0008](../adr/A
 
 ## Review
 
-Not invoked yet.
+- security: does not apply, no listener, command, or secret changes. The values of the filters stay bound parameters.
+- privacy: no new data leaves the archive. A person filter shows more records of the same person, which the operator joined.
+- ux-ui-design: no control changes. The link of a member now opens a page with the records that the member counts.
+- api-design: no route, field, or status changes. The version in `shared/openapi.json` is 0.16.1.
+- observability: the note that a name names several people counts a person and its chat people as one.
+- performance: 50 members in an index with 2,000 chat people take 0.11 s in a synthetic run of the reviewer. No gain is claimed.
+- rules: each new test names [ADR-0008](../adr/ADR-0008.md) or [ADR-0016](../adr/ADR-0016.md). `index/accepted_names.py` is the only place of the join, as the boundary says.
+- gates: `editorconfig`, `format`, `lint`, `test`, and `coverage` passed with `TOOLS=host`. `integration` passed with `Skipped tests: unknown`, because no runner named a result.
+- skipped tests: 33 of `test`, and none proves an id of this change. 27 need a local model (`--run-model`), 4 need Tesseract (`--run-ocr`), 1 needs whisper.cpp (`--run-asr`), and 1 finds no flat shape in the prompt example (`tests/test_verify_strict.py`).
+- tests of ADRs: [ADR-0015](../adr/ADR-0015.md) and [ADR-0017](../adr/ADR-0017.md) have no test. Both are rules about how to work.
+- finding, fixed: the first version joined only on the Overview, and `query --person` found other records than the member counts.
+- finding, fixed: [ADR-0016](../adr/ADR-0016.md) and the guide for groups did not say what a chat name counts.
+- finding, fixed: a test of the group filter ran no query. The tests now ask `/api/query` and `/api/timeline`.
+- plan: proven: a member counts its accepted name in each conversation, `test_a_member_counts_the_records_of_its_chat_name_in_each_conversation`.
+- plan: proven: an alias counts as the name does, `test_a_member_counts_a_chat_name_that_is_one_of_its_aliases`.
+- plan: proven: a name of two people joins neither, `test_a_chat_name_that_two_people_claim_counts_for_neither`.
+- plan: proven: a record of two members counts once, `test_a_group_counts_a_record_of_two_chat_members_once`.
+- plan: proven: the group and the person filters find the same records, `test_the_query_finds_the_records_of_a_chat_member`, `test_the_sender_filter_finds_an_accepted_name_in_each_chat`, and `test_the_timeline_finds_what_a_chat_member_said`.
+- plan: proven: a member that the index does not hold stays `not_indexed`, `test_a_member_states_why_it_has_no_count`.
+- regression: test_a_member_counts_the_records_of_its_chat_name_in_each_conversation failed on the old code.
+- left alone: the list of the most recorded people shows a chat name once for each conversation, as decided before.
