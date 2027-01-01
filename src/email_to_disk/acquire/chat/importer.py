@@ -185,6 +185,9 @@ FINGERPRINT_MESSAGES = 8
 #: The key that holds the ids of a unit's own messages, where the export is one
 #: of a whole account.
 MESSAGE_IDS = "message_ids"
+#: The keys that hold every digest such a chat, and each person in the unit, is known by.
+CHAT_KEYS = "conversation_keys"
+SPEAKER_KEYS = "speaker_keys"
 #: The key that keeps the silence, in seconds, that cuts such a chat into bursts.
 BURST_SILENCE = "burst_silence_seconds"
 
@@ -208,6 +211,8 @@ class ImportReport:
     #: Bursts with a file that could not be read or written. A new one left no
     #: folder and a stored one is as it was, so the next import tries them again.
     failed: int = 0
+    #: Why the whole export was refused, for an export of an account.
+    refusal: str = ""
     media_copied: int = 0
     media_missing: list[str] = field(default_factory=list)
     #: References that resolve outside the export's folder - an absolute path,
@@ -1118,7 +1123,12 @@ def _write_metadata(
     }
     if conversation.stated_fingerprint:
         # What a later export of the account is compared with (``account_import``).
-        metadata[MESSAGE_IDS] = [m.message_id for m in part.messages if m.message_id]
+        metadata[MESSAGE_IDS] = [i for m in part.messages for i in m.stated_ids]
+        metadata[CHAT_KEYS] = list(conversation.account_keys)
+        metadata[SPEAKER_KEYS] = {
+            name: list(conversation.speakers[name].keys)
+            for name in sorted({m.sender for m in part.messages} - {""})
+        }
     if conversation.threshold is not None:
         metadata[BURST_SILENCE] = int(conversation.threshold.total_seconds())
     if media_map is None and media_lines.MEDIA_LINES in stored:
@@ -2465,7 +2475,7 @@ def _print_import_summary(
         )
 
 
-def _print_media_notes(report: ImportReport) -> None:
+def print_media_notes(report: ImportReport) -> None:
     """Print the notes on referenced files that were missing, refused, linked or renamed."""
     if report.media_missing:
         print(
@@ -2531,7 +2541,7 @@ def _import_signal(
     except signal_app.SignalExportRefused as refused:
         print(f"Refusing {shown}: {refused}")
         print("  Nothing was written.")
-        return ImportReport(failed=1)
+        return ImportReport(failed=1, refusal=str(refused))
     if refresh:
         print(
             "A stored Signal message is never rewritten, so --refresh changes nothing "
@@ -2542,7 +2552,7 @@ def _import_signal(
         more = "" if len(export.unreadable) <= SHOWN_LINES else ", ..."
         print(
             f"Warning: {len(export.unreadable)} line(s) of {main.name} could not be "
-            f"read and are left out: line {numbers}{more}."
+            f"read and are left out. Their numbers: {numbers}{more}."
         )
     if export.notices:
         print(
@@ -2563,12 +2573,13 @@ def _import_signal(
             watch=watch,
         )
     except UnreadableUnit as unreadable:
-        print(
-            f"Not imported: the unit_metadata.json of {unreadable} cannot be read. "
-            "Without it this import cannot tell which messages the archive holds. "
-            "Restore or remove that unit, then import again."
+        refusal = (
+            f"the unit_metadata.json of {unreadable} cannot be read. Without it this "
+            "import cannot tell which messages the archive holds. Restore or remove "
+            "that unit, then import again."
         )
-        return ImportReport(failed=1)
+        print(f"Not imported: {refusal}")
+        return ImportReport(failed=1, refusal=refusal)
 
     if not dry_run:
         print(NEXT_STEP)
@@ -2765,7 +2776,7 @@ def run_chat_import(
     _print_import_summary(
         storage, conversation.name, settlement, refresh, reparse, report
     )
-    _print_media_notes(report)
+    print_media_notes(report)
     print(NEXT_STEP)
     return report
 
@@ -2798,6 +2809,9 @@ def _group_chat_units(
     for unit_dir in storage.list_unit_dirs():
         unit = ArchiveStorage.read_metadata(unit_dir, archive_root=storage.archive_root)
         if unit is None or unit.kind is not UnitKind.CHAT:
+            continue
+        if MESSAGE_IDS in unit.raw:
+            # Known by its account, never by its opening messages.
             continue
         name = unit.conversation
         seg = unit.raw.get("segment")

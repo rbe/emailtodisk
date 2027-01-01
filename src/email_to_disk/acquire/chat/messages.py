@@ -40,6 +40,9 @@ class ChatMessage:
     #: same reason: a synthesised id would create a second, incompatible notion
     #: of "the same message".
     message_id: str = ""
+    #: Further ids that another export of the same account can state for this
+    #: message, because it knows the sender by another key (Signal).
+    other_ids: tuple[str, ...] = ()
     #: The `message_id` this message was a reply to, when the export says so.
     #: A *stated* fact, never inferred: see
     #: feature 33
@@ -60,8 +63,22 @@ class ChatMessage:
     second_stated: bool = field(default=False, compare=False)
 
     @property
+    def stated_ids(self) -> tuple[str, ...]:
+        return (self.message_id, *self.other_ids) if self.message_id else ()
+
+    @property
     def is_system_note(self) -> bool:
         return not self.sender
+
+
+@dataclass(frozen=True)
+class Speaker:
+    """One person of a chat whose export states an id for each person."""
+
+    name: str
+    #: Digests of what the app knows this person by, the strongest first.
+    keys: tuple[str, ...] = ()
+    is_owner: bool = False
 
 
 @dataclass
@@ -81,6 +98,9 @@ class ChatConversation:
     #: What ``conversation_fingerprint`` is for such a chat: one of ``account_keys``
     #: instead of a digest of its opening, which an edit or a new name changes.
     stated_fingerprint: str = ""
+    #: Who ``ChatMessage.sender`` is. The parser names a person by the id that the
+    #: export uses, and ``account_import`` puts the name of this chat there.
+    speakers: dict[str, Speaker] = field(default_factory=dict)
     #: The silence that cuts such a chat into bursts, kept from its first import.
     threshold: timedelta | None = None
 

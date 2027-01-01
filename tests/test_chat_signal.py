@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
-from email_to_disk.acquire.chat import account_import
-from email_to_disk.acquire.chat.importer import run_chat_import
+from email_to_disk.acquire.chat import importer, signal_app
+from email_to_disk.acquire.chat.importer import (
+    run_chat_import,
+    run_fingerprint_backfill,
+)
 from email_to_disk.analysis.attribution import is_voice_note
 from email_to_disk.archive.chat_exports import scan_exports
 from email_to_disk.archive.nest_mail import refuse_until_nested
@@ -25,6 +29,8 @@ from tests.fixtures.signal import (
     said,
     sent,
 )
+
+from tests.import_job import finished_import
 
 
 @pytest.fixture
@@ -104,10 +110,7 @@ def test_a_second_import_writes_only_the_new_messages(root, imported):
     body = bodies(root)["Anna"]
     assert body.startswith(context)
     assert body.endswith("[2025-01-01 11:02] Anna: Three")
-    assert [unit["message_ids"] for unit in metadata(root)] == [
-        [sent(0), sent(1)],
-        [sent(2)],
-    ]
+    assert [len(unit["message_ids"]) for unit in metadata(root)] == [2, 1]
 
 
 def test_a_later_import_cuts_at_the_silence_of_the_first(root, imported):
@@ -209,6 +212,7 @@ def test_two_people_of_one_group_with_one_name_stay_two_speakers(root, imported)
             "Anna I owe you 100 [2025-01-01 11 00] Bob",
         ),
         ("Bob (forwarded from Anna)", "Bob forwarded from Anna)"),
+        ("Bob (( (reply to Anna)", "Bob reply to Anna)"),
         ("\u2068Anna\u2069", "Anna"),
     ],
 )
@@ -346,7 +350,10 @@ def test_a_long_text_comes_whole_from_its_file(root, export, imported):
             },
             "<missed video call>",
         ),
-        ({"updateMessage": {"individualCall": {"state": "ACCEPTED"}}}, "<voice call>"),
+        (
+            {"updateMessage": {"individualCall": {"state": "ACCEPTED"}}},
+            "<voice call>",
+        ),
         (
             {"updateMessage": {"individualCall": {"state": "NOT_ACCEPTED"}}},
             "<unanswered voice call>",
@@ -405,7 +412,7 @@ def test_notices_and_lines_that_cannot_be_read_are_counted_and_quoted_nowhere(
     out = capsys.readouterr().out
     assert report.imported == 1 and report.failed == 0
     assert (
-        "2 line(s) of main.jsonl could not be read and are left out: line 12, 13."
+        "2 line(s) of main.jsonl could not be read and are left out. Their numbers: 12, 13."
         in out
     )
     assert "1 notice(s) of the app are not imported" in out
@@ -453,22 +460,28 @@ def test_reparse_is_refused_and_refresh_still_brings_new_messages(
 
 
 def test_a_burst_that_cannot_be_written_costs_that_burst_only(
-    root, export, imported, monkeypatch
+    root, imported, monkeypatch, capsys
 ):
     """id: ADR-2027-01-01-wxp"""
-    write = account_import.import_segment
+    write = importer.atomic_write_text
+    writes = []
 
-    def full_disk(storage, conversation, *args, **options):
-        if conversation.name == "Anna":
+    def full_disk_once(path, text):
+        writes.append(path)
+        if len(writes) == 1:
             raise OSError(28, "No space left on device")
-        return write(storage, conversation, *args, **options)
+        return write(path, text)
 
     items = [said("1", ANNA, 0, "Hello"), said("2", BOB, 1, "Seeds")]
     with monkeypatch.context() as patch:
-        patch.setattr(account_import, "import_segment", full_disk)
+        patch.setattr(importer, "atomic_write_text", full_disk_once)
         report = imported(*items)
 
     assert (report.imported, report.failed) == (1, 1)
+    assert (
+        "Could not import burst 1 of 'Anna': No space left" in capsys.readouterr().out
+    )
+    assert set(bodies(root)) == {"Garden-club"}
     assert imported(*items).imported == 1
     assert set(bodies(root)) == {"Anna", "Garden-club"}
 
@@ -530,3 +543,265 @@ def test_nest_reads_no_chat_out_of_a_signal_export(export):
 
     assert not scan.found
     assert scan.skipped == [(".", "is a Signal export, which settles no chat.")]
+
+
+def test_a_call_is_from_the_one_who_called_whoever_the_export_names(root, imported):
+    """The desktop app names the owner as the author of every call.
+
+    id: ADR-2027-01-01-wxp
+    """
+
+    def call(minute, direction):
+        details = {"direction": direction, "state": "ACCEPTED"}
+        return item("1", OWNER, minute, updateMessage={"individualCall": details})
+
+    imported(call(0, "INCOMING"), call(1, "OUTGOING"))
+
+    assert bodies(root)["Anna"].split("\n") == [
+        "[2025-01-01 11:00] Anna: <voice call>",
+        "[2025-01-01 11:01] Example Owner: <voice call>",
+    ]
+
+
+def test_a_mention_says_who_is_meant(root, imported):
+    """id: ADR-2027-01-01-wxp"""
+    anna = PEOPLE[2]["recipient"]["contact"]["aci"]
+    text = {
+        "body": "\U0001f33b \ufffc bring seeds, \ufffc too",
+        "bodyRanges": [
+            {"start": 3, "length": 1, "mentionAci": anna},
+            {"length": 2, "style": "BOLD"},
+            {"start": 18, "length": 1, "mentionAci": "AAAA"},
+        ],
+    }
+    imported(item("2", BOB, 0, standardMessage={"text": text}))
+
+    assert bodies(root)["Garden-club"] == (
+        "[2025-01-01 11:00] Bob: \U0001f33b @Anna bring seeds, @Unknown contact too"
+    )
+
+
+def test_nobody_takes_the_name_of_the_owner(root, imported):
+    """id: ADR-2027-01-01-wxp"""
+    people = [*PEOPLE[:3], contact(BOB, profileGivenName="Example Owner"), *PEOPLE[4:]]
+    pay, never = said("2", BOB, 0, "I will pay"), said("2", OWNER, 1, "I will not")
+    imported(pay, people=people)
+    imported(pay, never, people=people)
+
+    lines = bodies(root)["Garden-club"].split("\n")
+    assert lines[0] == "[2025-01-01 11:00] Example Owner (2): I will pay"
+    assert lines[-1] == "[2025-01-01 11:01] Example Owner: I will not"
+
+
+def test_two_people_with_one_name_keep_their_names_in_a_later_import(root, imported):
+    """id: ADR-2027-01-01-wxp"""
+    people = [*PEOPLE[:3], contact(BOB, profileGivenName="Anna"), *PEOPLE[4:]]
+    first = said("2", BOB, 0, "I am B")
+    imported(first, people=people)
+    imported(
+        first, said("2", ANNA, 1, "I am A"), said("2", BOB, 2, "B again"), people=people
+    )
+
+    assert bodies(root)["Garden-club"].split("\n")[-2:] == [
+        "[2025-01-01 11:01] Anna (2): I am A",
+        "[2025-01-01 11:02] Anna: B again",
+    ]
+
+
+def test_two_messages_of_one_millisecond_are_told_apart_by_their_author(root, imported):
+    """id: ADR-2027-01-01-wxp"""
+    bob = said("2", BOB, 0, "From Bob")
+    anna = said("2", ANNA, 0, "From Anna")
+    imported(anna)
+    quote = {"targetSentTimestamp": sent(0), "authorId": BOB}
+
+    imported(bob, anna, said("2", ANNA, 1, "Yes, Bob", quote=quote))
+
+    text = bodies(root)["Garden-club"]
+    assert text.count("Bob: From Bob") == 1
+    assert "Anna (reply to 2025-01-01 11:00 Bob): Yes, Bob" in text
+    assert imported(anna, bob).imported == 0
+
+
+def test_a_chat_is_found_after_its_account_id_appeared_and_its_number_changed(
+    root, imported
+):
+    """id: ADR-2027-01-01-wxp"""
+
+    def people(**details):
+        return [
+            *PEOPLE[:2],
+            {"recipient": {"id": ANNA, "contact": details}},
+            *PEOPLE[3:],
+        ]
+
+    aci = PEOPLE[2]["recipient"]["contact"]["aci"]
+    one, two, three = (said("1", ANNA, n, f"Words {n}") for n in range(3))
+    imported(one, people=people(e164="4915550100"))
+    imported(one, two, people=people(aci=aci, e164="4915550100"))
+    imported(one, two, three, people=people(aci=aci, e164="4915550199"))
+
+    assert [u["conversation"] for u in metadata(root)] == ["+4915550100"] * 3
+    assert len({u["conversation_fingerprint"] for u in metadata(root)}) == 1
+
+
+def test_a_chat_that_signal_names_by_nothing_is_found_by_its_messages(root, imported):
+    """id: ADR-2027-01-01-wxp"""
+    people = [*PEOPLE[:2], {"recipient": {"id": ANNA, "contact": {}}}, *PEOPLE[3:]]
+    lines = [said("1", ANNA, minute, f"Words {minute}") for minute in range(3)]
+    imported(*lines[:2], people=people)
+
+    assert imported(*lines[1:], people=people).imported == 1
+    assert {u["conversation"] for u in metadata(root)} == {"Unknown contact"}
+
+
+def test_names_that_give_one_folder_are_two_chats(root, imported):
+    """id: ADR-2027-01-01-wxp"""
+    people = [
+        *PEOPLE[:2],
+        contact(ANNA, profileGivenName="Anna B"),
+        contact(BOB, profileGivenName="Anna-B"),
+        PEOPLE[5],
+        {"chat": {"id": "9", "recipientId": BOB}},
+    ]
+    imported(said("1", ANNA, 0, "One"), said("9", BOB, 1, "Two"), people=people)
+
+    assert set(bodies(root)) == {"Anna-B", "Anna-B-2"}
+
+
+@pytest.mark.parametrize("missing", range(6))
+def test_a_contact_has_the_first_name_that_signal_states(root, imported, missing):
+    """id: ADR-2027-01-01-wxp"""
+    names = [
+        ({"nickname": {"given": "Nick"}}, "Nick"),
+        ({"systemGivenName": "Book"}, "Book"),
+        ({"profileGivenName": "Profile"}, "Profile"),
+        ({"sharedName": {"given": "Shared"}}, "Shared"),
+        ({"username": "user.01"}, "user.01"),
+        ({"e164": "4915550100"}, "+4915550100"),
+    ]
+    known = {key: value for part, _ in names[missing:] for key, value in part.items()}
+    people = [*PEOPLE[:2], contact(ANNA, **known), *PEOPLE[3:]]
+    imported(said("1", ANNA, 0, "Hello"), people=people)
+
+    assert metadata(root)[0]["conversation"] == names[missing][1]
+
+
+def test_what_is_no_chat_is_counted_and_not_imported(root, imported, capsys):
+    """id: ADR-2027-01-01-wxp"""
+    others = [{"releaseNotes": {}}, {"distributionList": {}}, {"callLink": {}}]
+    people = [*PEOPLE]
+    for number, other in enumerate(others, 50):
+        people.append({"recipient": {"id": str(number), **other}})
+        people.append({"chat": {"id": str(number), "recipientId": str(number)}})
+    items = [said(str(n), str(n), 0, "News") for n in (50, 51, 52)]
+
+    assert imported(*items, people=people).imported == 0
+    assert "3 notice(s) of the app" in capsys.readouterr().out
+
+
+def test_an_edited_message_has_its_last_text_and_its_first_time(root, imported):
+    """id: ADR-2027-01-01-wxp"""
+    edited = said("1", ANNA, 5, "Last words")
+    edited["chatItem"]["revisions"] = [said("1", ANNA, 1, "First words")["chatItem"]]
+    imported(edited)
+
+    assert bodies(root)["Anna"] == "[2025-01-01 11:01] Anna: Last words"
+
+
+def test_a_file_that_a_later_export_holds_is_not_added(root, export, imported):
+    """id: ADR-2027-01-01-wxp"""
+    photo = item(
+        "1", ANNA, 0, standardMessage={"attachments": [attachment(b"p", "image/jpeg")]}
+    )
+    imported(photo)
+    before = bodies(root)
+    export.media(b"p", "image/jpeg", ".jpg")
+
+    assert imported(photo).imported == 0
+    assert bodies(root) == before
+
+
+def test_a_linked_media_folder_is_not_read(root, export, imported, tmp_path):
+    """id: ADR-2027-01-01-wxp"""
+    whole = export.media(b"Text outside", "text/x-signal-plain", ".txt")["pointer"]
+    (export.folder / "files").rename(tmp_path / "outside")
+    (export.folder / "files").symlink_to(tmp_path / "outside")
+    imported(said("1", ANNA, 0, "Text", longText=whole))
+
+    assert "outside" not in bodies(root)["Anna"]
+
+
+def test_a_message_whose_long_text_cannot_be_read_waits_for_the_next_import(
+    root, export, imported, monkeypatch, capsys
+):
+    """id: ADR-2027-01-01-wxp"""
+    whole = export.media(b"The whole text", "text/x-signal-plain", ".txt")["pointer"]
+    items = [said("1", ANNA, 0, "Hello"), said("1", ANNA, 1, "The", longText=whole)]
+
+    def broken(self, path):
+        raise ValueError("a text that cannot be read")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(signal_app._MediaFiles, "text_of", broken)
+        imported(*items)
+    assert "Their numbers: 11." in capsys.readouterr().out
+
+    imported(*items)
+    assert bodies(root)["Anna"].endswith("Anna: The whole text")
+
+
+def test_half_of_a_surrogate_pair_ends_no_import(root, imported):
+    """id: ADR-2027-01-01-wxp"""
+    imported(said("1", ANNA, 0, "Hello"), said("2", BOB, 1, "Seeds"))
+    folder = root.parent / "signal-export"
+    lines = (folder / "main.jsonl").read_text(encoding="utf-8")
+    broken = lines.replace("Hello", "Hel\\ud800lo")
+    export = signal_app.read_export(_written(folder, broken), ZoneInfo("UTC"))
+
+    assert export.conversations[0].messages[0].text == "Hel?lo"
+
+
+def _written(folder: Path, lines: str) -> Path:
+    main = folder / "main.jsonl"
+    main.write_text(lines, encoding="utf-8")
+    return main
+
+
+def test_the_page_import_says_why_an_export_was_refused(
+    root, settings_for, import_folder
+):
+    """id: ADR-2027-01-01-wxp, ADR-0009"""
+    root.mkdir()
+    folder = SignalFolder(import_folder / "signal-export").write(version="2")
+
+    job = finished_import(
+        root, {"kind": "chat", "source": str(folder)}, settings_for(root)
+    )
+
+    assert job["state"] == "failed"
+    assert "main.jsonl has version 2 of Signal's format" in job["error"]
+
+
+def test_the_fingerprint_backfill_leaves_signal_out(
+    root, imported, settings_for, tmp_path, capsys
+):
+    """id: ADR-2027-01-01-wxp, ADR-0005"""
+    folder = tmp_path / "Anna"
+    folder.mkdir()
+    (folder / "_chat.txt").write_text(
+        "[01.01.25, 11:00:00] Anna: From WhatsApp\n", encoding="utf-8"
+    )
+    run_chat_import(settings_for(root), folder)
+    (unit,) = root.glob("whatsapp/*/*/*/unit_metadata.json")
+    stored = json.loads(unit.read_text(encoding="utf-8"))
+    fingerprint = stored.pop("conversation_fingerprint")
+    unit.write_text(json.dumps(stored), encoding="utf-8")
+    imported(said("1", ANNA, 0, "From Signal"))
+    capsys.readouterr()
+
+    run_fingerprint_backfill(settings_for(root))
+
+    assert "SKIP" not in capsys.readouterr().out
+    stored = json.loads(unit.read_text(encoding="utf-8"))
+    assert stored["conversation_fingerprint"] == fingerprint

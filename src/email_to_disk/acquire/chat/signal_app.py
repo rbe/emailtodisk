@@ -14,15 +14,15 @@ it writes JSON: a 64-bit number is a string, bytes are Base64, and a field that
 holds its default is absent.
 
 A message has no id of its own there. A quote names the author and the send time
-of the message that it answers, so the send time is the id, and the second of two
-messages of one chat with the same time gets ``.2``.
+of the message that it answers, so these two are the id. The author is known by up
+to three keys, and an export can lack one of them, so a message has an id for each.
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone, tzinfo
 import hashlib
@@ -30,10 +30,16 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+from typing import NoReturn
 
 from email_to_disk.acquire.attachments import cap_filename_bytes, extension_for
-from email_to_disk.acquire.chat.messages import ChatConversation, ChatMessage
+from email_to_disk.acquire.chat.messages import (
+    ChatConversation,
+    ChatMessage,
+    Speaker,
+)
 from email_to_disk.archive import layout
+from email_to_disk.archive.display import fault_reason
 from email_to_disk.archive.identity import digest_text
 
 MAIN_FILE = "main.jsonl"
@@ -44,6 +50,11 @@ VERSION = "1"
 #: The longest text that Signal moves out of a message and into a file is far below this.
 MAX_LONG_TEXT_BYTES = 1_000_000
 
+#: How much of the digest of its author the id of a message carries.
+ID_DIGITS = 12
+#: The name of somebody whom the export does not name.
+UNKNOWN = "Unknown contact"
+
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 #: Signs that would let a name change the structure of a line of the body: line
@@ -52,7 +63,7 @@ _UNSEEN = re.compile(
     r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]+"
 )
 #: A marker that ``importer._line`` writes after a name.
-_LINE_MARKER = re.compile(r"\((?=forwarded from |reply to )")
+_LINE_MARKER = re.compile(r"\([\s(]*(?=forwarded from |reply to )")
 
 #: The kinds of a chat item that are something a person sent.
 _ONE_LINE_KINDS = {
@@ -82,7 +93,7 @@ class SignalExport:
 class _Recipient:
     kind: str
     name: str
-    #: What tells this contact or group from every other, the strongest first.
+    #: Digests of what tells this contact or group from every other, the strongest first.
     keys: tuple[str, ...]
 
 
@@ -106,6 +117,8 @@ def main_file(source: Path) -> Path | None:
     source = Path(source)
     if source.is_dir():
         source = source / MAIN_FILE
+        if source.is_symlink():
+            return None
     return source if source.name == MAIN_FILE and source.is_file() else None
 
 
@@ -132,8 +145,13 @@ def _refuse_other_version(line: bytes) -> None:
         )
     version = str(header["version"])
     if version != VERSION:
+        stated = (
+            f"version {version}"
+            if version.isdecimal() and len(version) < 9
+            else "another version"
+        )
         raise SignalExportRefused(
-            f"{MAIN_FILE} has version {version[:20]!r} of Signal's format, and this "
+            f"{MAIN_FILE} has {stated} of Signal's format, and this "
             f"program reads only version {VERSION}."
         )
 
@@ -141,6 +159,10 @@ def _refuse_other_version(line: bytes) -> None:
 def _json_object(line: bytes) -> dict | None:
     try:
         value = json.loads(line)
+        if b"\\ud" in line.lower():
+            # Half of a surrogate pair is valid JSON and no text that a file can hold.
+            whole = json.dumps(value, ensure_ascii=False).encode("utf-8", "replace")
+            value = json.loads(whole)
     except (ValueError, RecursionError):
         return None
     return value if isinstance(value, dict) else None
@@ -154,6 +176,8 @@ class _Reader:
         self._zone = zone
         self._owner = ""
         self._recipients: dict[str, _Recipient] = {}
+        #: account id, as Base64 -> recipient id
+        self._by_account: dict[str, str] = {}
         #: chat id -> recipient id
         self._chats: dict[str, str] = {}
         self._items: dict[str, list[_Item]] = {}
@@ -165,6 +189,8 @@ class _Reader:
             if frame is None:
                 raise ValueError("no JSON object")
             self._read_frame(frame)
+        except SignalExportRefused:
+            raise
         except (ArithmeticError, AttributeError, KeyError, TypeError, ValueError):
             # One odd line costs that line. Its content is not repeated anywhere.
             self._result.unreadable.append(number)
@@ -176,7 +202,11 @@ class _Reader:
             )
         elif "recipient" in frame:
             recipient = frame["recipient"]
-            self._recipients[_id(recipient, "id")] = _recipient(recipient)
+            number = _id(recipient, "id")
+            self._recipients[number] = _recipient(recipient)
+            account = (recipient.get("contact") or {}).get("aci")
+            if account:
+                self._by_account[str(account)] = number
         elif "chat" in frame:
             self._chats[_id(frame["chat"], "id")] = _id(frame["chat"], "recipientId")
         elif "chatItem" in frame:
@@ -189,7 +219,17 @@ class _Reader:
         if "updateMessage" in item and not _is_call(item["updateMessage"]):
             self._result.notices += 1
             return
-        self._items.setdefault(chat, []).append(_message(item, self._media, self._zone))
+        message = _message(item, self._media, self._zone, self._mentioned)
+        if "individualCall" in (item.get("updateMessage") or {}):
+            message.author = self._caller(item, self._chats[chat])
+        self._items.setdefault(chat, []).append(message)
+
+    def _caller(self, item: dict, contact: str) -> str:
+        """Who called. The desktop app names the owner as the author of every call."""
+        outgoing = (
+            item["updateMessage"]["individualCall"].get("direction") == "OUTGOING"
+        )
+        return next(iter(self._owners()), "") if outgoing else contact
 
     def export(self) -> SignalExport:
         for chat, items in self._items.items():
@@ -205,71 +245,77 @@ class _Reader:
         self, recipient: _Recipient | None, items: list[_Item]
     ) -> ChatConversation:
         items.sort(key=lambda item: item.sent_at)
-        name = "Note to Self" if recipient and recipient.kind == "self" else ""
-        keys = recipient.keys if recipient else ()
+        authors = {item.author for item in items} - {""}
+        speakers = {
+            author: self._speaker(author) for author in authors | self._owners()
+        }
         return ChatConversation(
-            name=name or (recipient.name if recipient else "") or "Unknown contact",
-            messages=_with_ids(items, self._speakers(items)),
+            name=(recipient.name if recipient else "") or UNKNOWN,
+            messages=_with_ids(items, speakers),
             platform=layout.SIGNAL,
-            # A chat with no account id, as one with a deleted contact, is known by its opening.
-            account_keys=tuple(
-                digest_text(key) for key in keys or (f"first:{items[0].times[0]}",)
-            ),
+            account_keys=recipient.keys if recipient else (),
+            speakers=speakers,
         )
 
-    def _speakers(self, items: list[_Item]) -> dict[str, str]:
-        """author id -> the name in this chat. Two people with one name are told apart."""
+    def _owners(self) -> set[str]:
+        return {i for i, known in self._recipients.items() if known.kind == "self"}
 
-        def order(author: str) -> tuple[str, str]:
-            recipient = self._recipients.get(author)
-            return (recipient.keys[0] if recipient and recipient.keys else "~", author)
+    def _speaker(self, author: str) -> Speaker:
+        recipient = self._recipients.get(author)
+        if recipient is None:
+            return Speaker(UNKNOWN)
+        if recipient.kind == "self":
+            return Speaker(self._owner or "Me", recipient.keys, is_owner=True)
+        return Speaker(recipient.name or UNKNOWN, recipient.keys)
 
-        names: dict[str, str] = {"": ""}
-        taken: set[str] = set()
-        for author in sorted({item.author for item in items} - {""}, key=order):
-            recipient = self._recipients.get(author)
-            if recipient is not None and recipient.kind == "self":
-                name = self._owner or "Me"
-            else:
-                name = (recipient.name if recipient else "") or "Unknown contact"
-            names[author] = free_name(name, taken)
-            taken.add(names[author].casefold())
-        return names
+    def _mentioned(self, aci: object) -> str:
+        """The name of the person whom a message mentions by account id."""
+        author = self._by_account.get(str(aci), "")
+        return self._speaker(author).name if author else UNKNOWN
 
 
-def free_name(name: str, taken: set[str]) -> str:
-    """``name``, or ``name (2)`` and on when it is taken. ``taken`` holds casefolded names."""
-    candidate, number = name, 2
-    while candidate.casefold() in taken:
-        candidate, number = f"{name} ({number})", number + 1
-    return candidate
+def _with_ids(items: list[_Item], speakers: dict[str, Speaker]) -> list[ChatMessage]:
+    """The messages, each with an id of its send time and its author.
 
-
-def _with_ids(items: list[_Item], speakers: dict[str, str]) -> list[ChatMessage]:
-    ids: list[str] = []
+    Two people can write in one millisecond, and a message can disappear, so a
+    number for the order in this export would name another message in the next.
+    """
+    messages: list[ChatMessage] = []
     used: set[str] = set()
     sent: dict[tuple[int, str], str] = {}
+    stated = []
     for item in items:
-        message_id, number = str(item.times[0]), 2
-        while message_id in used:
-            message_id, number = f"{item.times[0]}.{number}", number + 1
-        used.add(message_id)
-        ids.append(message_id)
+        ids = _ids(item.times[0], speakers.get(item.author))
+        number = 2
+        while ids[0] in used:
+            ids = tuple(
+                f"{i}.{number}" for i in _ids(item.times[0], speakers.get(item.author))
+            )
+            number += 1
+        used.add(ids[0])
+        stated.append(ids)
         for time in item.times:
-            sent.setdefault((time, item.author), message_id)
-    return [
-        ChatMessage(
-            sent_at=item.sent_at,
-            sender=speakers[item.author],
-            text=item.text,
-            attachments=item.attachments,
-            attachment_names=item.attachment_names,
-            message_id=message_id,
-            reply_to=_answered(item, message_id, sent),
-            second_stated=True,
+            sent.setdefault((time, item.author), ids[0])
+    for item, ids in zip(items, stated):
+        messages.append(
+            ChatMessage(
+                sent_at=item.sent_at,
+                sender=item.author,
+                text=item.text,
+                attachments=item.attachments,
+                attachment_names=item.attachment_names,
+                message_id=ids[0],
+                other_ids=ids[1:],
+                reply_to=_answered(item, ids[0], sent),
+                second_stated=True,
+            )
         )
-        for item, message_id in zip(items, ids)
-    ]
+    return messages
+
+
+def _ids(time: int, speaker: Speaker | None) -> tuple[str, ...]:
+    keys = speaker.keys if speaker else ()
+    return tuple(f"{time}-{key[:ID_DIGITS]}" for key in keys) or (str(time),)
 
 
 def _answered(item: _Item, own: str, sent: dict[tuple[int, str], str]) -> str:
@@ -297,16 +343,18 @@ def _recipient(value: dict) -> _Recipient:
     else:
         return _Recipient("other", "", ())
     if kind == "self":
-        return _Recipient(kind, "", ("self",))
+        return _Recipient(kind, "Note to Self", (digest_text("self"),))
     details = value[kind]
     if kind == "group":
         title = ((details.get("snapshot") or {}).get("title") or {}).get("title")
         key = details.get("masterKey")
         return _Recipient(
-            kind, safe_name(title) or "Group", (f"group:{key}",) if key else ()
+            kind,
+            safe_name(title) or "Group",
+            (digest_text(f"group:{key}"),) if key else (),
         )
     keys = tuple(
-        f"{field}:{details[field]}"
+        digest_text(f"{field}:{details[field]}")
         for field in ("aci", "pni", "e164")
         if details.get(field)
     )
@@ -353,7 +401,9 @@ def _is_call(update: dict) -> bool:
     return "individualCall" in update or "groupCall" in update
 
 
-def _message(item: dict, media: _MediaFiles, zone: tzinfo) -> _Item:
+def _message(
+    item: dict, media: _MediaFiles, zone: tzinfo, name_of: Callable[[object], str]
+) -> _Item:
     times = sorted(
         {int(item["dateSent"])}
         | {int(old["dateSent"]) for old in item.get("revisions") or ()}
@@ -364,12 +414,12 @@ def _message(item: dict, media: _MediaFiles, zone: tzinfo) -> _Item:
     quote = None
     if "standardMessage" in item:
         message = item["standardMessage"]
-        text = _standard_text(message, sent_at, media, attachments)
+        text = _standard_text(message, sent_at, media, attachments, name_of)
         quote = _quote(message)
     elif "updateMessage" in item:
         text, author = _call(item["updateMessage"], author)
     else:
-        text = _other_text(item)
+        text = _other_text(item, name_of)
     return _Item(
         sent_at=sent_at,
         times=tuple(times),
@@ -393,6 +443,7 @@ def _standard_text(
     sent_at: datetime,
     media: _MediaFiles,
     attachments: list[tuple[str, str]],
+    name_of: Callable[[object], str],
 ) -> str:
     """A line for each file, then the text. Adds each file of the export to ``attachments``."""
     lines = []
@@ -410,9 +461,25 @@ def _standard_text(
     body = str((message.get("text") or {}).get("body") or "")
     if message.get("longText"):
         body = _long_text(body, media.path_of(message["longText"]), media)
+    body = _with_mentions(body, message.get("text") or {}, name_of)
     if body:
         lines.append(body)
     return "\n".join(lines) or "<empty message>"
+
+
+def _with_mentions(body: str, text: dict, name_of: Callable[[object], str]) -> str:
+    """``body`` with ``@Name`` where Signal puts a sign and states the person beside it.
+
+    Its positions count UTF-16 units, where an emoji is two.
+    """
+    units = body.encode("utf-16-le")
+    mentions = [r for r in text.get("bodyRanges") or () if r.get("mentionAci")]
+    for mention in sorted(mentions, key=lambda r: int(r.get("start", 0)), reverse=True):
+        start = 2 * int(mention.get("start", 0))
+        end = start + 2 * int(mention.get("length", 0))
+        name = f"@{name_of(mention['mentionAci'])}".encode("utf-16-le")
+        units = units[:start] + name + units[end:]
+    return units.decode("utf-16-le", "replace")
 
 
 def _media_kind(flag: object, content_type: str) -> str:
@@ -465,7 +532,7 @@ def _call(update: dict, author: str) -> tuple[str, str]:
     return "<group call>", str(caller) if caller else ""
 
 
-def _other_text(item: dict) -> str:
+def _other_text(item: dict, name_of: Callable[[object], str]) -> str:
     for kind, text in _ONE_LINE_KINDS.items():
         if kind in item:
             return text
@@ -480,7 +547,8 @@ def _other_text(item: dict) -> str:
     if "directStoryReplyMessage" in item:
         reply = item["directStoryReplyMessage"]
         words = (reply.get("textReply") or {}).get("text") or {}
-        said = words.get("body") or reply.get("emoji") or ""
+        body = _with_mentions(str(words.get("body") or ""), words, name_of)
+        said = body or reply.get("emoji") or ""
         return f"<reply to a story>\n{said}" if said else "<reply to a story>"
     if "poll" in item:
         poll = item["poll"]
@@ -525,12 +593,19 @@ class _MediaFiles:
         return self._files().get(digest, "")
 
     def text_of(self, path: str) -> str:
-        """The text of a small file of the export, or "" when it cannot be read."""
+        """The text of a small file of the export, or "" when it is no such text.
+
+        Raises ``ValueError`` when the file cannot be read: the message is then
+        left out, so that a later import can bring it whole.
+        """
         try:
             with open(self._root / path, "rb") as file:
                 data = file.read(MAX_LONG_TEXT_BYTES + 1)
             return "" if len(data) > MAX_LONG_TEXT_BYTES else data.decode("utf-8")
-        except (OSError, UnicodeDecodeError):
+        except OSError as e:
+            print(f"  ❌ Could not read {path} of the export: {fault_reason(e)}")
+            raise ValueError("a text that cannot be read") from e
+        except UnicodeDecodeError:
             return ""
 
     def _files(self) -> dict[str, str]:
@@ -546,7 +621,10 @@ class _MediaFiles:
         return self._by_digest
 
     def _walk(self) -> Iterator[str]:
-        for folder, folders, files in os.walk(self._root / MEDIA_DIRECTORY):
+        media = self._root / MEDIA_DIRECTORY
+        if media.is_symlink() or not media.exists():
+            return
+        for folder, folders, files in os.walk(media, onerror=_refuse_unreadable):
             folders.sort()
             for name in sorted(files):
                 path = Path(folder) / name
@@ -558,8 +636,16 @@ class _MediaFiles:
             try:
                 with open(self._root / path, "rb") as file:
                     yield hashlib.file_digest(file, "sha256").hexdigest(), path
-            except OSError:
-                print(f"  ❌ Could not read {path} of the export.")
+            except OSError as e:
+                _refuse_unreadable(e)
+
+
+def _refuse_unreadable(error: OSError) -> NoReturn:
+    """A stored message never gets its file later, so the import waits until it can read it."""
+    raise SignalExportRefused(
+        f"{MEDIA_DIRECTORY}/ of the export cannot be read: {fault_reason(error)}. Make "
+        "it readable, then import again."
+    ) from error
 
 
 def _stem(path: str) -> str:

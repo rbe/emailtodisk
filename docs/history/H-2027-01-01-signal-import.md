@@ -33,6 +33,8 @@ proposals: []
 - Decided: a file that the first export did not hold is not added later, because that would rewrite a stored unit. If wrong: a first export without media leaves those photos out.
 - Decided: reactions are not imported, because the other chat imports do not have them either. If wrong: a thumbs-up as an answer is not in the timeline.
 - Decided: notices of the app are counted only. If wrong: a change of a group is not in the timeline.
+- Decided: a speaker keeps the name of the first import in a chat, because two people with one name must not swap. If wrong: a new name of a contact is not in the archive.
+- Decided: a refused export is a failed import on the page Import with the reason, and no failed unit, because another try cannot help.
 
 ## Review
 
