@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from email_to_disk.analysis.schema import EventKind, Participant
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
-from email_to_disk.index.group_members import group_people
 from email_to_disk.index.people_groups import COLOURS
+from email_to_disk.index.query import _units_for_role
 from email_to_disk.index.query_command import open_index
 from email_to_disk.serve import http
 from email_to_disk.serve.http import dispatch
@@ -518,20 +520,67 @@ def test_a_chat_name_that_two_people_claim_counts_for_neither(tmp_path, settings
     assert _member_counts(root) == {"Nancy Muster": 0, "Nancy Beispiel": 0}
 
 
-def test_the_query_of_a_group_finds_the_records_of_a_chat_member(
+@pytest.mark.parametrize("wanted", [{"group": "Side A"}, {"person": "Nancy Muster"}])
+def test_the_query_finds_the_records_of_a_chat_member(tmp_path, settings_for, wanted):
+    """id: ADR-0008"""
+    people = [{"name": "Nancy Muster", "aliases": ["Nancy"], "kept": True}]
+    root = _chat_archive(tmp_path, settings_for(tmp_path), people, ["Nancy Muster"])
+
+    status, body = _post(root, "/api/query", wanted)
+
+    assert status == 200
+    assert {unit["conversation"] for unit in body["units"]} == {
+        "WhatsApp mit N",
+        "Telegram Gruppe",
+    }
+    assert not [note for note in body["notes"] if "people in this archive" in note]
+
+
+def test_a_query_for_a_chat_name_that_is_not_accepted_says_how_many_people_it_names(
     tmp_path, settings_for
 ):
-    """id: ADR-0016"""
-    people = [{"name": "Nancy", "aliases": ["Nancy"], "kept": True}]
-    root = _chat_archive(tmp_path, settings_for(tmp_path), people, ["Nancy"])
+    """id: ADR-0008"""
+    root = _chat_archive(tmp_path, settings_for(tmp_path), [], [])
+
+    _, body = _post(root, "/api/query", {"person": "Nancy"})
+
+    assert [note for note in body["notes"] if "'Nancy' names 2 people" in note]
+
+
+def test_the_sender_filter_finds_an_accepted_name_in_each_chat(tmp_path, settings_for):
+    """id: ADR-0008"""
+    people = [{"name": "Nancy Muster", "aliases": ["Nancy"], "kept": True}]
+    root = _chat_archive(tmp_path, settings_for(tmp_path), people, [])
 
     conn = open_index(root, quiet=True)
-    found = group_people(conn, root, "Side A")
-    conversations = {
-        row[0]
-        for row in conn.execute("SELECT id, conversation FROM people")
-        if row[0] in found and row[1]
+    roles = {row[0] for row in conn.execute("SELECT DISTINCT role FROM participants")}
+    found = {
+        unit for role in roles for unit in _units_for_role(conn, "Nancy Muster", role)
     }
     conn.close()
 
-    assert len(conversations) == 2
+    assert len(found) == 2
+
+
+@pytest.mark.parametrize("wanted", [{"group": "Side A"}, {"people": ["Nancy Muster"]}])
+def test_the_timeline_finds_what_a_chat_member_said(tmp_path, settings_for, wanted):
+    """id: ADR-0008"""
+    chat_unit(
+        tmp_path,
+        "WhatsApp mit N",
+        ["Nancy"],
+        [event(actors=("Nancy",))],
+        settings=settings_for(tmp_path),
+    )
+    people = [{"name": "Nancy Muster", "aliases": ["Nancy"], "kept": True}]
+    _write_people(
+        tmp_path,
+        people=people,
+        groups=[{"name": "Side A", "members": ["Nancy Muster"]}],
+    )
+    build_index(ArchiveStorage(tmp_path))
+
+    status, body = _post(tmp_path, "/api/timeline", wanted)
+
+    assert status == 200
+    assert "No record matches this filter." not in json.dumps(body)
