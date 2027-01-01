@@ -5,7 +5,7 @@
 # ensure step of tool-image.mk of r-project-setup. $(TOOL_IMAGE) is that
 # image, localhost/emailtodisk-tools:CHECKSUM. The tests and the tools of
 # this project run in it through $(DEV), which is $(PYTHON) of
-# r-project-setup with $(TOOL_IMAGE) as PYTHON_IMAGE. The RalfSkills
+# r-project-setup with $(TOOL_IMAGE) as PYTHON_IMAGE. The Regelwerk
 # scripts run in the same image, and every contract target builds or
 # loads it first. CI caches it as TOOL_IMAGE_TAR.
 # Ruff is the formatter and the linter. The tests are pytest functions,
