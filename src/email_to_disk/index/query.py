@@ -72,6 +72,7 @@ from email_to_disk.analysis.schema import (
 from email_to_disk.archive import time_frame
 from email_to_disk.archive.display import shown_path
 from email_to_disk.index import form_hits, synonym_hits, trigram
+from email_to_disk.index.accepted_names import count_people, with_chat_people
 from email_to_disk.index.conversation_members import LINE_KINDS, member_units
 from email_to_disk.index.dates import (
     UNCHECKED,
@@ -454,11 +455,12 @@ class QueryResult:
 
 
 def _people_for(conn: sqlite3.Connection, value: str) -> list[int]:
+    """The people that answer to ``value``, with the chat people their accepted names join."""
     rows = conn.execute(
         "SELECT DISTINCT person_id FROM aliases WHERE normalised = ?",
         (normalise(value),),
     ).fetchall()
-    return [int(r[0]) for r in rows]
+    return with_chat_people(conn, [int(r[0]) for r in rows])
 
 
 def _topic_kind_for(conn: sqlite3.Connection, value: str) -> str:
@@ -513,9 +515,10 @@ def _units_for_person(
             people,
         ).fetchall()
         units.update(int(r[0]) for r in rows)
-        if not topic and len(people) > 1:
+        named = count_people(conn, people)
+        if not topic and named > 1:
             notes.append(
-                f"'{value}' names {len(people)} people in this archive; "
+                f"'{value}' names {named} people in this archive; "
                 "all of them are included. Use an address to pick one."
             )
         if not topic:
@@ -546,16 +549,17 @@ def _units_for_person(
 def _units_for_role(conn: sqlite3.Connection, value: str, role: str) -> set[int]:
     """Units where someone in this role matches, by address, by name, or by person."""
     key = normalise(value)
+    people = _people_for(conn, value)
+    marks = ",".join("?" * len(people))
     rows = conn.execute(
-        """
+        f"""
         SELECT DISTINCT p.unit_id
         FROM participants p
         LEFT JOIN mentions m ON m.participant_id = p.id
-        LEFT JOIN aliases a ON a.person_id = m.person_id
         WHERE p.role = ?
-          AND (lower(p.address) = ? OR lower(p.name) = ? OR a.normalised = ?)
+          AND (lower(p.address) = ? OR lower(p.name) = ? OR m.person_id IN ({marks}))
         """,
-        (role, key, key, key),
+        (role, key, key, *people),
     ).fetchall()
     return {int(r[0]) for r in rows}
 
@@ -641,9 +645,10 @@ def _role_filter_for(
 
     people = tuple(_people_for(conn, value))
     found = _RoleFilter(flag=flag, people=people, key=normalise(value))
-    if len(people) > 1:
+    named = count_people(conn, people)
+    if named > 1:
         notes.append(
-            f"'{value}' names {len(people)} people in this archive; "
+            f"'{value}' names {named} people in this archive; "
             "all of them are included. Use an address to pick one."
         )
     if people:

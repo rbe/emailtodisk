@@ -175,6 +175,7 @@ Für jede Gruppe zeigt die Übersicht den Namen, die Beschreibung, die Zahl der 
 ### Die Zählregeln
 
 - Eine Person zählt alle Einträge jeder Einheit, die die Person nennt. Eine Einheit ist zum Beispiel eine E-Mail mit ihren Anhängen. Die Zahl sagt also nicht, was die Person gesagt hat. Sie sagt, an wie vielen Einträgen die Person beteiligt ist.
+- Ein Mitglied, dessen Name in Chats vorkommt, zählt die Einträge unter diesem Namen aus jeder Unterhaltung. Geben zwei Personen in `people.json` denselben Namen an, zählt ihn keine der beiden.
 - Eine Gruppe zählt jeden Eintrag einmal, auch wenn die Einheit zwei Mitglieder nennt.
 - Verschiedene Gruppen zählen denselben Eintrag jeweils mit. Die Summe aller Gruppen ist deshalb größer als die Zahl der Einträge im Archiv.
 - Einen ausgeblendeten Eintrag zählt der Server nicht.

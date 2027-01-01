@@ -10,6 +10,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterable
 
+from email_to_disk.index.accepted_names import with_chat_people
 from email_to_disk.index.people import normalise
 from email_to_disk.index.disputes import dispute_entries
 from email_to_disk.index.people_groups import group_details, group_entries, person_names
@@ -79,7 +80,7 @@ def _most_recorded_people(
 
 
 def _index_people(conn: sqlite3.Connection, name: str) -> list[int]:
-    """The people of the index that `people.json` names `name`."""
+    """The people of the index that `people.json` names `name`, in each conversation too."""
     rows = conn.execute(
         """
         SELECT DISTINCT person_id FROM aliases
@@ -88,7 +89,7 @@ def _index_people(conn: sqlite3.Connection, name: str) -> list[int]:
         """,
         (normalise(name),),
     )
-    return [int(row[0]) for row in rows]
+    return with_chat_people(conn, [int(row[0]) for row in rows])
 
 
 def _records_of(conn: sqlite3.Connection, people: Iterable[int]) -> int:
