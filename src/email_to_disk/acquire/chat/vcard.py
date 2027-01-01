@@ -12,33 +12,63 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import re
 
-#: A number with fewer digits, as a short code of a company, is compared as it is.
+#: A number with fewer digits is a short code of a company, which has no country code.
 MIN_NATIONAL_DIGITS = 7
 
+_PHONE_NUMBER = re.compile(
+    r"\s*\+?[\s()./\u2010-\u2015-]*\d[\d\s()./\u2010-\u2015-]*", re.ASCII
+)
 _UNESCAPED = re.compile(r"\\(.)")
+
+
+@dataclass(frozen=True)
+class _Number:
+    """A phone number: with its country code, or as it is dialled inside a country."""
+
+    digits: str
+    is_international: bool
+
+    def national_forms(self) -> set[str]:
+        """What is dialled inside the country. Its code has one digit to three."""
+        if not self.is_international:
+            return {self.digits.lstrip("0")}
+        rests = {self.digits[size:].lstrip("0") for size in (1, 2, 3)}
+        return {rest for rest in rests if len(rest) >= MIN_NATIONAL_DIGITS}
 
 
 @dataclass
 class Contacts:
     """Who has which number or address. One that two names share has no name."""
 
-    _names: dict[str, set[str]] = field(default_factory=dict)
+    _exact: dict[object, set[str]] = field(default_factory=dict)
+    #: Whether a number has a country code, and its form inside the country -> names.
+    _national: dict[tuple[bool, str], set[str]] = field(default_factory=dict)
 
     @property
     def known(self) -> bool:
-        return bool(self._names)
+        return bool(self._exact)
 
     def add(self, name: str, handles: Iterable[str]) -> None:
-        for handle in handles:
-            for form in _forms(handle):
-                self._names.setdefault(form, set()).add(name)
+        for handle in filter(None, handles):
+            form = _form(handle)
+            self._exact.setdefault(form, set()).add(name)
+            if isinstance(form, _Number):
+                for rest in form.national_forms():
+                    key = (form.is_international, rest)
+                    self._national.setdefault(key, set()).add(name)
 
     def name_of(self, handle: str) -> str:
-        for form in _forms(handle):
-            names = self._names.get(form, set())
-            if len(names) == 1:
-                return next(iter(names))
-        return ""
+        form = _form(handle)
+        names = self._exact.get(form, set())
+        if not names and isinstance(form, _Number):
+            # 0151 2345678 is +49 151 2345678. Two country codes are two numbers.
+            names = set().union(
+                *(
+                    self._national.get((not form.is_international, rest), set())
+                    for rest in form.national_forms()
+                )
+            )
+        return next(iter(names)) if len(names) == 1 else ""
 
 
 def read_contacts(folder: Path) -> Contacts:
@@ -75,23 +105,15 @@ def _plain(value: str) -> str:
     ).strip()
 
 
-def _forms(handle: str) -> list[str]:
-    """What two ways to write one number or address have in common, the exact one first."""
-    if "@" in handle:
-        return [handle.strip().casefold()]
-    digits = re.sub(r"\D", "", handle)
-    if not digits:
-        # The name of a sender, as a company gives one: it is no number.
-        return [handle.strip().casefold()]
-    written = handle.strip()
-    if written.startswith("+"):
-        number = f"+{digits}"
-    elif digits.startswith("00"):
-        number = f"+{digits[2:]}"
-    else:
-        number = digits
-    national = digits.lstrip("0")
-    if len(national) < MIN_NATIONAL_DIGITS:
-        return [number]
-    # 0151 2345678 and +49 151 2345678 end with the same digits.
-    return [number, f"…{national[-MIN_NATIONAL_DIGITS - 2 :]}"]
+def _form(handle: str) -> _Number | str:
+    """What two ways to write one number or address have in common."""
+    written = handle.replace("(0)", "") if handle.startswith("+") else handle
+    if not _PHONE_NUMBER.fullmatch(written):
+        # A mail address, or the name that a company sends with, as ``Check24``.
+        return handle.strip().casefold()
+    digits = re.sub(r"\D", "", written)
+    if written.strip().startswith("+"):
+        return _Number(digits, True)
+    if digits.startswith("00"):
+        return _Number(digits[2:], True)
+    return _Number(digits, False)

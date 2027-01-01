@@ -1,7 +1,7 @@
 """What the exports of a whole account have in common: Signal, and Messages of the Mac.
 
 A parser returns an ``AccountExport``. A person is there the number that the
-export gives them, and ``account_import`` puts the name of each chat in its place.
+export or the parser gives them, and ``account_import`` puts the name of each chat in its place.
 """
 
 from __future__ import annotations
@@ -62,9 +62,13 @@ class Item:
     attachments: tuple[str, ...] = ()
     attachment_names: tuple[str, ...] = ()
     #: ``(send time, author)`` of the message that it answers.
-    quote: tuple[int, str] | None = None
+    #: With the ``mark`` of that message when the app states one.
+    quote: tuple[int, str] | tuple[int, str, str] | None = None
     #: The people that its text mentions.
     mentioned: tuple[str, ...] = ()
+    #: What tells it from another message of its author at the same time, when the app
+    #: states that. Without it the order in the export does.
+    mark: str = ""
 
 
 def party_key(kind: str, value: object) -> str:
@@ -110,16 +114,20 @@ def stored_file_name(
 
 
 def with_ids(items: list[Item]) -> list[ChatMessage]:
-    """The messages, each with the id ``<send time> <author>``, and ``2`` after a second one."""
+    """The messages, each with the id ``<send time> <author>``.
+
+    The ``mark`` of the message follows, or without one ``2`` for a second message.
+    """
     ids: list[str] = []
     used: Counter[str] = Counter()
-    sent: dict[tuple[int, str], str] = {}
+    sent: dict[tuple, str] = {}
     for item in items:
-        stated = f"{item.times[0]} {item.author}"
+        stated = " ".join(filter(None, (str(item.times[0]), item.author, item.mark)))
         used[stated] += 1
         ids.append(stated if used[stated] == 1 else f"{stated} {used[stated]}")
         for time in item.times:
             sent.setdefault((time, item.author), ids[-1])
+            sent.setdefault((time, item.author, item.mark), ids[-1])
     return [
         ChatMessage(
             sent_at=item.sent_at,
@@ -135,10 +143,10 @@ def with_ids(items: list[Item]) -> list[ChatMessage]:
     ]
 
 
-def _answered(item: Item, own: str, sent: dict[tuple[int, str], str]) -> str:
+def _answered(item: Item, own: str, sent: dict[tuple, str]) -> str:
     """The id of the quoted message, also of one that this export does not hold any more."""
     if item.quote is None or not item.quote[0]:
         return ""
-    time, author = item.quote
+    time, author = item.quote[:2]
     target = sent.get(item.quote, f"{time} {author}")
     return "" if target == own else target

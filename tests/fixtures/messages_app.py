@@ -26,7 +26,7 @@ CREATE TABLE message (ROWID INTEGER PRIMARY KEY, guid TEXT UNIQUE, text TEXT,
     item_type INTEGER DEFAULT 0, associated_message_type INTEGER DEFAULT 0,
     thread_originator_guid TEXT, destination_caller_id TEXT, balloon_bundle_id TEXT,
     is_audio_message INTEGER DEFAULT 0, date_edited INTEGER DEFAULT 0,
-    date_retracted INTEGER DEFAULT 0, schedule_type INTEGER DEFAULT 0);
+    message_summary_info BLOB, date_retracted INTEGER DEFAULT 0, schedule_type INTEGER DEFAULT 0);
 CREATE TABLE attachment (ROWID INTEGER PRIMARY KEY, filename TEXT, transfer_name TEXT,
     mime_type TEXT, is_sticker INTEGER DEFAULT 0);
 CREATE TABLE message_attachment_join (message_id INTEGER, attachment_id INTEGER);

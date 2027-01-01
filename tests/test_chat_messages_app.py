@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import plistlib
 import sqlite3
+import tempfile
 
 import pytest
 
+from email_to_disk.acquire.chat.attributed_text import attributed_text, read_summary
 from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.acquire.chat.messages_app import attributed_text
+from email_to_disk.acquire.chat.vcard import Contacts
 from email_to_disk.archive.chat_exports import scan_exports
 from tests.fixtures.messages_app import MessagesFolder, attributed
+from tests.import_job import finished_import
 
 ANNA, BOB = "+4915123456789", "bob@example.invalid"
 
@@ -91,7 +95,7 @@ def test_the_file_with_contacts_gives_the_names(root, copy, imported, capsys):
             "[2025-01-01 11:01] Bob, the gardener: Seeds"
         ],
     }
-    assert "no file with contacts" not in capsys.readouterr().out
+    assert "No contact with a number" not in capsys.readouterr().out
 
 
 def test_a_number_that_two_contacts_share_has_no_name(root, copy, imported):
@@ -116,7 +120,7 @@ def test_a_sender_with_a_name_and_a_short_number_stay_as_they_are(
     imported()
 
     assert set(bodies(root)) == {"MyBank", "72345"}
-    assert "no file with contacts" in capsys.readouterr().out
+    assert "No contact with a number" in capsys.readouterr().out
 
 
 def test_a_group_has_its_own_name_or_those_of_its_members(root, copy, imported):
@@ -136,7 +140,7 @@ def test_a_group_has_its_own_name_or_those_of_its_members(root, copy, imported):
 
 
 def test_a_second_import_writes_only_the_new_messages(root, copy, imported):
-    """Also after a message was deleted, and the rows got other numbers.
+    """Also after a message was deleted.
 
     id: ADR-2027-01-01-8j2
     """
@@ -206,18 +210,21 @@ def test_files_are_linked_to_their_line(root, copy, imported):
     ]
 
 
-def test_a_path_out_of_the_folder_is_not_read(root, copy, imported, tmp_path):
+@pytest.mark.parametrize("path", ["../../secret.txt", "../chat.db"])
+def test_a_path_out_of_the_attachments_is_not_read(
+    root, copy, imported, tmp_path, path
+):
     """id: ADR-2027-01-01-8j2"""
     (tmp_path / "secret.txt").write_text("secret", encoding="utf-8")
     anna = copy.person(ANNA)
     message = copy.say(copy.chat(anna, address=ANNA), anna, 0, "\ufffc")
     copy.attach(message, "a.txt", "text/plain", None)
     copy.run(
-        "UPDATE attachment SET filename = '~/Library/Messages/Attachments/../../secret.txt'"
+        f"UPDATE attachment SET filename = '~/Library/Messages/Attachments/{path}'"
     )
 
     assert imported().media_copied == 0
-    assert not list(root.rglob("secret.txt"))
+    assert not list(root.rglob("a.txt"))
 
 
 @pytest.mark.parametrize(
@@ -251,12 +258,21 @@ def test_reactions_notices_plans_and_the_bin_are_not_imported(
     copy.say(chat, anna, 2, None, item_type=2)
     copy.say(chat, 0, 3, "Tomorrow", schedule_type=2, is_sent=0)
     copy.say(chat, 0, 4, "Thrown away")
-    copy.run("DELETE FROM chat_message_join WHERE message_id = 5")
+    copy.say(chat, 0, 5, "Lost")
+    copy.run(
+        "DELETE FROM chat_message_join WHERE message_id > 4;"
+        "CREATE TABLE chat_recoverable_message_join (chat_id INTEGER, message_id INTEGER);"
+        "INSERT INTO chat_recoverable_message_join VALUES (1, 5)"
+    )
 
     imported()
 
     assert bodies(root)["4915123456789"] == [f"[2025-01-01 11:00] {ANNA}: Hello"]
-    assert "3 notice(s) of the app" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "1 notice(s) of the app" in out
+    assert "1 message(s) in Recently Deleted" in out
+    assert "1 message(s) belong to no chat" in out
+    assert "1 message(s) that wait to be sent" in out
 
 
 def test_a_reply_names_the_message_that_it_answers(root, copy, imported):
@@ -274,7 +290,7 @@ def test_a_reply_names_the_message_that_it_answers(root, copy, imported):
 
 
 def test_what_the_app_has_not_written_into_the_database_is_read_too(
-    root, copy, imported
+    root, copy, imported, tmp_path, monkeypatch
 ):
     """id: ADR-2027-01-01-8j2"""
     anna = copy.person(ANNA)
@@ -290,11 +306,15 @@ def test_what_the_app_has_not_written_into_the_database_is_read_too(
     for name in ("chat.db", "chat.db-wal"):
         (copy.folder / name).write_bytes(saved[name])
     before = {path.name for path in copy.folder.iterdir()}
+    temporary = tmp_path / "temporary"
+    temporary.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(temporary))
 
     imported()
 
     assert bodies(root)["4915123456789"] == [f"[2025-01-01 11:00] {ANNA}: New"]
     assert {path.name for path in copy.folder.iterdir()} == before
+    assert not list(temporary.iterdir())
 
 
 def test_an_old_database_with_seconds_and_fewer_columns_is_read(root, copy, imported):
@@ -342,3 +362,196 @@ def test_nest_reads_no_chat_out_of_a_copy_of_messages(copy):
     )
 
     assert scan.skipped == [(".", "is a copy of Messages, which settles no chat.")]
+
+
+def texts_by_chat(root: Path) -> dict[str, list[str]]:
+    return {
+        chat: [line.split(": ", 1)[1] for line in lines]
+        for chat, lines in bodies(root).items()
+    }
+
+
+def test_messages_of_one_time_keep_their_place_and_are_told_apart_later(
+    root, copy, imported
+):
+    """The parts of a long SMS have one time, and another copy can hold other parts.
+
+    id: ADR-2027-01-01-8j2
+    """
+    anna = copy.person(ANNA)
+    chat = copy.chat(anna, address=ANNA)
+    copy.say(chat, anna, 0, "Part 2", guid="two", ROWID=20)
+    copy.say(chat, anna, 0, "Part 3", guid="three", ROWID=30)
+    imported()
+    copy.run("DELETE FROM message WHERE guid = 'two'")
+    copy.say(chat, anna, 0, "Part 1", guid="one", ROWID=10)
+    copy.run(
+        "UPDATE message SET ROWID = 99 WHERE guid = 'three';"
+        "UPDATE chat_message_join SET message_id = 99 WHERE message_id = 30"
+    )
+
+    assert imported().imported == 1
+
+    said = texts_by_chat(root)["4915123456789"]
+    assert sorted(said) == ["Part 1", "Part 2", "Part 3"]
+    assert said.index("Part 2") < said.index("Part 3")
+
+
+def test_a_group_with_a_new_identifier_stays_one_chat(root, copy, imported):
+    """id: ADR-2027-01-01-8j2"""
+    anna = copy.person(ANNA)
+    group = {"group": True, "display_name": "Club", "group_id": "G"}
+    first = copy.chat(anna, address="chat1", **group)
+    second = copy.chat(anna, address="chat2", **group)
+    copy.say(first, anna, 0, "One")
+    copy.say(second, anna, 1, "Two")
+    imported()
+    copy.run(
+        "UPDATE chat SET ROWID = 9 WHERE ROWID = 1;"
+        "UPDATE chat_message_join SET chat_id = 9 WHERE chat_id = 1"
+    )
+
+    assert imported().imported == 0
+    assert texts_by_chat(root) == {"Club": ["One", "Two"]}
+
+
+@pytest.mark.parametrize(
+    ("contact", "handle", "is_found"),
+    [
+        ("0151 2345 6789", ANNA, True),
+        ("+49 (0)151 2345-6789", ANNA, True),
+        ("0049 151 23456789", ANNA, True),
+        (ANNA, "0151 23456789", True),
+        ("(212) 555-0123", "+12125550123", True),
+        ("+12125550123", "+13125550123", False),
+        (ANNA, "+4915223456789", False),
+        (ANNA, "+4315123456789", False),
+        ("2345678", ANNA, False),
+        ("24", "Check24", False),
+        (ANNA, "A4915123456789", False),
+        ("072345", "72345", False),
+        ("", "", False),
+    ],
+)
+def test_a_number_finds_only_its_own_contact(contact, handle, is_found):
+    """id: ADR-2027-01-01-8j2"""
+    contacts = Contacts()
+    contacts.add("Anna", [contact])
+
+    assert contacts.name_of(handle) == ("Anna" if is_found else "")
+
+
+def test_a_number_and_a_mail_address_are_two_chats(root, copy, imported):
+    """id: ADR-2027-01-01-8j2"""
+    copy.contacts(("Anna", f"TEL:{ANNA}\r\nEMAIL:anna@example.invalid"))
+    for minute, address in enumerate((ANNA, "anna@example.invalid")):
+        anna = copy.person(address)
+        copy.say(copy.chat(anna, address=address), anna, minute, "Hello")
+
+    imported()
+
+    assert {unit["conversation"] for unit in metadata(root)} == {"Anna", "Anna (2)"}
+
+
+def summary(**parts) -> bytes:
+    return plistlib.dumps(parts, fmt=plistlib.FMT_BINARY)
+
+
+@pytest.mark.parametrize(
+    ("columns", "text"),
+    [
+        (
+            {
+                "message_summary_info": summary(
+                    ec={"0": [{"t": attributed("Helo")}, {"t": attributed("Hello")}]}
+                )
+            },
+            "Hello",
+        ),
+        ({"message_summary_info": summary(rp=[0])}, "<deleted message>"),
+        ({"message_summary_info": b"bplist00broken"}, "<text that could not be read>"),
+        ({"date_edited": 0, "attributedBody": b"x"}, "<text that could not be read>"),
+    ],
+)
+def test_an_edited_message_has_its_last_text(
+    root, copy, imported, capsys, columns, text
+):
+    """id: ADR-2027-01-01-8j2"""
+    anna = copy.person(ANNA)
+    chat = copy.chat(anna, address=ANNA)
+    copy.say(chat, anna, 0, None, **{"date_edited": 5, **columns})
+
+    imported()
+
+    assert texts_by_chat(root)["4915123456789"] == [text]
+    is_named = (
+        "1 message(s) have a text that could not be read" in capsys.readouterr().out
+    )
+    assert is_named == (text == "<text that could not be read>")
+
+
+@pytest.mark.parametrize(
+    "data",
+    [b"", b"junk", summary(ec={"x": []}), plistlib.dumps([1], fmt=plistlib.FMT_BINARY)],
+)
+def test_a_summary_of_another_form_says_nothing(data):
+    """id: ADR-2027-01-01-8j2"""
+    assert read_summary(data).text == ""
+
+
+def test_files_that_the_copy_lacks_are_counted_before_the_import(
+    copy, imported, capsys
+):
+    """id: ADR-2027-01-01-8j2"""
+    anna = copy.person(ANNA)
+    message = copy.say(copy.chat(anna, address=ANNA), anna, 0, "\ufffc")
+    copy.attach(message, "Lease.pdf", "application/pdf", None)
+
+    imported(dry_run=True)
+
+    assert "1 file(s) are not in the copy" in capsys.readouterr().out
+
+
+def test_a_link_below_the_attachments_is_not_followed(root, copy, imported, tmp_path):
+    """id: ADR-2027-01-01-8j2"""
+    (tmp_path / "secret.txt").write_text("secret", encoding="utf-8")
+    anna = copy.person(ANNA)
+    message = copy.say(copy.chat(anna, address=ANNA), anna, 0, "\ufffc")
+    copy.attach(message, "a.txt", "text/plain", b"x")
+    (attached,) = copy.folder.rglob("a.txt")
+    attached.unlink()
+    attached.symlink_to(tmp_path / "secret.txt")
+
+    assert imported().media_copied == 0
+    assert not list(root.rglob("a.txt"))
+
+
+def test_the_database_itself_can_be_the_source(root, copy, settings_for):
+    """id: ADR-2027-01-01-8j2"""
+    anna = copy.person(ANNA)
+    copy.say(copy.chat(anna, address=ANNA), anna, 0, "Hello")
+
+    report = run_chat_import(settings_for(root), copy.folder / "chat.db")
+
+    assert report.imported == 1
+
+
+def test_an_empty_database_says_so(root, imported, capsys):
+    """id: ADR-2027-01-01-8j2"""
+    assert imported().imported == 0
+    assert "Nothing to import" in capsys.readouterr().out
+    assert not root.exists()
+
+
+def test_the_page_import_reads_the_folder(root, copy, settings_for, import_folder):
+    """id: ADR-2027-01-01-8j2"""
+    root.mkdir()
+    anna = copy.person(ANNA)
+    copy.say(copy.chat(anna, address=ANNA), anna, 0, "Hello")
+
+    job = finished_import(
+        root, {"kind": "chat", "source": str(copy.folder)}, settings_for(root)
+    )
+
+    assert job["state"] == "done", job
+    assert texts_by_chat(root) == {"4915123456789": ["Hello"]}

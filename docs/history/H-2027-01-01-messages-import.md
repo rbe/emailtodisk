@@ -28,7 +28,7 @@ proposals: []
 
 ## Develop
 
-`import-chat` reads the folder through `messages_app.py` and `vcard.py`. README, `UPDATING_ARCHIVE.md`, and `docs/artifacts.md` describe it. The version is 0.14.0. Language skills: `r-python` and `r-node`. The gates run in `r-review`.
+`import-chat` reads the folder through `messages_app.py`, `attributed_text.py`, and `vcard.py`. README, `UPDATING_ARCHIVE.md`, and `docs/artifacts.md` describe it. The version is 0.14.0. Language skills: `r-python` and `r-node`. The gates run in `r-review`.
 
 - Decided: the names come from an exported file with contacts, because the database has only numbers. If wrong: the owner has one more step.
 - Decided: a person with a number and a mail address has two chats. If wrong: one conversation is in two places.
@@ -36,4 +36,27 @@ proposals: []
 
 ## Review
 
-Not invoked yet.
+Six check agents and one agent for the whole diff read it. Each finding was checked and fixed in this change.
+
+- security: a sender with letters, as `A4915123456789`, gets no name of a contact; a stranger with another country code gets none either; a path that leaves `Attachments/` is not read; the temporary copy is removed.
+- privacy: no finding. Fixtures are invented, and errors hold no message text. Without contacts, the name of a chat is its number.
+- ux-ui: the README names the right folder to copy, and the page Import names the contacts. Messages in the bin, messages that wait, and missing files each have their own line.
+- api-design: no finding. No route changes.
+- observability: a text that cannot be read and a file that is missing are counted and named; an error of SQLite has its name; a full disk is told apart from a folder that cannot be read.
+- performance: no finding. Measured with invented data: 500,000 messages were read in 9 seconds.
+- finding, fixed: the id of a message counted the rows of one time, so a later import could store a part of a long SMS twice or lose it. The id now has a digest of the `guid`.
+- finding, fixed: a group with two identifiers was two chats, and a later import could swap them.
+- finding, fixed: the last nine digits joined numbers of two countries, and a number with an own country code could get the name of another person.
+- finding, fixed: an edited message without a readable text was stored as deleted. Its last version is now read.
+- finding, stated in the ADR: a reply to a message that was deleted in the app has no edge, and a number in two forms gives two chats.
+- plan: proven: each number or group is a conversation under `messages/`, `test_sms_and_imessage_with_one_number_are_one_chat` and `test_a_group_has_its_own_name_or_those_of_its_members`.
+- plan: proven: the page Import reads the folder, `test_the_page_import_reads_the_folder`.
+- plan: proven: the empty case says that there is nothing to import, `test_an_empty_database_says_so`.
+- plan: proven: a database that cannot be read is refused and nothing is written, `test_a_database_that_was_copied_badly_is_refused`.
+- plan: proven: the same import twice writes nothing, `test_a_second_import_writes_only_the_new_messages`.
+- plan: proven: a stop keeps the written bursts, `test_a_stop_ends_the_import_and_the_next_one_goes_on`, in the code that Signal shares.
+- plan: proven: equal times keep the order of the database, `test_messages_of_one_time_keep_their_place_and_are_told_apart_later`.
+- plan: proven: the copy of the owner stays as it is, `test_what_the_app_has_not_written_into_the_database_is_read_too`.
+- plan: proven: a link out of the folder is not followed, `test_a_link_below_the_attachments_is_not_followed`.
+- plan: proven: missing contacts and unreadable rows are named, `test_a_sender_with_a_name_and_a_short_number_stay_as_they_are` and `test_a_row_that_cannot_be_read_costs_that_row`.
+- regression: none, this change fixes no fault.

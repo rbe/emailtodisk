@@ -13,7 +13,7 @@ names come from the contacts (``vcard``). Apple describes no column. The ones
 read here come from the schema and the test data of the published reader
 ``imessage-database`` 2.4.0 (ADR-2027-01-01-8j2).
 
-A person is here the number of a row of ``handle``, and ``0`` is the owner.
+A person is here the number that this parser gives an address, and ``0`` is the owner.
 """
 
 from __future__ import annotations
@@ -41,10 +41,12 @@ from email_to_disk.acquire.chat.account_export import (
     safe_name,
     with_ids,
 )
+from email_to_disk.acquire.chat.attributed_text import attributed_text, read_summary
 from email_to_disk.acquire.chat.messages import ChatConversation, Speaker
 from email_to_disk.acquire.chat.vcard import Contacts, read_contacts
 from email_to_disk.archive import layout
-from email_to_disk.archive.display import fault_reason
+from email_to_disk.archive.display import copy_fault
+from email_to_disk.archive.identity import digest_text
 
 DATABASE = "chat.db"
 #: Beside the database: what SQLite has not written into it yet.
@@ -72,6 +74,26 @@ _NAMED_MEMBERS = 3
 
 _KIND = "associated_message_type"
 
+#: How much of the digest of its ``guid`` the id of a message carries.
+_MARK_DIGITS = 12
+#: Tables that an older macOS does not have.
+_NEW_TABLES = ("chat_recoverable_message_join",)
+
+_IN_BIN, _NO_CHAT, _WAITS = "bin", "no chat", "waits"
+_NO_FILE, _NO_TEXT = "no file", "no text"
+#: What is said, after its number, of messages and files that are not imported.
+_LEFT_OUT = {
+    _IN_BIN: "message(s) in Recently Deleted of the app are not imported.",
+    _NO_CHAT: "message(s) belong to no chat in chat.db and are not imported.",
+    _WAITS: "message(s) that wait to be sent are not imported.",
+    _NO_FILE: (
+        "file(s) are not in the copy, because the app has them only in iCloud or the "
+        "folder Attachments was not copied. Their lines say so, and a later import does "
+        "not add them."
+    ),
+    _NO_TEXT: "message(s) have a text that could not be read. Their lines say so.",
+}
+
 _MESSAGE_COLUMNS = (
     "ROWID",
     "guid",
@@ -88,6 +110,7 @@ _MESSAGE_COLUMNS = (
     "balloon_bundle_id",
     "is_audio_message",
     "date_edited",
+    "message_summary_info",
     "date_retracted",
     "schedule_type",
     "is_sent",
@@ -119,18 +142,19 @@ def read_export(main: Path, zone: tzinfo) -> AccountExport:
         with _opened(main) as database:
             export = _Reader(database, main.parent, contacts, zone).export()
     except sqlite3.DatabaseError as error:
+        cause = getattr(error, "sqlite_errorname", type(error).__name__)
         raise ExportRefused(
-            f"{DATABASE} cannot be read ({type(error).__name__}). Quit the app Messages, "
+            f"{DATABASE} cannot be read ({cause}). Quit the app Messages, "
             "copy the whole folder again, and import the new copy."
         ) from error
     except OSError as error:
         raise ExportRefused(
-            f"the folder cannot be read: {fault_reason(error)}."
+            f"the folder cannot be read: {copy_fault(error)}."
         ) from error
     if not contacts.known:
         export.hints.append(
-            "There is no file with contacts (.vcf) beside chat.db, so each person has the "
-            "phone number or the mail address as name. A later import does not change a name."
+            "No contact with a number or an address was read from a .vcf file beside "
+            "chat.db, so each person has the phone number or the mail address as name. A later import does not change a name."
         )
     return export
 
@@ -149,8 +173,13 @@ def _opened(main: Path) -> Iterator[sqlite3.Connection]:
             yield database
         return
     with tempfile.TemporaryDirectory(prefix="corpus-messages-") as folder:
-        for path in (main, wal):
-            shutil.copyfile(path, Path(folder) / path.name)
+        try:
+            for path in (main, wal):
+                shutil.copyfile(path, Path(folder) / path.name)
+        except OSError as error:
+            raise ExportRefused(
+                f"{DATABASE} cannot be copied to a temporary folder: {copy_fault(error)}."
+            ) from error
         with closing(sqlite3.connect(Path(folder) / DATABASE)) as database:
             yield database
 
@@ -162,8 +191,8 @@ class _Chat:
     is_group: bool
     address: str
     name: str
-    #: What the database knows the chat by.
-    keys: tuple[str, ...]
+    #: What the database knows the chat by, of every row.
+    keys: list[str]
     items: list[Item] = field(default_factory=list)
 
 
@@ -191,7 +220,8 @@ class _Reader:
             self._people[row["ROWID"]] = self._person(row["id"] or "")
         self._owner: Counter[str] = Counter()
         #: guid of a message -> what a reply to it has to name
-        self._said: dict[str, tuple[int, str]] = {}
+        self._said: dict[str, tuple[int, str, str]] = {}
+        self._left_out: Counter[str] = Counter()
 
     def export(self) -> AccountExport:
         chats = self._chats()
@@ -200,12 +230,21 @@ class _Reader:
             row["message_id"]: chats.get(row["chat_id"])
             for row in self._rows("chat_message_join", ("message_id", "chat_id"))
         }
+        in_bin = {
+            row["message_id"]
+            for row in self._rows("chat_recoverable_message_join", ("message_id",))
+        }
         replies: list[tuple[Item, str]] = []
         for row in self._rows("message", _MESSAGE_COLUMNS, "ORDER BY date, ROWID"):
+            if (row[_KIND] or 0) in _REACTIONS:
+                continue
+            if row["item_type"]:
+                self._result.notices += 1
+                continue
             chat = chat_of.get(row["ROWID"])
-            if chat is None or not _is_said(row):
-                # A notice of the app, or a message in the bin of the app.
-                self._result.notices += (row[_KIND] or 0) not in _REACTIONS
+            reason = _reason_to_leave_out(row, chat, in_bin)
+            if chat is None or reason:
+                self._left_out[reason] += 1
                 continue
             try:
                 item = self._item(row, chat, files.get(row["ROWID"], ()))
@@ -213,22 +252,33 @@ class _Reader:
                 self._result.unreadable.append(row["ROWID"])
                 continue
             chat.items.append(item)
-            self._said[row["guid"]] = (item.times[0], item.author)
+            self._said[row["guid"]] = (item.times[0], item.author, item.mark)
             replies.append((item, row["thread_originator_guid"] or ""))
         for item, answered in replies:
             item.quote = self._said.get(answered)
         for chat in {id(chat): chat for chat in chats.values()}.values():
             if chat.items:
                 self._result.conversations.append(self._conversation(chat))
+        self._result.hints += [
+            f"{count} {_LEFT_OUT[reason]}"
+            for reason, count in sorted(self._left_out.items())
+            if count
+        ]
         return self._result
 
     def _rows(
         self, table: str, columns: tuple[str, ...], order: str = ""
     ) -> Iterator[sqlite3.Row]:
-        """``columns`` of ``table``. One that this version of macOS does not have is NULL."""
+        """``columns`` of ``table``. One that this version of macOS does not have is NULL.
+
+        A table that it does not have has no rows.
+        """
         known = {
             row["name"] for row in self._database.execute(f"PRAGMA table_info({table})")
-        } | {"ROWID"}
+        }
+        if not known and table in _NEW_TABLES:
+            return iter(())
+        known.add("ROWID")
         wanted = ", ".join(
             name if name in known else f"NULL AS {name}" for name in columns
         )
@@ -251,18 +301,21 @@ class _Reader:
         for row in self._rows("chat", _CHAT_COLUMNS):
             address = row["chat_identifier"] or ""
             is_group = row["style"] == _GROUP
-            key = party_key("room" if is_group else "address", address)
-            chat = known.get(key)
+            keys = [party_key("room" if is_group else "address", address)]
+            if is_group and row["group_id"]:
+                keys.append(party_key("group", row["group_id"]))
+            # A group keeps its group_id when the app gives it another identifier.
+            chat = next((known[key] for key in keys if key in known), None)
             if chat is None:
-                keys = [key] if address else []
-                if is_group and row["group_id"]:
-                    keys.append(party_key("group", row["group_id"]))
                 name = safe_name(row["display_name"]) or (
                     self._group_name(members[row["ROWID"]])
                     if is_group
                     else self._name(address)
                 )
-                chat = known[key] = _Chat(is_group, address, name, tuple(keys))
+                chat = _Chat(is_group, address, name, [])
+            for key in keys:
+                if known.setdefault(key, chat) is chat and key not in chat.keys:
+                    chat.keys.append(key)
             chats[row["ROWID"]] = chat
         return chats
 
@@ -308,10 +361,25 @@ class _Reader:
             sent_at=sent_at,
             times=((sent_at - EPOCH) // timedelta(milliseconds=1),),
             author=author or self._person(""),
-            text="\n".join(lines) or _without_text(row),
+            text="\n".join(lines) or self._without_text(row),
             attachments=tuple(path for path, _name in attachments),
             attachment_names=tuple(name for _path, name in attachments),
+            mark=digest_text(row["guid"])[:_MARK_DIGITS],
         )
+
+    def _without_text(self, row: sqlite3.Row) -> str:
+        """What stands in the place of a text that is not there."""
+        summary = row["message_summary_info"] or b""
+        if row["date_retracted"] or read_summary(summary).taken_back:
+            return "<deleted message>"
+        if row[_KIND] == _STICKER:
+            return "<sticker>"
+        if row["balloon_bundle_id"]:
+            return "<message of an app>"
+        if row["date_edited"] or _has_unread_text(row["attributedBody"] or b""):
+            self._left_out[_NO_TEXT] += 1
+            return "<text that could not be read>"
+        return "<empty message>"
 
     def _file(
         self, row: sqlite3.Row, file: sqlite3.Row
@@ -331,8 +399,10 @@ class _Reader:
         if MEDIA_DIRECTORY in stored.parts:
             # The database has the path on the Mac that it comes from.
             below = stored.parts[stored.parts.index(MEDIA_DIRECTORY) :]
-            path = PurePosixPath(*below).as_posix()
+            if ".." not in below:
+                path = PurePosixPath(*below).as_posix()
         included = bool(path) and (self._folder / path).is_file()
+        self._left_out[_NO_FILE] += not included
         return placeholder(kind, name, included), (path, name) if included else None
 
     def _conversation(self, chat: _Chat) -> ChatConversation:
@@ -342,7 +412,7 @@ class _Reader:
             name=chat.name,
             messages=with_ids(chat.items),
             platform=layout.MESSAGES,
-            account_keys=chat.keys,
+            account_keys=tuple(chat.keys) if chat.address else (),
             speakers={person: self._speaker(person) for person in sorted(people)},
         )
 
@@ -358,11 +428,11 @@ class _Reader:
         return Speaker(self._name(address), keys)
 
 
-def _is_said(row: sqlite3.Row) -> bool:
-    """Whether somebody sent this, and it is not a reaction, a notice, or a plan to send."""
-    if (row[_KIND] or 0) in _REACTIONS or row["item_type"]:
-        return False
-    return row["schedule_type"] != _SEND_LATER or bool(row["is_sent"])
+def _reason_to_leave_out(row: sqlite3.Row, chat: _Chat | None, in_bin: set[int]) -> str:
+    """The key in ``_LEFT_OUT`` for a message that is not imported, or ""."""
+    if chat is None:
+        return _IN_BIN if row["ROWID"] in in_bin else _NO_CHAT
+    return _WAITS if row["schedule_type"] == _SEND_LATER and not row["is_sent"] else ""
 
 
 def _time(date: int) -> datetime:
@@ -371,34 +441,14 @@ def _time(date: int) -> datetime:
 
 
 def _text(row: sqlite3.Row) -> str:
-    text = row["text"] or attributed_text(row["attributedBody"] or b"")
+    text = (
+        row["text"]
+        or attributed_text(row["attributedBody"] or b"")
+        or read_summary(row["message_summary_info"] or b"").text
+    )
     return text.replace(_FILE_SIGN, "").strip()
 
 
-def _without_text(row: sqlite3.Row) -> str:
-    if row["date_retracted"] or row["date_edited"]:
-        # Nothing is left of a message that its sender took back.
-        return "<deleted message>"
-    if row[_KIND] == _STICKER:
-        return "<sticker>"
-    if row["balloon_bundle_id"]:
-        return "<message of an app>"
-    return "<empty message>"
-
-
-def attributed_text(data: bytes) -> str:
-    """The text in ``attributedBody``, where a new macOS keeps what ``text`` lacks.
-
-    It is an ``NSAttributedString`` in Apple's old archive format. Its string comes
-    first: a length, in one byte or after ``0x81`` in two and after ``0x82`` in four,
-    and then UTF-8.
-    """
-    start = data.find(b"\x84\x01+", data.find(b"NSString"))
-    if start < 0 or b"NSString" not in data:
-        return ""
-    start += 3
-    width = {0x81: 2, 0x82: 4}.get(data[start] if start < len(data) else 0, 0)
-    first = start + 1 if width else start
-    length = int.from_bytes(data[first : first + (width or 1)], "little")
-    begin = first + (width or 1)
-    return data[begin : begin + length].decode("utf-8", "replace")
+def _has_unread_text(body: bytes) -> bool:
+    """Whether ``attributedBody`` holds something that is not read as a text."""
+    return bool(body) and not attributed_text(body)

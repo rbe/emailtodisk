@@ -578,11 +578,12 @@ make corpus ARGS="import-chat --from /path/to/signal-export"
 - The export is not encrypted. Delete it, or keep it in a safe place, after the import.
 
 **SMS and iMessage come from the app Messages of a Mac.** If your iPhone sends its SMS to the
-Mac (on the iPhone: Settings, Messages, Text Message Forwarding, or Messages in iCloud), the folder
+Mac (Text Message Forwarding in the settings of Messages, or Messages in iCloud), the folder
 of that app holds them. The import reads a copy of it:
 
-1. Quit the app Messages.
-2. In Finder, press Shift-Command-G, type `~/Library/Messages`, and copy the folder `Messages` into the
+1. If Messages is in iCloud, photos and files can be missing on the Mac. Open the chats whose files
+   you need, so that the app loads them. Then quit the app.
+2. In Finder, press Shift-Command-G, type `~/Library`, and copy the folder `Messages` in it into the
    folder that you import from.
 3. In the app Contacts, select all contacts, and choose File, Export, Export vCard. Save the file
    in the copied folder. Without it, each person has only a phone number as name, and a later import does
@@ -596,8 +597,8 @@ make corpus ARGS="import-chat --from /path/to/Messages"
 
 Each number, address, or group becomes a conversation under `messages/`. SMS and iMessage with one
 number are one conversation. A later copy adds only new messages, as for Signal: a stored message is
-never rewritten. A file that is only in iCloud is a line that says that it is missing. Reactions are not
-imported. Delete the copy after the import, because it holds all your messages.
+never rewritten. A file that the copy does not hold is a line that says so, and a later import does not add
+it. The dry run says how many files are missing. Reactions are not imported. Delete the copy after the import, because it holds all your messages.
 
 **Who said it, in a chat.** A forwarded message (`[time] Bob (forwarded from Carol): …`)
 is Carol's text, passed on by Bob at that minute. When Carol wrote it, and to whom, are
