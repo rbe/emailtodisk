@@ -547,6 +547,7 @@ def _tree_slug(name: str) -> str:
 _RESERVED_OWNERS = {
     layout.WHATSAPP: "import-chat (WhatsApp exports)",
     layout.TELEGRAM: "import-chat (Telegram exports)",
+    layout.SIGNAL: "import-chat (Signal exports)",
     layout.CHAT: "chats whose platform is not settled yet (corpus nest)",
     layout.FILES: "import-files",
     layout.WEB: "import-url",

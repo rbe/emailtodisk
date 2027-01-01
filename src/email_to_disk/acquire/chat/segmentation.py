@@ -103,7 +103,7 @@ class Segment:
         return tuple(seen)
 
 
-def _widen_context(
+def widen_context(
     segments: list[Segment], by_id: dict[str, ChatMessage]
 ) -> list[Segment]:
     """Show a burst the messages its replies answer, when they fall outside it.
@@ -200,4 +200,4 @@ def segment(
         size += len(message.text)
 
     close()
-    return _widen_context(segments, {m.message_id: m for m in messages if m.message_id})
+    return widen_context(segments, {m.message_id: m for m in messages if m.message_id})

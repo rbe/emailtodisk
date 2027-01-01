@@ -55,13 +55,13 @@ If you configure more than one IMAP account, the program ignores `IMAP_PASS` unl
 ## 1. Settings in `config.json`
 
 - **`time_zone`:** set it only if the day of the archive is not the day in Berlin.
-- **`label`** on an IMAP account: set it only if the folder of the account must not be its address. It cannot be `whatsapp`, `telegram`, `chat`, `files`, or `web`.
+- **`label`** on an IMAP account: set it only if the folder of the account must not be its address. It cannot be `whatsapp`, `telegram`, `signal`, `chat`, `files`, or `web`.
 - **`owner_addresses`:** list each address that you send from and that is not the user name of an IMAP account. It is a top-level key, beside `output_dir`, not inside `imap`: `{ "owner_addresses": ["ich@example.test"], "imap": { ... } }`. The obligations use it to tell your replies from the replies of other people.
 - **`extraction.asr_model`** and **`extraction.asr_vad_model`:** set them only if you want voice messages transcribed (step 5). The image holds whisper.cpp. `make speech-model` downloads the models. Name them as `hf:ORG/NAME/FILE`, as *Audio in the container* in the README shows.
 
 ## 2. Nest
 
-Each IMAP stream is at `<account>/<folder>/`. Chats, files, and web pages are at `whatsapp/`, `telegram/`, `files/`, and `web/`. Each import and `reorganize` refuse to run until `nest` has nothing left to move. If the archive is already nested, `nest` says "Nothing to nest".
+Each IMAP stream is at `<account>/<folder>/`. Chats, files, and web pages are at `whatsapp/`, `telegram/`, `signal/`, `files/`, and `web/`. Each import and `reorganize` refuse to run until `nest` has nothing left to move. If the archive is already nested, `nest` says "Nothing to nest".
 
 ```bash
 make corpus ARGS="nest --dry-run"

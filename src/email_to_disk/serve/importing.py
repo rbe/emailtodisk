@@ -313,6 +313,9 @@ def _import_chat(settings, request: ImportRequest, watch: RunWatch) -> _Acquired
     report = run_chat_import(
         settings, request.source, refresh=request.refresh, watch=watch
     )
+    if report.refusal:
+        # Another try of the same import cannot help, so it is no failed unit.
+        raise ImportRefused(400, f"Nothing was imported: {report.refusal}")
     return _Acquired(list(report.created), report.failed)
 
 

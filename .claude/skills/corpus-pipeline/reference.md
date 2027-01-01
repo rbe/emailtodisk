@@ -67,8 +67,8 @@ exports by fingerprint (`--exports DIR`) or by `--platform "NAME=…"`. Both wri
 the disk first, and imports and `relate` refuse while it exists.
 
 Each import files under its own tree (`archive/layout.py`): `<account>/<folder>/` for mail,
-`whatsapp/<conversation>/`, `telegram/<chat>/`, `files/<--from dir's name>/`, `web/<host asked for>/`,
-and `chat/<conversation>/` for a chat whose platform nothing settles. Those five first-level names are
+`whatsapp/<conversation>/`, `telegram/<chat>/`, `signal/<chat>/`, `files/<--from dir's name>/`, `web/<host asked for>/`,
+and `chat/<conversation>/` for a chat whose platform nothing settles. Those six first-level names are
 reserved (an IMAP account that would take one is refused at config load), and no tree name carries a
 `_` — `iter_unit_dirs` stops at the first name that does, which is how it finds a unit. While `nest`
 has anything to move, the guard (`refuse_until_nested`) refuses every import, dry runs included, with

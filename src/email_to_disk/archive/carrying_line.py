@@ -158,6 +158,10 @@ _TELEGRAM_VOICE_FILE = re.compile(
 
 #: What Telegram writes for a recording sent as a file (``telegram._placeholder``).
 _AUDIO_FILE_LINE = "<audio file>"
+#: The same with the name of the file, as an import of Signal writes it.
+_NAMED_AUDIO_FILE_LINE = "<audio file: "
+#: What both imports write for a recording that the app itself marks as a voice note.
+_VOICE_NOTE_LINE = "<voice message>"
 
 
 def is_voice_note(line: str, file: str) -> bool:
@@ -167,6 +171,8 @@ def is_voice_note(line: str, file: str) -> bool:
     as a file is only passed on, and whose words it holds is not stated. The
     two are told apart by what the export states, never by the audio:
 
+    - a line that reads ``<voice message>`` carried a voice note, whatever the
+      name of the file: Telegram and Signal mark one in the export;
     - a line that reads ``<audio file>`` carried a file, whatever its name;
     - a file in Telegram's voice form ``audio_N@DD-MM-YYYY_HH-MM-SS.ogg`` is a voice note;
     - an ``.opus`` file is one: WhatsApp records voice notes in it and its
@@ -176,7 +182,10 @@ def is_voice_note(line: str, file: str) -> bool:
     Anything else is a recording sent as a file.
     """
     match = CHAT_LINE.match(line.split("\n", 1)[0].rstrip())
-    if match is not None and (match.group("text") or "") == _AUDIO_FILE_LINE:
+    said = (match.group("text") or "") if match is not None else ""
+    if said == _VOICE_NOTE_LINE:
+        return True
+    if said == _AUDIO_FILE_LINE or said.startswith(_NAMED_AUDIO_FILE_LINE):
         return False
     return bool(_TELEGRAM_VOICE_FILE.fullmatch(file)) or file.lower().endswith(".opus")
 

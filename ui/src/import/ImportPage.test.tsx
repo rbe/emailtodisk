@@ -173,6 +173,16 @@ describe("the page Import", () => {
     });
   });
 
+  it.each([
+    ["en", "A Signal export holds all chats."],
+    ["de", "Ein Export von Signal enthält alle Chats."],
+  ] as const)("says what each chat app gives in %s", async (language, text) => {
+    importServer(() => done(answer("chat")));
+    await renderPage(language);
+
+    expect(card("Chat")).toHaveTextContent(text);
+  });
+
   it("posts the chat import with its export and refresh", async () => {
     const api = importServer(() => done(answer("chat")));
     renderPage();

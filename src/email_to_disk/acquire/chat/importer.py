@@ -129,6 +129,7 @@ from email_to_disk.acquire.chat import (
     export_text,
     media_lines,
     settling,
+    signal_app,
     telegram,
     whatsapp,
 )
@@ -181,6 +182,23 @@ REPEAT_WINDOW = timedelta(seconds=90)
 #: two conversations apart; few enough to stay cheap.
 FINGERPRINT_MESSAGES = 8
 
+#: The key that holds the ids of a unit's own messages, where the export is one
+#: of a whole account.
+MESSAGE_IDS = "message_ids"
+#: The keys that hold every digest such a chat, and each person in the unit, is known by.
+CHAT_KEYS = "conversation_keys"
+SPEAKER_KEYS = "speaker_keys"
+#: The key that keeps the silence, in seconds, that cuts such a chat into bursts.
+BURST_SILENCE = "burst_silence_seconds"
+
+#: How many line numbers a warning lists.
+SHOWN_LINES = 10
+
+NEXT_STEP = (
+    "Next: 'convert' then 'summarize' (walks the archive), "
+    "or pass --process on this import for only these new units."
+)
+
 
 @dataclass
 class ImportReport:
@@ -193,6 +211,8 @@ class ImportReport:
     #: Bursts with a file that could not be read or written. A new one left no
     #: folder and a stored one is as it was, so the next import tries them again.
     failed: int = 0
+    #: Why the whole export was refused, for an export of an account.
+    refusal: str = ""
     media_copied: int = 0
     media_missing: list[str] = field(default_factory=list)
     #: References that resolve outside the export's folder - an absolute path,
@@ -882,7 +902,9 @@ def _copy_media(
     """
     export_dir = source_root.resolve()
     names = media_lines.attachments_of(part.messages)
-    places = media_lines.Destinations(unit_dir, stored or {}, names)
+    places = media_lines.Destinations(
+        unit_dir, stored or {}, names, media_lines.stated_names(part.messages)
+    )
     destinations: dict[str, str] = {}
     for name in names:
         if name in destinations:
@@ -904,7 +926,7 @@ def _copy_media(
         file, copied = places.place(name, resolved)
         if copied:
             report.media_copied += 1
-            if file != Path(name).name:
+            if file != places.file_name(name):
                 report.media_suffixed.append(
                     f"{shown_dir}/{file}" if shown_dir else file
                 )
@@ -1070,9 +1092,8 @@ def _write_metadata(
         "conversation": conversation.name,
         # What `--refresh` checks before it overwrites this body in place: the
         # name above is a folder basename and two conversations can share one.
-        "conversation_fingerprint": conversation_fingerprint(
-            conversation.messages, zone
-        ),
+        "conversation_fingerprint": conversation.stated_fingerprint
+        or conversation_fingerprint(conversation.messages, zone),
         "segment": index,
         "segments_total": total,
         "title": f"{conversation.name} {index}/{total}",
@@ -1100,6 +1121,17 @@ def _write_metadata(
         # one answers "which burst answered which", this one is the evidence.
         "reply_edges": edges,
     }
+    if conversation.stated_fingerprint:
+        # What a later export of the account is compared with (``account_import``).
+        metadata[MESSAGE_IDS] = [m.message_id for m in part.messages]
+        metadata[CHAT_KEYS] = list(conversation.account_keys)
+        metadata[SPEAKER_KEYS] = {
+            name: list(speaker.keys)
+            for name, speaker in conversation.speakers.items()
+            if any(name == m.sender or f"@{name}" in m.text for m in part.messages)
+        }
+    if conversation.threshold is not None:
+        metadata[BURST_SILENCE] = int(conversation.threshold.total_seconds())
     if media_map is None and media_lines.MEDIA_LINES in stored:
         media_map = stored[media_lines.MEDIA_LINES]
     if media_map is not None:
@@ -1977,8 +2009,8 @@ def _read_importable_conversation(
         return None
     if conversation is None:
         print(
-            f"Nothing to import: {source_root} is neither a WhatsApp _chat.txt nor a "
-            f"Telegram export directory."
+            f"Nothing to import: {source_root} is no WhatsApp _chat.txt, no "
+            f"Telegram export directory, and no Signal export (a folder with main.jsonl)."
         )
         return None
     if not conversation.messages:
@@ -2444,7 +2476,7 @@ def _print_import_summary(
         )
 
 
-def _print_media_notes(report: ImportReport) -> None:
+def print_media_notes(report: ImportReport) -> None:
     """Print the notes on referenced files that were missing, refused, linked or renamed."""
     if report.media_missing:
         print(
@@ -2479,6 +2511,80 @@ def _print_media_notes(report: ImportReport) -> None:
             f"{report.media_suffixed[0]}. Nothing already there was renamed; a unit that "
             f"gained a file is converted and analysed again for it."
         )
+
+
+def _import_signal(
+    settings,
+    main: Path,
+    *,
+    dry_run: bool,
+    overlap: int,
+    refresh: bool,
+    reparse: bool,
+    watch: RunWatch,
+) -> ImportReport:
+    """Every chat of a Signal export (ADR-2027-01-01-wxp), or say why there is nothing to import."""
+    # Imported here, not at the top: it imports the burst writer of this module.
+    from email_to_disk.acquire.chat.account_import import (
+        UnreadableUnit,
+        import_account,
+    )
+
+    shown = main.parent
+    if reparse:
+        print(
+            f"Refusing {shown}: an import of Signal never rewrites a stored chat, so "
+            "--reparse has nothing to do. Import the export without it."
+        )
+        return ImportReport()
+    try:
+        export = signal_app.read_export(main, settings.zone)
+    except signal_app.SignalExportRefused as refused:
+        print(f"Refusing {shown}: {refused}")
+        print("  Nothing was written.")
+        return ImportReport(failed=1, refusal=str(refused))
+    if refresh:
+        print(
+            "A stored Signal message is never rewritten, so --refresh changes nothing "
+            "here. New messages are imported."
+        )
+    if export.unreadable:
+        numbers = ", ".join(map(str, export.unreadable[:SHOWN_LINES]))
+        more = "" if len(export.unreadable) <= SHOWN_LINES else ", ..."
+        print(
+            f"Warning: {len(export.unreadable)} line(s) of {main.name} could not be "
+            f"read and are left out. Their numbers: {numbers}{more}."
+        )
+    if export.notices:
+        print(
+            f"{export.notices} notice(s) of the app are not imported, such as a changed "
+            "name or timer."
+        )
+    if not export.conversations:
+        print(f"Nothing to import: {shown} holds no readable messages.")
+        return ImportReport()
+    storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
+    try:
+        report = import_account(
+            storage,
+            main.parent.resolve(),
+            export.conversations,
+            overlap=overlap,
+            dry_run=dry_run,
+            watch=watch,
+        )
+    except UnreadableUnit as unreadable:
+        refusal = (
+            f"the unit_metadata.json of {unreadable} cannot be read. Without it this "
+            "import cannot tell which messages the archive holds. Restore or remove "
+            "that unit, then import again."
+        )
+        print(f"Not imported: {refusal}")
+        return ImportReport(failed=1, refusal=refusal)
+
+    if not dry_run:
+        print(NEXT_STEP)
+    return report
 
 
 def run_chat_import(
@@ -2530,6 +2636,17 @@ def run_chat_import(
     if source_zone is None:
         return report
     refuse_until_nested(settings)
+    main = signal_app.main_file(source_root)
+    if main is not None:
+        return _import_signal(
+            settings,
+            main,
+            dry_run=dry_run,
+            overlap=overlap,
+            refresh=refresh,
+            reparse=reparse,
+            watch=watch,
+        )
     conversation = _read_importable_conversation(
         source_root, date_order, source_zone, report
     )
@@ -2660,11 +2777,8 @@ def run_chat_import(
     _print_import_summary(
         storage, conversation.name, settlement, refresh, reparse, report
     )
-    _print_media_notes(report)
-    print(
-        "Next: 'convert' then 'summarize' (walks the archive), "
-        "or pass --process on this import for only these new units."
-    )
+    print_media_notes(report)
+    print(NEXT_STEP)
     return report
 
 
@@ -2696,6 +2810,9 @@ def _group_chat_units(
     for unit_dir in storage.list_unit_dirs():
         unit = ArchiveStorage.read_metadata(unit_dir, archive_root=storage.archive_root)
         if unit is None or unit.kind is not UnitKind.CHAT:
+            continue
+        if MESSAGE_IDS in unit.raw:
+            # Known by its account, never by its opening messages.
             continue
         name = unit.conversation
         seg = unit.raw.get("segment")
