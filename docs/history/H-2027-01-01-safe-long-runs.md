@@ -76,4 +76,24 @@ python: the language skill for the Python files.
 
 ## Review
 
-Not invoked yet.
+- security: two minor findings, both fixed. A key file that a killed run left behind is removed before `openssl` writes. A chat file named like a file of the archive gets another name.
+- privacy: four findings, fixed. An error of the analysis or an answer that is no JSON is printed without text of the mail.
+- ux-ui-design: four findings, fixed. The page Import counts what failed, and it does not say "Nothing imported" under a failure.
+- api-design: four findings, fixed. `POST /api/reanalyze/summarize` answers `500` also when `analysis.json` cannot be read. The shape of no answer changed.
+- observability: four findings, fixed. A message about a file that cannot be copied names the file.
+- performance: one finding, fixed. The files of a ZIP stop after three files of one kind that ran into the limit.
+- `r-reviewer`, first session: seven findings, all fixed. An import with failed parts ended as `done`, a second Ctrl-C did not end `convert`, and a stored burst kept one of two new files were the most important ones.
+- `r-reviewer`, second session, on the fixes: nine findings. Eight are fixed. One is a decision in Develop: a mail or a conversion that failed does not make an import job `failed`. Without each of eight fixed lines, one new test fails.
+- pattern: each stage counts a failed item in its own loop, and a converter takes its limit from `convert/limits.py`, as the plan says.
+- gates: `make gates TOOLS=host` passed: `editorconfig`, `format`, `lint`, `test` (6567 and 475 tests), `integration` (this repository has none), and `coverage` (98% of the changed lines).
+- Skipped tests: 33. 27 need a local model, 4 need Tesseract, and 1 needs whisper.cpp with a model; none of these run here. In 1, the prompt has no example to check. None of them proves a point of this change.
+- project-gaps: [ADR-0015](../adr/ADR-0015.md) and [ADR-0017](../adr/ADR-0017.md) have no test. This change touches neither of them.
+- Left alone: Tesseract, whisper-cli, Podman, and a full disk did not run here. The owner sees them on the Mac.
+- plan: proven: `summarize` goes on after an error of one unit and ends after three answers that it cannot store, tests/test_summarize_one_bad_unit.py.
+- plan: proven: the pages Import and Redo and `refile` name what failed, tests/test_import_one_bad_file.py and tests/test_summarize_one_bad_unit.py.
+- plan: proven: `reverify` and `render` go on after one unit, tests/test_summarize_one_bad_unit.py.
+- plan: proven: `convert` goes on after one file, writes the manifest for each folder, and keeps the rows on Ctrl-C, tests/test_convert_one_bad_file.py.
+- plan: proven: `import-files` and `import-chat` go on after one unit, leave no half unit, and try it again, tests/test_import_one_bad_file.py.
+- plan: proven: the time limits end a program that hangs, tests/test_convert_time_limits.py, tests/test_page_render.py, and tests/test_serve_tls.py.
+
+regression: test_a_unit_that_cannot_be_loaded_fails_alone and the tests of the time limits failed on the old code.
