@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { type Autosave, mayLeave } from "@rbe/orgme-ui";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   type ChronologyEntry,
   type ChronologyFilter,
@@ -10,7 +17,6 @@ import {
   fetchChronology,
   fetchGroups,
   fetchPeople,
-  saveChronology,
   writeChronologyDraft,
 } from "../api";
 
@@ -21,24 +27,24 @@ export type ListState =
 
 // The step that the server refused, or did not answer.
 export interface Refused {
-  step: "draft" | "open" | "save";
+  step: "draft" | "open";
   status: number;
   message: string;
 }
 
-// The file in the editor. `saved` is the text that the server holds, `text`
-// is the text in the field.
+// The file in the editor, with its text as the server sent it. `nr` counts the
+// answers, so that the editor starts again with each one.
 export interface Opened {
   file: string;
-  saved: string;
   text: string;
+  nr: number;
 }
 
 export interface ChronologyControl {
   list: ListState;
   opened: Opened | null;
-  // True when the field holds a text that the server does not hold.
-  dirty: boolean;
+  // The form of the editor. The page asks it before it shows another text.
+  editor: RefObject<Autosave | null>;
   busy: boolean;
   refused: Refused | null;
   // The notes of the server on the last draft.
@@ -46,27 +52,19 @@ export interface ChronologyControl {
   // The filter of a draft that the server refused because the file exists.
   // The page asks the reader before it replaces the file.
   replacing: ChronologyFilter | null;
-  // True after a save, until the reader types again.
-  saved: boolean;
   people: PersonEntry[];
   disputes: Dispute[];
   reload: () => void;
   open: (file: string) => Promise<void>;
-  edit: (text: string) => void;
-  save: () => Promise<void>;
   draft: (filter: ChronologyFilter) => Promise<void>;
   confirmReplace: () => Promise<void>;
   keepFile: () => void;
 }
 
-// Loads the files, writes a draft, and saves the text of the reader. The
-// server owns each file: the page shows what each answer holds. A reader who
-// opens another file while the field holds unsaved text answers
-// `discardQuestion` first.
-export function useChronology(
-  apiBase: string,
-  discardQuestion: string,
-): ChronologyControl {
+// Loads the files and writes a draft. The server owns each file: the page
+// shows what each answer holds. The editor stores the text of the reader, and
+// another text comes only when that text is stored.
+export function useChronology(apiBase: string): ChronologyControl {
   const [list, setList] = useState<ListState>({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -74,9 +72,9 @@ export function useChronology(
   const [refused, setRefused] = useState<Refused | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const [replacing, setReplacing] = useState<ChronologyFilter | null>(null);
-  const [saved, setSaved] = useState(false);
   const [people, setPeople] = useState<PersonEntry[]>([]);
   const [disputes, setDisputes] = useState<Dispute[]>([]);
+  const editor = useRef<Autosave | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -118,18 +116,21 @@ export function useChronology(
     setAttempt((count) => count + 1);
   }, []);
 
-  const dirty = opened !== null && opened.text !== opened.saved;
+  const show = useCallback(
+    (file: string, text: string) =>
+      setOpened((now) => ({ file, text, nr: (now?.nr ?? 0) + 1 })),
+    [],
+  );
 
   const open = useCallback(
     async (file: string) => {
-      if (dirty && !window.confirm(discardQuestion)) return;
+      if (!(await mayLeave(editor))) return;
       setBusy(true);
       setRefused(null);
       try {
         const answer = await fetchChronology(apiBase, file);
-        setOpened({ file: answer.file, saved: answer.text, text: answer.text });
+        show(answer.file, answer.text);
         setNotes([]);
-        setSaved(false);
       } catch (cause) {
         const failed = asRequestFailed(cause);
         setRefused({
@@ -141,49 +142,20 @@ export function useChronology(
         setBusy(false);
       }
     },
-    [apiBase, dirty, discardQuestion],
+    [apiBase, show],
   );
-
-  const edit = useCallback((text: string) => {
-    setSaved(false);
-    setOpened((current) => (current ? { ...current, text } : current));
-  }, []);
-
-  const save = useCallback(async () => {
-    if (!opened) return;
-    const sent = opened;
-    setBusy(true);
-    setRefused(null);
-    try {
-      await saveChronology(apiBase, sent.file, sent.text);
-      setOpened((current) =>
-        current && current.file === sent.file
-          ? { ...current, saved: sent.text }
-          : current,
-      );
-      setSaved(true);
-    } catch (cause) {
-      const failed = asRequestFailed(cause);
-      setRefused({
-        step: "save",
-        status: failed.status,
-        message: failed.message,
-      });
-    } finally {
-      setBusy(false);
-    }
-  }, [apiBase, opened]);
 
   const write = useCallback(
     async (filter: ChronologyFilter, replace: boolean) => {
+      // A change that waits must not go out over the new draft.
+      if (!(await mayLeave(editor))) return;
       setBusy(true);
       setRefused(null);
       setReplacing(null);
       try {
         const answer = await writeChronologyDraft(apiBase, filter, replace);
-        setOpened({ file: answer.file, saved: answer.text, text: answer.text });
+        show(answer.file, answer.text);
         setNotes(answer.notes);
-        setSaved(false);
         setAttempt((count) => count + 1);
       } catch (cause) {
         const failed = asRequestFailed(cause);
@@ -200,7 +172,7 @@ export function useChronology(
         setBusy(false);
       }
     },
-    [apiBase],
+    [apiBase, show],
   );
 
   const draft = useCallback(
@@ -217,18 +189,15 @@ export function useChronology(
   return {
     list,
     opened,
-    dirty,
+    editor,
     busy,
     refused,
     notes,
     replacing,
-    saved,
     people,
     disputes,
     reload,
     open,
-    edit,
-    save,
     draft,
     confirmReplace,
     keepFile,

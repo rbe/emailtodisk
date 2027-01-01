@@ -1,4 +1,11 @@
-import { type FormEvent, useId, useMemo, useState } from "react";
+import {
+  type FormEvent,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { Dispute, Group, Groups } from "../api";
 import { useApiBase } from "../apiBase";
 import { Failed } from "../Failed";
@@ -9,6 +16,7 @@ import {
   colourName,
   translator,
 } from "../language";
+import { StoredText } from "./StoredText";
 import { type GroupsControl, useGroups } from "./useGroups";
 
 // The link to the queue page. It is relative like `unitHref`: "queue" resolves
@@ -42,7 +50,7 @@ function NoPeopleFile({ t }: { t: Translate }) {
 // What the last change did: the refusal of the server, or the control that
 // takes the change back.
 function LastChange({ control, t }: Controlled) {
-  const { refused, undo, busy, change } = control;
+  const { refused, undo, busy, takeBack } = control;
   if (refused) {
     return (
       <section className="notice" role="alert">
@@ -60,63 +68,44 @@ function LastChange({ control, t }: Controlled) {
   return (
     <p className="saved" role="status">
       {t("changeSaved")}{" "}
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => void change("undo", { undo: undo.undo }, undo.target)}
-      >
+      <button type="button" disabled={busy} onClick={() => void takeBack()}>
         {t("undoLastChange")}
       </button>
     </p>
   );
 }
 
-// One text field with a button that sends the text. `clear` empties the
-// field after the server made the change.
-function TextChange({
+// The name of a new group or dispute, with the button that creates it. The
+// field empties after the server made it.
+function NewName({
   label,
   button,
-  initial = "",
-  clear = false,
-  long = false,
   className = "row",
   busy,
-  send,
+  create,
 }: {
   label: string;
   button: string;
-  initial?: string;
-  clear?: boolean;
-  long?: boolean;
   className?: string;
   busy: boolean;
-  send: (text: string) => Promise<boolean>;
+  create: (name: string) => Promise<boolean>;
 }) {
-  const [text, setText] = useState(initial);
+  const [text, setText] = useState("");
   const id = useId();
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if ((await send(text)) && clear) setText("");
+    if (await create(text)) setText("");
   }
 
   return (
     <form className={className} onSubmit={(event) => void submit(event)}>
       <label htmlFor={id}>{label}</label>
-      {long ? (
-        <textarea
-          id={id}
-          rows={2}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-        />
-      ) : (
-        <input
-          id={id}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-        />
-      )}
+      <input
+        id={id}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
       <button type="submit" disabled={busy}>
         {button}
       </button>
@@ -166,34 +155,36 @@ function DisputeCard({
   t,
 }: Controlled & { dispute: Dispute }) {
   const { name, id } = dispute;
-  const send = (action: "rename" | "describe", key: string) => (text: string) =>
-    control.change(action, { id, [key]: text }, "disputes");
+  const write =
+    (action: "rename" | "describe", key: string) => (text: string) =>
+      control.store(action, () => ({ id, [key]: text }), "disputes");
 
   return (
     <section className="card group" aria-label={name}>
       <h3 className="name">{name}</h3>
-      <TextChange
+      <StoredText
+        key={`name-${control.undone}`}
         label={t("disputeName", { name })}
-        button={t("renameGroup")}
         initial={name}
-        key={name}
-        busy={control.busy}
-        send={send("rename", "new_name")}
+        missing={t("nameMissing")}
+        write={write("rename", "new_name")}
+        t={t}
       />
-      <TextChange
+      <StoredText
+        key={`description-${control.undone}`}
         label={t("disputeDescription", { name })}
-        button={t("saveDescription")}
         initial={dispute.description}
-        key={dispute.description}
         long
-        busy={control.busy}
-        send={send("describe", "description")}
+        write={write("describe", "description")}
+        t={t}
       />
       <Delete
         label={t("deleteDispute", { name })}
         question={t("confirmDeleteDispute", { name })}
         busy={control.busy}
-        confirm={() => void control.change("delete", { id }, "disputes")}
+        confirm={() =>
+          void control.change("delete", () => ({ id }), "disputes")
+        }
         t={t}
       />
     </section>
@@ -209,12 +200,13 @@ function Disputes({ groups, control, t }: Controlled & { groups: Groups }) {
       {groups.disputes_problem ? (
         <p role="alert">{groups.disputes_problem}</p>
       ) : null}
-      <TextChange
+      <NewName
         label={t("newDisputeName")}
         button={t("createDispute")}
-        clear
         busy={control.busy}
-        send={(name) => control.change("create", { name }, "disputes")}
+        create={(name) =>
+          control.change("create", () => ({ name }), "disputes")
+        }
       />
       {disputes.length === 0 ? <p>{t("noDisputes")}</p> : null}
       {disputes.map((dispute) => (
@@ -266,12 +258,18 @@ function Choice({
   );
 }
 
+// The name that the group has when a change goes out.
+interface Named {
+  current: () => string;
+}
+
 function Details({
   group,
   groups,
+  current,
   control,
   t,
-}: Controlled & { group: Group; groups: Groups }) {
+}: Controlled & Named & { group: Group; groups: Groups }) {
   const { name } = group;
   const disputes = (groups.disputes ?? []).map((dispute) => ({
     value: dispute.id,
@@ -290,7 +288,9 @@ function Details({
         none={t("noDispute")}
         options={disputes}
         busy={control.busy}
-        pick={(dispute) => void control.change("dispute", { name, dispute })}
+        pick={(dispute) =>
+          void control.change("dispute", () => ({ name: current(), dispute }))
+        }
       />
       <Choice
         label={t("groupColour", { name })}
@@ -298,18 +298,19 @@ function Details({
         none={t("noColour")}
         options={colours}
         busy={control.busy}
-        pick={(colour) => void control.change("colour", { name, colour })}
-      />
-      <TextChange
-        label={t("groupDescription", { name })}
-        button={t("saveDescription")}
-        initial={group.description ?? ""}
-        key={group.description ?? ""}
-        long
-        busy={control.busy}
-        send={(description) =>
-          control.change("describe", { name, description })
+        pick={(colour) =>
+          void control.change("colour", () => ({ name: current(), colour }))
         }
+      />
+      <StoredText
+        key={`description-${control.undone}`}
+        label={t("groupDescription", { name })}
+        initial={group.description ?? ""}
+        long
+        write={(description) =>
+          control.store("describe", () => ({ name: current(), description }))
+        }
+        t={t}
       />
     </>
   );
@@ -318,14 +319,19 @@ function Details({
 function Members({
   group,
   people,
+  current,
   control,
   t,
-}: Controlled & { group: Group; people: string[] }) {
+}: Controlled & Named & { group: Group; people: string[] }) {
   const inGroup = new Set(group.members.map((member) => member.name));
   const unknown = group.members.filter((member) => !member.known);
 
   function setMember(person: string, member: boolean) {
-    void control.change("member", { group: group.name, person, member });
+    void control.change("member", () => ({
+      group: current(),
+      person,
+      member,
+    }));
   }
 
   return (
@@ -363,12 +369,13 @@ function Move({
   group,
   first,
   last,
+  current,
   control,
   t,
-}: Controlled & { group: Group; first: boolean; last: boolean }) {
+}: Controlled & Named & { group: Group; first: boolean; last: boolean }) {
   const { name } = group;
   const move = (direction: "up" | "down") =>
-    void control.change("move", { name, direction });
+    void control.change("move", () => ({ name: current(), direction }));
   const button = (direction: "up" | "down", label: TextKey, end: boolean) => (
     <button
       type="button"
@@ -395,6 +402,23 @@ function GroupCard({
   t,
 }: Controlled & { group: Group; groups: Groups; at: number }) {
   const { name } = group;
+  const nameRef = useRef(name);
+  useLayoutEffect(() => {
+    nameRef.current = name;
+  }, [name]);
+  const current = () => nameRef.current;
+
+  function rename(newName: string): Promise<void> {
+    return control.store(
+      "rename",
+      () => ({ name: current(), new_name: newName }),
+      "groups",
+      () => {
+        nameRef.current = newName;
+      },
+    );
+  }
+
   return (
     <section
       className={`card group${group.colour ? ` colour-${group.colour}` : ""}`}
@@ -405,44 +429,61 @@ function GroupCard({
         group={group}
         first={at === 0}
         last={at === groups.groups.length - 1}
+        current={current}
         control={control}
         t={t}
       />
-      <TextChange
+      <StoredText
         label={t("groupName", { name })}
-        button={t("renameGroup")}
         initial={name}
-        busy={control.busy}
-        send={(newName) =>
-          control.change("rename", { name, new_name: newName })
-        }
+        missing={t("nameMissing")}
+        write={rename}
+        t={t}
       />
-      <Details group={group} groups={groups} control={control} t={t} />
-      <Members group={group} people={groups.people} control={control} t={t} />
+      <Details
+        group={group}
+        groups={groups}
+        current={current}
+        control={control}
+        t={t}
+      />
+      <Members
+        group={group}
+        people={groups.people}
+        current={current}
+        control={control}
+        t={t}
+      />
       <Delete
         label={t("deleteGroup", { name })}
         question={t("confirmDelete", { name })}
         busy={control.busy}
-        confirm={() => void control.change("delete", { name })}
+        confirm={() =>
+          void control.change("delete", () => ({ name: current() }))
+        }
         t={t}
       />
     </section>
   );
 }
 
-function Loaded({ groups, control, t }: Controlled & { groups: Groups }) {
+function Loaded({
+  groups,
+  keys,
+  control,
+  t,
+}: Controlled & { groups: Groups; keys: Record<string, number> }) {
   if (!groups.has_people_file) return <NoPeopleFile t={t} />;
   return (
     <>
       <LastChange control={control} t={t} />
       <Disputes groups={groups} control={control} t={t} />
-      <TextChange
+      <NewName
         label={t("newGroupName")}
         button={t("createGroup")}
-        clear
         className="card row"
         busy={control.busy}
-        send={(name) => control.change("create", { name })}
+        create={(name) => control.change("create", () => ({ name }))}
       />
       {groups.people.length === 0 ? (
         <p className="notice">
@@ -452,7 +493,7 @@ function Loaded({ groups, control, t }: Controlled & { groups: Groups }) {
       {groups.groups.length === 0 ? <p>{t("noGroups")}</p> : null}
       {groups.groups.map((group, at) => (
         <GroupCard
-          key={group.name}
+          key={keys[group.name]}
           group={group}
           groups={groups}
           at={at}
@@ -487,7 +528,12 @@ export function GroupsPage({ language }: { language: Language }) {
     <>
       <h1>{t("groups")}</h1>
       <p>{t("groupsIntro")}</p>
-      <Loaded groups={state.groups} control={control} t={t} />
+      <Loaded
+        groups={state.groups}
+        keys={state.keys.of}
+        control={control}
+        t={t}
+      />
     </>
   );
 }

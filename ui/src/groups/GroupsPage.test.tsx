@@ -1,5 +1,4 @@
-// id: ADR-0016
-// id: ADR-0014
+// id: ADR-0016 ADR-0014 ADR-2027-01-01-n4s
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -83,9 +82,7 @@ describe("the page Groups", () => {
       body: { name: "Family" },
     });
     expect(field).toHaveValue("");
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "The change is saved.",
-    );
+    expect(screen.getByText("The change is saved.")).toBeVisible();
   });
 
   it("puts a person into a group and takes the person out", async () => {
@@ -345,6 +342,115 @@ describe("the page Groups", () => {
     expect(await screen.findByText("The server did not answer.")).toBeVisible();
   });
 
+  it("stores a name and a description without a button, and keeps the field", async () => {
+    const renamed = {
+      ...GROUPS,
+      groups: [{ ...GROUPS.groups[0]!, name: "Family" }],
+      undo: { keys: {} },
+    };
+    const fetchMock = serverAnswers(
+      answer(200, GROUPS),
+      answer(200, renamed),
+      answer(200, {
+        ...renamed,
+        groups: [{ ...renamed.groups[0]!, description: "Close" }],
+      }),
+    );
+    render(<GroupsPage language="en" />);
+    const field = await screen.findByRole("textbox", {
+      name: "Name of the group Side A",
+    });
+
+    await userEvent.clear(field);
+    await userEvent.type(field, "Family");
+
+    expect(await screen.findByRole("region", { name: "Family" })).toBeVisible();
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue("Family");
+
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Description of the group Family" }),
+      "Close",
+    );
+    await userEvent.tab();
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(sent(fetchMock, 2)).toEqual({
+      path: "/api/groups/describe",
+      body: { name: "Family", description: "Close" },
+    });
+    expect(
+      screen.queryByRole("button", { name: /^(Save|Rename)/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("names an empty name and stores nothing", async () => {
+    const fetchMock = serverAnswers(answer(200, GROUPS));
+    render(<GroupsPage language="en" />);
+    const field = await screen.findByRole("textbox", {
+      name: "Name of the group Side A",
+    });
+
+    await userEvent.clear(field);
+    await userEvent.tab();
+
+    expect(screen.getByText("The name is missing.")).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Discard the changes" }),
+    );
+    expect(field).toHaveValue("Side A");
+  });
+
+  it("keeps the text of a failed write, and can give it up", async () => {
+    const fetchMock = serverAnswers(
+      answer(200, GROUPS),
+      answer(400, { error: "Too long." }),
+    );
+    render(<GroupsPage language="en" />);
+    const field = await screen.findByRole("textbox", {
+      name: "Description of the group Side A",
+    });
+
+    await userEvent.type(field, "Long");
+    await userEvent.tab();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Not saved. Status 400. Too long.",
+    );
+    expect(field).toHaveValue("Long");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Discard the changes" }),
+    );
+    expect(field).toHaveValue("");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts the fields from the file again after an undo", async () => {
+    const described = {
+      ...GROUPS,
+      groups: [{ ...GROUPS.groups[0]!, description: "Close" }],
+      undo: { keys: {} },
+    };
+    serverAnswers(
+      answer(200, GROUPS),
+      answer(200, described),
+      answer(200, GROUPS),
+    );
+    render(<GroupsPage language="en" />);
+    const name = "Description of the group Side A";
+    await userEvent.type(await screen.findByRole("textbox", { name }), "Close");
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Undo the last change" }),
+    );
+
+    await vi.waitFor(() =>
+      expect(screen.getByRole("textbox", { name })).toHaveValue(""),
+    );
+  });
+
   it("shows German texts when the language is German", async () => {
     serverAnswers(answer(200, GROUPS));
 
@@ -385,8 +491,6 @@ describe("the page Groups", () => {
       screen.getByRole("textbox", { name: "Name of the group Side A" }),
     ).toHaveFocus();
     await userEvent.tab();
-    expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus();
-    await userEvent.tab();
     expect(
       screen.getByRole("combobox", { name: "Dispute of the group Side A" }),
     ).toHaveFocus();
@@ -397,10 +501,6 @@ describe("the page Groups", () => {
     await userEvent.tab();
     expect(
       screen.getByRole("textbox", { name: "Description of the group Side A" }),
-    ).toHaveFocus();
-    await userEvent.tab();
-    expect(
-      screen.getByRole("button", { name: "Save description" }),
     ).toHaveFocus();
     await userEvent.tab();
     expect(

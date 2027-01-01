@@ -215,7 +215,9 @@ Timeline (`/timeline`) centers on one event by its filed date; other months
 are counts. A year-only record is a `YYYY · month unknown` group at the
 start of its year, and an undated, non-ISO or contradicted one is in the
 undated block, which the default view never opens. The centered record shows its note and one-hop relations,
-and Save note writes `annotations.json` against that quote.
+and "Add the note" writes `annotations.json` against that quote. No form has a save
+button: a change of a stored record (a group, a person, a chronology) is stored at
+once, and a button that makes a record names it.
 Filters intersect. Unverified records are shown and marked, not
 hidden — a search reports what is present. `query --unanswered` is an absence
 claim, so it defaults to verified records (`--grade` lowers that; `--as-of`

@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useMemo, useState } from "react";
 import type { ChronologyEntry, Dispute } from "../api";
 import { useApiBase } from "../apiBase";
 import { Failed } from "../Failed";
@@ -11,8 +11,7 @@ import {
 } from "../language";
 import { NameField } from "../query/NameField";
 import { valueName } from "../valueNames";
-import { chronologyHtml, documentTitle, downloadHtml } from "./exportHtml";
-import { Markdown } from "./markdown";
+import { ChronologyEditor } from "./ChronologyEditor";
 import {
   type ChronologyControl,
   type Refused,
@@ -20,9 +19,6 @@ import {
 } from "./useChronology";
 
 type Kind = "person" | "dispute";
-
-// The preview shows the Markdown below the headings of the page.
-const PREVIEW_FIRST_LEVEL = 4;
 
 interface Prefill {
   kind: Kind;
@@ -235,97 +231,13 @@ function Files({
   );
 }
 
-function Editor({
-  control,
-  language,
-  t,
-}: {
-  control: ChronologyControl;
-  language: Language;
-  t: Translate;
-}) {
-  const { opened, dirty, busy, saved } = control;
-
-  // The browser asks before it closes a page that holds unsaved text.
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
-
-  if (!opened) return null;
-
-  function exportFile() {
-    if (!opened) return;
-    const title = documentTitle(opened.text, opened.file);
-    downloadHtml(
-      `${opened.file.replace(/\.md$/, "")}.html`,
-      chronologyHtml(opened.text, title, language),
-    );
-  }
-
-  return (
-    <section aria-labelledby="chronology-editor">
-      <h2 id="chronology-editor">
-        {t("chronologyEditorTitle", { file: opened.file })}
-      </h2>
-      {control.notes.length > 0 ? (
-        <div role="status">
-          <p>
-            <strong>{t("chronologyNotes")}</strong>
-          </p>
-          <ul>
-            {control.notes.map((note) => (
-              <li key={note}>{note}</li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      <div className="chronology-editor">
-        <label>
-          {t("chronologyTextLabel")}
-          <textarea
-            rows={24}
-            value={opened.text}
-            onChange={(event) => control.edit(event.target.value)}
-          />
-        </label>
-        <section
-          className="chronology-preview"
-          aria-labelledby="chronology-preview"
-        >
-          <h3 id="chronology-preview">{t("chronologyPreview")}</h3>
-          <Markdown text={opened.text} firstLevel={PREVIEW_FIRST_LEVEL} />
-        </section>
-      </div>
-      <p role="status">
-        {dirty ? t("chronologyUnsaved") : saved ? t("chronologySaved") : ""}
-      </p>
-      <p className="row tight">
-        <button
-          type="button"
-          disabled={!dirty || busy}
-          onClick={() => void control.save()}
-        >
-          {t("chronologySave")}
-        </button>
-        <button type="button" className="secondary" onClick={exportFile}>
-          {t("chronologyExport")}
-        </button>
-      </p>
-      <p className="caption">{t("chronologyExportNote")}</p>
-    </section>
-  );
-}
-
 // The page Chronology: write the draft of a person or a dispute, edit the
 // text beside its preview, and export it as one HTML file. The server owns
 // each file and each draft; the page computes no number.
 export function ChronologyPage({ language }: { language: Language }) {
   const t = useMemo(() => translator(language), [language]);
-  const control = useChronology(useApiBase(), t("chronologyDiscard"));
-  const { list, refused } = control;
+  const control = useChronology(useApiBase());
+  const { list, opened, refused } = control;
 
   return (
     <>
@@ -355,9 +267,14 @@ export function ChronologyPage({ language }: { language: Language }) {
       {refused?.step === "open" ? (
         <RefusedNotice title="chronologyOpenRefused" refused={refused} t={t} />
       ) : null}
-      <Editor control={control} language={language} t={t} />
-      {refused?.step === "save" ? (
-        <RefusedNotice title="chronologySaveRefused" refused={refused} t={t} />
+      {opened ? (
+        <ChronologyEditor
+          key={opened.nr}
+          opened={opened}
+          control={control}
+          language={language}
+          t={t}
+        />
       ) : null}
     </>
   );

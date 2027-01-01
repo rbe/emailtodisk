@@ -180,7 +180,7 @@ function CorrectForm({
         mode="correct"
         busy={control.busy}
         cancel={close}
-        submitLabel={t("saveCorrection")}
+        submitLabel={t("addCorrection")}
         t={t}
       />
     </form>

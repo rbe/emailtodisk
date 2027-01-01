@@ -1,4 +1,4 @@
-// id: ADR-0014
+// id: ADR-0014 ADR-2027-01-01-n4s
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -255,7 +255,7 @@ describe("the analysis tab: review controls", () => {
     await userEvent.type(description, "Anna asks for the key");
     await userEvent.type(within(request).getByLabelText("Reason"), "typo");
     await userEvent.click(
-      within(request).getByRole("button", { name: "Save correction" }),
+      within(request).getByRole("button", { name: "Add the correction" }),
     );
 
     expect(
@@ -297,7 +297,7 @@ describe("the analysis tab: review controls", () => {
     await userEvent.selectOptions(kind, "statement");
     await userEvent.type(within(request).getByLabelText("Actors"), "Anna; Bob");
     await userEvent.click(
-      within(request).getByRole("button", { name: "Save correction" }),
+      within(request).getByRole("button", { name: "Add the correction" }),
     );
 
     await screen.findByText("Correction 3 saved (applied).");
@@ -351,7 +351,7 @@ describe("the analysis tab: review controls", () => {
     );
     await userEvent.clear(within(payment).getByLabelText("Amount"));
     await userEvent.click(
-      within(payment).getByRole("button", { name: "Save correction" }),
+      within(payment).getByRole("button", { name: "Add the correction" }),
     );
 
     await screen.findByText("Correction 3 saved (applied).");
@@ -373,7 +373,7 @@ describe("the analysis tab: review controls", () => {
       within(request).getByRole("button", { name: "Correct" }),
     );
     await userEvent.click(
-      within(request).getByRole("button", { name: "Save correction" }),
+      within(request).getByRole("button", { name: "Add the correction" }),
     );
 
     expect(
@@ -401,7 +401,7 @@ describe("the analysis tab: review controls", () => {
     await userEvent.clear(box);
     await userEvent.type(box, "Anna wants the key.");
     await userEvent.click(
-      within(gist).getByRole("button", { name: "Save correction" }),
+      within(gist).getByRole("button", { name: "Add the correction" }),
     );
 
     await screen.findByText("Correction 3 saved (applied).");

@@ -1,81 +1,101 @@
-import { type FormEvent, useState } from "react";
+import { type Autosave, mayLeave } from "@rbe/orgme-ui";
+import { type FormEvent, type RefObject, useRef, useState } from "react";
 import type { DirectoryRow, LookupOption } from "../api";
 import type { TextKey, Translate } from "../language";
 import { valueName } from "../valueNames";
 import { MergePanel } from "./MergePanel";
 import { OrgmeLink } from "./OrgmeLink";
-import { type Selection, aliasValues, identitiesOf } from "./directory";
+import { PersonFields, type PersonValues } from "./PersonFields";
+import {
+  type Selection,
+  aliasValues,
+  findRow,
+  identitiesOf,
+} from "./directory";
 import type { PeopleWrite } from "./usePeopleWrite";
 import type { WriteLabel } from "./UndoBar";
 
-// The editor of one entry of people.json. It starts from the file each time
-// the page opens it or reloads the directory, so an edit that was not saved
-// is gone then. A write that fails keeps the form.
+// The editor of one entry of people.json. Each change is stored at once. It
+// starts from the file each time the page opens it or after an undo. A write
+// that fails keeps what the reader typed.
 export function PersonEditor({
   row,
   rows,
   statuses,
   control,
   choose,
+  follow,
+  saveRef,
   t,
 }: {
   row: DirectoryRow;
   rows: readonly DirectoryRow[];
   statuses: readonly LookupOption[];
   control: PeopleWrite<WriteLabel>;
+  // Opens another entry.
   choose: (selection: Selection) => void;
+  // Stays on this entry after a write changed its name or status.
+  follow: (selection: Selection) => void;
+  saveRef: RefObject<Autosave | null>;
   t: Translate;
 }) {
   const known = statuses.some((option) => option.value === row.status);
-  const [display, setDisplay] = useState(row.name);
-  const [status, setStatus] = useState(known ? row.status : "kept");
-  const [notes, setNotes] = useState(row.notes ?? "");
+  const [picked, setPicked] = useState<string | null>(null);
   const [extra, setExtra] = useState("");
   const [notice, setNotice] = useState<TextKey | null>(null);
   const open: Selection = { name: row.name, status: row.status };
+  // Which entry a write that waits in the queue is about.
+  const entry = useRef<Selection>(open);
+  const name = () => entry.current.name;
+  const currentRow = () =>
+    findRow(
+      control.directory() ?? rows,
+      entry.current.name,
+      entry.current.status,
+    ) ?? row;
 
-  function renamed(): void {
-    const name = display.trim();
-    if (name) choose({ name, status: "kept" });
+  function stay(next: Selection): void {
+    entry.current = next;
+    follow(next);
   }
 
-  function applyStatus(): void {
-    setNotice(null);
-    const name = display.trim() || row.name;
-    void control.write(
-      "status",
-      { name, status },
-      { kind: "status", name, status },
-      () => choose({ name, status }),
-    );
-  }
-
-  function save(): void {
-    if (row.kind !== "person" && row.kind !== "topic") {
-      applyStatus();
-      return;
-    }
-    setNotice(null);
-    void control.write(
+  function storeFields({ name: display, notes }: PersonValues): Promise<void> {
+    return control.store(
       "save",
-      {
-        name: row.name,
-        display: display.trim(),
+      () => ({
+        name: name(),
+        display,
         address: "",
-        aliases: aliasValues(row, display),
+        aliases: aliasValues(currentRow(), display),
         notes,
-      },
-      { kind: "saved", name: row.name },
-      renamed,
+      }),
+      () => ({ kind: "saved", name: name() }),
+      () => stay({ name: display, status: "kept" }),
     );
+  }
+
+  async function storeStatus(status: string): Promise<void> {
+    setNotice(null);
+    setPicked(status);
+    if (await mayLeave(saveRef)) {
+      await control
+        .store(
+          "status",
+          () => ({ name: name(), status }),
+          () => ({ kind: "status", name: name(), status }),
+          () => stay({ name: name(), status }),
+        )
+        .catch(control.report);
+    }
+    setPicked((now) => (now === status ? null : now));
   }
 
   function detach(alias: string): void {
     setNotice(null);
     void control.write(
       "detach",
-      { name: row.name, alias },
-      { kind: "detached", name: row.name, alias },
+      () => ({ name: name(), alias }),
+      () => ({ kind: "detached", name: name(), alias }),
     );
   }
 
@@ -87,19 +107,22 @@ export function PersonEditor({
       return;
     }
     setNotice(null);
-    const aliases = aliasValues(row, display);
-    if (!aliases.includes(alias)) aliases.push(alias);
     void control.write(
       "save",
-      {
-        name: row.name,
-        display: display.trim() || row.name,
-        address: alias.includes("@") ? alias : "",
-        aliases,
-        notes,
+      () => {
+        const now = currentRow();
+        const aliases = aliasValues(now, name());
+        if (!aliases.includes(alias)) aliases.push(alias);
+        return {
+          name: name(),
+          display: name(),
+          address: alias.includes("@") ? alias : "",
+          aliases,
+          notes: now.notes ?? "",
+        };
       },
-      { kind: "added", name: row.name, alias },
-      renamed,
+      () => ({ kind: "added", name: name(), alias }),
+      () => setExtra(""),
     );
   }
 
@@ -115,22 +138,27 @@ export function PersonEditor({
         {t("peopleMentions", { count: row.mentions })}
       </p>
       <p className="caption">{t("peopleEditorIntro")}</p>
+      {row.kind === "person" || row.kind === "topic" ? (
+        <PersonFields
+          key={row.kind}
+          initial={{ name: row.name, notes: row.notes ?? "" }}
+          write={storeFields}
+          saveRef={saveRef}
+          t={t}
+        />
+      ) : null}
       <div className="editor-form">
-        <label>
-          {t("peopleDisplayName")}
-          <input
-            type="text"
-            autoComplete="off"
-            value={display}
-            onChange={(event) => setDisplay(event.target.value)}
-          />
-        </label>
         <label>
           {t("peopleStatus")}
           <select
-            value={status}
-            onChange={(event) => setStatus(event.target.value)}
+            value={picked ?? (known ? row.status : "")}
+            onChange={(event) => void storeStatus(event.target.value)}
           >
+            {known ? null : (
+              <option value="" disabled>
+                —
+              </option>
+            )}
             {statuses.map((option) => (
               <option key={option.value} value={option.value}>
                 {valueName(option.value, t, option.label)}
@@ -184,39 +212,15 @@ export function PersonEditor({
             {t("peopleAdd")}
           </button>
         </form>
-        <label>
-          {t("peopleNotes")}
-          <textarea
-            placeholder={t("peopleNotesExample")}
-            value={notes}
-            onChange={(event) => setNotes(event.target.value)}
-          />
-        </label>
-        <div className="row">
-          <button
-            type="button"
-            className="keep"
-            disabled={control.busy}
-            onClick={save}
-          >
-            {t("peopleSave")}
-          </button>
-          <button
-            type="button"
-            className="secondary"
-            disabled={control.busy}
-            onClick={applyStatus}
-          >
-            {t("peopleApplyStatus")}
-          </button>
-        </div>
         {notice ? <p role="alert">{t(notice)}</p> : null}
       </div>
       {row.kind === "person" ? (
-        <OrgmeLink row={row} control={control} t={t} />
+        <OrgmeLink row={row} currentName={name} control={control} t={t} />
       ) : null}
       <MergePanel
         open={open}
+        openName={name}
+        leave={() => mayLeave(saveRef)}
         rows={rows}
         control={control}
         choose={choose}
