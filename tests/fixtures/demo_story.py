@@ -2,7 +2,7 @@
 
 Alex Muster owns the archive. Tom Berger builds the kitchen, Mia Sommer lives
 with Alex, Petra Wolff is the tax adviser, and Lindenhof manages the house. The
-demo data of rbe/finanzdesk tells the same story in the journal and in the
+demo data of rbe/orgme tells the same story in the journal and in the
 bookings, so the dates and amounts here must stay equal to those there. Each
 date is a number of days from today, so the archive never looks old.
 """
