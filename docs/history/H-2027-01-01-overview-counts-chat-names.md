@@ -26,7 +26,7 @@ The owner wrote on 1 January 2027: "Fix-W38." The rule is in [ADR-0008](../adr/A
 
 - `with_chat_people` adds the chat people to the people that a name finds. The Overview used only the identity of `people.json`, and `query --person` found a chat only by the spelling of the chat. Both now give the same records, as [ADR-0009](../adr/ADR-0009.md) says. The note that a name names several people counts a person and its chat people as one.
 - The tests are in `tests/test_serve_groups.py`. `r-python` applied.
-- The version is 0.15.1, because the fix changes what the page and the query show. `docs/groups-guide.de.md` has the counting rule.
+- The version is 0.16.1, because the fix changes what the page and the query show. `docs/groups-guide.de.md` has the counting rule.
 - Missed check: no test of a group had a member without a mail address. The new tests have one.
 - Decided: the join also holds for `--person`, `--sender`, `--recipient`, `--said-by`, `--said-to`, `--about`, the timeline, and the chronology, because [ADR-0009](../adr/ADR-0009.md) says that a person counts the records that `query --person` selects. If wrong: these filters show more chat records than the owner expects.
 

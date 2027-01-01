@@ -65,7 +65,8 @@ const TEXTS = {
     newGroupName: "Name of the new group",
     createGroup: "Create group",
     groupName: "Name of the group {name}",
-    renameGroup: "Rename",
+    nameMissing: "The name is missing.",
+    textMissing: "The text is empty.",
     deleteGroup: "Delete the group {name}",
     confirmDelete: "Delete the group {name}? The people stay in people.json.",
     confirmDeleteYes: "Delete",
@@ -84,12 +85,10 @@ const TEXTS = {
     confirmDeleteDispute:
       "Delete the dispute {name}? The server refuses while a group names it.",
     groupDescription: "Description of the group {name}",
-    saveDescription: "Save description",
     groupDispute: "Dispute of the group {name}",
     noDispute: "No dispute",
     groupColour: "Colour of the group {name}",
     noColour: "No colour",
-    saveChoice: "Save",
     moveUp: "Move the group {name} up",
     moveDown: "Move the group {name} down",
     up: "Up",
@@ -106,6 +105,7 @@ const TEXTS = {
     colour_pink: "Pink",
     colour_grey: "Grey",
     changeSaved: "The change is saved.",
+    changeLost: "Your last change is not stored.",
     undoLastChange: "Undo the last change",
     changeRefused: "The server did not make the change",
     notes: "Notes",
@@ -185,7 +185,7 @@ const TEXTS = {
     reasonHint: "why, in a few words",
     correctHelp:
       "Only the fields you change are sent. An empty date clears the date.",
-    saveCorrection: "Save correction",
+    addCorrection: "Add the correction",
     hideRecord: "Hide this record",
     hideHelp:
       "A hidden record stays in analysis.json and in the index, flagged.",
@@ -210,7 +210,7 @@ const TEXTS = {
     noteWithHint: "names, comma separated",
     noteClosesHint:
       "A note closes the obligation only when it says how it ended.",
-    saveNote: "Save note",
+    addNote: "Add the note",
     badNoteDate:
       "“{value}” is not a date this archive reads. Write YYYY, YYYY-MM or YYYY-MM-DD (for example 2024-06-03).",
     noteSaved: "The note is saved.",
@@ -304,10 +304,10 @@ const TEXTS = {
     badDateTime:
       "{label}: “{value}” is not a date or time this archive reads. Write YYYY, YYYY-MM, YYYY-MM-DD or a time such as 2024-03-05T14:41:30 (seconds and minutes optional). Nothing was asked.",
     savedQueries: "Saved queries",
-    saveAs: "Save as",
-    saveQuery: "Save",
+    newQueryName: "Name of the new query",
+    addQuery: "Add query",
     saveNameHint: "A name has lowercase letters, digits, and hyphens.",
-    nameTheQuery: "Name the query before saving.",
+    nameTheQuery: "Name the query first.",
     querySaved: "The query is saved as {name}.",
     querySaveRefused: "The server did not save the query",
     savedList: "Saved",
@@ -533,8 +533,6 @@ const TEXTS = {
     peopleAdd: "Add",
     peopleNotes: "Notes",
     peopleNotesExample: "who this is, how you know, what to watch for",
-    peopleSave: "Save",
-    peopleApplyStatus: "Apply status",
     peopleAliasMissing: "Type a name or address, then Add.",
     orgmePerson: "Person in OrgMe",
     orgmePersonsLoading: "Loading the persons of OrgMe.",
@@ -568,6 +566,7 @@ const TEXTS = {
     peopleUndo: "Undo",
     peopleUndoHint: "Put the entries back exactly as they were",
     peopleUndoUntil: "Available until your next change.",
+    peopleStatusWaits: "Stored when you press Enter or leave the field.",
     queueNav: "Queue",
     queueIntro:
       "One card for each name that is still to sort into people.json. Click every address that belongs to the name, then Keep. Or say that the name is two different people, ignore it, or merge it into a person who is already in the file.",
@@ -734,14 +733,9 @@ const TEXTS = {
     chronologyEditorTitle: "File {file}",
     chronologyTextLabel: "Text of the chronology (Markdown)",
     chronologyPreview: "Preview",
-    chronologySave: "Save",
-    chronologySaved: "Saved.",
-    chronologyUnsaved: "You have unsaved changes.",
-    chronologySaveRefused: "The text was not saved",
     chronologyExport: "Export as HTML",
     chronologyExportNote:
       "The HTML file holds no link and no script. Open it in the browser and print it to PDF.",
-    chronologyDiscard: "The text has unsaved changes. Discard them?",
     chronologyWriteLink: "Write a chronology",
   },
   de: {
@@ -802,7 +796,8 @@ const TEXTS = {
     newGroupName: "Name der neuen Gruppe",
     createGroup: "Gruppe anlegen",
     groupName: "Name der Gruppe {name}",
-    renameGroup: "Umbenennen",
+    nameMissing: "Der Name fehlt.",
+    textMissing: "Der Text ist leer.",
     deleteGroup: "Gruppe {name} löschen",
     confirmDelete:
       "Gruppe {name} löschen? Die Personen bleiben in people.json.",
@@ -822,12 +817,10 @@ const TEXTS = {
     confirmDeleteDispute:
       "Streitpunkt {name} löschen? Der Server lehnt das ab, solange eine Gruppe ihn nennt.",
     groupDescription: "Beschreibung der Gruppe {name}",
-    saveDescription: "Beschreibung speichern",
     groupDispute: "Streitpunkt der Gruppe {name}",
     noDispute: "Kein Streitpunkt",
     groupColour: "Farbe der Gruppe {name}",
     noColour: "Keine Farbe",
-    saveChoice: "Speichern",
     moveUp: "Gruppe {name} nach oben verschieben",
     moveDown: "Gruppe {name} nach unten verschieben",
     up: "Nach oben",
@@ -844,6 +837,7 @@ const TEXTS = {
     colour_pink: "Rosa",
     colour_grey: "Grau",
     changeSaved: "Die Änderung ist gespeichert.",
+    changeLost: "Ihre letzte Änderung ist nicht gespeichert.",
     undoLastChange: "Letzte Änderung rückgängig machen",
     changeRefused: "Der Server hat die Änderung nicht ausgeführt",
     notes: "Notizen",
@@ -925,7 +919,7 @@ const TEXTS = {
     reasonHint: "warum, in wenigen Worten",
     correctHelp:
       "Es werden nur die Felder gesendet, die Sie ändern. Ein leeres Datum löscht das Datum.",
-    saveCorrection: "Korrektur speichern",
+    addCorrection: "Korrektur hinzufügen",
     hideRecord: "Diesen Eintrag ausblenden",
     hideHelp:
       "Ein ausgeblendeter Eintrag bleibt in analysis.json und im Index, mit Markierung.",
@@ -952,7 +946,7 @@ const TEXTS = {
     noteWithHint: "Namen, durch Komma getrennt",
     noteClosesHint:
       "Eine Notiz schließt die Verpflichtung nur, wenn sie sagt, wie es endete.",
-    saveNote: "Notiz speichern",
+    addNote: "Notiz hinzufügen",
     badNoteDate:
       "„{value}“ ist kein Datum, das dieses Archiv liest. Schreiben Sie JJJJ, JJJJ-MM oder JJJJ-MM-TT (zum Beispiel 2024-06-03).",
     noteSaved: "Die Notiz ist gespeichert.",
@@ -1047,11 +1041,11 @@ const TEXTS = {
     badDateTime:
       "{label}: „{value}“ ist kein Datum und keine Zeit, die dieses Archiv liest. Schreiben Sie JJJJ, JJJJ-MM, JJJJ-MM-TT oder eine Zeit wie 2024-03-05T14:41:30 (Sekunden und Minuten sind optional). Es wurde nichts gefragt.",
     savedQueries: "Gespeicherte Suchen",
-    saveAs: "Speichern als",
-    saveQuery: "Speichern",
+    newQueryName: "Name der neuen Suche",
+    addQuery: "Suche anlegen",
     saveNameHint:
       "Ein Name besteht aus Kleinbuchstaben, Ziffern und Bindestrichen.",
-    nameTheQuery: "Geben Sie der Suche einen Namen, bevor Sie speichern.",
+    nameTheQuery: "Geben Sie der Suche zuerst einen Namen.",
     querySaved: "Die Suche ist als {name} gespeichert.",
     querySaveRefused: "Der Server hat die Suche nicht gespeichert",
     savedList: "Gespeichert",
@@ -1282,8 +1276,6 @@ const TEXTS = {
     peopleNotes: "Notizen",
     peopleNotesExample:
       "wer das ist, woher Sie die Person kennen, worauf zu achten ist",
-    peopleSave: "Speichern",
-    peopleApplyStatus: "Status anwenden",
     peopleAliasMissing:
       "Geben Sie einen Namen oder eine Adresse ein und wählen Sie dann Hinzufügen.",
     orgmePerson: "Person in OrgMe",
@@ -1318,6 +1310,8 @@ const TEXTS = {
     peopleUndo: "Rückgängig",
     peopleUndoHint: "Stellt die Einträge genau so wieder her, wie sie waren",
     peopleUndoUntil: "Möglich bis zu Ihrer nächsten Änderung.",
+    peopleStatusWaits:
+      "Wird gespeichert, sobald Sie Enter drücken oder das Feld verlassen.",
     queueNav: "Warteschlange",
     queueIntro:
       "Eine Karte für jeden Namen, der noch in people.json einzusortieren ist. Wählen Sie jede Adresse, die zum Namen gehört, und klicken Sie dann auf Übernehmen. Oder sagen Sie, dass der Name zwei verschiedene Personen meint, ignorieren Sie ihn oder führen Sie ihn mit einer Person zusammen, die schon in der Datei steht.",
@@ -1490,14 +1484,9 @@ const TEXTS = {
     chronologyEditorTitle: "Datei {file}",
     chronologyTextLabel: "Text der Chronologie (Markdown)",
     chronologyPreview: "Vorschau",
-    chronologySave: "Speichern",
-    chronologySaved: "Gespeichert.",
-    chronologyUnsaved: "Es gibt ungespeicherte Änderungen.",
-    chronologySaveRefused: "Der Text wurde nicht gespeichert",
     chronologyExport: "Als HTML exportieren",
     chronologyExportNote:
       "Die HTML-Datei enthält keinen Link und kein Skript. Öffnen Sie sie im Browser und drucken Sie sie als PDF.",
-    chronologyDiscard: "Der Text hat ungespeicherte Änderungen. Verwerfen?",
     chronologyWriteLink: "Eine Chronologie schreiben",
   },
 } as const;

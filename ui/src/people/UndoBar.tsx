@@ -1,4 +1,5 @@
 import type { Translate } from "../language";
+import { UndoButton } from "../UndoButton";
 import type { PeopleWrite, WriteFailure } from "./usePeopleWrite";
 
 // What a write of people.json did. The page turns it into text in the
@@ -67,25 +68,33 @@ export function WriteFailed({
 // The result of the last write with the Undo that the server offered.
 export function UndoBar({
   control,
+  leave,
   t,
 }: {
   control: PeopleWrite<WriteLabel>;
+  // Says whether the open editor may start again: everything in it is stored.
+  leave?: () => Promise<boolean>;
   t: Translate;
 }) {
   const { offer } = control;
   if (!offer) return null;
+
+  async function takeBack(shown: typeof offer): Promise<void> {
+    if (!leave || (await leave())) await control.undo(shown);
+  }
+
   return (
     <p className="saved undo-bar" role="status">
       <span>{writeLabelText(offer.label, t)}.</span>{" "}
-      <button
-        type="button"
+      <UndoButton
+        offer={offer}
+        takeBack={(shown) => void takeBack(shown)}
+        busy={control.busy}
         className="secondary"
-        disabled={control.busy}
         title={t("peopleUndoHint")}
-        onClick={() => void control.undo()}
       >
         {t("peopleUndo")}
-      </button>{" "}
+      </UndoButton>{" "}
       <span className="muted">{t("peopleUndoUntil")}</span>
     </p>
   );

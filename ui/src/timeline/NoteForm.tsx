@@ -129,7 +129,7 @@ export function NoteForm({
       ) : null}
       {refused ? <Refused title="noteRefused" refusal={refused} t={t} /> : null}
       <button type="submit" disabled={control.busy}>
-        {t("saveNote")}
+        {t("addNote")}
       </button>
     </form>
   );

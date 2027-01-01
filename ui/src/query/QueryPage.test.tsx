@@ -1,4 +1,4 @@
-// id: ADR-0014
+// id: ADR-0014 ADR-2027-01-01-n4s
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1117,13 +1117,13 @@ describe("the saved queries", () => {
     renderPage();
     await screen.findByRole("heading", { name: "The key" });
 
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add query" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Name the query before saving.",
+      "Name the query first.",
     );
-    await userEvent.type(screen.getByLabelText("Save as"), "   ");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.type(screen.getByLabelText("Name of the new query"), "   ");
+    await userEvent.click(screen.getByRole("button", { name: "Add query" }));
     expect(
       api.calls.filter((call) => call.path === "/api/query/save"),
     ).toHaveLength(0);
@@ -1142,9 +1142,12 @@ describe("the saved queries", () => {
     await screen.findByRole("heading", { name: "The key" });
     await userEvent.type(screen.getByLabelText("Text"), "rent");
     await openDetails("Saved queries");
-    await userEvent.type(screen.getByLabelText("Save as"), " rent-2024 ");
+    await userEvent.type(
+      screen.getByLabelText("Name of the new query"),
+      " rent-2024 ",
+    );
 
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add query" }));
 
     expect(
       await screen.findByText("The query is saved as rent-2024."),
@@ -1171,9 +1174,12 @@ describe("the saved queries", () => {
     });
     renderPage();
     await screen.findByRole("heading", { name: "The key" });
-    await userEvent.type(screen.getByLabelText("Save as"), "Rent 2024");
+    await userEvent.type(
+      screen.getByLabelText("Name of the new query"),
+      "Rent 2024",
+    );
 
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add query" }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("The server did not save the query");
@@ -1186,9 +1192,12 @@ describe("the saved queries", () => {
     renderPage();
     await screen.findByRole("heading", { name: "The key" });
     await userEvent.type(screen.getByLabelText("Records dated since"), "x");
-    await userEvent.type(screen.getByLabelText("Save as"), "rent");
+    await userEvent.type(
+      screen.getByLabelText("Name of the new query"),
+      "rent",
+    );
 
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add query" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "“x” is not a date",

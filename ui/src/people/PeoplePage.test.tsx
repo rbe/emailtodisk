@@ -1,5 +1,5 @@
-// id: ADR-0014
-import { render, screen, within } from "@testing-library/react";
+// id: ADR-0014 ADR-2027-01-01-n4s
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiBase } from "../apiBase";
@@ -42,6 +42,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.localStorage.clear();
 });
+
+const saving = {
+  save: (body: Record<string, unknown>, now: typeof DIRECTORY) =>
+    now.map((row) =>
+      row.name === body.name
+        ? {
+            ...row,
+            name: String(body.display),
+            notes: String(body.notes),
+            aliases: body.aliases as string[],
+          }
+        : row,
+    ),
+};
 
 describe("the page People, the directory", () => {
   it("lists each entry with the counts of the server and asks only for the directory and the statuses", async () => {
@@ -207,13 +221,13 @@ describe("the page People, the editor", () => {
     ).toBeVisible();
   });
 
-  it("offers the status that the server names, and falls back to kept for an unknown one", async () => {
+  it("offers the status that the server names, and chooses none for an unknown one", async () => {
     peopleServer([{ ...BERND, status: "odd" }]);
     renderPage();
     await openEditor("Bernd Muster");
 
     const select = screen.getByLabelText("Status");
-    expect(select).toHaveValue("kept");
+    expect(select).toHaveValue("");
     expect(
       within(select)
         .getAllByRole("option")
@@ -221,14 +235,11 @@ describe("the page People, the editor", () => {
     ).toContain("two different people");
   });
 
-  it("drops an edit that was not saved when the reader picks another entry", async () => {
-    peopleServer(DIRECTORY);
+  it("stores an edit before it shows another entry", async () => {
+    const api = peopleServer(DIRECTORY, saving);
     renderPage();
     const user = await openEditor("Anna Beispiel");
     await user.type(screen.getByLabelText("Notes"), " and more");
-    expect(screen.getByLabelText("Notes")).toHaveValue(
-      "Colleague from the club and more",
-    );
 
     const directory = screen.getByRole("region", {
       name: "Directory of people.json",
@@ -236,54 +247,68 @@ describe("the page People, the editor", () => {
     await user.click(
       within(directory).getByRole("button", { name: /Bernd Muster/ }),
     );
-    expect(screen.getByLabelText("Display name")).toHaveValue("Bernd Muster");
-    await user.click(
-      within(directory).getByRole("button", { name: /Anna Beispiel/ }),
-    );
 
-    expect(screen.getByLabelText("Notes")).toHaveValue(
-      "Colleague from the club",
+    await vi.waitFor(() =>
+      expect(screen.getByLabelText("Display name")).toHaveValue("Bernd Muster"),
     );
+    expect(api.to("POST", "/api/people/save")[0]!.body).toMatchObject({
+      name: "Anna Beispiel",
+      notes: "Colleague from the club and more",
+    });
   });
 
-  it("sends Save with the display name, the aliases, and the notes, reloads, and stays on the renamed person", async () => {
-    const api = peopleServer(DIRECTORY, {
-      save: (body, now) =>
-        now.map((row) =>
-          row.name === body.name
-            ? {
-                ...row,
-                name: String(body.display),
-                notes: String(body.notes),
-                aliases: body.aliases as string[],
-              }
-            : row,
-        ),
-    });
+  it("stores a new name when its field is left, stays on the person, and keeps the focus", async () => {
+    const api = peopleServer(DIRECTORY, saving);
     renderPage();
     const user = await openEditor("Anna Beispiel");
 
     const display = screen.getByLabelText("Display name");
     await user.clear(display);
     await user.type(display, "Anna B.");
+    expect(api.to("POST", "/api/people/save")).toHaveLength(0);
+    await user.tab();
     await user.type(screen.getByLabelText("Notes"), "!");
-    await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(
       await screen.findByRole("heading", { level: 2, name: "Anna B." }),
     ).toBeVisible();
+    await vi.waitFor(() =>
+      expect(api.to("POST", "/api/people/save")).toHaveLength(2),
+    );
     expect(api.to("POST", "/api/people/save")[0]!.body).toEqual({
       name: "Anna Beispiel",
       display: "Anna B.",
       address: "",
       aliases: ["anna@example.test", "A. Beispiel", "Anna B."],
+      notes: "Colleague from the club",
+    });
+    expect(api.to("POST", "/api/people/save")[1]!.body).toMatchObject({
+      name: "Anna B.",
+      display: "Anna B.",
       notes: "Colleague from the club!",
     });
-    expect(api.to("GET", "/api/people")).toHaveLength(2);
+    expect(screen.getByLabelText("Notes")).toHaveFocus();
     expect(screen.getByLabelText("Display name")).toHaveValue("Anna B.");
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 
-  it("sends Apply status with the name and the status, and shows the entry under its new status", async () => {
+  it("names an empty display name and stores nothing", async () => {
+    const api = peopleServer(DIRECTORY, saving);
+    renderPage();
+    const user = await openEditor("Anna Beispiel");
+
+    await user.clear(screen.getByLabelText("Display name"));
+    await user.tab();
+
+    expect(screen.getByText("The name is missing.")).toBeVisible();
+    expect(api.to("POST", "/api/people/save")).toHaveLength(0);
+    await user.click(
+      screen.getByRole("button", { name: "Discard the changes" }),
+    );
+    expect(screen.getByLabelText("Display name")).toHaveValue("Anna Beispiel");
+  });
+
+  it("stores a status at once, and shows the entry under its new status", async () => {
     const api = peopleServer(DIRECTORY, {
       status: (body, now) =>
         now.map((row) =>
@@ -296,7 +321,6 @@ describe("the page People, the editor", () => {
     const user = await openEditor("Bernd Muster");
 
     await user.selectOptions(screen.getByLabelText("Status"), "ignore");
-    await user.click(screen.getByRole("button", { name: "Apply status" }));
 
     expect(await screen.findByText("ignore · 3 mentions")).toBeVisible();
     expect(api.to("POST", "/api/people/status")[0]!.body).toEqual({
@@ -306,21 +330,14 @@ describe("the page People, the editor", () => {
     expect(screen.getByLabelText("Status")).toHaveValue("ignore");
   });
 
-  it("sends Save as a status change for an entry that is neither a person nor a topic", async () => {
-    const api = peopleServer(DIRECTORY, {
-      status: (_body, now) => now,
-    });
+  it("has no name and no notes for an entry that is neither a person nor a topic", async () => {
+    peopleServer(DIRECTORY);
     renderPage();
-    const user = await openEditor("B. Muster");
+    await openEditor("B. Muster");
 
-    await user.click(screen.getByRole("button", { name: "Save" }));
-
-    await screen.findByText(/Set “B. Muster” to review\./);
-    expect(api.to("POST", "/api/people/status")[0]!.body).toEqual({
-      name: "B. Muster",
-      status: "review",
-    });
-    expect(api.to("POST", "/api/people/save")).toHaveLength(0);
+    expect(screen.getByLabelText("Status")).toHaveValue("review");
+    expect(screen.queryByLabelText("Display name")).toBeNull();
+    expect(screen.queryByLabelText("Notes")).toBeNull();
   });
 
   it("removes an identity with detach and reloads", async () => {
@@ -414,7 +431,7 @@ describe("the page People, the editor", () => {
     expect(api.to("POST", "/api/people/save")).toHaveLength(0);
   });
 
-  it("shows the status and the message of the server when a write fails, and keeps the edit", async () => {
+  it("keeps what a failed write did not store, stays on the person, and can give it up", async () => {
     peopleServer(DIRECTORY, {
       save: () =>
         json(400, { error: "That name already belongs to another person." }),
@@ -424,35 +441,54 @@ describe("the page People, the editor", () => {
     const display = screen.getByLabelText("Display name");
     await user.clear(display);
     await user.type(display, "Bernd Muster");
-
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.tab();
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("The change failed");
-    expect(alert).toHaveTextContent("Status 400");
     expect(alert).toHaveTextContent(
-      "That name already belongs to another person.",
+      "Not saved. Status 400. That name already belongs to another person.",
     );
     expect(screen.getByLabelText("Display name")).toHaveValue("Bernd Muster");
+
+    const other = { name: "review B. Muster 2" };
+    await user.click(screen.getByRole("button", other));
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Anna Beispiel" }),
+    ).toBeVisible();
+
+    await user.click(
+      screen.getByRole("button", { name: "Discard the changes" }),
+    );
+    expect(screen.getByLabelText("Display name")).toHaveValue("Anna Beispiel");
+    await user.click(screen.getByRole("button", other));
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "B. Muster" }),
+    ).toBeVisible();
   });
 
-  it("runs one write at a time", async () => {
+  it("stores a change of a field behind a write of a button, and drops neither", async () => {
     const answer = later<Response>();
-    peopleServer(DIRECTORY, { save: (_body, now) => now });
+    const api = peopleServer(DIRECTORY, {
+      ...saving,
+      detach: (_body, now) => now,
+    });
     renderPage();
     const user = await openEditor("Anna Beispiel");
     vi.mocked(fetch).mockImplementationOnce(() => answer.promise);
 
-    await user.click(screen.getByRole("button", { name: "Save" }));
-
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Apply status" })).toBeDisabled();
+    await user.click(
+      screen.getByRole("button", { name: "Remove A. Beispiel" }),
+    );
     expect(
       screen.getByRole("button", { name: "Remove A. Beispiel" }),
     ).toBeDisabled();
+    await user.type(screen.getByLabelText("Notes"), "!");
+    await user.tab();
+    expect(api.to("POST", "/api/people/save")).toHaveLength(0);
     answer.resolve(json(200, { reindexed: false, state: {}, undo: UNDO }));
-    await screen.findByText(/Saved “Anna Beispiel”\./);
-    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+
+    await vi.waitFor(() =>
+      expect(api.to("POST", "/api/people/save")).toHaveLength(1),
+    );
   });
 });
 
@@ -564,8 +600,8 @@ describe("the page People, undo", () => {
     await user.click(
       screen.getByRole("button", { name: "Remove A. Beispiel" }),
     );
-    const bar = await screen.findByRole("status");
-    expect(bar).toHaveTextContent("Available until your next change.");
+    const bar = (await screen.findByText("Available until your next change."))
+      .parentElement!;
 
     await user.click(within(bar).getByRole("button", { name: "Undo" }));
 
@@ -602,7 +638,8 @@ describe("the page People, undo", () => {
     renderPage();
     const user = await openEditor("Anna Beispiel");
 
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.type(screen.getByLabelText("Notes"), "!");
+    await user.tab();
 
     await vi.waitFor(() =>
       expect(
@@ -650,10 +687,7 @@ describe("the page People in German", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: /Anna Beispiel/ }));
     expect(screen.getByLabelText("Anzeigename")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Speichern" })).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Status anwenden" }),
-    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Speichern" })).toBeNull();
 
     await user.click(
       screen.getByRole("button", { name: "Entfernen A. Beispiel" }),
@@ -663,5 +697,102 @@ describe("the page People in German", () => {
       await screen.findByText(/„A. Beispiel“ von „Anna Beispiel“ entfernt\./),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Rückgängig" })).toBeVisible();
+  });
+});
+
+describe("the page People, changes that must not get lost", () => {
+  it("stores a name on Enter", async () => {
+    const api = peopleServer(DIRECTORY, saving);
+    renderPage();
+    const user = await openEditor("Anna Beispiel");
+    await user.type(screen.getByLabelText("Display name"), "a{Enter}");
+
+    await vi.waitFor(() =>
+      expect(api.to("POST", "/api/people/save")[0]?.body).toMatchObject({
+        name: "Anna Beispiel",
+        display: "Anna Beispiela",
+      }),
+    );
+  });
+
+  it("stores a status of the keyboard only when the reader leaves the field", async () => {
+    const api = peopleServer(DIRECTORY, { status: (_body, now) => now });
+    renderPage();
+    const user = await openEditor("Bernd Muster");
+    const select = screen.getByLabelText("Status");
+    select.focus();
+    fireEvent.keyDown(select, { key: "ArrowDown" });
+    fireEvent.change(select, { target: { value: "ignore" } });
+    fireEvent.keyDown(select, { key: "ArrowDown" });
+    fireEvent.change(select, { target: { value: "place" } });
+    expect(
+      screen.getByText("Stored when you press Enter or leave the field."),
+    ).toBeVisible();
+    expect(api.to("POST", "/api/people/status")).toHaveLength(0);
+
+    await user.tab();
+
+    await vi.waitFor(() =>
+      expect(api.to("POST", "/api/people/status").map((c) => c.body)).toEqual([
+        { name: "Bernd Muster", status: "place" },
+      ]),
+    );
+  });
+
+  it("does not take back a text that the reader typed after the offered undo", async () => {
+    const api = peopleServer(DIRECTORY, {
+      ...saving,
+      detach: (_body, now) => now,
+      restore: (_body, now) => now,
+    });
+    renderPage();
+    const user = await openEditor("Anna Beispiel");
+    await user.click(
+      screen.getByRole("button", { name: "Remove A. Beispiel" }),
+    );
+    await screen.findByText("Available until your next change.");
+    await user.type(screen.getByLabelText("Notes"), "!");
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+
+    await vi.waitFor(() =>
+      expect(api.to("POST", "/api/people/save")).toHaveLength(1),
+    );
+    await vi.waitFor(() =>
+      expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled(),
+    );
+    expect(api.to("POST", "/api/people/restore")).toHaveLength(0);
+    expect(screen.getByLabelText("Notes")).toHaveValue(
+      "Colleague from the club!",
+    );
+  });
+
+  it("reads the directory again before a change that follows a failed read", async () => {
+    const api = peopleServer(DIRECTORY, saving);
+    renderPage();
+    const user = await openEditor("Anna Beispiel");
+    const real = vi.mocked(fetch).getMockImplementation()!;
+    let broken = true;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (broken && !init?.method && api.to("POST", "/api/people/save").length)
+        return json(500, { error: "No read." });
+      return real(input, init);
+    });
+    const display = screen.getByLabelText("Display name");
+    await user.clear(display);
+    await user.type(display, "Anna Neu{Enter}");
+    await screen.findByText("No read.");
+    expect(screen.getByLabelText("Display name")).toHaveValue("Anna Neu");
+
+    broken = false;
+    await user.type(screen.getByLabelText("Notes"), "!");
+    await user.tab();
+
+    await vi.waitFor(() =>
+      expect(api.to("POST", "/api/people/save")[1]?.body).toMatchObject({
+        name: "Anna Neu",
+        notes: "Colleague from the club!",
+      }),
+    );
   });
 });

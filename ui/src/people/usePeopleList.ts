@@ -24,8 +24,9 @@ export interface PeopleListControl {
   list: PeopleListState;
   // Loads again behind the page that shows the error.
   reload: () => void;
-  // Reads the directory again and keeps the page. A failure throws.
-  refresh: () => Promise<void>;
+  // Reads the directory again and keeps the page. `before` runs in the same
+  // step as the page gets the answer. A failure throws.
+  refresh: (before?: (state: PeopleState) => void) => Promise<void>;
 }
 
 // The directory of people.json and the statuses that the server offers.
@@ -66,14 +67,18 @@ export function usePeopleList(apiBase: string): PeopleListControl {
     setAttempt((n) => n + 1);
   }, []);
 
-  const refresh = useCallback(async () => {
-    const state = await fetchPeopleState(apiBase);
-    setList((now) =>
-      now.phase === "loaded"
-        ? { ...now, state, revision: now.revision + 1 }
-        : now,
-    );
-  }, [apiBase]);
+  const refresh = useCallback(
+    async (before?: (state: PeopleState) => void) => {
+      const state = await fetchPeopleState(apiBase);
+      before?.(state);
+      setList((now) =>
+        now.phase === "loaded"
+          ? { ...now, state, revision: now.revision + 1 }
+          : now,
+      );
+    },
+    [apiBase],
+  );
 
   return { list, reload, refresh };
 }

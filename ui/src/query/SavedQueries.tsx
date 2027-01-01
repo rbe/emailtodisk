@@ -57,7 +57,7 @@ export function SavedQueries({
       ) : null}
       <div className="row tight">
         <label>
-          {t("saveAs")}
+          {t("newQueryName")}
           <input
             type="text"
             autoComplete="off"
@@ -71,7 +71,7 @@ export function SavedQueries({
           className="secondary"
           onClick={() => control.save(name)}
         >
-          {t("saveQuery")}
+          {t("addQuery")}
         </button>
       </div>
       <p className="caption">{t("saveNameHint")}</p>

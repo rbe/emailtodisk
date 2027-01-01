@@ -1,5 +1,4 @@
-// id: ADR-0018
-// id: ADR-0016
+// id: ADR-0018 ADR-0016 ADR-2027-01-01-n4s
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -102,18 +101,14 @@ describe("the disputes on the page Groups", () => {
     });
     await userEvent.clear(name);
     await userEvent.type(name, "Home");
-    await userEvent.click(
-      within(residence).getByRole("button", { name: "Rename" }),
-    );
     await userEvent.type(
       within(residence).getByRole("textbox", {
         name: "Description of the dispute Residence",
       }),
       "Since 2024",
     );
-    await userEvent.click(
-      within(residence).getByRole("button", { name: "Save description" }),
-    );
+    await userEvent.tab();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
 
     expect(sent(fetchMock, 1)).toEqual({
       path: "/api/disputes/rename",
@@ -238,9 +233,8 @@ describe("the dispute, the colour, the description and the place of a group", ()
       }),
       "Father",
     );
-    await userEvent.click(
-      within(side).getByRole("button", { name: "Save description" }),
-    );
+    await userEvent.tab();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
 
     expect(sent(fetchMock, 1)).toEqual({
       path: "/api/groups/dispute",

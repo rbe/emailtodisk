@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { type Autosave, mayLeave } from "@rbe/orgme-ui";
+import { useMemo, useRef, useState } from "react";
 import { useApiBase } from "../apiBase";
 import { Failed } from "../Failed";
 import { type Language, translator } from "../language";
@@ -12,13 +13,26 @@ import { usePeopleWrite } from "./usePeopleWrite";
 
 // The directory of people.json and the editor of one entry. Each write
 // reloads the directory and keeps the editor on the entry that the write kept.
+// The page leaves an entry only when everything in its editor is stored.
 export function PeoplePage({ language }: { language: Language }) {
   const t = useMemo(() => translator(language), [language]);
   const apiBase = useApiBase();
   const { list, reload, refresh } = usePeopleList(apiBase);
   const control = usePeopleWrite<WriteLabel>(apiBase, refresh);
   const [needle, setNeedle] = useState("");
-  const [selected, choose] = useState<Selection | null>(null);
+  const [selected, follow] = useState<Selection | null>(null);
+  // Counts each opened entry, so that its editor starts from the file.
+  const [opened, setOpened] = useState(0);
+  const editor = useRef<Autosave | null>(null);
+
+  function choose(selection: Selection): void {
+    follow(selection);
+    setOpened((count) => count + 1);
+  }
+
+  async function pick(selection: Selection): Promise<void> {
+    if (await mayLeave(editor)) choose(selection);
+  }
 
   if (list.phase === "failed") {
     return (
@@ -51,7 +65,7 @@ export function PeoplePage({ language }: { language: Language }) {
       <p className="caption">{t("peopleIntro")}</p>
       <PeopleCounts state={list.state} t={t} />
       {control.failure ? <WriteFailed failure={control.failure} t={t} /> : null}
-      <UndoBar control={control} t={t} />
+      <UndoBar control={control} leave={() => mayLeave(editor)} t={t} />
       <div className="people-panes">
         <section className="people-list" aria-label={t("peopleDirectory")}>
           <label>
@@ -76,9 +90,10 @@ export function PeoplePage({ language }: { language: Language }) {
                     type="button"
                     className="secondary person-row"
                     aria-pressed={open === row}
-                    onClick={() =>
-                      choose({ name: row.name, status: row.status })
-                    }
+                    onClick={() => {
+                      if (open !== row)
+                        void pick({ name: row.name, status: row.status });
+                    }}
                   >
                     <span className="badge">{valueName(row.status, t)}</span>{" "}
                     <span className="who-name">{row.name}</span>{" "}
@@ -92,12 +107,14 @@ export function PeoplePage({ language }: { language: Language }) {
         <div className="people-detail">
           {open ? (
             <PersonEditor
-              key={`${rowKey(open)}|${list.revision}`}
+              key={`${opened}|${control.undone}`}
               row={open}
               rows={rows}
               statuses={list.statuses}
               control={control}
               choose={choose}
+              follow={follow}
+              saveRef={editor}
               t={t}
             />
           ) : (
