@@ -30,3 +30,4 @@ dependencies:
         - r-board-merge
         - r-skills-review
         - r-component-upgrade
+        - r-upgrade-all
