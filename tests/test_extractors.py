@@ -113,7 +113,7 @@ class FakeTesseract:
         #: orientation.UPRIGHT_CONFIDENCE by default, so nothing is turned.
         self.word_confidence = 95
 
-    def image_to_string(self, image, lang=None):
+    def image_to_string(self, image, lang=None, timeout=0):
         self.languages.append(lang)
         index = image.index if isinstance(image, _FakePage) else self.call_count
         self.call_count += 1
@@ -121,10 +121,10 @@ class FakeTesseract:
             return ""
         return self.page_texts[index]
 
-    def image_to_osd(self, image, output_type=None):
+    def image_to_osd(self, image, output_type=None, timeout=0):
         return {"rotate": self.rotate_by, "orientation_conf": 10.0}
 
-    def image_to_data(self, image, lang=None, output_type=None):
+    def image_to_data(self, image, lang=None, output_type=None, timeout=0):
         return {"text": ["wort"], "conf": [self.word_confidence]}
 
 
@@ -155,7 +155,7 @@ def mock_pdf_ocr(monkeypatch):
             # the whole document (which several concurrent workers would
             # multiply). A mock that ignored the range would hide a regression
             # back to whole-document rasterising.
-            def rasterise(_path, first_page=None, last_page=None):
+            def rasterise(_path, first_page=None, last_page=None, timeout=None):
                 if first_page is None:
                     return [_FakePage(i) for i in range(n)]
                 return [
@@ -165,7 +165,7 @@ def mock_pdf_ocr(monkeypatch):
 
             monkeypatch.setattr(pdf_mod, "convert_from_path", rasterise)
             monkeypatch.setattr(
-                pdf_mod, "pdfinfo_from_path", lambda _path: {"Pages": n}
+                pdf_mod, "pdfinfo_from_path", lambda _path, timeout=None: {"Pages": n}
             )
 
         # Both extractors reach Tesseract through orientation.read_page now,
@@ -453,7 +453,7 @@ def _spy_on_rasterising(monkeypatch) -> list[tuple[int | None, int | None]]:
     calls: list[tuple[int | None, int | None]] = []
     inner = pdf_mod.convert_from_path
 
-    def spy(path, first_page=None, last_page=None):
+    def spy(path, first_page=None, last_page=None, timeout=None):
         calls.append((first_page, last_page))
         return inner(path, first_page=first_page, last_page=last_page)
 
@@ -563,7 +563,7 @@ def test_one_unreadable_page_costs_only_itself(tmp_path, mock_pdf_ocr):
     fake = mock_pdf_ocr(["", "", "Scanned MARKER-0003"])
     read = fake.image_to_string
 
-    def damaged_page_two(image, lang=None):
+    def damaged_page_two(image, lang=None, timeout=0):
         if image.index == 1:
             raise RuntimeError("image data is damaged")
         return read(image, lang=lang)
@@ -596,7 +596,7 @@ def test_a_missing_tesseract_stops_the_attempt_and_marks_every_page(
 
     fake = mock_pdf_ocr(["", "", "", ""])
 
-    def not_installed(image, lang=None):
+    def not_installed(image, lang=None, timeout=0):
         raise TesseractNotFoundError()
 
     fake.image_to_string = not_installed

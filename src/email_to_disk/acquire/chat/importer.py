@@ -119,6 +119,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
+from collections.abc import Iterator
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import re
@@ -150,7 +152,7 @@ from email_to_disk.acquire.chat.state import (
 )
 from email_to_disk.archive.carrying_line import LINE_SECONDS
 from email_to_disk.archive.chat_spans import CHAT_LINE as _CHAT_LINE
-from email_to_disk.archive.display import shown_path
+from email_to_disk.archive.display import copy_fault, shown_path
 from email_to_disk.archive.identity import digest_text, identity_for_documents
 from email_to_disk.archive.nest_mail import RelocationRefused, refuse_until_nested
 from email_to_disk.archive import layout, time_frame
@@ -163,7 +165,7 @@ from email_to_disk.archive.storage import (
     UnitKind,
 )
 from email_to_disk.run_watch import STEP_ACQUIRE, UNWATCHED, RunWatch
-from email_to_disk.archive.units import atomic_write_text
+from email_to_disk.archive.units import atomic_write_text, whole_or_removed
 
 #: Messages of the previous segment carried into the next one for context.
 DEFAULT_OVERLAP = 3
@@ -188,6 +190,9 @@ class ImportReport:
     already_present: int = 0
     threshold: timedelta = timedelta()
     threshold_was_frozen: bool = False
+    #: Bursts with a file that could not be read or written. A new one left no
+    #: folder and a stored one is as it was, so the next import tries them again.
+    failed: int = 0
     media_copied: int = 0
     media_missing: list[str] = field(default_factory=list)
     #: References that resolve outside the export's folder - an absolute path,
@@ -907,6 +912,22 @@ def _copy_media(
     return destinations
 
 
+@contextmanager
+def _new_files_removed(unit_dir: Path) -> Iterator[None]:
+    """Remove the files that the block brought into a stored burst when it fails.
+
+    Neither the body nor the metadata names them yet, and ``convert`` would read
+    them as documents of the burst.
+    """
+    before = set(unit_dir.iterdir())
+    try:
+        yield
+    except BaseException:
+        for added in set(unit_dir.iterdir()) - before:
+            added.unlink(missing_ok=True)
+        raise
+
+
 def _known_destinations(
     part: Segment, source_root: Path, unit_dir: Path, stored: dict
 ) -> dict[str, str]:
@@ -1271,61 +1292,72 @@ def import_segment(
             replaced = (unit_dir / BODY_FILENAME).read_text(encoding="utf-8")
         except (OSError, ValueError):
             pass
-    atomic_write_text(unit_dir / BODY_FILENAME, body)
-    destinations = _copy_media(
-        part,
-        source_root,
-        unit_dir,
-        report,
-        stored=stored.metadata if stored is not None else None,
-        shown_dir=storage.relative_dir(unit_dir),
-    )
-    computed = lines = media_lines_for(part, body, destinations, by_id=by_id, zone=zone)
-    seconds = second_lines_for(part, body, by_id=by_id, zone=zone)
-    if stored is not None:
-        # A second an earlier export gave and this one does not, for a line that stayed.
-        seconds = media_lines.seconds_carried_forward(
-            seconds, stored.metadata, body, before=replaced
+    with whole_or_removed(unit_dir):
+        # Before the body: a file that cannot be read then leaves a stored burst as
+        # it was, and the next refresh still sees that its messages changed.
+        with _new_files_removed(unit_dir):
+            destinations = _copy_media(
+                part,
+                source_root,
+                unit_dir,
+                report,
+                stored=stored.metadata if stored is not None else None,
+                shown_dir=storage.relative_dir(unit_dir),
+            )
+            atomic_write_text(unit_dir / BODY_FILENAME, body)
+        computed = lines = media_lines_for(
+            part, body, destinations, by_id=by_id, zone=zone
         )
-        # A reconstructed link the export no longer restates (feature 42 §3, path 3).
-        lines = media_lines.carried_forward(
-            computed, stored.metadata, body, unit_dir, before=replaced, seconds=seconds
+        seconds = second_lines_for(part, body, by_id=by_id, zone=zone)
+        if stored is not None:
+            # A second an earlier export gave and this one does not, for a line that stayed.
+            seconds = media_lines.seconds_carried_forward(
+                seconds, stored.metadata, body, before=replaced
+            )
+            # A reconstructed link the export no longer restates (feature 42 §3, path 3).
+            lines = media_lines.carried_forward(
+                computed,
+                stored.metadata,
+                body,
+                unit_dir,
+                before=replaced,
+                seconds=seconds,
+            )
+        _count_links(part, computed, lines, report)
+
+        documents = [BODY_FILENAME, *dict.fromkeys(destinations.values())]
+        if stored is not None:
+            # A document the unit already had and still holds stays one, whether
+            # or not this export names it: its bytes changed in the export and
+            # came in under a new name, say. Dropped from the list, the old file
+            # would no longer be claimed as an input of the unit, with whatever
+            # was made from it left behind unowned.
+            for name in stored.metadata.get("documents") or []:
+                name = str(name)
+                if (
+                    name == Path(name).name
+                    and name not in documents
+                    and (unit_dir / name).is_file()
+                ):
+                    documents.append(name)
+
+        _write_metadata(
+            unit_dir,
+            conversation,
+            part,
+            index,
+            total,
+            source_root,
+            identity,
+            unit_id,
+            parents,
+            edges,
+            documents=documents,
+            media_map=lines,
+            seconds=seconds,
+            archive_root=storage.archive_root,
+            **stamps,
         )
-    _count_links(part, computed, lines, report)
-
-    documents = [BODY_FILENAME, *dict.fromkeys(destinations.values())]
-    if stored is not None:
-        # A document the unit already had and still holds stays one, whether
-        # or not this export names it: its bytes changed in the export and
-        # came in under a new name, say. Dropped from the list, the old file
-        # would no longer be claimed as an input of the unit, with whatever
-        # was made from it left behind unowned.
-        for name in stored.metadata.get("documents") or []:
-            name = str(name)
-            if (
-                name == Path(name).name
-                and name not in documents
-                and (unit_dir / name).is_file()
-            ):
-                documents.append(name)
-
-    _write_metadata(
-        unit_dir,
-        conversation,
-        part,
-        index,
-        total,
-        source_root,
-        identity,
-        unit_id,
-        parents,
-        edges,
-        documents=documents,
-        media_map=lines,
-        seconds=seconds,
-        archive_root=storage.archive_root,
-        **stamps,
-    )
     known[identity] = storage.relative_dir(unit_dir)
     return status, unit_dir
 
@@ -2210,6 +2242,7 @@ def _import_segments(
     settlement: settling.Settlement,
     known: dict[str, str],
     refresh: bool,
+    reparse: bool,
     source_zone: tzinfo,
     tree: str,
     report: ImportReport,
@@ -2229,22 +2262,31 @@ def _import_segments(
             # Stopping for nest below: the refresh stamps what it pairs, and
             # files nothing beside bursts still under chat/ or at the root.
             continue
-        status, unit_dir = import_segment(
-            storage,
-            conversation,
-            part,
-            index,
-            len(parts),
-            root_for_media,
-            known,
-            report,
-            by_id=pairing.by_id,
-            owners=owners,
-            stored=match,
-            refresh=refresh,
-            source_zone=source_zone,
-            tree=tree,
-        )
+        try:
+            status, unit_dir = import_segment(
+                storage,
+                conversation,
+                part,
+                index,
+                len(parts),
+                root_for_media,
+                known,
+                report,
+                by_id=pairing.by_id,
+                owners=owners,
+                stored=match,
+                refresh=refresh,
+                source_zone=source_zone,
+                tree=tree,
+            )
+        except OSError as e:
+            if reparse:
+                # What the re-parse no longer has is moved aside after this, and
+                # that must not happen while a part that replaces it is missing.
+                raise
+            report.failed += 1
+            print(f"  ❌ Could not import segment {index}: {copy_fault(e)}")
+            continue
         if status == "imported":
             report.imported += 1
             if unit_dir is not None:
@@ -2335,6 +2377,12 @@ def _print_import_summary(
         + f"skipped {report.already_present} already present, "
         f"copied {report.media_copied} media file(s)."
     )
+    if report.failed:
+        again = " with --refresh" if refresh else ""
+        print(
+            f"  {report.failed} burst(s) failed and were not written. Import the "
+            f"export again{again} to try them again."
+        )
     if report.platform_recorded:
         print(
             f"  Recorded platform {settlement.platform} on {len(report.platform_recorded)} "
@@ -2591,6 +2639,7 @@ def run_chat_import(
         settlement,
         known,
         refresh,
+        reparse,
         source_zone,
         tree,
         report,

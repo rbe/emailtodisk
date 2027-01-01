@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from email_to_disk.analysis.pipeline import SummarizeOutcome
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
 from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
@@ -630,8 +631,9 @@ def test_reanalyze_summarize_passes_only_that_unit(tmp_path, settings_for, monke
     seen: dict = {}
     monkeypatch.setattr(
         "email_to_disk.analysis.pipeline.process_mailbox_timeline",
-        lambda settings, **kwargs: seen.update(
-            only_units=kwargs.get("only_units"), force=settings.force
+        lambda settings, **kwargs: (
+            seen.update(only_units=kwargs.get("only_units"), force=settings.force)
+            or SummarizeOutcome()
         ),
     )
     response = dispatch(

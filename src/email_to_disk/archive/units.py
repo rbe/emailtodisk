@@ -6,7 +6,8 @@ the filename constants the rest of the pipeline references, and the free
 functions that decide what is an input versus what this pipeline wrote.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from email.parser import BytesParser
@@ -17,6 +18,7 @@ from pathlib import Path
 import email.policy
 import email.utils
 import re
+import shutil
 import uuid
 
 from email_to_disk.archive.display import shown_path
@@ -299,6 +301,22 @@ class AnalysisUnit:
 # ---------------------------------------------------------------------------
 # General helpers
 # ---------------------------------------------------------------------------
+
+
+@contextmanager
+def whole_or_removed(unit_dir: Path) -> Iterator[None]:
+    """Remove a folder that was empty before the block when the block fails.
+
+    Half a unit has no metadata that says so, and the next import would file
+    the whole one beside it. A folder that held something before is left alone.
+    """
+    was_empty = not any(unit_dir.iterdir())
+    try:
+        yield
+    except BaseException:
+        if was_empty:
+            shutil.rmtree(unit_dir, ignore_errors=True)
+        raise
 
 
 def atomic_write_text(path: Path, content: str) -> Path:

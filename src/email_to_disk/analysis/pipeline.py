@@ -23,7 +23,9 @@ Both are reached through ``corpus summarize`` and ``corpus render``
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 
@@ -75,7 +77,7 @@ from email_to_disk.analysis.schema import (
 from email_to_disk.analysis.schema import worst_case_response_tokens
 from email_to_disk.analysis.verify import summary_line, verify_analysis
 from email_to_disk.archive import control
-from email_to_disk.archive.display import shown_path
+from email_to_disk.archive.display import fault_reason, shown_path
 from email_to_disk.llm import ModelChanged, create_provider, settings_of
 from email_to_disk.llm.capabilities import ignored_settings
 from email_to_disk.run_watch import STEP_SUMMARIZE, UNWATCHED, RunWatch, must_stop
@@ -462,6 +464,71 @@ def select_unit_dirs(
         return None
 
 
+#: When the archive does not store this many analyses one after the other, the
+#: disk is full or read-only, and the run ends before it pays for more answers.
+MAX_UNSAVED_IN_A_ROW = 3
+
+
+@dataclass(frozen=True)
+class SummarizeOutcome:
+    """What a caller must tell a person who does not read the terminal."""
+
+    #: Why the run ended before its last unit, or "". A stop that was asked for
+    #: is no such reason.
+    ended_because: str = ""
+    #: Units with no new analysis.
+    failed: int = 0
+    #: Units with a new analysis whose ``unit_summary.md`` could not be written.
+    unrendered: int = 0
+    #: Units left alone because their ``analysis.json`` could not be read.
+    unreadable: int = 0
+
+
+class AnalysisNotStored(Exception):
+    """The analysis of a unit was made, and ``analysis.json`` could not be written."""
+
+
+class SummaryNotWritten(Exception):
+    """``analysis.json`` is stored, and what is made from it could not be written."""
+
+
+def _report_failed_unit(unit_dir: Path, root: Path, reason: str) -> None:
+    print(f"❌ Error processing {shown_path(unit_dir, root)}: {reason}")
+
+
+def _reviewed_or_stored(
+    unit_dir: Path, analysis: EmailAnalysis, root: Path
+) -> EmailAnalysis:
+    """The analysis with the unit's corrections, or without them when they cannot be read.
+
+    The timeline drops what it is not given, so a unit whose corrections are
+    broken must still reach it.
+    """
+    try:
+        return review.reviewed(unit_dir, analysis, archive_root=root)
+    except Exception as e:  # one unit must not end the run
+        _report_failed_unit(
+            unit_dir, root, f"shown without its corrections: {fault_reason(e)}"
+        )
+        return analysis
+
+
+@contextmanager
+def _after_storing() -> Iterator[None]:
+    """An error in this block leaves a stored analysis behind, and says so."""
+    try:
+        yield
+    except Exception as e:
+        raise SummaryNotWritten(fault_reason(e)) from e
+
+
+def _store_analysis(unit_dir: Path, analysis: EmailAnalysis) -> None:
+    try:
+        store.save(unit_dir, analysis)
+    except OSError as e:
+        raise AnalysisNotStored(fault_reason(e)) from e
+
+
 class _ModelOfRun:
     """The one model of a run. A knowledge-only archive never asks for it."""
 
@@ -505,7 +572,7 @@ def process_mailbox_timeline(
     only_repair: bool = False,
     only_units: tuple[str, ...] = (),
     watch: RunWatch = UNWATCHED,
-) -> str:
+) -> SummarizeOutcome:
     """Analyze every exported email, then write the master timeline once.
 
     ``only_units`` is a restriction like ``--only-kind``, not a fifth
@@ -513,14 +580,13 @@ def process_mailbox_timeline(
     folder is a refusal; the rest of the archive is not walked. Units this
     run does not touch still reach the timeline from disk.
 
-    Answers why the model server could not be used, or an empty text. A page
-    shows it, because nobody reads the terminal of a server.
+    An error of one unit counts it as failed, and the run goes on with the next.
     """
     storage = ArchiveStorage(settings.output_dir, zone=settings.time_zone)
     root = storage.archive_root
     unit_dirs = select_unit_dirs(storage, only_units)
     if unit_dirs is None:
-        return ""
+        return SummarizeOutcome()
     languages = _translation_languages(settings)
 
     analyzer = StructuredAnalyzer()
@@ -551,6 +617,7 @@ def process_mailbox_timeline(
     included: set[Path] = set()
     analyzed = reused = failed = skipped = resummarised = reprompted = 0
     remodelled = restricted = repair_waiting = 0
+    unrendered = unsaved_in_a_row = 0
 
     stopped_early = False
     no_model = ""
@@ -563,143 +630,185 @@ def process_mailbox_timeline(
             stopped_early = True
             break
 
-        ctx = storage.load_unit(unit_dir, translation_languages=languages)
-        if ctx is None:
-            continue
+        try:
+            ctx = storage.load_unit(unit_dir, translation_languages=languages)
+            if ctx is None:
+                continue
 
-        # Checked even under --force: the user asked for a re-analysis, not for
-        # an unreadable artifact to be destroyed. An analysis.json that exists
-        # but cannot be read is left exactly where it is.
-        existing, writable = store.load_for_update(unit_dir, archive_root=root)
-        if not writable:
-            print(
-                f"⏭️  Leaving {shown_path(unit_dir, root)} untouched: "
-                "its analysis.json could not be read."
-            )
-            skipped += 1
-            # Claimed so the top-up does not read the same broken file a second
-            # time and print the same complaint again; it would fail identically.
-            included.add(unit_dir)
-            continue
-
-        # A *restriction*, not a fifth staleness axis, and therefore checked
-        # before --force rather than after it: it says which units may be
-        # re-analysed at all. Everything else keeps the analysis it has and is
-        # still counted into the timeline - if unselected units were skipped
-        # instead of reused, the timeline would be rewritten missing them.
-        if only_kinds and not _holds_kind(existing, only_kinds):
-            if existing is not None:
-                keep(unit_dir, review.reviewed(unit_dir, existing, archive_root=root))
-                included.add(unit_dir)
-                reused += 1
-            restricted += 1
-            continue
-
-        if only_repair and not _is_repair_target(existing):
-            if existing is not None:
-                keep(unit_dir, review.reviewed(unit_dir, existing, archive_root=root))
-                included.add(unit_dir)
-                reused += 1
-            restricted += 1
-            continue
-
-        if existing is not None and _is_stale(existing, redo_before):
-            # Produced before the cutoff: treat it as if it were not there.
-            existing = None
-        if (
-            existing is not None
-            and redo_changed_sources
-            and _sources_changed_since_analysis(ctx, existing)
-        ):
-            resummarised += 1
-            existing = None
-
-        if (
-            existing is not None
-            and existing.strategy != STRATEGY_KNOWLEDGE
-            and (redo_changed_prompt or redo_changed_model)
-        ):
-            # Both questions compare with the model that would answer now, and
-            # only the AI service knows which one that is.
-            try:
-                settings = model.settings()
-            except RuntimeError as e:
-                no_model = _report_no_model(e)
-                stopped_early = True
-                break
-
-        if (
-            existing is not None
-            and redo_changed_prompt
-            and _prompt_changed_since_analysis(settings, existing)
-        ):
-            reprompted += 1
-            existing = None
-
-        if (
-            existing is not None
-            and redo_changed_model
-            and _model_changed_since_analysis(settings, existing)
-        ):
-            remodelled += 1
-            existing = None
-        if existing is not None and not settings.force:
-            if only_repair:
-                repair_waiting += 1
-            keep(unit_dir, review.reviewed(unit_dir, existing, archive_root=root))
-            included.add(unit_dir)
-            reused += 1
-            continue
-
-        started = datetime.now()
-        if is_knowledge_unit(unit_dir, root):
-            print(
-                f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] "
-                f"Filing knowledge: {shown_path(unit_dir, root)}..."
-            )
-            analysis = _analyze_knowledge(ctx, settings)
-        else:
-            try:
-                llm = model.open()
-                settings = model.settings()
-            except RuntimeError as e:
-                no_model = _report_no_model(e)
-                stopped_early = True
-                break
-            if members is None:
-                members = conversation_members(storage)
-            if originals is None:
-                originals = QuotedOriginals.of(storage)
-            print(
-                f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] "
-                f"Analyzing: {shown_path(unit_dir, root)}..."
-            )
-            try:
-                analysis = _analyze_one(
-                    ctx, llm, settings, analyzer, members=members, originals=originals
+            # Checked even under --force: the user asked for a re-analysis, not for
+            # an unreadable artifact to be destroyed. An analysis.json that exists
+            # but cannot be read is left exactly where it is.
+            existing, writable = store.load_for_update(unit_dir, archive_root=root)
+            if not writable:
+                print(
+                    f"⏭️  Leaving {shown_path(unit_dir, root)} untouched: "
+                    "its analysis.json could not be read."
                 )
-            except ModelChanged as e:
-                print(f"⏹  {e}")
-                no_model = str(e)
+                skipped += 1
+                # Claimed so the top-up does not read the same broken file a second
+                # time and print the same complaint again; it would fail identically.
+                included.add(unit_dir)
+                continue
+
+            # A *restriction*, not a fifth staleness axis, and therefore checked
+            # before --force rather than after it: it says which units may be
+            # re-analysed at all. Everything else keeps the analysis it has and is
+            # still counted into the timeline - if unselected units were skipped
+            # instead of reused, the timeline would be rewritten missing them.
+            if only_kinds and not _holds_kind(existing, only_kinds):
+                if existing is not None:
+                    keep(unit_dir, _reviewed_or_stored(unit_dir, existing, root))
+                    included.add(unit_dir)
+                    reused += 1
+                restricted += 1
+                continue
+
+            if only_repair and not _is_repair_target(existing):
+                if existing is not None:
+                    keep(unit_dir, _reviewed_or_stored(unit_dir, existing, root))
+                    included.add(unit_dir)
+                    reused += 1
+                restricted += 1
+                continue
+
+            if existing is not None and _is_stale(existing, redo_before):
+                # Produced before the cutoff: treat it as if it were not there.
+                existing = None
+            if (
+                existing is not None
+                and redo_changed_sources
+                and _sources_changed_since_analysis(ctx, existing)
+            ):
+                resummarised += 1
+                existing = None
+
+            if (
+                existing is not None
+                and existing.strategy != STRATEGY_KNOWLEDGE
+                and (redo_changed_prompt or redo_changed_model)
+            ):
+                # Both questions compare with the model that would answer now, and
+                # only the AI service knows which one that is.
+                try:
+                    settings = model.settings()
+                except RuntimeError as e:
+                    no_model = _report_no_model(e)
+                    stopped_early = True
+                    break
+
+            if (
+                existing is not None
+                and redo_changed_prompt
+                and _prompt_changed_since_analysis(settings, existing)
+            ):
+                reprompted += 1
+                existing = None
+
+            if (
+                existing is not None
+                and redo_changed_model
+                and _model_changed_since_analysis(settings, existing)
+            ):
+                remodelled += 1
+                existing = None
+            if existing is not None and not settings.force:
+                if only_repair:
+                    repair_waiting += 1
+                keep(unit_dir, _reviewed_or_stored(unit_dir, existing, root))
+                included.add(unit_dir)
+                reused += 1
+                continue
+
+            started = datetime.now()
+            if is_knowledge_unit(unit_dir, root):
+                print(
+                    f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] "
+                    f"Filing knowledge: {shown_path(unit_dir, root)}..."
+                )
+                analysis = _analyze_knowledge(ctx, settings)
+            else:
+                try:
+                    llm = model.open()
+                    settings = model.settings()
+                except RuntimeError as e:
+                    no_model = _report_no_model(e)
+                    stopped_early = True
+                    break
+                try:
+                    if members is None:
+                        members = conversation_members(storage)
+                    if originals is None:
+                        originals = QuotedOriginals.of(storage)
+                except Exception as e:
+                    # One question to the whole archive, and each unit needs its answer.
+                    no_model = (
+                        "The conversations of the archive could not be read "
+                        f"({fault_reason(e)})."
+                    )
+                    print(f"⏹  {no_model}")
+                    stopped_early = True
+                    break
+                print(
+                    f"[{started:%H:%M:%S}] [{idx}/{len(unit_dirs)}] "
+                    f"Analyzing: {shown_path(unit_dir, root)}..."
+                )
+                try:
+                    analysis = _analyze_one(
+                        ctx,
+                        llm,
+                        settings,
+                        analyzer,
+                        members=members,
+                        originals=originals,
+                    )
+                except ModelChanged as e:
+                    print(f"⏹  {e}")
+                    no_model = str(e)
+                    stopped_early = True
+                    break
+            elapsed = (datetime.now() - started).total_seconds()
+            if analysis is None:
+                print(f"   {elapsed:.1f}s")
+                failed += 1
+                # Deliberately not claimed: under --force the unit's analysis.json is
+                # still the one the last good run wrote, and the top-up puts it back
+                # on the timeline rather than letting the failure erase it.
+                continue
+
+            report = analysis.verification
+            marker = "⚠️ " if report.total and report.drop_rate > 0.5 else "   "
+            detail = f" · verification: {summary_line(report)}" if report.total else ""
+            print(f"{marker}{elapsed:.1f}s{detail}")
+
+            keep(unit_dir, analysis)
+            included.add(unit_dir)
+            analyzed += 1
+            unsaved_in_a_row = 0
+        except AnalysisNotStored as e:
+            failed += 1
+            unsaved_in_a_row += 1
+            _report_failed_unit(unit_dir, root, f"analysis.json not stored: {e}")
+            if unsaved_in_a_row == MAX_UNSAVED_IN_A_ROW:
+                no_model = (
+                    f"The archive did not store the analysis of {unsaved_in_a_row} "
+                    f"units in a row ({e})."
+                )
+                print(
+                    f"⏹  {no_model} The run ends, because each further answer would be lost."
+                )
                 stopped_early = True
                 break
-        elapsed = (datetime.now() - started).total_seconds()
-        if analysis is None:
-            print(f"   {elapsed:.1f}s")
+        except SummaryNotWritten as e:
+            unrendered += 1
+            unsaved_in_a_row = 0
+            _report_failed_unit(
+                unit_dir,
+                root,
+                f"the analysis is stored, but unit_summary.md was not written: {e}",
+            )
+        except Exception as e:  # one unit must not end the run
             failed += 1
-            # Deliberately not claimed: under --force the unit's analysis.json is
-            # still the one the last good run wrote, and the top-up puts it back
-            # on the timeline rather than letting the failure erase it.
-            continue
-
-        report = analysis.verification
-        marker = "⚠️ " if report.total and report.drop_rate > 0.5 else "   "
-        detail = f" · verification: {summary_line(report)}" if report.total else ""
-        print(f"{marker}{elapsed:.1f}s{detail}")
-
-        keep(unit_dir, analysis)
-        included.add(unit_dir)
-        analyzed += 1
+            _report_failed_unit(unit_dir, root, fault_reason(e))
 
     # A stop is a request to *this* run, not a standing state. Left behind, the
     # control file makes the next run of the same command - the one its own
@@ -722,7 +831,7 @@ def process_mailbox_timeline(
             continue
         leftover = store.load_quietly(unit_dir, archive_root=root)
         if leftover is not None:
-            keep(unit_dir, review.reviewed(unit_dir, leftover, archive_root=root))
+            keep(unit_dir, _reviewed_or_stored(unit_dir, leftover, root))
 
     # Written even when stopped early, so the artifact matches what is on disk
     # rather than describing a run that was interrupted before it could say so.
@@ -773,22 +882,30 @@ def process_mailbox_timeline(
         f"{changed_note}{prompt_note}{model_note}."
         f" Timeline written with {len(analyses)} message(s)."
     )
-    return no_model
+    if unrendered:
+        print(
+            f"{unrendered} message(s) analyzed without a new unit_summary.md."
+            " Run 'render' to write it."
+        )
+    return SummarizeOutcome(no_model, failed, unrendered, skipped)
 
 
 def _analyze_knowledge(ctx: AnalysisUnit, settings: PipelineSettings) -> EmailAnalysis:
     """Persist a knowledge analysis with no model call. Returns it reviewed, for the timeline."""
     analysis = knowledge_analysis(ctx)
-    store.save(ctx.unit_dir, analysis)
-    shown = review.reviewed(ctx.unit_dir, analysis, archive_root=settings.output_dir)
-    _write_rendered(
-        ctx.unit_dir,
-        shown,
-        include_unverified=_include_unverified(settings),
-        near_miss_threshold=settings.analysis.near_miss_threshold,
-        zone=settings.time_zone,
-        archive_root=settings.output_dir,
-    )
+    _store_analysis(ctx.unit_dir, analysis)
+    with _after_storing():
+        shown = review.reviewed(
+            ctx.unit_dir, analysis, archive_root=settings.output_dir
+        )
+        _write_rendered(
+            ctx.unit_dir,
+            shown,
+            include_unverified=_include_unverified(settings),
+            near_miss_threshold=settings.analysis.near_miss_threshold,
+            zone=settings.time_zone,
+            archive_root=settings.output_dir,
+        )
     return shown
 
 
@@ -830,9 +947,10 @@ def _analyze_one(
     except ModelChanged:
         raise  # true for every unit that follows, so the run ends
     except Exception as e:
-        print(
-            f"❌ Error processing {shown_path(ctx.unit_dir, settings.output_dir)}: {e}"
-        )
+        # These two are texts of this program that name the remedy. Another
+        # message can quote the mail.
+        reason = str(e) if isinstance(e, (RuntimeError, TypeError)) else fault_reason(e)
+        _report_failed_unit(ctx.unit_dir, Path(settings.output_dir), reason)
         return None
 
     readings = marker_free_readings(ctx)
@@ -846,24 +964,25 @@ def _analyze_one(
     # Persist before rendering: analysis.json is the artifact that makes a
     # re-run cheap, and it must exist even if rendering somehow fails. Stored
     # raw; shown, and returned for the timeline, with the unit's corrections.
-    store.save(ctx.unit_dir, analysis)
-    shown = review.review_unit(
-        ctx.unit_dir,
-        analysis,
-        sources=ctx.source_documents(),
-        readings=readings,
-        archive_root=settings.output_dir,
-    ).analysis
-    _write_rendered(
-        ctx.unit_dir,
-        shown,
-        include_unverified=_include_unverified(settings),
-        near_miss_threshold=settings.analysis.near_miss_threshold,
-        zone=settings.time_zone,
-        said=_said_in(ctx, shown, members=members, zone=settings.time_zone),
-        derived=_derived_in(ctx.unit_dir, shown),
-        archive_root=settings.output_dir,
-    )
+    _store_analysis(ctx.unit_dir, analysis)
+    with _after_storing():
+        shown = review.review_unit(
+            ctx.unit_dir,
+            analysis,
+            sources=ctx.source_documents(),
+            readings=readings,
+            archive_root=settings.output_dir,
+        ).analysis
+        _write_rendered(
+            ctx.unit_dir,
+            shown,
+            include_unverified=_include_unverified(settings),
+            near_miss_threshold=settings.analysis.near_miss_threshold,
+            zone=settings.time_zone,
+            said=_said_in(ctx, shown, members=members, zone=settings.time_zone),
+            derived=_derived_in(ctx.unit_dir, shown),
+            archive_root=settings.output_dir,
+        )
     return shown
 
 
@@ -891,65 +1010,69 @@ def reverify_mailbox(settings: PipelineSettings) -> int:
     threshold = settings.analysis.near_miss_threshold
     languages = _translation_languages(settings)
 
-    rewritten = unchanged = skipped = 0
+    rewritten = unchanged = skipped = failed = 0
     before: Counter[str] = Counter()
     after: Counter[str] = Counter()
 
     for unit_dir in storage.list_unit_dirs():
-        analysis = store.load_quietly(
-            unit_dir, archive_root=storage.archive_root, remind_reverify=False
-        )
-        if analysis is None:
-            continue
-        ctx = storage.load_unit(unit_dir, translation_languages=languages)
-        if ctx is None:
-            print(
-                f"   skipping {shown_path(unit_dir, storage.archive_root)}: "
-                "its source documents are gone"
+        try:
+            analysis = store.load_quietly(
+                unit_dir, archive_root=storage.archive_root, remind_reverify=False
             )
-            skipped += 1
-            continue
+            if analysis is None:
+                continue
+            ctx = storage.load_unit(unit_dir, translation_languages=languages)
+            if ctx is None:
+                print(
+                    f"   skipping {shown_path(unit_dir, storage.archive_root)}: "
+                    "its source documents are gone"
+                )
+                skipped += 1
+                continue
 
-        for record in (*analysis.events, *analysis.action_items):
-            before[
-                grade_for(
-                    record.verified,
-                    record.overlap,
-                    threshold,
-                    verification_reason=record.verification_reason,
-                ).value
-            ] += 1
+            for record in (*analysis.events, *analysis.action_items):
+                before[
+                    grade_for(
+                        record.verified,
+                        record.overlap,
+                        threshold,
+                        verification_reason=record.verification_reason,
+                    ).value
+                ] += 1
 
-        checked = verify_analysis(
-            analysis,
-            ctx.source_documents(),
-            min_confidence=settings.analysis.min_confidence,
-            fuzzy_threshold=settings.analysis.fuzzy_threshold,
-            readings=marker_free_readings(ctx),
-        )
-        for record in (*checked.events, *checked.action_items):
-            after[
-                grade_for(
-                    record.verified,
-                    record.overlap,
-                    threshold,
-                    verification_reason=record.verification_reason,
-                ).value
-            ] += 1
+            checked = verify_analysis(
+                analysis,
+                ctx.source_documents(),
+                min_confidence=settings.analysis.min_confidence,
+                fuzzy_threshold=settings.analysis.fuzzy_threshold,
+                readings=marker_free_readings(ctx),
+            )
+            for record in (*checked.events, *checked.action_items):
+                after[
+                    grade_for(
+                        record.verified,
+                        record.overlap,
+                        threshold,
+                        verification_reason=record.verification_reason,
+                    ).value
+                ] += 1
 
-        if checked == analysis:
-            unchanged += 1
-            continue
-        store.save(unit_dir, checked)
-        rewritten += 1
+            if checked == analysis:
+                unchanged += 1
+                continue
+            store.save(unit_dir, checked)
+            rewritten += 1
+        except Exception as e:  # one unit must not end the run
+            failed += 1
+            _report_failed_unit(unit_dir, storage.archive_root, fault_reason(e))
 
-    if not before:
+    if not before and not failed:
         print("No stored analyses found - nothing to re-verify.")
         return 0
 
     print(
         f"\nRe-verified without calling the model. {rewritten} file(s) rewritten, "
-        f"{unchanged} already current, {skipped} skipped."
+        f"{unchanged} already current, {skipped} skipped, {failed} failed."
     )
     print(f"{'grade':<14}{'before':>8}{'after':>8}")
     for grade in VerificationGrade:
@@ -979,44 +1102,58 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
     analyses: list[EmailAnalysis] = []
     said_by = WhoSaid()
     derived_by = DerivedFiles()
-    unattributed = 0
+    unattributed = failed = 0
     for unit_dir in unit_dirs:
         stored = store.load_quietly(unit_dir, archive_root=storage.archive_root)
         if stored is None:
             continue
-        unit = None
-        if stored.events or stored.action_items or corrections_path(unit_dir).exists():
-            unit = _unit_quietly(storage, unit_dir, languages)
-        analysis = review.review_unit(
-            unit_dir,
-            stored,
-            sources=unit.source_documents() if unit is not None else None,
-            # Only an added record is checked against them: cut no body for nothing.
-            readings=marker_free_readings(unit)
-            if corrections_path(unit_dir).exists()
-            else None,
-            archive_root=storage.archive_root,
-        ).analysis
-        analyses.append(analysis)
-        said = None
-        if analysis.events or analysis.action_items:
-            said = _said_in(unit, analysis, members=members, zone=storage.zone)
-            if said is None:
-                unattributed += 1
-            else:
-                said_by.add(analysis, said)
-        derived = _derived_in(unit_dir, analysis)
-        derived_by.add(analysis, derived)
-        _write_rendered(
-            unit_dir,
-            analysis,
-            include_unverified=include_unverified,
-            near_miss_threshold=near_miss_threshold,
-            zone=storage.zone,
-            said=said,
-            derived=derived,
-            archive_root=storage.archive_root,
-        )
+        shown = False
+        try:
+            unit = None
+            if (
+                stored.events
+                or stored.action_items
+                or corrections_path(unit_dir).exists()
+            ):
+                unit = _unit_quietly(storage, unit_dir, languages)
+            analysis = review.review_unit(
+                unit_dir,
+                stored,
+                sources=unit.source_documents() if unit is not None else None,
+                # Only an added record is checked against them: cut no body for nothing.
+                readings=marker_free_readings(unit)
+                if corrections_path(unit_dir).exists()
+                else None,
+                archive_root=storage.archive_root,
+            ).analysis
+            analyses.append(analysis)
+            shown = True
+            said = None
+            if analysis.events or analysis.action_items:
+                said = _said_in(unit, analysis, members=members, zone=storage.zone)
+                if said is None:
+                    unattributed += 1
+                else:
+                    said_by.add(analysis, said)
+            derived = _derived_in(unit_dir, analysis)
+            derived_by.add(analysis, derived)
+            _write_rendered(
+                unit_dir,
+                analysis,
+                include_unverified=include_unverified,
+                near_miss_threshold=near_miss_threshold,
+                zone=storage.zone,
+                said=said,
+                derived=derived,
+                archive_root=storage.archive_root,
+            )
+        except Exception as e:  # one unit must not end the run
+            failed += 1
+            _report_failed_unit(unit_dir, storage.archive_root, fault_reason(e))
+            if not shown:
+                # Without its corrections, because the timeline drops a unit
+                # that it is not given.
+                analyses.append(stored)
 
     if not analyses:
         print(
@@ -1045,8 +1182,10 @@ def render_mailbox(settings: PipelineSettings, kinds: list[str] | None = None) -
         else ""
     )
     print(
-        f"Rendered {len(analyses)} email summary file(s), {len(written.shards)} timeline"
+        f"Rendered {len(analyses) - failed} email summary file(s), {len(written.shards)} timeline"
         f" shard(s){removed} and {written.index.name} from stored analyses,"
         f" without calling the model.{unread}"
     )
+    if failed:
+        print(f"{failed} unit(s) failed and kept the summary they had.")
     return len(analyses)

@@ -47,12 +47,13 @@ def test_summarize_ends_and_says_why(tmp_path: Path, monkeypatch, capsys):
         "email_to_disk.analysis.pipeline.create_provider", _provider(service)
     )
 
-    reason = process_mailbox_timeline(
+    outcome = process_mailbox_timeline(
         PipelineSettings(output_dir=str(archive), force=True)
     )
 
     shown = capsys.readouterr().out
-    assert "The AI settings changed during this run" in reason
+    assert "The AI settings changed during this run" in outcome.ended_because
+    assert (outcome.failed, outcome.unrendered) == (0, 0)
     assert len(service.questions) == 1
     assert shown.count("Analyzing:") == 1, "the second unit was tried"
     assert "0 failed" in shown

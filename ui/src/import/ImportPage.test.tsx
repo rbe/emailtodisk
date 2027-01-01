@@ -351,6 +351,7 @@ describe("the page Import", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("The import failed");
+    expect(screen.queryByText("Nothing imported this session.")).toBeNull();
     expect(alert).toHaveTextContent("IMAP is not configured.");
     expect(screen.getByText("No folder is named.")).toBeVisible();
     expect(alert).not.toHaveTextContent("Status");

@@ -30,8 +30,11 @@ calls a web service (see ``convert.engine``).
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+import subprocess
 import tempfile
 import unicodedata
 from typing import TYPE_CHECKING
@@ -43,7 +46,7 @@ from email_to_disk.archive.provenance import (
 )
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.archive.text_decoding import decode_text
-from email_to_disk.convert import speech
+from email_to_disk.convert import limits, speech
 from email_to_disk.convert.base import ConversionResult, Converter, display_path, emit
 from email_to_disk.convert.speech import decode, phantoms, state
 from email_to_disk.convert.speech.base import SpeechError, Transcriber, transcript_text
@@ -113,20 +116,29 @@ class AudioConverter(Converter):
         try:
             with tempfile.TemporaryDirectory(prefix="email-to-disk-asr-") as tmp:
                 wav = Path(tmp) / "in.wav"
-                seconds = decode.decode(
-                    path,
-                    wav,
-                    ffmpeg=state.which(decode.FFMPEG) or decode.FFMPEG,
-                    max_minutes=extraction.asr_max_minutes,
-                    run=state.runner,
-                )
-                heard = engine.transcribe(
-                    wav,
-                    language=extraction.asr_lang,
-                    settings=settings,
-                    run=state.runner,
-                )
-            record = engine.provenance(settings, state.runner)
+                with _time_limit_as(decode.TOOK_TOO_LONG):
+                    seconds = decode.decode(
+                        path,
+                        wav,
+                        ffmpeg=state.which(decode.FFMPEG) or decode.FFMPEG,
+                        max_minutes=extraction.asr_max_minutes,
+                        run=limits.limited(
+                            state.runner,
+                            limits.decoding_seconds(extraction.asr_max_minutes),
+                        ),
+                    )
+                with _time_limit_as(f"{engine.name} {limits.DID_NOT_FINISH} in time"):
+                    heard = engine.transcribe(
+                        wav,
+                        language=extraction.asr_lang,
+                        settings=settings,
+                        run=limits.limited(
+                            state.runner, limits.transcription_seconds(seconds)
+                        ),
+                    )
+            record = engine.provenance(
+                settings, limits.limited(state.runner, limits.SHORT_CALL_SECONDS)
+            )
         finally:
             state.ENGINE_LOCK.release()
 
@@ -161,6 +173,15 @@ class AudioConverter(Converter):
             ),
             transcript=record,
         )
+
+
+@contextmanager
+def _time_limit_as(reason: str) -> Iterator[None]:
+    """A program that ran into its time limit fails the file with this fixed reason."""
+    try:
+        yield
+    except subprocess.TimeoutExpired:
+        raise SpeechError(reason) from None
 
 
 def read_given_transcript(given: Path) -> ConversionResult:

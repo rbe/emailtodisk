@@ -7,7 +7,11 @@ that records how Chromium was launched and what the route handler did.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+import signal
+import subprocess
 import sys
+import time
 import types
 
 from email_to_disk.acquire import page_render
@@ -27,6 +31,7 @@ from email_to_disk.acquire.page_render import (
 PAGE_URL = "https://example.com/info/rules"
 SCRIPT = "https://example.com/app.js"
 CDN = "https://cdn.example.net/lib.js"
+RENDERED = "<html><body>rendered text</body></html>"
 PAGE = Fetched(
     url=PAGE_URL,
     body=b"<html><body>server text</body></html>",
@@ -207,7 +212,7 @@ class FakePage:
             raise TimeoutError("never idle")
 
     def content(self) -> str:
-        return "<html><body>rendered text</body></html>"
+        return self.context.content()
 
 
 class FakeContext:
@@ -219,6 +224,7 @@ class FakeContext:
         self.handler = None
         self.routed: list[FakeRoute] = []
         self.web_socket_pattern = None
+        self.content: Callable[[], str] = lambda: RENDERED
 
     def route(self, pattern, handler) -> None:
         self.log.append(("route", pattern))
@@ -235,6 +241,22 @@ class FakeContext:
         return FakePage(self)
 
 
+class FakeDevTools:
+    """Answers as Chromium does when it is asked for its processes."""
+
+    def __init__(self, pid: int) -> None:
+        self.pid = pid
+
+    def send(self, method: str) -> dict:
+        assert method == "SystemInfo.getProcessInfo"
+        return {
+            "processInfo": [
+                {"type": "renderer", "id": 1},
+                {"type": "browser", "id": self.pid},
+            ]
+        }
+
+
 class FakeBrowser:
     def __init__(self, world: "FakeWorld") -> None:
         self.world = world
@@ -243,8 +265,12 @@ class FakeBrowser:
         context = FakeContext(
             options, self.world.log, self.world.requests, self.world.idle
         )
+        context.content = self.world.content
         self.world.context = context
         return context
+
+    def new_browser_cdp_session(self):
+        return FakeDevTools(self.world.pid)
 
     def close(self) -> None:
         self.world.log.append(("browser_closed",))
@@ -257,6 +283,9 @@ class FakeWorld:
         self.launch_error = launch_error
         self.log: list = []
         self.launch: dict = {}
+        #: The process that the browser names as its own.
+        self.pid = 0
+        self.content: Callable[[], str] = lambda: RENDERED
         self.context: FakeContext | None = None
 
     def install(self, monkeypatch) -> None:
@@ -385,3 +414,41 @@ def test_browser_available_is_empty_when_playwright_imports(monkeypatch):
     FakeWorld([]).install(monkeypatch)
 
     assert page_render.browser_available() == ""
+
+
+def test_a_page_whose_script_never_ends_costs_its_browser_and_not_the_run(monkeypatch):
+    """Playwright waits for the HTML without a limit, and raises when the browser is gone.
+
+    id: ADR-0001
+    """
+    with subprocess.Popen(["sleep", "20"]) as browser:
+        world = FakeWorld([PAGE_URL])
+        world.pid = browser.pid
+
+        def html_of_a_busy_page() -> str:
+            browser.wait()
+            raise RuntimeError("Target page, context or browser has been closed")
+
+        world.content = html_of_a_busy_page
+
+        result, reasons = render(world, monkeypatch, timeout_seconds=0.3)
+
+        assert browser.returncode == -signal.SIGKILL
+
+    assert result is None
+    assert reasons == ["the page kept the browser busy for more than 0.3 seconds"]
+    assert ("browser_closed",) in world.log
+
+
+def test_a_browser_that_answers_in_time_is_not_ended(monkeypatch):
+    """id: ADR-0001"""
+    with subprocess.Popen(["sleep", "20"]) as browser:
+        world = FakeWorld([PAGE_URL])
+        world.pid = browser.pid
+
+        result, _ = render(world, monkeypatch, timeout_seconds=0.3)
+        time.sleep(0.5)
+        still_running = browser.poll() is None
+        browser.kill()
+
+    assert result is not None and still_running
