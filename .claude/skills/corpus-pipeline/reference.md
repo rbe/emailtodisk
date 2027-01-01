@@ -142,7 +142,7 @@ passages the first pass did not find, with every other term still holding by `pa
 (`folded_length`, the shorter of the two foldings, at least 3) and not a stop word: a trigram MATCH
 of fewer than three characters matches every row, so `words()` and `match_expression` never emit
 one, and `others()` keeps such a word as a whole-word term in the word table. A function word
-(`index/stop_words.py`, `is_stop_word`, German and English, stored folded with `match_fold`, so
+(`index/stop_words.py`, `is_stop_word`, the table `[stop_words]` of the language files, folded with `match_fold`, so
 `für` also stops `fur`) is treated the same way, so it still has to hold as a word. A word is in
 the list only if it is a function word *and* a reader would not type it to find a compound that
 holds it (`waren`, `wohl`, `soll`, `laut` stay out: "when in doubt, leave a word out"; its test has

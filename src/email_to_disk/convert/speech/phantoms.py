@@ -9,9 +9,10 @@ word: a false flag costs a label, a false deletion would drop something a
 person said. Only a file in which *every* segment is a ``CERTAIN`` credit is
 refused, as nothing heard.
 
-Typed by hand, one credit per entry. The published arrays these come from
-(openai/whisper discussions 928 and 2608) miss commas, so copying them joins
-neighbouring entries silently; ``tests/test_speech.py`` holds the lengths.
+The phrases are in the table ``[phantoms]`` of each file in ``archive/languages/``
+(ADR-0003). Typed by hand, one credit per entry. The published arrays these come
+from (openai/whisper discussions 928 and 2608) miss commas, so copying them
+joins neighbouring entries silently; ``tests/test_speech.py`` holds the lengths.
 """
 
 from __future__ import annotations
@@ -19,30 +20,16 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from email_to_disk.archive.language_words import words
+
 #: Subtitle credits. Never speech in a voice message.
-CERTAIN: tuple[str, ...] = (
-    "Untertitel im Auftrag des ZDF",
-    "Untertitelung im Auftrag des ZDF",
-    "Untertitel der Amara.org-Community",
-    "Untertitelung aufgrund der Amara.org-Community",
-    "Untertitel von Stephanie Geiges",
-    "Transcribed by https://otter.ai",
-    "Untertitelung des ZDF",
-    "Subtitles by the Amara.org community",
-)
+CERTAIN: tuple[str, ...] = tuple(sorted(words("phantoms", "certain")))
 
 #: Sometimes real speech: a voice note can thank someone, or name a broadcaster.
-SUSPECT: tuple[str, ...] = (
-    "Vielen Dank",
-    "Vielen Dank fürs Zuschauen",
-    "Thanks for watching",
-    "Thank you for watching",
-    "Copyright WDR",
-    "SWR",
-)
+SUSPECT: tuple[str, ...] = tuple(sorted(words("phantoms", "suspect")))
 
 # What may follow a credit and still be the same credit: "für funk", a year.
-_TAIL_WORDS = frozenset({"für", "funk"})
+_TAIL_WORDS = words("phantoms", "tail_words")
 _NOT_A_WORD = re.compile(r"[^\w]+", re.UNICODE)
 
 

@@ -263,6 +263,16 @@ date_labels = [
     "dated",
 ]
 
+# Words that may stand between a place and a date.
+date_connectors = [
+    "on",
+    "the",
+]
+
+# Those of them that may follow the place with no comma.
+connectors_after_a_place = [
+]
+
 # Formal salutation openers; an inflection ending r or s may follow.
 greeting_formal = [
 ]
@@ -344,3 +354,94 @@ quote_separators = [
 "importance" = "other"
 "priority" = "other"
 "attachments" = "other"
+
+[stop_words]
+# Function words that `query --text` does not search inside longer words. index/stop_words.py
+# has the rule for the list and the words that are left out on purpose.
+function_words = [
+    "about", "above", "after", "again", "against", "all", "also", "am", "among", "an", "and",
+    "any", "are", "as", "at", "be", "because", "been", "before", "being", "below", "between",
+    "both", "but", "by", "can", "cannot", "could", "did", "do", "does", "doing", "down",
+    "during", "each", "few", "for", "from", "further", "had", "has", "have", "having", "he",
+    "her", "here", "hers", "herself", "him", "himself", "his", "how", "if", "in", "into", "is",
+    "it", "its", "itself", "just", "may", "me", "might", "more", "most", "must", "my", "myself",
+    "no", "nor", "not", "now", "of", "off", "on", "once", "only", "or", "other", "ought", "our",
+    "ours", "ourselves", "out", "over", "own", "same", "shall", "she", "should", "so", "some",
+    "such", "than", "that", "the", "their", "theirs", "them", "themselves", "then", "there",
+    "these", "they", "this", "those", "through", "to", "too", "under", "until", "up", "upon",
+    "us", "very", "via", "was", "we", "were", "what", "when", "where", "which", "while", "who",
+    "whom", "why", "will", "with", "within", "without", "would", "yet", "you", "your", "yours",
+    "yourself", "yourselves",
+]
+
+[compounds]
+# The closed classes of index/compound.py. English writes its compounds apart, so each is empty.
+linking = []
+endings = []
+prefixes = []
+suffixes = []
+denied = []
+
+[phantoms]
+# Phrases Whisper writes on silence, one credit per entry. convert/speech/phantoms.py has the rule.
+# Subtitle credits. Never speech in a voice message.
+certain = [
+    "Transcribed by https://otter.ai",
+    "Subtitles by the Amara.org community",
+]
+
+# Sometimes real speech.
+suspect = [
+    "Thanks for watching",
+    "Thank you for watching",
+]
+
+# Words that may follow a credit and still be the same credit.
+tail_words = [
+]
+
+[attachment_claim]
+# Forms that claim a file came with the message. index/attachment_claim.py has the rule.
+claims = [
+    "attachment",
+    "attachments",
+    "attached",
+    "enclosed",
+    "enclosing",
+]
+
+# Words that claim a file only before a colon.
+labels = [
+]
+
+[whatsapp]
+# What a WhatsApp export writes itself, when the phone has this language.
+# acquire/chat/whatsapp.py has the rules.
+# What a system note says where a message would name its sender. Each entry is a regular expression.
+system_notes = [
+    '\bchanged\b.*\b(?:group|subject|description|icon|settings|number)\b',
+    '\bcreated\b.*\bgroup\b',
+    '\b(?:added|removed)\b',
+    '\bleft(?: the group)?$',
+    '\bjoined\b',
+    '\bsecurity code\b',
+    '\bend-to-end encrypted\b',
+    '\bdeleted this message\b',
+    '\b(?:are|is) now an admin\b',
+]
+
+# What stands in place of a message its sender deleted. Each entry is a regular expression.
+deleted_messages = [
+    '\bdeleted this message\b',
+    '\bmessage was deleted\b',
+]
+
+# The word before the file name in '<attached: NAME>'.
+attached = ["attached"]
+
+# The phrase after the file name in 'NAME (file attached)'.
+file_attached = ["file attached"]
+
+# The whole text of a message whose media the export left out, between angle brackets.
+media_left_out = [
+]
