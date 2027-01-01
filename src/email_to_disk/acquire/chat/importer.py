@@ -119,7 +119,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 import json
 from pathlib import Path
@@ -128,11 +128,13 @@ import re
 from email_to_disk.acquire.chat import (
     export_text,
     media_lines,
+    messages_app,
     settling,
     signal_app,
     telegram,
     whatsapp,
 )
+from email_to_disk.acquire.chat.account_export import AccountExport, ExportRefused
 from email_to_disk.acquire.chat.body_lines import escape_text, unescape_text
 from email_to_disk.acquire.chat.export_text import read_export_text
 from email_to_disk.acquire.chat.media_lines import (  # noqa: F401 - re-exported for callers
@@ -2010,7 +2012,8 @@ def _read_importable_conversation(
     if conversation is None:
         print(
             f"Nothing to import: {source_root} is no WhatsApp _chat.txt, no "
-            f"Telegram export directory, and no Signal export (a folder with main.jsonl)."
+            f"Telegram export directory, no Signal export (a folder with main.jsonl), and "
+            f"no copy of the folder Messages of a Mac (with chat.db)."
         )
         return None
     if not conversation.messages:
@@ -2513,9 +2516,27 @@ def print_media_notes(report: ImportReport) -> None:
         )
 
 
-def _import_signal(
+@dataclass(frozen=True)
+class _AccountSource:
+    """An export of a whole account that ``import-chat`` was given."""
+
+    label: str
+    main: Path
+    read: Callable[[Path, tzinfo], AccountExport]
+
+
+def _account_source(source: Path) -> _AccountSource | None:
+    """The export of an account at ``source``, or None when it is one chat."""
+    for label, app in (("Signal", signal_app), ("Messages", messages_app)):
+        main = app.main_file(source)
+        if main is not None:
+            return _AccountSource(label, main, app.read_export)
+    return None
+
+
+def _import_account(
     settings,
-    main: Path,
+    source: _AccountSource,
     *,
     dry_run: bool,
     overlap: int,
@@ -2523,36 +2544,36 @@ def _import_signal(
     reparse: bool,
     watch: RunWatch,
 ) -> ImportReport:
-    """Every chat of a Signal export (ADR-2027-01-01-wxp), or say why there is nothing to import."""
+    """Every chat of an account (ADR-2027-01-01-wxp), or say why there is nothing to import."""
     # Imported here, not at the top: it imports the burst writer of this module.
     from email_to_disk.acquire.chat.account_import import (
         UnreadableUnit,
         import_account,
     )
 
-    shown = main.parent
+    shown = source.main.parent
     if reparse:
         print(
-            f"Refusing {shown}: an import of Signal never rewrites a stored chat, so "
+            f"Refusing {shown}: an import of {source.label} never rewrites a stored chat, so "
             "--reparse has nothing to do. Import the export without it."
         )
         return ImportReport()
     try:
-        export = signal_app.read_export(main, settings.zone)
-    except signal_app.SignalExportRefused as refused:
+        export = source.read(source.main, settings.zone)
+    except ExportRefused as refused:
         print(f"Refusing {shown}: {refused}")
         print("  Nothing was written.")
         return ImportReport(failed=1, refusal=str(refused))
     if refresh:
         print(
-            "A stored Signal message is never rewritten, so --refresh changes nothing "
+            f"A stored message of {source.label} is never rewritten, so --refresh changes nothing "
             "here. New messages are imported."
         )
     if export.unreadable:
         numbers = ", ".join(map(str, export.unreadable[:SHOWN_LINES]))
         more = "" if len(export.unreadable) <= SHOWN_LINES else ", ..."
         print(
-            f"Warning: {len(export.unreadable)} line(s) of {main.name} could not be "
+            f"Warning: {len(export.unreadable)} {export.counted} could not be "
             f"read and are left out. Their numbers: {numbers}{more}."
         )
     if export.notices:
@@ -2560,6 +2581,8 @@ def _import_signal(
             f"{export.notices} notice(s) of the app are not imported, such as a changed "
             "name or timer."
         )
+    for hint in export.hints:
+        print(hint)
     if not export.conversations:
         print(f"Nothing to import: {shown} holds no readable messages.")
         return ImportReport()
@@ -2567,7 +2590,7 @@ def _import_signal(
     try:
         report = import_account(
             storage,
-            main.parent.resolve(),
+            source.main.parent.resolve(),
             export.conversations,
             overlap=overlap,
             dry_run=dry_run,
@@ -2636,11 +2659,11 @@ def run_chat_import(
     if source_zone is None:
         return report
     refuse_until_nested(settings)
-    main = signal_app.main_file(source_root)
-    if main is not None:
-        return _import_signal(
+    account = _account_source(source_root)
+    if account is not None:
+        return _import_account(
             settings,
-            main,
+            account,
             dry_run=dry_run,
             overlap=overlap,
             refresh=refresh,

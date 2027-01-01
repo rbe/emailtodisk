@@ -53,13 +53,22 @@ def test_the_trees():
     )
     assert web_tree("not a url") == Path("web/page")
     assert chat_tree("signal", "Anna") == Path("signal/Anna")
+    assert chat_tree("messages", "Anna") == Path("messages/Anna")
     with pytest.raises(ValueError):
         chat_tree("other", "x")
 
 
 def test_reserved_names_are_compared_without_case():
     """id: ADR-0012"""
-    assert RESERVED == {"whatsapp", "telegram", "signal", "chat", "files", "web"}
+    assert RESERVED == {
+        "whatsapp",
+        "telegram",
+        "signal",
+        "messages",
+        "chat",
+        "files",
+        "web",
+    }
     assert is_reserved("Web")
     assert is_reserved("Chat")
     assert is_reserved("WHATSAPP")

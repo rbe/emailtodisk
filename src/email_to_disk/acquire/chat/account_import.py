@@ -1,4 +1,4 @@
-"""Imports an export that holds every chat of one account, as Signal writes it.
+"""Imports an export that holds every chat of one account: Signal, or Messages of the Mac.
 
 ``importer`` imports one conversation that its folder names, and finds a stored
 burst again by the minute it begins. An account export states more, so this
@@ -18,6 +18,7 @@ from datetime import timedelta, tzinfo
 from pathlib import Path
 import re
 
+from email_to_disk.acquire.chat.account_export import MENTION
 from email_to_disk.acquire.chat.account_match import matches
 from email_to_disk.acquire.chat.importer import (
     BURST_SILENCE,
@@ -39,7 +40,6 @@ from email_to_disk.acquire.chat.segmentation import (
     segment,
     widen_context,
 )
-from email_to_disk.acquire.chat.signal_app import MENTION
 from email_to_disk.archive import layout
 from email_to_disk.archive.display import copy_fault, shown_path
 from email_to_disk.archive.identity import digest_text

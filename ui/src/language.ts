@@ -654,7 +654,7 @@ const TEXTS = {
     importDocumentsButton: "Import documents",
     importChat: "Chat",
     importChatText:
-      "WhatsApp: the file _chat.txt. Telegram or Signal: the folder of the export. A Signal export holds all chats.",
+      "WhatsApp: the file _chat.txt. Telegram or Signal: the folder of the export. SMS and iMessage: a copy of the folder Messages of your Mac. Signal and Messages bring all chats at once.",
     importExport: "Export",
     importExportExample: "/path/to/_chat.txt",
     importRefresh: "refresh bodies already imported",
@@ -1392,7 +1392,7 @@ const TEXTS = {
     importDocumentsButton: "Dokumente importieren",
     importChat: "Chat",
     importChatText:
-      "WhatsApp: die Datei _chat.txt. Telegram oder Signal: der Ordner des Exports. Ein Export von Signal enthält alle Chats.",
+      "WhatsApp: die Datei _chat.txt. Telegram oder Signal: der Ordner des Exports. SMS und iMessage: eine Kopie des Ordners Messages Ihres Macs. Signal und Messages bringen alle Chats auf einmal.",
     importExport: "Export",
     importExportExample: "/pfad/zu/_chat.txt",
     importRefresh: "bereits importierte Texte erneuern",
