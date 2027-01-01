@@ -496,3 +496,82 @@ quote_separators = [
 "priorität" = "other"
 "anlagen" = "other"
 "anhang" = "other"
+
+[stop_words]
+# Function words that `query --text` does not search inside longer words. index/stop_words.py
+# has the rule for the list and the words that are left out on purpose.
+function_words = [
+    "aber", "alle", "allem", "allen", "aller", "alles", "als", "also", "am", "an", "ander",
+    "andere", "anderem", "anderen", "anderer", "anderes", "anders", "auch", "auf", "aus", "bei",
+    "beide", "beiden", "beim", "bereits", "bin", "bis", "bist", "da", "dabei", "dadurch",
+    "dafür", "dagegen", "daher", "dahin", "damit", "danach", "daneben", "dann", "daran",
+    "darauf", "daraus", "darin", "darum", "darüber", "das", "dass", "davon", "davor", "dazu",
+    "dazwischen", "daß", "dein", "deine", "deinem", "deinen", "deiner", "deines", "dem", "den",
+    "denen", "denn", "der", "deren", "des", "deshalb", "dessen", "dich", "die", "dies", "diese",
+    "diesem", "diesen", "dieser", "dieses", "dir", "doch", "dort", "du", "durch", "eben", "ein",
+    "eine", "einem", "einen", "einer", "eines", "einige", "einigen", "einiger", "einmal", "er",
+    "erst", "es", "etwa", "etwas", "euch", "euer", "eure", "eurem", "euren", "eurer", "fast",
+    "für", "ganz", "gar", "gegen", "gewesen", "hab", "habe", "haben", "habt", "halt", "hast",
+    "hat", "hatte", "hatten", "hattest", "hattet", "hier", "hin", "hinter", "ich", "ihm", "ihn",
+    "ihnen", "ihr", "ihre", "ihrem", "ihren", "ihrer", "ihres", "im", "immer", "in", "indem",
+    "ins", "ist", "ja", "jede", "jedem", "jeden", "jeder", "jedes", "jedoch", "jene", "jenem",
+    "jenen", "jener", "jenes", "jetzt", "kann", "kannst", "kein", "keine", "keinem", "keinen",
+    "keiner", "keines", "konnten", "können", "könnte", "mal", "man", "manche", "manchem",
+    "manchen", "mancher", "manches", "mehr", "mein", "meine", "meinem", "meinen", "meiner",
+    "meines", "mich", "mir", "mit", "muss", "musst", "musste", "möchte", "müssen", "nach",
+    "nachdem", "neben", "nicht", "nichts", "noch", "nun", "nur", "ob", "obwohl", "oder", "ohne",
+    "pro", "schon", "sehr", "sei", "seid", "sein", "seine", "seinem", "seinen", "seiner",
+    "seines", "seit", "selbst", "sich", "sie", "sind", "so", "solche", "solchem", "solchen",
+    "solcher", "sollen", "sollte", "sollten", "sondern", "sonst", "sowie", "sowohl", "statt",
+    "trotz", "um", "und", "uns", "unser", "unsere", "unserem", "unseren", "unserer", "unter",
+    "viel", "viele", "vielen", "vom", "von", "vor", "war", "warst", "was", "weder", "wegen",
+    "weil", "weiter", "welche", "welchem", "welchen", "welcher", "welches", "wenn", "wer",
+    "werde", "werden", "werdet", "wie", "wieder", "will", "wir", "wird", "wirst", "wo",
+    "wollen", "wollte", "wollten", "worden", "während", "würde", "würden", "zu", "zum", "zur",
+    "zwar", "zwischen", "über",
+]
+
+[compounds]
+# The closed classes of index/compound.py, which has the rule for each. Written folded: no umlaut.
+# What may stand between two pieces of a compound.
+linking = ["s", "es", "n", "en", "e", "er"]
+
+# What may close the last piece: the inflection of the whole compound.
+endings = ["e", "en", "n", "s", "es", "er", "ern"]
+
+# Separable verb prefixes, accepted directly before the typed word.
+prefixes = ["ab", "an", "auf", "aus", "bei", "ein", "mit", "nach", "vor", "zu"]
+
+# Derivational suffixes that are also words: no part of anything when they close a word.
+suffixes = ["bar", "haft", "los", "sam", "schaft", "tum", "ling", "ade"]
+
+# Words whose letters cover as a compound of something but are not one: Legende is not
+# leg(en) + ende, Dividende not divid + ende, Etage not e + tage, insgesamt not ins + gesamt.
+# Kept short: a word added here is never offered as a part of anything.
+denied = ["legende", "dividende", "spende", "etage", "insgesamt"]
+
+[phantoms]
+# Phrases Whisper writes on silence, one credit per entry. convert/speech/phantoms.py has the rule.
+# Subtitle credits. Never speech in a voice message.
+certain = [
+    "Untertitel im Auftrag des ZDF",
+    "Untertitelung im Auftrag des ZDF",
+    "Untertitel der Amara.org-Community",
+    "Untertitelung aufgrund der Amara.org-Community",
+    "Untertitel von Stephanie Geiges",
+    "Untertitelung des ZDF",
+]
+
+# Sometimes real speech: a voice note can thank someone, or name a broadcaster.
+suspect = [
+    "Vielen Dank",
+    "Vielen Dank fürs Zuschauen",
+    "Copyright WDR",
+    "SWR",
+]
+
+# Words that may follow a credit and still be the same credit: "ZDF für funk".
+tail_words = [
+    "für",
+    "funk",
+]

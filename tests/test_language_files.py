@@ -60,6 +60,27 @@ def test_merged_words_hold_the_words_of_every_language():
     assert language_words.mapping("quoted_history", "header_names")["from"] == "from"
 
 
+@pytest.mark.parametrize(
+    "module, key, expected",
+    [
+        ("stop_words", "function_words", {"und", "and"}),
+        (
+            "phantoms",
+            "certain",
+            {"Untertitelung des ZDF", "Subtitles by the Amara.org community"},
+        ),
+        ("phantoms", "suspect", {"Vielen Dank", "Thanks for watching"}),
+        ("compounds", "prefixes", {"ab", "ein"}),
+        ("compounds", "denied", {"legende"}),
+    ],
+)
+def test_the_word_lists_of_the_search_and_of_the_speech_are_there(
+    module, key, expected
+):
+    """id: ADR-0003"""
+    assert expected <= language_words.words(module, key)
+
+
 def test_an_alternation_puts_the_longer_word_first():
     """id: ADR-0003"""
     assert (
