@@ -120,7 +120,7 @@ IMPORT_DIR =
 CONFIG_FILE = config.json
 # make run DEMO=1 starts the invented archive of make demo-data, with its files
 # to import and its settings (docs/adr/ADR-0002.md). DEMO counts only on the
-# command line. DEMO_DIR is the demo folder of rbe/finanzdesk or build/demo here.
+# command line. DEMO_DIR is the demo folder of rbe/orgme or build/demo here.
 DEMO =
 DEMO_DIR ?= build/demo
 DEMO_PATH = $(abspath $(DEMO_DIR))
@@ -311,7 +311,7 @@ testdata: ## Build a synthetic mailbox into .bench/mailbox/ (no network, no real
 	$(DEV) -c "from pathlib import Path; from tests.fixtures import build_mailbox; build_mailbox(Path('.bench/mailbox'))"
 
 # The demo folder is /demo in Podman and has its own path in host mode. make
-# demo-data of rbe/finanzdesk calls this target with its own DEMO_DIR.
+# demo-data of rbe/orgme calls this target with its own DEMO_DIR.
 DEMO_TARGET = $(if $(filter host,$(value TOOLS)),$(DEMO_PATH),/demo)
 _demo-data: tool-image
 _demo-data: PYTHON_RUN_ARGS += -v "$(DEMO_PATH)":/demo:Z

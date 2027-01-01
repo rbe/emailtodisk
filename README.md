@@ -1761,7 +1761,7 @@ The page Import then reads `build/demo/to-import/emailtodisk`: a WhatsApp chat w
 and a photo, and three documents, one of them a scan. The settings are in
 `build/demo/emailtodisk-config.json`, with the speech models of `make speech-model`. Another
 `make demo-data` deletes every change. It refuses a folder that has files and no marker file
-`.demo-data`, so it never writes into an archive of yours. In a checkout of `rbe/finanzdesk`, the same
+`.demo-data`, so it never writes into an archive of yours. In a checkout of `rbe/orgme`, the same
 command writes this archive together with the demo data of OrgMe.
 
 **Import with only Make and Podman.** Name your archive and the folder to import from, and open
