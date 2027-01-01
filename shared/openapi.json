@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "corpus serve",
-    "version": "0.15.0",
+    "version": "0.15.1",
     "description": "The HTTP API of corpus serve, the OrgMe subsystem emailtodisk (docs/adr/ADR-2026-12-13-r22.md). It listens on loopback only. With ORGME_TOKEN_FILE set, every route needs the bearer token. Each answer of 400 or more has the body {\"error\"}. One lock holds each write request for its whole duration. An import is a job and does not hold it; a write that converts, summarizes, or files units answers 409 while an import runs. A write with an Origin or a Referer of another site answers 403. The HTML pages at /, /groups, /notes, and /classic and their assets are not part of this file."
   },
   "servers": [

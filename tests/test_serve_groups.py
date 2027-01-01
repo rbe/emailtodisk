@@ -7,9 +7,12 @@ import json
 from email_to_disk.analysis.schema import EventKind, Participant
 from email_to_disk.archive.storage import ArchiveStorage
 from email_to_disk.index.build import build_index
+from email_to_disk.index.group_members import group_people
 from email_to_disk.index.people_groups import COLOURS
+from email_to_disk.index.query_command import open_index
 from email_to_disk.serve import http
 from email_to_disk.serve.http import dispatch
+from tests.test_index_people import chat_unit
 from tests.test_index_query import event, unit
 from tests.test_serve import _req
 
@@ -435,3 +438,100 @@ def test_a_group_write_with_a_body_that_is_no_object_answers_400(tmp_path):
     assert status == 400
     assert body["error"] == "Body must be a JSON object."
     assert (root / "people.json").read_text(encoding="utf-8") == before
+
+
+def _chat_archive(root, settings, people, members):
+    """Two conversations with one Nancy each: 2 records in the first, 1 in the second."""
+    chat_unit(
+        root,
+        "WhatsApp mit N",
+        ["Nancy"],
+        [event(kind=EventKind.REQUEST), event(kind=EventKind.PAYMENT)],
+        settings=settings,
+    )
+    chat_unit(
+        root,
+        "Telegram Gruppe",
+        ["Nancy", "Otto"],
+        [event(kind=EventKind.REQUEST)],
+        settings=settings,
+    )
+    (root / "people.json").write_text(
+        json.dumps(
+            {"people": people, "groups": [{"name": "Side A", "members": members}]}
+        ),
+        encoding="utf-8",
+    )
+    build_index(ArchiveStorage(root))
+    return root
+
+
+def _member_counts(root) -> dict[str, int]:
+    [group] = _get(root, "/api/overview")["groups"]
+    return {member["name"]: member["records"] for member in group["members"]}
+
+
+def test_a_member_counts_the_records_of_its_chat_name_in_each_conversation(
+    tmp_path, settings_for
+):
+    """id: ADR-0008"""
+    people = [{"name": "Nancy", "aliases": ["Nancy"], "kept": True}]
+    root = _chat_archive(tmp_path, settings_for(tmp_path), people, ["Nancy"])
+
+    body = _get(root, "/api/overview")
+
+    assert body["groups"][0]["records"] == 3
+    assert _member_counts(root) == {"Nancy": 3}
+    assert [person["name"] for person in body["people_in_no_group"]] == ["Otto"]
+
+
+def test_a_member_counts_a_chat_name_that_is_one_of_its_aliases(tmp_path, settings_for):
+    """id: ADR-0008"""
+    people = [{"name": "Nancy Muster", "aliases": ["Nancy"], "kept": True}]
+    root = _chat_archive(tmp_path, settings_for(tmp_path), people, ["Nancy Muster"])
+
+    assert _member_counts(root) == {"Nancy Muster": 3}
+
+
+def test_a_group_counts_a_record_of_two_chat_members_once(tmp_path, settings_for):
+    """id: ADR-0016"""
+    people = [
+        {"name": "Nancy", "aliases": ["Nancy"], "kept": True},
+        {"name": "Otto", "aliases": ["Otto"], "kept": True},
+    ]
+    root = _chat_archive(tmp_path, settings_for(tmp_path), people, ["Nancy", "Otto"])
+
+    assert _member_counts(root) == {"Nancy": 3, "Otto": 1}
+    assert _get(root, "/api/overview")["groups"][0]["records"] == 3
+
+
+def test_a_chat_name_that_two_people_claim_counts_for_neither(tmp_path, settings_for):
+    """id: ADR-0008"""
+    people = [
+        {"name": "Nancy Muster", "aliases": ["Nancy"], "kept": True},
+        {"name": "Nancy Beispiel", "aliases": ["Nancy"], "kept": True},
+    ]
+    root = _chat_archive(
+        tmp_path, settings_for(tmp_path), people, ["Nancy Muster", "Nancy Beispiel"]
+    )
+
+    assert _member_counts(root) == {"Nancy Muster": 0, "Nancy Beispiel": 0}
+
+
+def test_the_query_of_a_group_finds_the_records_of_a_chat_member(
+    tmp_path, settings_for
+):
+    """id: ADR-0016"""
+    people = [{"name": "Nancy", "aliases": ["Nancy"], "kept": True}]
+    root = _chat_archive(tmp_path, settings_for(tmp_path), people, ["Nancy"])
+
+    conn = open_index(root, quiet=True)
+    found = group_people(conn, root, "Side A")
+    conversations = {
+        row[0]
+        for row in conn.execute("SELECT id, conversation FROM people")
+        if row[0] in found and row[1]
+    }
+    conn.close()
+
+    assert len(conversations) == 2

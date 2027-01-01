@@ -78,6 +78,20 @@ def _most_recorded_people(
     ]
 
 
+def chat_people(conn: sqlite3.Connection) -> dict[str, list[int]]:
+    """``normalised display name -> people``, one person for each conversation.
+
+    Read off the people and not off their aliases: a display name that is also
+    a demoted header name has no alias row.
+    """
+    found: dict[str, list[int]] = {}
+    for person, name in conn.execute(
+        "SELECT id, display_name FROM people WHERE conversation <> '' ORDER BY id"
+    ):
+        found.setdefault(normalise(name), []).append(int(person))
+    return found
+
+
 def _index_people(conn: sqlite3.Connection, name: str) -> list[int]:
     """The people of the index that `people.json` names `name`."""
     rows = conn.execute(
@@ -89,6 +103,32 @@ def _index_people(conn: sqlite3.Connection, name: str) -> list[int]:
         (normalise(name),),
     )
     return [int(row[0]) for row in rows]
+
+
+def _accepted_spellings(conn: sqlite3.Connection, person: int) -> list[str]:
+    """The names that `people.json` gives to ``person`` and to nobody else."""
+    rows = conn.execute(
+        """
+        SELECT normalised FROM aliases
+        WHERE kind = 'name' AND evidence = 'manual'
+        GROUP BY normalised
+        HAVING COUNT(DISTINCT person_id) = 1 AND MIN(person_id) = ?
+        """,
+        (person,),
+    )
+    return [str(row[0]) for row in rows]
+
+
+def _member_people(
+    conn: sqlite3.Connection, name: str, in_chats: dict[str, list[int]]
+) -> list[int]:
+    """The people that the member ``name`` joins: its own, and its name in each chat (ADR-0008)."""
+    named = _index_people(conn, name)
+    joined = set(named)
+    for person in named:
+        for spelling in _accepted_spellings(conn, person):
+            joined.update(in_chats.get(spelling, ()))
+    return sorted(joined)
 
 
 def _records_of(conn: sqlite3.Connection, people: Iterable[int]) -> int:
@@ -108,10 +148,15 @@ def _records_of(conn: sqlite3.Connection, people: Iterable[int]) -> int:
     return int(row[0])
 
 
-def _member(conn: sqlite3.Connection, name: str, written: dict[str, str]) -> dict:
+def group_member(
+    conn: sqlite3.Connection,
+    name: str,
+    written: dict[str, str],
+    in_chats: dict[str, list[int]],
+) -> dict:
     """One member with its count and its state: counted, not_indexed, or unknown."""
     known = written.get(normalise(name))
-    ids = _index_people(conn, known) if known else []
+    ids = _member_people(conn, known, in_chats) if known else []
     state = MEMBER_COUNTED if ids else (MEMBER_NOT_INDEXED if known else MEMBER_UNKNOWN)
     return {
         "name": known or name,
@@ -124,10 +169,13 @@ def _member(conn: sqlite3.Connection, name: str, written: dict[str, str]) -> dic
 def _groups(conn: sqlite3.Connection, document: dict) -> tuple[list[dict], set[int]]:
     """Each group of `people.json` with its counts, and the index people in a group."""
     written = person_names(document)
+    in_chats = chat_people(conn)
     grouped: set[int] = set()
     groups: list[dict] = []
     for group in group_entries(document):
-        members = [_member(conn, name, written) for name in group["members"]]
+        members = [
+            group_member(conn, name, written, in_chats) for name in group["members"]
+        ]
         ids = {person for member in members for person in member["ids"]}
         grouped |= ids
         groups.append(
