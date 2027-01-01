@@ -33,7 +33,8 @@ that ambiguity is the format's, and no rule on this side can remove it.
 **A system note is recognised by its words, not by a missing colon.** A line
 whose body is ``Name: text`` names its sender, unless what stands before the
 colon is a system note's clause - "Anna hat den Gruppennamen geändert zu: X" -
-which ``SYSTEM_NOTE_PHRASES`` lists in German and English and is where another
+which ``SYSTEM_NOTE_PHRASES`` reads from ``[whatsapp] system_notes`` of the language
+files, where another
 phrase is added. iOS also files some notes *under a name*: a group's under the
 group's (``Projektgruppe: <U+200E>Anna hat die Gruppe erstellt``), a one-to-one
 chat's encryption note under the contact's. Those are told from a person's

@@ -11,7 +11,7 @@ proposals: []
 
 ## Plan
 
-The word lists that six modules still hold move into `de.toml` and `en.toml`: the stop words of `query --text`, the word classes of `index/compound.py`, the phantom phrases of Whisper, the claims of an attachment, the phrases of a WhatsApp export, and the connectors of a date line in `letter_cues`. Out of scope: each change of what a word matches, and the three exceptions that ADR-0003 already names.
+The word lists that six modules still hold move into `de.toml` and `en.toml`: the stop words of `query --text`, the word classes of `index/compound.py`, the phantom phrases of Whisper, the claims of an attachment, the phrases of a WhatsApp export, and the connectors of a date line in `letter_cues`. Out of scope: each change of what a word matches, and the three exceptions that [ADR-0003](../adr/ADR-0003.md) already names.
 
 The owner answered the question of the row W-2027-01-01-5e9 on 1 January 2027: "Move to TOML, change ADR-3 if needed. In this project we clearly need language guidance, should be no exception." The row names only the stop words. "No exception" covers the other modules, which a scan of the constants and the review found.
 
