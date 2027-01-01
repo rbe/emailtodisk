@@ -45,8 +45,9 @@ MAX_EXPORT_DEPTH = 4
 #: Entries (files and directories) the walk lists before it stops: enough for
 #: a folder of exports with their media, few enough that ``--exports ~`` ends.
 MAX_EXPORT_ENTRIES = 50_000
-#: What ``acquire.chat.signal_app`` reads; a folder that holds it is a Signal export.
-SIGNAL_MAIN_FILE = "main.jsonl"
+#: The file that shows an export of a whole account: what ``acquire.chat.signal_app``
+#: and ``messages_app`` read.
+ACCOUNT_FILES = {"main.jsonl": "a Signal export", "chat.db": "a copy of Messages"}
 
 
 @dataclass(frozen=True)
@@ -147,13 +148,16 @@ def scan_exports(
             if entry.is_file(follow_symlinks=False) and entry.name != BODY_FILENAME
         ]
         scan.zips += sum(1 for entry in files if entry.name.lower().endswith(".zip"))
-        if any(entry.name == SIGNAL_MAIN_FILE for entry in files):
+        account = next(
+            (ACCOUNT_FILES[e.name] for e in files if e.name in ACCOUNT_FILES), ""
+        )
+        if account:
             # Its units record their messenger, so nest has nothing to settle with
             # it. A text file that somebody sent lies in there, and is no export.
             scan.skipped.append(
                 (
                     _shown(folder, directory),
-                    "is a Signal export, which settles no chat.",
+                    f"is {account}, which settles no chat.",
                 )
             )
             continue

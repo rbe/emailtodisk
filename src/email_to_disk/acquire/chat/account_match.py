@@ -14,7 +14,9 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 
 #: Kinds that only one chat or person ever has. Two different ones are two parties.
-STRONG_KINDS = ("self", "group", "aci")
+#: ``address`` and ``room`` are of Messages, where the number or the mail address is
+#: all that a person is known by.
+STRONG_KINDS = ("self", "group", "aci", "address", "room")
 PHONE_NUMBER_ID = "pni"
 PHONE_NUMBER = "e164"
 

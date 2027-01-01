@@ -1093,7 +1093,8 @@ def _wire_import_chat(parser: argparse.ArgumentParser) -> None:
         metavar="PATH",
         help=(
             "A WhatsApp _chat.txt, a Telegram export directory of messages*.html, or "
-            "the directory that Signal writes, which holds main.jsonl and every chat"
+            "a directory with every chat: the one that Signal writes (main.jsonl), or a "
+            "copy of ~/Library/Messages of a Mac (chat.db)"
         ),
     )
     parser.add_argument(
@@ -1125,7 +1126,7 @@ def _wire_import_chat(parser: argparse.ArgumentParser) -> None:
             "they are and counts them). Refused when the export cannot be shown to "
             "be the same conversation. Analyses are kept, and 'summarize "
             "--redo-changed-sources' re-runs the ones whose body actually moved. Changes "
-            "nothing for Signal, whose stored messages are never rewritten"
+            "nothing for Signal and Messages, whose stored messages are never rewritten"
         ),
     )
     parser.add_argument(
@@ -1138,7 +1139,7 @@ def _wire_import_chat(parser: argparse.ArgumentParser) -> None:
             "fingerprints and what happens to each burst, rewrites matching bursts "
             "in place, moves bursts this parse no longer has aside (analysis "
             "included, nothing deleted) and records the new fingerprint. Add "
-            "--dry-run to see the plan only. Refused for Signal"
+            "--dry-run to see the plan only. Refused for Signal and Messages"
         ),
     )
     parser.add_argument(
@@ -1150,7 +1151,7 @@ def _wire_import_chat(parser: argparse.ArgumentParser) -> None:
             "outside the archive's time_zone (an IANA name such as "
             "America/New_York). Times are read in it and still written and filed "
             "in time_zone. Not remembered: give it for each import of that export. "
-            "Telegram and Signal state the offset themselves"
+            "Telegram, Signal and Messages state it themselves"
         ),
     )
     parser.add_argument(

@@ -23,10 +23,9 @@ from __future__ import annotations
 
 import base64
 import binascii
-from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone, tzinfo
+from dataclasses import dataclass
+from datetime import datetime, timedelta, tzinfo
 import hashlib
 import json
 import os
@@ -34,15 +33,27 @@ from pathlib import Path, PurePosixPath
 import re
 from typing import NoReturn
 
-from email_to_disk.acquire.attachments import cap_filename_bytes, extension_for
+from email_to_disk.acquire.chat.account_export import (
+    EPOCH,
+    MENTION,
+    UNKNOWN,
+    AccountExport,
+    ExportRefused,
+    Item,
+    media_kind,
+    party_key,
+    placeholder,
+    safe_file_name,
+    safe_name,
+    stored_file_name,
+    with_ids,
+)
 from email_to_disk.acquire.chat.messages import (
     ChatConversation,
-    ChatMessage,
     Speaker,
 )
 from email_to_disk.archive import layout
 from email_to_disk.archive.display import fault_reason
-from email_to_disk.archive.identity import digest_text
 
 MAIN_FILE = "main.jsonl"
 MEDIA_DIRECTORY = "files"
@@ -52,22 +63,6 @@ VERSION = "1"
 #: The longest text that Signal moves out of a message and into a file is far below this.
 MAX_LONG_TEXT_BYTES = 1_000_000
 
-#: A person whom a text mentions, by the id of the export. ``account_import`` puts
-#: the name there that the person has in the chat.
-MENTION = re.compile(r"\ufffc(\d+)\ufffc")
-#: The name of somebody whom the export does not name.
-UNKNOWN = "Unknown contact"
-
-_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
-
-#: Signs that would let a name change the structure of a line of the body: line
-#: breaks and control signs, and the marks that turn the writing direction.
-_UNSEEN = re.compile(
-    r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]+"
-)
-#: A marker that ``importer._line`` writes after a name.
-_LINE_MARKER = re.compile(r"\([\s(]*(?=forwarded from |reply to )")
-
 #: The kinds of a chat item that are something a person sent.
 _ONE_LINE_KINDS = {
     "remoteDeletedMessage": "<deleted message>",
@@ -75,21 +70,6 @@ _ONE_LINE_KINDS = {
     "viewOnceMessage": "<view-once media>",
     "giftBadge": "<donation badge>",
 }
-
-
-class SignalExportRefused(ValueError):
-    """The folder is no Signal export that this version can read."""
-
-
-@dataclass
-class SignalExport:
-    """Every chat of one export that holds a message, in the order of the file."""
-
-    conversations: list[ChatConversation] = field(default_factory=list)
-    #: Line numbers of ``main.jsonl`` that could not be read.
-    unreadable: list[int] = field(default_factory=list)
-    #: Notices of the app that are no message: a changed name, a timer, a group change.
-    notices: int = 0
 
 
 @dataclass(frozen=True)
@@ -102,23 +82,6 @@ class _Recipient:
     members: frozenset[str] = frozenset()
 
 
-@dataclass
-class _Item:
-    """One message before the names of its chat are settled."""
-
-    sent_at: datetime
-    #: Every send time it had: an edit gives a message a new one.
-    times: tuple[int, ...]
-    author: str
-    text: str
-    attachments: tuple[str, ...] = ()
-    attachment_names: tuple[str, ...] = ()
-    #: ``(send time, author)`` of the message that it answers.
-    quote: tuple[int, str] | None = None
-    #: The people that its text mentions.
-    mentioned: tuple[str, ...] = ()
-
-
 def main_file(source: Path) -> Path | None:
     """The ``main.jsonl`` of a Signal export at ``source``, or None when it is another source."""
     source = Path(source)
@@ -129,8 +92,8 @@ def main_file(source: Path) -> Path | None:
     return source if source.name == MAIN_FILE and source.is_file() else None
 
 
-def read_export(main: Path, zone: tzinfo) -> SignalExport:
-    """Every chat in the export. Raises ``SignalExportRefused`` for another format or version.
+def read_export(main: Path, zone: tzinfo) -> AccountExport:
+    """Every chat in the export. Raises ``ExportRefused`` for another format or version.
 
     The export states each time as an instant. ``zone`` is the clock of the archive,
     for the names of the files that have none.
@@ -147,7 +110,7 @@ def read_export(main: Path, zone: tzinfo) -> SignalExport:
 def _refuse_other_version(line: bytes) -> None:
     header = _json_object(line)
     if header is None or "version" not in header:
-        raise SignalExportRefused(
+        raise ExportRefused(
             f"the first line of {MAIN_FILE} does not say which version of Signal's format it is."
         )
     version = str(header["version"])
@@ -157,7 +120,7 @@ def _refuse_other_version(line: bytes) -> None:
             if version.isdecimal() and len(version) < 9
             else "another version"
         )
-        raise SignalExportRefused(
+        raise ExportRefused(
             f"{MAIN_FILE} has {stated} of Signal's format, and this "
             f"program reads only version {VERSION}."
         )
@@ -187,8 +150,8 @@ class _Reader:
         self._by_account: dict[str, str] = {}
         #: chat id -> recipient id
         self._chats: dict[str, str] = {}
-        self._items: dict[str, list[_Item]] = {}
-        self._result = SignalExport()
+        self._items: dict[str, list[Item]] = {}
+        self._result = AccountExport(counted=f"line(s) of {MAIN_FILE}")
 
     def read_line(self, number: int, line: bytes) -> None:
         frame = _json_object(line)
@@ -196,7 +159,7 @@ class _Reader:
             if frame is None:
                 raise ValueError("no JSON object")
             self._read_frame(frame)
-        except SignalExportRefused:
+        except ExportRefused:
             raise
         except (ArithmeticError, AttributeError, KeyError, TypeError, ValueError):
             # One odd line costs that line. Its content is not repeated anywhere.
@@ -238,7 +201,7 @@ class _Reader:
         )
         return next(iter(self._owners()), "") if outgoing else contact
 
-    def export(self) -> SignalExport:
+    def export(self) -> AccountExport:
         for chat, items in self._items.items():
             recipient = self._recipients.get(self._chats[chat])
             if recipient is None or recipient.kind in ("contact", "group", "self"):
@@ -249,7 +212,7 @@ class _Reader:
         return self._result
 
     def _conversation(
-        self, recipient: _Recipient | None, items: list[_Item]
+        self, recipient: _Recipient | None, items: list[Item]
     ) -> ChatConversation:
         items.sort(key=lambda item: item.sent_at)
         people = self._owners()
@@ -259,7 +222,7 @@ class _Reader:
                 people.add(item.quote[1])
         return ChatConversation(
             name=(recipient.name if recipient else "") or UNKNOWN,
-            messages=_with_ids(items),
+            messages=with_ids(items),
             platform=layout.SIGNAL,
             account_keys=recipient.keys if recipient else (),
             speakers={p: self._speaker(p) for p in sorted(people - {""})},
@@ -289,41 +252,6 @@ class _Reader:
         return ""
 
 
-def _with_ids(items: list[_Item]) -> list[ChatMessage]:
-    """The messages, each with the id ``<send time> <author>``, and ``2`` after a second one."""
-    ids: list[str] = []
-    used: Counter[str] = Counter()
-    sent: dict[tuple[int, str], str] = {}
-    for item in items:
-        stated = f"{item.times[0]} {item.author}"
-        used[stated] += 1
-        ids.append(stated if used[stated] == 1 else f"{stated} {used[stated]}")
-        for time in item.times:
-            sent.setdefault((time, item.author), ids[-1])
-    return [
-        ChatMessage(
-            sent_at=item.sent_at,
-            sender=item.author,
-            text=item.text,
-            attachments=item.attachments,
-            attachment_names=item.attachment_names,
-            message_id=message_id,
-            reply_to=_answered(item, message_id, sent),
-            second_stated=True,
-        )
-        for item, message_id in zip(items, ids)
-    ]
-
-
-def _answered(item: _Item, own: str, sent: dict[tuple[int, str], str]) -> str:
-    """The id of the quoted message, also of one that this export does not hold any more."""
-    if item.quote is None or not item.quote[0]:
-        return ""
-    time, author = item.quote
-    target = sent.get(item.quote, f"{time} {author}")
-    return "" if target == own else target
-
-
 # ---------------------------------------------------------------------------
 # People and groups
 # ---------------------------------------------------------------------------
@@ -341,7 +269,7 @@ def _recipient(value: dict) -> _Recipient:
     else:
         return _Recipient("other", "", ())
     if kind == "self":
-        return _Recipient(kind, "Note to Self", (_key("self", ""),))
+        return _Recipient(kind, "Note to Self", (party_key("self", ""),))
     details = value[kind]
     if kind == "group":
         title = ((details.get("snapshot") or {}).get("title") or {}).get("title")
@@ -349,22 +277,18 @@ def _recipient(value: dict) -> _Recipient:
         return _Recipient(
             kind,
             safe_name(title) or "Group",
-            (_key("group", key),) if key else (),
+            (party_key("group", key),) if key else (),
             frozenset(
                 str(member.get("userId") or "")
                 for member in (details.get("snapshot") or {}).get("members") or ()
             ),
         )
     keys = tuple(
-        _key(field, details[field])
+        party_key(field, details[field])
         for field in ("aci", "pni", "e164")
         if details.get(field)
     )
     return _Recipient(kind, _contact_name(details), keys)
-
-
-def _key(kind: str, value: object) -> str:
-    return f"{kind}:{digest_text(f'{kind}:{value}')}"
 
 
 def _contact_name(contact: dict) -> str:
@@ -387,18 +311,6 @@ def _full_name(given: object, family: object) -> str:
     return safe_name(" ".join(str(part) for part in (given, family) if part))
 
 
-def safe_name(name: object) -> str:
-    """A name that cannot be read as the structure of a line.
-
-    A profile name is a stranger's text. ``[time] NAME: text`` is how a body says
-    who spoke, so a name with a colon could put words in another person's mouth.
-    """
-    # One space between words first, or the last step could build a marker.
-    text = " ".join(_UNSEEN.sub(" ", str(name or "")).replace(":", " ").split())
-    text = " ".join(_LINE_MARKER.sub("", text).split())
-    return "system" if text.casefold() == "(system)" else text
-
-
 # ---------------------------------------------------------------------------
 # One message
 # ---------------------------------------------------------------------------
@@ -410,12 +322,12 @@ def _is_call(update: dict) -> bool:
 
 def _message(
     item: dict, media: _MediaFiles, zone: tzinfo, person_of: Callable[[str], str]
-) -> _Item:
+) -> Item:
     times = sorted(
         {int(item["dateSent"])}
         | {int(old["dateSent"]) for old in item.get("revisions") or ()}
     )
-    sent_at = (_EPOCH + timedelta(milliseconds=times[0])).astimezone(zone)
+    sent_at = (EPOCH + timedelta(milliseconds=times[0])).astimezone(zone)
     author = _id(item, "authorId")
     attachments: list[tuple[str, str]] = []
     quote = None
@@ -427,7 +339,7 @@ def _message(
         text, author = _call(item["updateMessage"], author)
     else:
         text = _other_text(item, person_of)
-    return _Item(
+    return Item(
         sent_at=sent_at,
         times=tuple(times),
         author=author,
@@ -463,9 +375,15 @@ def _standard_text(
         path = media.path_of(pointer)
         stated = safe_file_name(pointer.get("fileName"))
         if path:
-            name = stated or _file_name(kind, sent_at, path, pointer)
+            name = stated or stored_file_name(
+                layout.SIGNAL,
+                kind,
+                sent_at,
+                path,
+                str(pointer.get("contentType") or ""),
+            )
             attachments.append((path, name))
-        lines.append(_placeholder(kind, stated, bool(path)))
+        lines.append(placeholder(kind, stated, bool(path)))
     text = message.get("text") or {}
     body, missing = str(text.get("body") or ""), False
     if message.get("longText"):
@@ -504,28 +422,7 @@ def _media_kind(flag: object, content_type: str) -> str:
         return "voice message"
     if flag == "GIF":
         return "animation"
-    kinds = {"image": "photo", "video": "video", "audio": "audio file"}
-    return kinds.get(content_type.split("/", 1)[0].casefold(), "file")
-
-
-def _placeholder(kind: str, stated: str, included: bool) -> str:
-    """``<photo>``, or ``<file: Lease.pdf, not included in the export>``."""
-    named = f": {stated}" if stated and kind in ("file", "audio file") else ""
-    return f"<{kind}{named}{'' if included else ', not included in the export'}>"
-
-
-def safe_file_name(name: object) -> str:
-    """The name that the sender's file had, as one path component, or ""."""
-    text = _UNSEEN.sub(" ", str(name or "")).replace("\\", "/")
-    return cap_filename_bytes(" ".join(PurePosixPath(text).name.split()).lstrip("."))
-
-
-def _file_name(kind: str, sent_at: datetime, path: str, pointer: Mapping) -> str:
-    """A name that says what the file is, because the export names it by its digest."""
-    suffix = PurePosixPath(path).suffix or extension_for(
-        str(pointer.get("contentType") or "")
-    )
-    return f"signal-{kind.replace(' ', '-')}-{sent_at:%Y%m%d-%H%M%S}{suffix}"
+    return media_kind(content_type)
 
 
 def _long_text(path: str, media: _MediaFiles) -> str:
@@ -656,7 +553,7 @@ class _MediaFiles:
 
 def _refuse_unreadable(error: OSError) -> NoReturn:
     """A stored message never gets its file later, so the import waits until it can read it."""
-    raise SignalExportRefused(
+    raise ExportRefused(
         f"{MEDIA_DIRECTORY}/ of the export cannot be read: {fault_reason(error)}. Make "
         "it readable, then import again."
     ) from error
