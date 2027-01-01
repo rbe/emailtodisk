@@ -11,10 +11,13 @@ import type { PeopleWrite } from "./usePeopleWrite";
 // and only a click of the reader makes the link. Without OrgMe it shows nothing.
 export function OrgmeLink({
   row,
+  currentName,
   control,
   t,
 }: {
   row: DirectoryRow;
+  // The name of the person when the write goes out.
+  currentName: () => string;
   control: PeopleWrite<WriteLabel>;
   t: Translate;
 }) {
@@ -29,16 +32,16 @@ export function OrgmeLink({
   function link(id: string, target: string): void {
     void control.write(
       "link",
-      { name: row.name, orgme_person: id },
-      { kind: "linked", name: row.name, target },
+      () => ({ name: currentName(), orgme_person: id }),
+      () => ({ kind: "linked", name: currentName(), target }),
     );
   }
 
   function unlink(): void {
     void control.write(
       "unlink",
-      { name: row.name },
-      { kind: "unlinked", name: row.name },
+      () => ({ name: currentName() }),
+      () => ({ kind: "unlinked", name: currentName() }),
     );
   }
 

@@ -235,7 +235,7 @@ export function CorrectForm({
         mode="correct"
         busy={busy}
         cancel={close}
-        submitLabel={t("saveCorrection")}
+        submitLabel={t("addCorrection")}
         t={t}
       />
     </form>

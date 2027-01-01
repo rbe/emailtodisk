@@ -38,6 +38,8 @@ function sidesFor(
 
 export function MergePanel({
   open,
+  openName,
+  leave,
   rows,
   control,
   choose,
@@ -46,6 +48,11 @@ export function MergePanel({
   mode = "editor",
 }: {
   open: Selection;
+  // The name of the open entry when the merge goes out, which a rename that
+  // waits before it can change.
+  openName?: () => string;
+  // Says whether the editor may go: everything in it is stored.
+  leave?: () => Promise<boolean>;
   rows: readonly DirectoryRow[];
   control: PeopleWrite<WriteLabel>;
   choose?: (selection: Selection) => void;
@@ -62,17 +69,24 @@ export function MergePanel({
     .filter((row) => !queue || row.kind === "person")
     .filter((row) => rowMatches(row, needle));
 
-  function merge(name: string): void {
+  async function merge(name: string): Promise<void> {
     const sides = sidesFor(mode, rows, open, name);
     if (!sides) {
       refuse();
       return;
     }
+    if (leave && !(await leave())) return;
+    const now = (side: string) =>
+      side === open.name && openName ? openName() : side;
+    const named = () => ({
+      source: now(sides.source),
+      target: now(sides.target),
+    });
     void control.write(
       "merge",
-      { ...sides },
-      { kind: "merged", ...sides },
-      () => choose?.({ name: sides.target, status: "kept" }),
+      named,
+      () => ({ kind: "merged", ...named() }),
+      () => choose?.({ name: now(sides.target), status: "kept" }),
     );
   }
 
@@ -83,9 +97,9 @@ export function MergePanel({
     event.preventDefault();
     const only = shown.length === 1 ? shown[0] : undefined;
     if (only) {
-      merge(only.name);
+      void merge(only.name);
     } else if (picked && picked !== open.name) {
-      merge(picked);
+      void merge(picked);
     } else {
       setNeedsPick(true);
     }
@@ -145,7 +159,7 @@ export function MergePanel({
                 className="merge"
                 aria-label={`${t("peopleMerge")} ${row.name}`}
                 disabled={control.busy}
-                onClick={() => merge(row.name)}
+                onClick={() => void merge(row.name)}
               >
                 {t("peopleMerge")}
               </button>

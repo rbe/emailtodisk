@@ -1,4 +1,4 @@
-// id: ADR-0014
+// id: ADR-0014 ADR-2027-01-01-n4s
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -491,7 +491,7 @@ describe("the notes of a record", () => {
     );
     await userEvent.type(within(card).getByLabelText("When"), "3 June");
     await userEvent.click(
-      within(card).getByRole("button", { name: "Save note" }),
+      within(card).getByRole("button", { name: "Add the note" }),
     );
 
     expect(await within(card).findByRole("alert")).toHaveTextContent(
@@ -520,7 +520,7 @@ describe("the notes of a record", () => {
       "fulfilled",
     );
     await userEvent.click(
-      within(card).getByRole("button", { name: "Save note" }),
+      within(card).getByRole("button", { name: "Add the note" }),
     );
 
     await waitFor(() => expect(answers.to("/api/annotate")).toHaveLength(1));
@@ -548,7 +548,7 @@ describe("the notes of a record", () => {
     const card = await centreCard();
 
     await userEvent.click(
-      within(card).getByRole("button", { name: "Save note" }),
+      within(card).getByRole("button", { name: "Add the note" }),
     );
 
     const refused = await within(card).findByRole("alert");
@@ -605,7 +605,7 @@ describe("the correction of an event", () => {
     );
     await userEvent.type(within(card).getByLabelText("Reason"), "wrong kind");
     await userEvent.click(
-      within(card).getByRole("button", { name: "Save correction" }),
+      within(card).getByRole("button", { name: "Add the correction" }),
     );
 
     await waitFor(() => expect(answers.to("/api/correct")).toHaveLength(1));
@@ -644,7 +644,7 @@ describe("the correction of an event", () => {
       within(card).getByRole("button", { name: "Correct" }),
     );
     await userEvent.click(
-      within(card).getByRole("button", { name: "Save correction" }),
+      within(card).getByRole("button", { name: "Add the correction" }),
     );
 
     expect(await within(card).findByRole("alert")).toHaveTextContent(

@@ -1,5 +1,4 @@
-// id: ADR-2026-12-14-z4w
-// id: ADR-0014
+// id: ADR-2026-12-14-z4w ADR-0014 ADR-2027-01-01-n4s
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -296,7 +295,7 @@ describe("the page Chronology", () => {
     expect(refused).toHaveTextContent("No dispute of that id or name exists.");
   });
 
-  it("shows unsaved changes, saves the text, and then says it is saved", async () => {
+  it("stores the text without a button, and keeps the field", async () => {
     const server = fakeServer(
       routes({ "POST /api/chronology/save": () => ({ file: FILE }) }),
     );
@@ -307,22 +306,33 @@ describe("the page Chronology", () => {
     const field = await screen.findByRole("textbox", {
       name: /Text of the chronology/,
     });
-    const save = screen.getByRole("button", { name: "Save" });
-    expect(save).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 
     await userEvent.type(field, " My words.");
 
-    expect(screen.getByText("You have unsaved changes.")).toBeVisible();
-    expect(save).toBeEnabled();
-    await userEvent.click(save);
-
     expect(await screen.findByText("Saved.")).toBeVisible();
-    expect(screen.queryByText("You have unsaved changes.")).toBeNull();
     expect(server.to("POST", "/api/chronology/save")[0]!.body).toEqual({
       file: FILE,
       text: `${TEXT} My words.`,
     });
-    expect(save).toBeDisabled();
+    expect(field).toHaveFocus();
+  });
+
+  it("names an empty text and stores nothing", async () => {
+    const server = fakeServer(routes());
+    render(<ChronologyPage language="en" />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /Chronology of Anna/ }),
+    );
+    const field = await screen.findByRole("textbox", {
+      name: /Text of the chronology/,
+    });
+
+    await userEvent.clear(field);
+    await userEvent.tab();
+
+    expect(screen.getByText("The text is empty.")).toBeVisible();
+    expect(server.to("POST", "/api/chronology/save")).toHaveLength(0);
   });
 
   it("shows the status and the message when the server refuses a save, and keeps the text", async () => {
@@ -340,22 +350,26 @@ describe("the page Chronology", () => {
     });
     await userEvent.type(field, "x");
 
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.tab();
 
     const refused = await screen.findByRole("alert");
-    expect(refused).toHaveTextContent("The text was not saved");
+    expect(refused).toHaveTextContent("Not saved.");
     expect(refused).toHaveTextContent("Status 413");
     expect(refused).toHaveTextContent("Too large.");
     expect(field).toHaveValue(`${TEXT}x`);
-    expect(screen.getByText("You have unsaved changes.")).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Discard the changes" }),
+    );
+    expect(field).toHaveValue(TEXT);
   });
 
-  it("asks before it drops unsaved text for another file", async () => {
+  it("opens another file only when the text is stored", async () => {
     const other = {
       ...ENTRY,
       file: "dispute-the-rent.md",
       title: "The Rent file",
     };
+    let refuses = true;
     const server = fakeServer(
       routes({
         "GET /api/chronologies": () => ({ files: [ENTRY, other] }),
@@ -363,9 +377,10 @@ describe("the page Chronology", () => {
           file: other.file,
           text: "# The Rent\n",
         }),
+        "POST /api/chronology/save": () =>
+          refuses ? json(413, { error: "Too large." }) : { file: FILE },
       }),
     );
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     render(<ChronologyPage language="en" />);
     await userEvent.click(
       await screen.findByRole("button", { name: /Chronology of Anna/ }),
@@ -379,14 +394,12 @@ describe("the page Chronology", () => {
       screen.getByRole("button", { name: /The Rent file/ }),
     );
 
-    expect(confirm).toHaveBeenCalledWith(
-      "The text has unsaved changes. Discard them?",
-    );
+    await screen.findByRole("alert");
     expect(
       server.to("GET", "/api/chronology?file=dispute-the-rent.md"),
     ).toHaveLength(0);
 
-    confirm.mockReturnValue(true);
+    refuses = false;
     await userEvent.click(
       screen.getByRole("button", { name: /The Rent file/ }),
     );
@@ -563,7 +576,7 @@ describe("the page Chronology", () => {
       await screen.findByRole("textbox", { name: /Text of the chronology/ }),
       "x",
     );
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.tab();
     await screen.findByText("Saved.");
     await userEvent.type(
       screen.getByRole("textbox", { name: "Name or address of the person" }),
