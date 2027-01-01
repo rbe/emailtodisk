@@ -243,6 +243,15 @@ def attachments_of(messages: Iterable[ChatMessage]) -> list[str]:
     return [name for message in messages for name in dict.fromkeys(message.attachments)]
 
 
+def stated_names(messages: Iterable[ChatMessage]) -> dict[str, str]:
+    """``export path -> file name`` for the files whose export states a name of their own."""
+    return {
+        path: name
+        for message in messages
+        for path, name in zip(message.attachments, message.attachment_names)
+    }
+
+
 # ---------------------------------------------------------------------------
 # Destinations: which unit file an export path is
 # ---------------------------------------------------------------------------
@@ -294,9 +303,17 @@ class Destinations:
     and no other own line names that basename (``kept``).
     """
 
-    def __init__(self, unit_dir: Path, stored: dict, names: Sequence[str]) -> None:
+    def __init__(
+        self,
+        unit_dir: Path,
+        stored: dict,
+        names: Sequence[str],
+        file_names: dict[str, str] | None = None,
+    ) -> None:
         self.unit_dir = unit_dir
         self.sources = stored_sources(stored)
+        #: export path -> the name to store it under, where the export states one.
+        self.file_names = file_names or {}
         self.documents = {str(d) for d in (stored.get("documents") or [])}
         self.basenames = Counter(Path(name).name for name in dict.fromkeys(names))
         #: unit file -> the export path it is, so no second path reuses it.
@@ -310,6 +327,10 @@ class Destinations:
             self.taken[file] = name
             return file
         return None
+
+    def file_name(self, name: str) -> str:
+        """The name that the file of an export path gets when nothing has it yet."""
+        return self.file_names.get(name) or Path(name).name
 
     def _free_for(self, candidate: str, name: str) -> bool:
         return self.taken.get(candidate, name) == name
@@ -326,7 +347,7 @@ class Destinations:
         stored = self._stored(name)
         if stored is not None:
             return stored, False
-        for candidate in collision_candidates(Path(name).name):
+        for candidate in collision_candidates(self.file_name(name)):
             if _written_over(candidate) or not self._free_for(candidate, name):
                 continue
             path = self.unit_dir / candidate

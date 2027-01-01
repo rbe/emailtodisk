@@ -653,6 +653,8 @@ const TEXTS = {
     importKnowledge: "knowledge (no model)",
     importDocumentsButton: "Import documents",
     importChat: "Chat",
+    importChatText:
+      "WhatsApp: the file _chat.txt. Telegram or Signal: the folder of the export. A Signal export holds all chats.",
     importExport: "Export",
     importExportExample: "/path/to/_chat.txt",
     importRefresh: "refresh bodies already imported",
@@ -1389,6 +1391,8 @@ const TEXTS = {
     importKnowledge: "Wissen (ohne Modell)",
     importDocumentsButton: "Dokumente importieren",
     importChat: "Chat",
+    importChatText:
+      "WhatsApp: die Datei _chat.txt. Telegram oder Signal: der Ordner des Exports. Ein Export von Signal enthält alle Chats.",
     importExport: "Export",
     importExportExample: "/pfad/zu/_chat.txt",
     importRefresh: "bereits importierte Texte erneuern",

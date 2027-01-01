@@ -37,6 +37,7 @@ function SourceCard({
   box,
   boxStart,
   title,
+  hint,
   sourceLabel,
   example,
   boxLabel,
@@ -49,6 +50,7 @@ function SourceCard({
   box: "knowledge" | "refresh";
   boxStart: boolean;
   title: Parameters<Translate>[0];
+  hint?: Parameters<Translate>[0];
   sourceLabel: Parameters<Translate>[0];
   example: Parameters<Translate>[0];
   boxLabel: Parameters<Translate>[0];
@@ -68,6 +70,7 @@ function SourceCard({
   return (
     <article className="card import-card">
       <h2>{t(title)}</h2>
+      {hint && <p className="caption">{t(hint)}</p>}
       <label>
         {t(sourceLabel)}
         <input
@@ -122,6 +125,7 @@ export function ChatCard(props: CardProps) {
       box="refresh"
       boxStart={false}
       title="importChat"
+      hint="importChatText"
       sourceLabel="importExport"
       example="importExportExample"
       boxLabel="importRefresh"
