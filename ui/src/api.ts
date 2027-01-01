@@ -548,6 +548,8 @@ export function fetchPeople(
 // One entry of the directory with what the people pages add: the notes of
 // the person and the number of mentions that the server counted.
 export interface DirectoryRow extends PersonEntry {
+  // The id of the linked person of OrgMe; empty or missing without a link.
+  orgme_person?: string;
   notes?: string;
   mentions: number;
 }
@@ -611,6 +613,7 @@ export interface CardIdentity {
 // What GET /api/people/card answers for one name: its row, and the evidence
 // of the index. `state` repeats the counts of GET /api/people.
 export interface PersonCard {
+  orgme_person?: string;
   kind: string;
   name: string;
   mentions: number;
@@ -646,6 +649,8 @@ export type PeopleAction =
   | "status"
   | "detach"
   | "merge"
+  | "link"
+  | "unlink"
   | "restore"
   | "keep"
   | "attach"

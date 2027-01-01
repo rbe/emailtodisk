@@ -19,7 +19,7 @@ import json
 from pathlib import Path
 import sqlite3
 
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
+from email_to_disk.index.people import LINK_KEY, MANUAL_PEOPLE_FILENAME
 
 PEOPLE_DIGEST_KEY = "people_digest"
 ABSENT = "absent"
@@ -35,24 +35,40 @@ def people_digest(archive_root: Path | str) -> str:
         return ABSENT
     except OSError:
         return UNREADABLE
-    return "sha256:" + hashlib.sha256(_without_groups(data)).hexdigest()
+    return "sha256:" + hashlib.sha256(_read_by_the_index(data)).hexdigest()
 
 
-def _without_groups(data: bytes) -> bytes:
-    """The bytes the digest covers: the file as the workshop writes it, with no groups.
+def _read_by_the_index(data: bytes) -> bytes:
+    """The bytes the digest covers: the file as the workshop writes it, with no groups and no links.
 
-    The index does not read the groups (ADR-0016), so a change of a group must
-    not say that the index is behind. A file with no key ``groups`` is its own
-    bytes, so an index built before the key existed still reads as current.
+    The index reads neither the groups (ADR-0016) nor the links to OrgMe
+    (ADR-2027-01-01-uph), so a change of one must not say that the index is
+    behind. A file with no group and no link is its own bytes, so an index built before the key existed still reads as current.
     """
     try:
         document = json.loads(data)
     except (UnicodeDecodeError, json.JSONDecodeError):
         return data
-    if not isinstance(document, dict) or "groups" not in document:
+    if not isinstance(document, dict):
+        return data
+    if "groups" not in document and not _has_link(document.get("people")):
         return data
     rest = {key: value for key, value in document.items() if key != "groups"}
+    if isinstance(rest.get("people"), list):
+        rest["people"] = [_without_link(entry) for entry in rest["people"]]
     return (json.dumps(rest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def _has_link(people: object) -> bool:
+    return isinstance(people, list) and any(
+        isinstance(entry, dict) and LINK_KEY in entry for entry in people
+    )
+
+
+def _without_link(entry: object) -> object:
+    if not isinstance(entry, dict):
+        return entry
+    return {key: value for key, value in entry.items() if key != LINK_KEY}
 
 
 def index_freshness(archive_root: Path | str) -> dict:

@@ -22,7 +22,12 @@ from pathlib import Path
 
 from email_to_disk.archive.display import shown_path
 from email_to_disk.archive.units import load_json_document, write_json_document
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME, is_address, normalise
+from email_to_disk.index.people import (
+    LINK_KEY,
+    MANUAL_PEOPLE_FILENAME,
+    is_address,
+    normalise,
+)
 from email_to_disk.index.query_command import open_index
 from email_to_disk.index.query_spec import QuerySpec
 from email_to_disk.index.unresolved_people import UnresolvedPeople, unresolved_people
@@ -191,8 +196,8 @@ def unresolved_keys(conn: sqlite3.Connection) -> set[str]:
 
 
 def is_unedited_stub(entry: dict) -> bool:
-    """A draft row nobody has kept, given an address, or given an extra alias."""
-    if entry.get("kept"):
+    """A draft row nobody has kept, linked, given an address, or given an extra alias."""
+    if entry.get("kept") or entry.get(LINK_KEY):
         return False
     name = str(entry.get("name") or "").strip()
     aliases = [str(a).strip() for a in _as_list(entry.get("aliases")) if str(a).strip()]

@@ -14,9 +14,11 @@ import {
   formatNumber,
   translator,
 } from "../language";
+import { useShellPersons } from "../shellPersons";
 import { NO_FILTER } from "../timeline/filter";
 import { TimelineView } from "../timeline/TimelinePage";
 import { valueName } from "../valueNames";
+import { LinkedShellPerson } from "./LinkedShellPerson";
 import {
   type MembershipState,
   personNameFromLocation,
@@ -54,8 +56,16 @@ function CardFacts({
   language: Language;
   t: Translate;
 }) {
+  const shellPersons = useShellPersons();
   return (
     <>
+      {card.orgme_person ? (
+        <LinkedShellPerson
+          id={card.orgme_person}
+          control={shellPersons}
+          t={t}
+        />
+      ) : null}
       <dl className="facts">
         <dt>{t("personKind")}</dt>
         <dd>{valueName(card.kind, t)}</dd>

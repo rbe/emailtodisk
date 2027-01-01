@@ -74,6 +74,10 @@ from pathlib import Path
 #: suffix the extraction stage refuses to treat as an attachment.
 MANUAL_PEOPLE_FILENAME = "people.json"
 
+#: The key of a person row that holds the id of the linked person of OrgMe
+#: (ADR-2027-01-01-uph). The index does not read it.
+LINK_KEY = "orgme_person"
+
 _WHITESPACE = re.compile(r"\s+")
 
 

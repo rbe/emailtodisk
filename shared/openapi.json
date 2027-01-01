@@ -3044,6 +3044,124 @@
           }
         }
       }
+    },
+    "/api/people/link": {
+      "post": {
+        "tags": ["people"],
+        "summary": "Link a person to a person of OrgMe. Body: name, orgme_person (the id, 1 to 200 characters).",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/Action"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Json"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "411": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/people/unlink": {
+      "post": {
+        "tags": ["people"],
+        "summary": "Remove the link of a person to a person of OrgMe. Body: name.",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/Action"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Json"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "411": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/persons": {
+      "get": {
+        "tags": ["subsystem"],
+        "summary": "The persons of people.json that the operator linked to one person of OrgMe, ordered by name, at most 200.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The linked persons.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkedPersons"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3149,6 +3267,9 @@
             "type": "boolean"
           },
           "tools": {
+            "type": "boolean"
+          },
+          "persons": {
             "type": "boolean"
           }
         }
@@ -3367,6 +3488,31 @@
           }
         },
         "required": ["tools"]
+      },
+      "LinkedPersons": {
+        "type": "object",
+        "required": ["persons"],
+        "properties": {
+          "persons": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "required": ["title", "text", "href"],
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "href": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
       }
     }
   }

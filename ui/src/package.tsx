@@ -13,6 +13,7 @@ import { type ComponentType, useMemo } from "react";
 import "@rbe/orgme-ui/tokens.css";
 import { StaleIndex } from "./StaleIndex";
 import { ApiBase } from "./apiBase";
+import { ReadShellPersons } from "./shellPersons";
 import { type Language, type TextKey, translator } from "./language";
 import { LanguageSwitch, useLanguage } from "./LanguageSwitch";
 import { ChronologyPage } from "./chronology/ChronologyPage";
@@ -33,7 +34,11 @@ import "./styles.css";
 function packagePage(
   Page: ComponentType<{ language: Language }>,
 ): ComponentType<SubsystemPageProps> {
-  function PackagePage({ apiBase, language: ofShell }: SubsystemPageProps) {
+  function PackagePage({
+    apiBase,
+    language: ofShell,
+    persons,
+  }: SubsystemPageProps) {
     const [chosen, choose] = useLanguage();
     const language = ofShell ?? chosen;
     const t = useMemo(() => translator(language), [language]);
@@ -44,7 +49,9 @@ function packagePage(
             <LanguageSwitch language={language} choose={choose} t={t} />
           )}
           <StaleIndex t={t} />
-          <Page language={language} />
+          <ReadShellPersons.Provider value={persons ?? null}>
+            <Page language={language} />
+          </ReadShellPersons.Provider>
         </div>
       </ApiBase.Provider>
     );

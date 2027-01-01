@@ -667,6 +667,10 @@ entry back exactly, and holding a key down repeats nothing. Query's dates take `
 *unanswered* the form has **Grade** and **As of**, and the page prints the same statements as the
 command line: people coverage, the uncertain and overdue counts, *possibly answered*, and refusals.
 
+Inside OrgMe, the editor of a person has the part **Person in OrgMe**. It suggests the person of
+OrgMe with the same name, and **Link to …** makes the link. You can choose another person or remove
+the link. `people.json` keeps only the id of that person, in the key `orgme_person`.
+
 The page **Import** runs the same four imports as the command line, one at a time, as a job in the
 server. It shows the step and a progress bar, also after a reload, and **Stop the import** ends it
 after the item in work. The same import run again takes what is missing; `corpus convert` and

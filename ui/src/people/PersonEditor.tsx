@@ -3,6 +3,7 @@ import type { DirectoryRow, LookupOption } from "../api";
 import type { TextKey, Translate } from "../language";
 import { valueName } from "../valueNames";
 import { MergePanel } from "./MergePanel";
+import { OrgmeLink } from "./OrgmeLink";
 import { type Selection, aliasValues, identitiesOf } from "./directory";
 import type { PeopleWrite } from "./usePeopleWrite";
 import type { WriteLabel } from "./UndoBar";
@@ -211,6 +212,9 @@ export function PersonEditor({
         </div>
         {notice ? <p role="alert">{t(notice)}</p> : null}
       </div>
+      {row.kind === "person" ? (
+        <OrgmeLink row={row} control={control} t={t} />
+      ) : null}
       <MergePanel
         open={open}
         rows={rows}
