@@ -60,3 +60,4 @@ Six check agents and one agent for the whole diff read it. Each finding was chec
 - plan: proven: a link out of the folder is not followed, `test_a_link_below_the_attachments_is_not_followed`.
 - plan: proven: missing contacts and unreadable rows are named, `test_a_sender_with_a_name_and_a_short_number_stay_as_they_are` and `test_a_row_that_cannot_be_read_costs_that_row`.
 - regression: none, this change fixes no fault.
+- gates: `make gates` passed with the tools of the cloud machine instead of Podman: 6701 tests passed. 33 were skipped, because they need a program or a model that this machine does not have: the data of Tesseract, ffmpeg, whisper.cpp, or a local model. Each changed file has more than 96 percent of its lines tested.
