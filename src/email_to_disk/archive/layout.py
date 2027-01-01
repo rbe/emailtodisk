@@ -11,6 +11,8 @@ first-level directory of its own and the stream it came from below that:
 | ``import-imap`` | ``<account>/<folder>/`` |
 | ``import-chat`` (WhatsApp) | ``whatsapp/<conversation>/`` |
 | ``import-chat`` (Telegram) | ``telegram/<chat>/`` |
+| ``import-chat`` (Signal) | ``signal/<chat>/`` |
+| ``import-chat`` (Messages of a Mac) | ``messages/<chat>/`` |
 | a chat whose platform nothing settles | ``chat/<conversation>/`` |
 | ``import-files --from DIR`` | ``files/<DIR's name>/`` |
 | ``import-url URL`` | ``web/<URL's host>/`` |
@@ -39,14 +41,18 @@ from urllib.parse import urlsplit
 
 WHATSAPP = "whatsapp"
 TELEGRAM = "telegram"
+SIGNAL = "signal"
+MESSAGES = "messages"
 CHAT = "chat"
 FILES = "files"
 WEB = "web"
 
+#: The messengers that ``corpus nest`` tells apart. Signal and Messages are not among them: their
+#: import came later and has always filed a unit in its own tree.
 CHAT_PLATFORMS = (WHATSAPP, TELEGRAM)
 
 #: First-level directories that belong to an import kind, never to an IMAP account.
-RESERVED = frozenset({WHATSAPP, TELEGRAM, CHAT, FILES, WEB})
+RESERVED = frozenset({WHATSAPP, TELEGRAM, SIGNAL, MESSAGES, CHAT, FILES, WEB})
 
 #: Long enough for a conversation title, short enough that the day and unit
 #: folders below it still fit a path limit.
@@ -81,8 +87,8 @@ def is_reserved(directory_name: str) -> bool:
 
 
 def chat_tree(platform: str, conversation: str) -> Path:
-    """``whatsapp/<conversation>`` or ``telegram/<chat>``, relative to the archive."""
-    if platform not in CHAT_PLATFORMS:
+    """``whatsapp/<conversation>``, ``telegram/<chat>`` and so on, relative to the archive."""
+    if platform not in (*CHAT_PLATFORMS, SIGNAL, MESSAGES):
         raise ValueError(f"Not a chat platform: {platform!r}")
     return Path(platform) / source_slug(conversation, "conversation")
 

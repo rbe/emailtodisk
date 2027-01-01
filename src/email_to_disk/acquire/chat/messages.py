@@ -10,7 +10,7 @@ enumerates, segments, identifies and materialises, and owns no extraction).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 
 @dataclass(frozen=True)
@@ -30,6 +30,10 @@ class ChatMessage:
     #: to paths here - whether the file was included in the export at all is the
     #: importer's question, not the parser's.
     attachments: tuple[str, ...] = ()
+    #: The name to store each of ``attachments`` under, in the same order, where
+    #: the export states one that its own file name does not show (Signal names a
+    #: file by its digest). Empty: each file keeps the name it has in the export.
+    attachment_names: tuple[str, ...] = ()
     #: The export's own identifier for this message, verbatim. Telegram states
     #: one; WhatsApp's `_chat.txt` has none, and one is never invented - the
     #: same rule `threads.py` applies to a missing `Message-ID`, and for the
@@ -60,16 +64,38 @@ class ChatMessage:
         return not self.sender
 
 
+@dataclass(frozen=True)
+class Speaker:
+    """One person of a chat whose export states an id for each person."""
+
+    name: str
+    #: What the app knows this person by, each as ``<kind>:<digest>``.
+    keys: tuple[str, ...] = ()
+    is_owner: bool = False
+
+
 @dataclass
 class ChatConversation:
     """Every message of one chat, in the order the export gave them."""
 
     name: str
     messages: list[ChatMessage] = field(default_factory=list)
-    #: Which app exported it (``archive.layout.WHATSAPP`` / ``TELEGRAM``), set by
+    #: Which app exported it (``archive.layout.WHATSAPP``, ``TELEGRAM``, ``SIGNAL``), set by
     #: the parser that recognised the export. It decides the tree a new burst is
     #: filed under, so a conversation nobody parsed has none and cannot be filed.
     platform: str = ""
+    #: What the app itself knows this chat by, each as ``<kind>:<digest>``: an
+    #: account id, a group key, a phone number. Only an export of a whole account states them, and
+    #: ``account_import`` finds the stored chat by them. Empty for every other export.
+    account_keys: tuple[str, ...] = ()
+    #: What ``conversation_fingerprint`` is for such a chat, instead of a digest of
+    #: its opening, which an edit or a new name changes.
+    stated_fingerprint: str = ""
+    #: Who ``ChatMessage.sender`` is. The parser names a person by the id that the
+    #: export uses, and ``account_import`` puts the name of this chat there.
+    speakers: dict[str, Speaker] = field(default_factory=dict)
+    #: The silence that cuts such a chat into bursts, kept from its first import.
+    threshold: timedelta | None = None
 
     @property
     def participants(self) -> tuple[str, ...]:

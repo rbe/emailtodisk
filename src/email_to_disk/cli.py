@@ -903,7 +903,7 @@ COMMANDS: tuple[Command, ...] = (
     ),
     Command(
         "import-chat",
-        "Step 1 (alternative): copy a WhatsApp or Telegram export in, one unit per burst",
+        "Step 1 (alternative): copy an export of WhatsApp, Telegram, Signal or Messages (SMS) in, one unit per burst",
         run_import_chat,
     ),
     Command(

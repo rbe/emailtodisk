@@ -45,6 +45,9 @@ MAX_EXPORT_DEPTH = 4
 #: Entries (files and directories) the walk lists before it stops: enough for
 #: a folder of exports with their media, few enough that ``--exports ~`` ends.
 MAX_EXPORT_ENTRIES = 50_000
+#: The file that shows an export of a whole account: what ``acquire.chat.signal_app``
+#: and ``messages_app`` read.
+ACCOUNT_FILES = {"main.jsonl": "a Signal export", "chat.db": "a copy of Messages"}
 
 
 @dataclass(frozen=True)
@@ -145,6 +148,19 @@ def scan_exports(
             if entry.is_file(follow_symlinks=False) and entry.name != BODY_FILENAME
         ]
         scan.zips += sum(1 for entry in files if entry.name.lower().endswith(".zip"))
+        account = next(
+            (ACCOUNT_FILES[e.name] for e in files if e.name in ACCOUNT_FILES), ""
+        )
+        if account:
+            # Its units record their messenger, so nest has nothing to settle with
+            # it. A text file that somebody sent lies in there, and is no export.
+            scan.skipped.append(
+                (
+                    _shown(folder, directory),
+                    f"is {account}, which settles no chat.",
+                )
+            )
+            continue
         pages = [entry for entry in visible if _is_page(entry.name)]
         if not pages and any(_is_telegram_json(entry) for entry in files):
             scan.telegram_json.append(_shown(folder, directory))

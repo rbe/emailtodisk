@@ -107,7 +107,7 @@ An archive made by an older version needs a few steps to read the way this one w
 all           import-imap -> convert -> summarize (translate excluded: it doubles LLM cost)
 import-imap   download mail via IMAP                              [expensive]
 import-files  take a directory of documents as units
-import-chat   take a WhatsApp or Telegram export as units
+import-chat   take an export of WhatsApp, Telegram, Signal, or Messages (SMS) as units
 import-url    copy one https:// page, its images, documents and linked pages as one WARC unit  [expensive]
 convert       extract attachments to Markdown (PDF/Office/ODF/.doc/.ics/ZIP/images) [expensive]
 summarize     analyze units into analysis.json and build the timeline  [expensive]
@@ -255,14 +255,16 @@ so the path of a unit says where it came from:
 | `import-imap` | `<account>/<folder>/`, named after the account's `label`, or its username when there is none |
 | `import-chat`, WhatsApp | `whatsapp/<conversation>/` |
 | `import-chat`, Telegram | `telegram/<chat>/` |
+| `import-chat`, Signal | `signal/<chat>/`, one for each chat of the export |
+| `import-chat`, Messages of a Mac | `messages/<chat>/`, one for each number, address, or group |
 | `import-files --from DIR` | `files/<DIR's name>/` |
 | `import-url URL` | `web/<the URL's host>/` (the host you asked for, not the one a redirect ended on) |
 | a chat whose platform nothing settles | `chat/<conversation>/`, filed there by `nest` only |
 
 A conversation, directory or host name keeps its letters, digits, `.` and `-` (`Müller` stays
 `Müller`, `example.com` stays `example.com`); a `_`, a space or other punctuation becomes `-`, and a
-name longer than 60 characters is cut. The five first-level
-names `whatsapp`, `telegram`, `chat`, `files` and `web` are reserved: an IMAP account whose
+name longer than 60 characters is cut. The seven first-level
+names `whatsapp`, `telegram`, `signal`, `messages`, `chat`, `files` and `web` are reserved: an IMAP account whose
 directory would be one of them is refused when `config.json` loads, and `label` is the remedy.
 Adding or dropping an account or a folder moves nothing. Set `label` before the first export if
 you would rather not have your address in every path.
@@ -550,6 +552,54 @@ platform cannot be told apart this way, and are still counted against each other
 A `--refresh` of an export never imported is still refused while another
 conversation holds its name: import it once without `--refresh`.
 
+**Signal gives all chats in one export.** In Signal, open Settings, Chats, "Export chat
+history", and choose the export with media. Signal writes one folder with `main.jsonl` and the
+folder `files/`. Put that folder on the machine that runs the import, and import it on the page
+Import, or with:
+
+```bash
+make corpus ARGS="import-chat --from /path/to/signal-export --dry-run"   # what it would write
+make corpus ARGS="import-chat --from /path/to/signal-export"
+```
+
+- Each chat becomes a conversation of its own under `signal/`. The notes to yourself are the chat
+  `Note to Self`. Two chats with one name become `Anna` and `Anna (2)`.
+- Import a newer export at any time: only messages that the archive does not hold are added. A
+  stored message is never rewritten. So a message that somebody edited or deleted later, or that
+  disappeared, stays as the first import found it, and a contact with a new name stays in the same
+  chat. `--refresh` changes nothing here, and `--reparse` is refused.
+- Choose the export with media the first time. A photo that the first export did not hold is a line
+  `<photo, not included in the export>`, and a later export does not add the file to it.
+- The text is the last version of a message, and the time is the time of the first version. A quoted
+  reply joins the graph of `threads`.
+- A call, a sticker, a poll, a shared contact, a payment, and a deleted message are lines that say
+  what they are. Reactions are not imported. Notices of the app, such as a changed timer, are
+  counted and not imported.
+- The export is not encrypted. Delete it, or keep it in a safe place, after the import.
+
+**SMS and iMessage come from the app Messages of a Mac.** If your iPhone sends its SMS to the
+Mac (Text Message Forwarding in the settings of Messages, or Messages in iCloud), the folder
+of that app holds them. The import reads a copy of it:
+
+1. If Messages is in iCloud, photos and files can be missing on the Mac. Open the chats whose files
+   you need, so that the app loads them. Then quit the app.
+2. In Finder, press Shift-Command-G, type `~/Library`, and copy the folder `Messages` in it into the
+   folder that you import from.
+3. In the app Contacts, select all contacts, and choose File, Export, Export vCard. Save the file
+   in the copied folder. Without it, each person has only a phone number as name, and a later import does
+   not change a name.
+4. Import the copied folder on the page Import, or with:
+
+```bash
+make corpus ARGS="import-chat --from /path/to/Messages --dry-run"   # what it would write
+make corpus ARGS="import-chat --from /path/to/Messages"
+```
+
+Each number, address, or group becomes a conversation under `messages/`. SMS and iMessage with one
+number are one conversation. A later copy adds only new messages, as for Signal: a stored message is
+never rewritten. A file that the copy does not hold is a line that says so, and a later import does not add
+it. The dry run says how many files are missing. Reactions are not imported. Delete the copy after the import, because it holds all your messages.
+
 **Who said it, in a chat.** A forwarded message (`[time] Bob (forwarded from Carol): …`)
 is Carol's text, passed on by Bob at that minute. When Carol wrote it, and to whom, are
 not stated, so both stay unknown. A voice note, photo or file never borrows the text of
@@ -638,7 +688,8 @@ uv run corpus import-chat --from ./export --zone America/New_York
 
 It is read in New York and written, filed and shown in `time_zone`, like everything
 else. `--zone` is not remembered, because it belongs to the export, not the chat.
-Telegram states each message's offset, and that offset is used.
+Telegram states each message's offset, and that offset is used. Signal and Messages
+state each time as an instant, so `--zone` changes nothing for them.
 
 ```bash
 uv run corpus threads              # add --json for the machine-readable form

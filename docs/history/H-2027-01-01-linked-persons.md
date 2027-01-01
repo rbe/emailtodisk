@@ -28,7 +28,7 @@ The operator links a person of `people.json` to a person of OrgMe on the page Pe
 
 ## Develop
 
-`index/people_link.py` stores and removes the link, answers the linked persons, and decides the link of a merge. The page People has the part "Person in OrgMe", and the page of a person names the linked person. `r-python` and `r-node` were used. The version is 0.13.0, and the contract is v0.18.0. `r-review` runs the gates.
+`index/people_link.py` stores and removes the link, answers the linked persons, and decides the link of a merge. The page People has the part "Person in OrgMe", and the page of a person names the linked person. `r-python` and `r-node` were used. The version is 0.15.0, and the contract is v0.18.0. `r-review` runs the gates.
 
 - Decided: a merge of two persons with different links is refused, because only the operator knows which link is right. If wrong: one more click before the merge.
 - Decided: `people --draft --force` keeps the linked persons, because only the operator removes a link. If wrong: one more row to ignore by hand.

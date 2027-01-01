@@ -173,6 +173,16 @@ describe("the page Import", () => {
     });
   });
 
+  it.each([
+    ["en", "Signal and Messages bring all chats at once."],
+    ["de", "Signal und Messages bringen alle Chats auf einmal."],
+  ] as const)("says what each chat app gives in %s", async (language, text) => {
+    importServer(() => done(answer("chat")));
+    await renderPage(language);
+
+    expect(card("Chat")).toHaveTextContent(text);
+  });
+
   it("posts the chat import with its export and refresh", async () => {
     const api = importServer(() => done(answer("chat")));
     renderPage();

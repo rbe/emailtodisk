@@ -668,6 +668,8 @@ const TEXTS = {
     importKnowledge: "knowledge (no model)",
     importDocumentsButton: "Import documents",
     importChat: "Chat",
+    importChatText:
+      "WhatsApp: the file _chat.txt. Telegram or Signal: the folder of the export. SMS and iMessage: a copy of the folder Messages of your Mac, with your contacts in it as a vCard file. Signal and Messages bring all chats at once.",
     importExport: "Export",
     importExportExample: "/path/to/_chat.txt",
     importRefresh: "refresh bodies already imported",
@@ -1419,6 +1421,8 @@ const TEXTS = {
     importKnowledge: "Wissen (ohne Modell)",
     importDocumentsButton: "Dokumente importieren",
     importChat: "Chat",
+    importChatText:
+      "WhatsApp: die Datei _chat.txt. Telegram oder Signal: der Ordner des Exports. SMS und iMessage: eine Kopie des Ordners Messages Ihres Macs, mit Ihren Kontakten darin als vCard-Datei. Signal und Messages bringen alle Chats auf einmal.",
     importExport: "Export",
     importExportExample: "/pfad/zu/_chat.txt",
     importRefresh: "bereits importierte Texte erneuern",
