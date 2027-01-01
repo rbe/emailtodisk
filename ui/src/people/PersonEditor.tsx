@@ -12,6 +12,7 @@ import {
   findRow,
   identitiesOf,
 } from "./directory";
+import { StatusSelect } from "./StatusSelect";
 import type { PeopleWrite } from "./usePeopleWrite";
 import type { WriteLabel } from "./UndoBar";
 
@@ -70,7 +71,10 @@ export function PersonEditor({
         notes,
       }),
       () => ({ kind: "saved", name: name() }),
-      () => stay({ name: display, status: "kept" }),
+      {
+        after: () => stay({ name: display, status: "kept" }),
+        holds: (now) => !findRow(now, name()) && !!findRow(now, display),
+      },
     );
   }
 
@@ -78,16 +82,14 @@ export function PersonEditor({
     setNotice(null);
     setPicked(status);
     if (await mayLeave(saveRef)) {
-      await control
-        .store(
-          "status",
-          () => ({ name: name(), status }),
-          () => ({ kind: "status", name: name(), status }),
-          () => stay({ name: name(), status }),
-        )
-        .catch(control.report);
+      await control.write(
+        "status",
+        () => ({ name: name(), status }),
+        () => ({ kind: "status", name: name(), status }),
+        () => stay({ name: name(), status }),
+      );
     }
-    setPicked((now) => (now === status ? null : now));
+    setPicked(null);
   }
 
   function detach(alias: string): void {
@@ -143,29 +145,18 @@ export function PersonEditor({
           key={row.kind}
           initial={{ name: row.name, notes: row.notes ?? "" }}
           write={storeFields}
+          locked={control.replacing}
           saveRef={saveRef}
           t={t}
         />
       ) : null}
       <div className="editor-form">
-        <label>
-          {t("peopleStatus")}
-          <select
-            value={picked ?? (known ? row.status : "")}
-            onChange={(event) => void storeStatus(event.target.value)}
-          >
-            {known ? null : (
-              <option value="" disabled>
-                —
-              </option>
-            )}
-            {statuses.map((option) => (
-              <option key={option.value} value={option.value}>
-                {valueName(option.value, t, option.label)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <StatusSelect
+          status={picked ?? (known ? row.status : "")}
+          statuses={statuses}
+          store={(status) => void storeStatus(status)}
+          t={t}
+        />
         <h3>{t("peopleIdentities")}</h3>
         {identities.length === 0 ? (
           <p className="muted">{t("peopleNoIdentities")}</p>

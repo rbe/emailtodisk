@@ -16,6 +16,7 @@ import {
   colourName,
   translator,
 } from "../language";
+import { UndoButton } from "../UndoButton";
 import { StoredText } from "./StoredText";
 import { type GroupsControl, useGroups } from "./useGroups";
 
@@ -68,9 +69,13 @@ function LastChange({ control, t }: Controlled) {
   return (
     <p className="saved" role="status">
       {t("changeSaved")}{" "}
-      <button type="button" disabled={busy} onClick={() => void takeBack()}>
+      <UndoButton
+        offer={undo}
+        takeBack={(held) => void takeBack(held)}
+        busy={busy}
+      >
         {t("undoLastChange")}
-      </button>
+      </UndoButton>
     </p>
   );
 }
@@ -163,7 +168,7 @@ function DisputeCard({
     <section className="card group" aria-label={name}>
       <h3 className="name">{name}</h3>
       <StoredText
-        key={`name-${control.undone}`}
+        undone={control.undone}
         label={t("disputeName", { name })}
         initial={name}
         missing={t("nameMissing")}
@@ -171,7 +176,7 @@ function DisputeCard({
         t={t}
       />
       <StoredText
-        key={`description-${control.undone}`}
+        undone={control.undone}
         label={t("disputeDescription", { name })}
         initial={dispute.description}
         long
@@ -303,7 +308,7 @@ function Details({
         }
       />
       <StoredText
-        key={`description-${control.undone}`}
+        undone={control.undone}
         label={t("groupDescription", { name })}
         initial={group.description ?? ""}
         long
@@ -434,6 +439,7 @@ function GroupCard({
         t={t}
       />
       <StoredText
+        undone={control.undone}
         label={t("groupName", { name })}
         initial={name}
         missing={t("nameMissing")}

@@ -24,11 +24,23 @@ export interface UndoOffer<Label> {
 // waits before it can change the name.
 export type Lazy<T> = T | (() => T);
 
+// What a field does around its write.
+export interface StoreSteps {
+  // Runs when the page has the directory with the change.
+  after: () => void;
+  // Says whether the directory holds the change. The page asks when the server
+  // did not answer the write, because it can have made the change.
+  holds: (rows: readonly DirectoryRow[]) => boolean;
+}
+
 export interface PeopleWrite<Label> {
   failure: WriteFailure | null;
   offer: UndoOffer<Label> | null;
   // True while a write of a button runs.
   busy: boolean;
+  // True while a write runs that gives the editor another entry or starts it
+  // again. A text that the reader types then would get lost.
+  replacing: boolean;
   // Counts the undos, so that an editor starts again from the file.
   undone: number;
   // The directory as the last write left it, or null before the first write.
@@ -47,16 +59,61 @@ export interface PeopleWrite<Label> {
     action: PeopleAction,
     body: Lazy<Record<string, unknown>>,
     label: Lazy<Label>,
-    after?: () => void,
+    steps: StoreSteps,
   ) => Promise<void>;
-  // Shows a failure on the page.
-  report: (cause: unknown) => void;
-  undo: () => Promise<void>;
+  // Takes back the change of `offer`. It does nothing when a later change
+  // replaced that offer, because the reader did not ask for that one.
+  undo: (offer: UndoOffer<Label> | null) => Promise<void>;
 }
 
 function valueOf<T>(lazy: Lazy<T>): T {
   return typeof lazy === "function" ? (lazy as () => T)() : lazy;
 }
+
+// The directory that the next write builds on. A read that failed after a
+// write is due again before the next write, with the steps that wait for it:
+// an old directory would write an old value back.
+function useDirectory(
+  reload: (before?: (state: PeopleState) => void) => Promise<void>,
+) {
+  const rows = useRef<readonly DirectoryRow[] | null>(null);
+  const due = useRef<(() => void)[] | null>(null);
+
+  // `after` runs once, in the same step as the page gets the directory.
+  const readBack = useCallback(
+    async (after?: () => void) => {
+      due.current = [...(due.current ?? []), ...(after ? [after] : [])];
+      await reload((state) => {
+        rows.current = state.directory ?? null;
+        const steps = due.current ?? [];
+        due.current = null;
+        steps.forEach((step) => step());
+      });
+    },
+    [reload],
+  );
+
+  const catchUp = useCallback(async () => {
+    if (due.current) await readBack();
+  }, [readBack]);
+
+  // The server did not answer, so only the next read says what it holds.
+  const doubt = useCallback(({ after, holds }: StoreSteps) => {
+    due.current = [
+      ...(due.current ?? []),
+      () => {
+        if (holds(rows.current ?? [])) after();
+      },
+    ];
+  }, []);
+
+  const directory = useCallback(() => rows.current, []);
+  return { readBack, catchUp, doubt, directory };
+}
+
+const REPLACES: readonly PeopleAction[] = ["status", "merge", "restore"];
+
+const NO_STEPS: StoreSteps = { after: () => {}, holds: () => false };
 
 // The writes of people.json that the people pages share. Each write answers
 // with its own undo. The page holds one undo: the last write's, until the
@@ -68,11 +125,11 @@ export function usePeopleWrite<Label>(
 ): PeopleWrite<Label> {
   const [failure, setFailure] = useState<WriteFailure | null>(null);
   const [offer, setOffer] = useState<UndoOffer<Label> | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [running, setRunning] = useState<PeopleAction | null>(null);
   const [undone, setUndone] = useState(0);
   const pressed = useRef(false);
   const latest = useRef<UndoOffer<Label> | null>(null);
-  const rows = useRef<readonly DirectoryRow[] | null>(null);
+  const { readBack, catchUp, doubt, directory } = useDirectory(reload);
   const queue = useWriteQueue();
 
   const keepOffer = useCallback((next: UndoOffer<Label> | null) => {
@@ -85,56 +142,42 @@ export function usePeopleWrite<Label>(
     setFailure({ status: failed.status, message: failed.message });
   }, []);
 
-  // Reads the directory again. `after` runs once, in the same step as the page
-  // gets the new directory, and also when the read fails.
-  const readBack = useCallback(
-    async (after?: () => void) => {
-      let ran = false;
-      const finish = () => {
-        if (!ran) after?.();
-        ran = true;
-      };
-      try {
-        await reload((state) => {
-          rows.current = state.directory ?? null;
-          finish();
-        });
-      } finally {
-        finish();
-      }
-    },
-    [reload],
-  );
-
   const send = useCallback(
     async (
       action: PeopleAction,
       body: Lazy<Record<string, unknown>>,
       label: Lazy<Label>,
+      steps: StoreSteps,
     ) => {
+      await catchUp();
       const said = valueOf(label);
-      const answer = await changePeople(apiBase, action, valueOf(body));
-      keepOffer(answer.undo ? { label: said, undo: answer.undo } : null);
+      try {
+        const answer = await changePeople(apiBase, action, valueOf(body));
+        keepOffer(answer.undo ? { label: said, undo: answer.undo } : null);
+      } catch (cause) {
+        if (asRequestFailed(cause).status === 0) doubt(steps);
+        throw cause;
+      }
     },
-    [apiBase, keepOffer],
+    [apiBase, catchUp, doubt, keepOffer],
   );
 
   const store = useCallback<PeopleWrite<Label>["store"]>(
-    (action, body, label, after) =>
+    (action, body, label, steps) =>
       queue(async () => {
-        await send(action, body, label);
+        await send(action, body, label, steps);
         setFailure(null);
         // The change is stored. A failed read is not a failure of the write.
-        await readBack(after).catch(report);
+        await readBack(steps.after).catch(report);
       }),
     [queue, send, readBack, report],
   );
 
   const press = useCallback(
-    async (work: () => Promise<void>) => {
+    async (action: PeopleAction, work: () => Promise<void>) => {
       if (pressed.current) return;
       pressed.current = true;
-      setBusy(true);
+      setRunning(action);
       setFailure(null);
       try {
         await queue(work);
@@ -142,7 +185,7 @@ export function usePeopleWrite<Label>(
         report(cause);
       } finally {
         pressed.current = false;
-        setBusy(false);
+        setRunning(null);
       }
     },
     [queue, report],
@@ -150,20 +193,17 @@ export function usePeopleWrite<Label>(
 
   const write = useCallback<PeopleWrite<Label>["write"]>(
     (action, body, label, after) =>
-      press(async () => {
-        await send(action, body, label);
+      press(action, async () => {
+        await send(action, body, label, NO_STEPS);
         await readBack(after);
       }),
     [press, send, readBack],
   );
 
-  // The undo is read when its turn comes: a field that lost the focus to the
-  // Undo button is stored first, and that is then the last change.
-  const undo = useCallback(
-    () =>
-      press(async () => {
-        const held = latest.current;
-        if (!held) return;
+  const undo = useCallback<PeopleWrite<Label>["undo"]>(
+    (held) =>
+      press("restore", async () => {
+        if (!held || latest.current !== held) return;
         // The server refuses an undo when the entries changed since, and
         // writes nothing. It would refuse the same undo again, so it goes.
         keepOffer(null);
@@ -173,17 +213,17 @@ export function usePeopleWrite<Label>(
     [apiBase, press, keepOffer, readBack],
   );
 
-  const directory = useCallback(() => rows.current, []);
-
+  const busy = running !== null;
+  const replacing = busy && REPLACES.includes(running);
   return {
     failure,
     offer,
     busy,
+    replacing,
     undone,
     directory,
     write,
     store,
-    report,
     undo,
   };
 }

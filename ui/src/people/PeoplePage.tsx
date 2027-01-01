@@ -65,7 +65,7 @@ export function PeoplePage({ language }: { language: Language }) {
       <p className="caption">{t("peopleIntro")}</p>
       <PeopleCounts state={list.state} t={t} />
       {control.failure ? <WriteFailed failure={control.failure} t={t} /> : null}
-      <UndoBar control={control} t={t} />
+      <UndoBar control={control} leave={() => mayLeave(editor)} t={t} />
       <div className="people-panes">
         <section className="people-list" aria-label={t("peopleDirectory")}>
           <label>

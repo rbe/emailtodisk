@@ -8,7 +8,7 @@
   },
   "dependencies": {
     "@rbe/orgme-contract": "github:rbe/orgme-contract#v0.18.0",
-    "@rbe/orgme-ui": "github:rbe/orgme-ui#v0.2.0",
+    "@rbe/orgme-ui": "github:rbe/orgme-ui#342543355399d0fea664bcc29a72029bf351eb3e",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

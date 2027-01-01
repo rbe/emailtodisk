@@ -4,6 +4,7 @@ import { saveChronology } from "../api";
 import { useApiBase } from "../apiBase";
 import type { Language, Translate } from "../language";
 import { SaveLine } from "../SaveLine";
+import { useStoredWrite } from "../storedWrite";
 import { chronologyHtml, documentTitle, downloadHtml } from "./exportHtml";
 import { Markdown } from "./markdown";
 import type { ChronologyControl, Opened } from "./useChronology";
@@ -26,11 +27,15 @@ export function ChronologyEditor({
   const apiBase = useApiBase();
   const [text, setText] = useState(opened.text);
   const stored = useRef(opened.text);
+  const send = useStoredWrite<string>(
+    async (sent) => void (await saveChronology(apiBase, opened.file, sent)),
+    t,
+  );
   const save = useAutosave(
     // An empty field does not empty the file.
     text.trim() ? text : null,
     async (sent) => {
-      await saveChronology(apiBase, opened.file, sent);
+      await send(sent);
       stored.current = sent;
     },
     { typed: text, ref: control.editor },

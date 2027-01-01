@@ -105,6 +105,7 @@ const TEXTS = {
     colour_pink: "Pink",
     colour_grey: "Grey",
     changeSaved: "The change is saved.",
+    changeLost: "Your last change is not stored.",
     undoLastChange: "Undo the last change",
     changeRefused: "The server did not make the change",
     notes: "Notes",
@@ -565,6 +566,7 @@ const TEXTS = {
     peopleUndo: "Undo",
     peopleUndoHint: "Put the entries back exactly as they were",
     peopleUndoUntil: "Available until your next change.",
+    peopleStatusWaits: "Stored when you press Enter or leave the field.",
     queueNav: "Queue",
     queueIntro:
       "One card for each name that is still to sort into people.json. Click every address that belongs to the name, then Keep. Or say that the name is two different people, ignore it, or merge it into a person who is already in the file.",
@@ -835,6 +837,7 @@ const TEXTS = {
     colour_pink: "Rosa",
     colour_grey: "Grau",
     changeSaved: "Die Änderung ist gespeichert.",
+    changeLost: "Ihre letzte Änderung ist nicht gespeichert.",
     undoLastChange: "Letzte Änderung rückgängig machen",
     changeRefused: "Der Server hat die Änderung nicht ausgeführt",
     notes: "Notizen",
@@ -1307,6 +1310,8 @@ const TEXTS = {
     peopleUndo: "Rückgängig",
     peopleUndoHint: "Stellt die Einträge genau so wieder her, wie sie waren",
     peopleUndoUntil: "Möglich bis zu Ihrer nächsten Änderung.",
+    peopleStatusWaits:
+      "Wird gespeichert, sobald Sie Enter drücken oder das Feld verlassen.",
     queueNav: "Warteschlange",
     queueIntro:
       "Eine Karte für jeden Namen, der noch in people.json einzusortieren ist. Wählen Sie jede Adresse, die zum Namen gehört, und klicken Sie dann auf Übernehmen. Oder sagen Sie, dass der Name zwei verschiedene Personen meint, ignorieren Sie ihn oder führen Sie ihn mit einer Person zusammen, die schon in der Datei steht.",

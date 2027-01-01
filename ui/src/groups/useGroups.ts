@@ -39,7 +39,7 @@ export interface GroupsControl {
   refused: Refused | null;
   // The undo of the last change, or null when no change can be taken back.
   undo: LastUndo | null;
-  // Counts the undos, so that each field starts again from the file.
+  // Counts the undos, so that a field can start again from the file.
   undone: number;
   reload: () => void;
   // Sends one change of a button or a choice. The promise says whether the
@@ -57,8 +57,16 @@ export interface GroupsControl {
     target?: ChangeTarget,
     after?: () => void,
   ) => Promise<void>;
-  // Takes the last change back.
-  takeBack: () => Promise<void>;
+  // Takes back the change of `held`. It does nothing when a later change
+  // replaced that undo, because the reader did not ask for that one.
+  takeBack: (held: LastUndo) => Promise<void>;
+}
+
+// A rename that the server did not answer. It can have made the change.
+interface DoubtedRename {
+  from: string;
+  to: string;
+  after?: () => void;
 }
 
 // Loads the groups and the disputes, and sends each change of the reader to
@@ -71,6 +79,7 @@ export function useGroups(apiBase: string): GroupsControl {
   const [undo, setUndo] = useState<LastUndo | null>(null);
   const [undone, setUndone] = useState(0);
   const latestUndo = useRef<LastUndo | null>(null);
+  const doubted = useRef<DoubtedRename | null>(null);
   const queue = useWriteQueue();
 
   const offer = useCallback((next: LastUndo | null) => {
@@ -124,6 +133,20 @@ export function useGroups(apiBase: string): GroupsControl {
     [],
   );
 
+  // Reads which name the group has after a rename without an answer. Each later
+  // change of the group needs that name.
+  const settleRename = useCallback(async () => {
+    const rename = doubted.current;
+    if (!rename) return;
+    const groups = await fetchGroups(apiBase);
+    doubted.current = null;
+    const has = (name: string) =>
+      groups.groups.some((group) => group.name === name);
+    const happened = has(rename.to) && !has(rename.from);
+    show(groups, happened ? rename : undefined);
+    if (happened) rename.after?.();
+  }, [apiBase, show]);
+
   const send = useCallback(
     async (
       action: GroupAction | DisputeAction,
@@ -131,18 +154,27 @@ export function useGroups(apiBase: string): GroupsControl {
       target: ChangeTarget,
       after?: () => void,
     ) => {
+      await settleRename();
       const sent = body();
-      const groups = await changeGroups(apiBase, action, sent, target);
       const renamed =
         target === "groups" && action === "rename"
           ? { from: String(sent.name), to: String(sent.new_name).trim() }
           : undefined;
-      show(groups, renamed);
-      setRefused(null);
-      offer(groups.undo ? { target, undo: groups.undo } : null);
-      after?.();
+      // A rename that arrived, although its answer got lost.
+      if (renamed && renamed.from === renamed.to) return;
+      try {
+        const groups = await changeGroups(apiBase, action, sent, target);
+        show(groups, renamed);
+        setRefused(null);
+        offer(groups.undo ? { target, undo: groups.undo } : null);
+        after?.();
+      } catch (cause) {
+        if (renamed && asRequestFailed(cause).status === 0)
+          doubted.current = { ...renamed, after };
+        throw cause;
+      }
     },
-    [apiBase, offer, show],
+    [apiBase, offer, settleRename, show],
   );
 
   const store = useCallback<GroupsControl["store"]>(
@@ -171,18 +203,18 @@ export function useGroups(apiBase: string): GroupsControl {
     [guarded, store],
   );
 
-  // The undo is read when its turn comes: a field that lost the focus to the
-  // Undo button is stored first, and that is then the last change.
-  const takeBack = useCallback(async () => {
-    await guarded(() =>
-      queue(async () => {
-        const held = latestUndo.current;
-        if (!held) return;
-        await send("undo", () => ({ undo: held.undo }), held.target);
-        setUndone((count) => count + 1);
-      }),
-    );
-  }, [guarded, queue, send]);
+  const takeBack = useCallback<GroupsControl["takeBack"]>(
+    async (held) => {
+      await guarded(() =>
+        queue(async () => {
+          if (latestUndo.current !== held) return;
+          await send("undo", () => ({ undo: held.undo }), held.target);
+          setUndone((count) => count + 1);
+        }),
+      );
+    },
+    [guarded, queue, send],
+  );
 
   return {
     state,

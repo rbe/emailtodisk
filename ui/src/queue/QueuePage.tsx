@@ -57,7 +57,7 @@ export function QueuePage({ language }: { language: Language }) {
     arrowright: () => step(1),
     "[": () => step(-1),
     "]": () => step(1),
-    u: () => void control.undo(),
+    u: () => void control.undo(control.offer),
   });
 
   if (list.phase === "failed") {

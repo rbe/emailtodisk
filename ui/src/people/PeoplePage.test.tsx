@@ -1,5 +1,5 @@
 // id: ADR-0014 ADR-2027-01-01-n4s
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiBase } from "../apiBase";
@@ -42,6 +42,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.localStorage.clear();
 });
+
+const saving = {
+  save: (body: Record<string, unknown>, now: typeof DIRECTORY) =>
+    now.map((row) =>
+      row.name === body.name
+        ? {
+            ...row,
+            name: String(body.display),
+            notes: String(body.notes),
+            aliases: body.aliases as string[],
+          }
+        : row,
+    ),
+};
 
 describe("the page People, the directory", () => {
   it("lists each entry with the counts of the server and asks only for the directory and the statuses", async () => {
@@ -220,20 +234,6 @@ describe("the page People, the editor", () => {
         .map((option) => option.textContent),
     ).toContain("two different people");
   });
-
-  const saving = {
-    save: (body: Record<string, unknown>, now: typeof DIRECTORY) =>
-      now.map((row) =>
-        row.name === body.name
-          ? {
-              ...row,
-              name: String(body.display),
-              notes: String(body.notes),
-              aliases: body.aliases as string[],
-            }
-          : row,
-      ),
-  };
 
   it("stores an edit before it shows another entry", async () => {
     const api = peopleServer(DIRECTORY, saving);
@@ -697,5 +697,102 @@ describe("the page People in German", () => {
       await screen.findByText(/„A. Beispiel“ von „Anna Beispiel“ entfernt\./),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Rückgängig" })).toBeVisible();
+  });
+});
+
+describe("the page People, changes that must not get lost", () => {
+  it("stores a name on Enter", async () => {
+    const api = peopleServer(DIRECTORY, saving);
+    renderPage();
+    const user = await openEditor("Anna Beispiel");
+    await user.type(screen.getByLabelText("Display name"), "a{Enter}");
+
+    await vi.waitFor(() =>
+      expect(api.to("POST", "/api/people/save")[0]?.body).toMatchObject({
+        name: "Anna Beispiel",
+        display: "Anna Beispiela",
+      }),
+    );
+  });
+
+  it("stores a status of the keyboard only when the reader leaves the field", async () => {
+    const api = peopleServer(DIRECTORY, { status: (_body, now) => now });
+    renderPage();
+    const user = await openEditor("Bernd Muster");
+    const select = screen.getByLabelText("Status");
+    select.focus();
+    fireEvent.keyDown(select, { key: "ArrowDown" });
+    fireEvent.change(select, { target: { value: "ignore" } });
+    fireEvent.keyDown(select, { key: "ArrowDown" });
+    fireEvent.change(select, { target: { value: "place" } });
+    expect(
+      screen.getByText("Stored when you press Enter or leave the field."),
+    ).toBeVisible();
+    expect(api.to("POST", "/api/people/status")).toHaveLength(0);
+
+    await user.tab();
+
+    await vi.waitFor(() =>
+      expect(api.to("POST", "/api/people/status").map((c) => c.body)).toEqual([
+        { name: "Bernd Muster", status: "place" },
+      ]),
+    );
+  });
+
+  it("does not take back a text that the reader typed after the offered undo", async () => {
+    const api = peopleServer(DIRECTORY, {
+      ...saving,
+      detach: (_body, now) => now,
+      restore: (_body, now) => now,
+    });
+    renderPage();
+    const user = await openEditor("Anna Beispiel");
+    await user.click(
+      screen.getByRole("button", { name: "Remove A. Beispiel" }),
+    );
+    await screen.findByText("Available until your next change.");
+    await user.type(screen.getByLabelText("Notes"), "!");
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+
+    await vi.waitFor(() =>
+      expect(api.to("POST", "/api/people/save")).toHaveLength(1),
+    );
+    await vi.waitFor(() =>
+      expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled(),
+    );
+    expect(api.to("POST", "/api/people/restore")).toHaveLength(0);
+    expect(screen.getByLabelText("Notes")).toHaveValue(
+      "Colleague from the club!",
+    );
+  });
+
+  it("reads the directory again before a change that follows a failed read", async () => {
+    const api = peopleServer(DIRECTORY, saving);
+    renderPage();
+    const user = await openEditor("Anna Beispiel");
+    const real = vi.mocked(fetch).getMockImplementation()!;
+    let broken = true;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (broken && !init?.method && api.to("POST", "/api/people/save").length)
+        return json(500, { error: "No read." });
+      return real(input, init);
+    });
+    const display = screen.getByLabelText("Display name");
+    await user.clear(display);
+    await user.type(display, "Anna Neu{Enter}");
+    await screen.findByText("No read.");
+    expect(screen.getByLabelText("Display name")).toHaveValue("Anna Neu");
+
+    broken = false;
+    await user.type(screen.getByLabelText("Notes"), "!");
+    await user.tab();
+
+    await vi.waitFor(() =>
+      expect(api.to("POST", "/api/people/save")[1]?.body).toMatchObject({
+        name: "Anna Neu",
+        notes: "Colleague from the club!",
+      }),
+    );
   });
 });

@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { Translate } from "../language";
 import { SaveLine } from "../SaveLine";
+import { useStoredWrite } from "../storedWrite";
 
 export interface PersonValues {
   name: string;
@@ -20,11 +21,14 @@ export interface PersonValues {
 export function PersonFields({
   initial,
   write,
+  locked,
   saveRef,
   t,
 }: {
   initial: PersonValues;
   write: (values: PersonValues) => Promise<void>;
+  // True while a write runs whose answer starts the fields again.
+  locked: boolean;
   // Lets the page ask whether it may leave the person (mayLeave).
   saveRef: RefObject<Autosave | null>;
   t: Translate;
@@ -33,10 +37,11 @@ export function PersonFields({
   const [name, setName] = useState(initial.name);
   const [notes, setNotes] = useState(initial.notes);
   const stored = useRef(initial);
+  const send = useStoredWrite(write, t);
   const save = useAutosave(
     name.trim() ? { name: name.trim(), notes } : null,
     async (values) => {
-      await write(values);
+      await send(values);
       stored.current = values;
     },
     { typed: { name: typed, notes }, ref: saveRef },
@@ -76,6 +81,7 @@ export function PersonFields({
           type="text"
           autoComplete="off"
           value={typed}
+          readOnly={locked}
           onChange={(event) => setTyped(event.target.value)}
           onBlur={() => setName(typed)}
           onKeyDown={onKeyDown}
@@ -86,6 +92,7 @@ export function PersonFields({
         <textarea
           placeholder={t("peopleNotesExample")}
           value={notes}
+          readOnly={locked}
           onChange={(event) => setNotes(event.target.value)}
         />
       </label>
