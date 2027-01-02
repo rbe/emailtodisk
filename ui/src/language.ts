@@ -12,6 +12,10 @@ const TEXTS = {
     languageCode: "en",
     appName: "corpus",
     skipToContent: "Skip to content",
+    signOut: "Sign out",
+    signInEnded:
+      "Your sign-in ended. What you typed stays in this window. Sign in, then repeat the last step.",
+    signInAgain: "Sign in in a new tab",
     navigation: "Pages",
     openMenu: "Open menu",
     closeMenu: "Close menu",
@@ -742,6 +746,10 @@ const TEXTS = {
     languageCode: "de",
     appName: "corpus",
     skipToContent: "Zum Inhalt springen",
+    signOut: "Abmelden",
+    signInEnded:
+      "Deine Anmeldung ist beendet. Deine Eingaben bleiben in diesem Fenster. Melde dich an und wiederhole dann den letzten Schritt.",
+    signInAgain: "In einem neuen Tab anmelden",
     navigation: "Seiten",
     openMenu: "Menü öffnen",
     closeMenu: "Menü schließen",

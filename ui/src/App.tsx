@@ -5,6 +5,7 @@ import { LanguageSwitch, useLanguage } from "./LanguageSwitch";
 import { ChronologyPage } from "./chronology/ChronologyPage";
 import { GroupsPage } from "./groups/GroupsPage";
 import { NotesPage } from "./notes/NotesPage";
+import { SignedOutNotice, SignOutLink } from "./Login";
 import { StaleIndex } from "./StaleIndex";
 import { ImportPage } from "./import/ImportPage";
 import { OverviewPage } from "./overview/OverviewPage";
@@ -82,12 +83,16 @@ export function App() {
             currentId={currentId}
             onNavigate={closeDrawer}
             footer={
-              <LanguageSwitch language={language} choose={choose} t={t} />
+              <>
+                <LanguageSwitch language={language} choose={choose} t={t} />
+                <SignOutLink t={t} />
+              </>
             }
           />
         )}
       >
         <div id="main" className="emailtodisk-ui" tabIndex={-1}>
+          <SignedOutNotice t={t} />
           <StaleIndex t={t} />
           <Page language={language} />
         </div>

@@ -1331,9 +1331,12 @@ def test_a_source_written_in_the_same_second_does_not_count_as_changed(
     unit_dir.mkdir()
     sidecar = unit_dir / "report.pdf.md"
     sidecar.write_text("extracted", encoding="utf-8")
-    (unit_dir / "message_body.txt").write_text("body", encoding="utf-8")
-
-    truncated = datetime.fromtimestamp(sidecar.stat().st_mtime).replace(microsecond=0)
+    body = unit_dir / "message_body.txt"
+    body.write_text("body", encoding="utf-8")
+    # Set, because the two writes can fall on both sides of a full second.
+    truncated = datetime(2024, 1, 15, 9, 30, 10)
+    os.utime(sidecar, (truncated.timestamp() + 0.1,) * 2)
+    os.utime(body, (truncated.timestamp() + 0.9,) * 2)
     analysis = replace(corpus[0], generated_at=truncated.isoformat())
 
     assert _sources_changed_since_analysis(_loaded(unit_dir), analysis) is False

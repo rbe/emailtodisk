@@ -1807,7 +1807,20 @@ make uninstall        # remove the launcher
 make run              # build the image and start it at https://127.0.0.1:8447 with an empty archive
 make run ARCHIVE_DIR=/path/to/archive   # the same, over your archive
 make stop             # remove what make run started
+make sign-in          # print a new sign-in link of the login service
 ```
+
+**Sign-in.** With the image of the login service [rbe/orgme-login](https://github.com/rbe/orgme-login)
+on your machine, `make run` starts that service too and prints its sign-in link. Only a signed-in
+browser may then open `https://127.0.0.1:8447`. The menu shows "Abmelden" or "Sign out", and
+`corpus serve` follows within one minute. This works only on the port 8447: with another `HOST_PORT`,
+`make run` has no sign-in. The launcher, `make corpus`, and `corpus serve` on the host have none
+either. `make stop` leaves the login service running, because other apps use it too.
+
+A script cannot sign in. Give it a token: `ORGME_TOKEN_FILE` names a file with mode `600` by its
+absolute path, and the script sends `Authorization: Bearer <token>`. Without the
+login service, `make run` says that it does not use the file, because a browser cannot send a token
+([ADR-0019](docs/adr/ADR-0019.md)).
 
 <a id="demo-data"></a>**A test without your own mail.** `make demo-data` writes an invented archive to
 `build/demo`, with dates around today: mails with attachments, a WhatsApp chat, a Telegram group, one

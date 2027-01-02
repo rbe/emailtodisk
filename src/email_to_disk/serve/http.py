@@ -144,6 +144,14 @@ from email_to_disk.serve.importing import (
     prepare_import,
 )
 from email_to_disk.serve.job_output import mark_server_thread
+from email_to_disk.serve.login_gate import (
+    LOGIN_ADDRESS,
+    LoginGate,
+    PageAnswer,
+    Refused,
+    Visit,
+)
+from email_to_disk.serve.login_service import login_service_from
 from email_to_disk.serve.subsystem import (
     SUBSYSTEM_DIR_ENV,
     SUBSYSTEM_TLS_DIR,
@@ -248,6 +256,10 @@ class ServeRequest:
     repeated_headers: frozenset[str] = frozenset()
     #: The token of ``ORGME_TOKEN_FILE``; empty when serve runs without one (ADR-2026-12-13-r22).
     required_token: str = ""
+    #: The address of the login service, which the page links to; empty without one (ADR-0019).
+    login_address: str = ""
+    #: What the links of a stored web page carry, because their frame sends no cookie.
+    link_pass: str = ""
 
 
 @dataclass(frozen=True)
@@ -257,6 +269,8 @@ class ServeResponse:
     body: bytes | FileSpan
     content_type: str = "application/json; charset=utf-8"
     extra_headers: dict[str, str] = field(default_factory=dict)
+    #: Each one is a header of its own.
+    cookies: tuple[str, ...] = ()
 
 
 #: Sent with every HTML page that brings no policy of its own (bug 135, review
@@ -282,6 +296,7 @@ def response_headers(response: ServeResponse) -> list[tuple[str, str]]:
         ("Content-Length", str(len(response.body))),
         ("X-Content-Type-Options", "nosniff"),
         *extra.items(),
+        *(("Set-Cookie", cookie) for cookie in response.cookies),
     ]
 
 
@@ -341,7 +356,7 @@ def _write_origin(request: ServeRequest) -> str | None:
     return None
 
 
-def _gate(request: ServeRequest) -> ServeResponse | None:
+def _foreign_host(request: ServeRequest) -> ServeResponse | None:
     host = _header(request, "Host")
     if "host" in request.repeated_headers or not host_header_is_loopback(host):
         return _json_error(
@@ -349,6 +364,63 @@ def _gate(request: ServeRequest) -> ServeResponse | None:
             "Host header must name loopback. corpus serve is not reachable "
             "as another hostname.",
         )
+    return None
+
+
+def _page_answer(answer: PageAnswer) -> ServeResponse:
+    """A page or a redirect of the sign-in."""
+    cookies = tuple(value for name, value in answer.headers if name == "Set-Cookie")
+    others = {name: value for name, value in answer.headers if name != "Set-Cookie"}
+    return ServeResponse(
+        answer.status,
+        answer.html.encode("utf-8"),
+        content_type=_STATIC_TYPES[".html"],
+        extra_headers={**PAGE_FRAME_HEADERS, "Cache-Control": "no-store", **others},
+        cookies=cookies,
+    )
+
+
+def admit(
+    request: ServeRequest, login: LoginGate | None
+) -> ServeRequest | ServeResponse:
+    """The request when the sign-in lets it go on, otherwise the answer (ADR-0019).
+
+    The socket handler calls this once for each request, because the way back
+    from the login service uses up its code. A program with the token of
+    ``ORGME_TOKEN_FILE`` needs no sign-in.
+    """
+    if login is None:
+        return request
+    foreign = _foreign_host(request)
+    if foreign is not None:
+        return foreign
+    bearer = _header(request, "Authorization")
+    if request.required_token and bearer_accepted(bearer, request.required_token):
+        return request
+    parsed = urlparse(request.path)
+    visit = Visit(request.method, parsed.path, parsed.query, request.headers)
+    try:
+        answer = login.answer(visit)
+    except Refused as refused:
+        response = _json_error(refused.status, refused.message)
+        if refused.status != 401:
+            return response
+        return replace(response, extra_headers={"WWW-Authenticate": "Bearer"})
+    if answer is not None:
+        return _page_answer(answer)
+    return replace(
+        request,
+        required_token="",
+        login_address=LOGIN_ADDRESS,
+        link_pass=login.link_pass(visit),
+    )
+
+
+def _gate(request: ServeRequest) -> ServeResponse | None:
+    foreign = _foreign_host(request)
+    if foreign is not None:
+        return foreign
+    host = _header(request, "Host")
     if request.required_token and not bearer_accepted(
         _header(request, "Authorization"), request.required_token
     ):
@@ -1222,10 +1294,17 @@ def _static(name: str, directory: Path) -> ServeResponse:
     )
 
 
-def _app_page() -> ServeResponse:
-    """The React page, or one plain page that names `make build` when it is not built."""
+def _app_page(login_address: str = "") -> ServeResponse:
+    """The React page, or one plain page that names `make build` when it is not built.
+
+    The page shows a link to the sign-out when it finds the address of the login service.
+    """
     if (APP_DIR / "index.html").is_file():
-        return _static("index.html", APP_DIR)
+        page = _static("index.html", APP_DIR)
+        if not login_address:
+            return page
+        named = f'<meta name="login-service" content="{login_address}"></head>'
+        return replace(page, body=page.body.replace(b"</head>", named.encode(), 1))
     return ServeResponse(
         200,
         _APP_NOT_BUILT.encode("utf-8"),
@@ -1650,6 +1729,7 @@ def _webpage_get(call: _Call) -> ServeResponse:
         call.query_value("path"),
         url=call.query_value("url"),
         form=call.query_value("form"),
+        link_pass=call.request.link_pass,
     )
     if payload.get("error"):
         return _json_error(int(payload.get("status") or 404), str(payload["error"]))
@@ -1745,7 +1825,7 @@ _ROUTES: tuple[_Route, ...] = (
         _paths("/api/assistant/undo"),
         reads_body=True,
     ),
-    _Route("GET", lambda call: _app_page(), paths=APP_PAGES),
+    _Route("GET", lambda call: _app_page(call.request.login_address), paths=APP_PAGES),
     _Route(
         "GET", lambda call: _answer(groups_answer(call.root)), _paths("/api/groups")
     ),
@@ -1869,14 +1949,22 @@ _ROUTES: tuple[_Route, ...] = (
 )
 
 
-def make_server(settings, host: str, port: int, tls_context, token: str = ""):
+def make_server(
+    settings,
+    host: str,
+    port: int,
+    tls_context,
+    token: str = "",
+    login: LoginGate | None = None,
+):
     """The listening HTTPS server for an address ``listen_address`` already passed.
 
     Split from ``run_serve`` so a test can run the real handler on port 0.
     ``tls_context`` is ``serve.tls.server_context``; there is no plain HTTP
     (ADR-0020). The TLS handshake runs in the thread of the request, so a
     slow client does not hold the accept loop. With ``token``, every request
-    needs it as a bearer token (ADR-2026-12-13-r22).
+    needs it as a bearer token (ADR-2026-12-13-r22). With ``login``, a signed-in
+    browser may go on too (ADR-0019).
     """
     import http.server
     import socket
@@ -1903,6 +1991,13 @@ def make_server(settings, host: str, port: int, tls_context, token: str = ""):
                 repeated_headers=_repeated_names(self.headers.keys()),
                 required_token=token,
             )
+            admitted = _guarded(self.command, lambda: admit(request, login))
+            if isinstance(admitted, ServeResponse):
+                # The unread body must not be parsed as the next request.
+                self.close_connection = True
+                self._write(admitted, head=head)
+                return
+            request = admitted
             if self.command == "PUT":
                 self._receive(request)
                 return
@@ -2039,6 +2134,18 @@ def _tls_dir(raw_dir: str | None, subsystem_dir: Path | None) -> Path:
     return Path(raw_dir) if raw_dir else default_tls_dir()
 
 
+def _login_gate(env) -> LoginGate | None:
+    """The sign-in that ``ORGME_LOGIN_CLIENT_DIR`` turns on, or exit 1 with the reason."""
+    try:
+        service = login_service_from(dict(env))
+    except ValueError as exc:
+        print(str(exc))
+        raise SystemExit(1) from None
+    if service is None:
+        return None
+    return LoginGate(service, lambda line: print(f"corpus serve: {line}"))
+
+
 def run_serve(settings, args=None) -> None:
     """``corpus serve``. Loopback HTTPS; writes people.json / queries.json / reanalyze.json / unit_metadata.json / annotations.json / corrections.json; import writes units."""
     from email_to_disk.serve.bind import (
@@ -2072,10 +2179,17 @@ def run_serve(settings, args=None) -> None:
         raise SystemExit(1) from None
     raw_tls_dir = getattr(args, "tls_dir", None) if args is not None else None
     tls_context = _tls_context(_tls_dir(raw_tls_dir, subsystem.archive_dir))
-    if subsystem.token:
+    login = None if subsystem.archive_dir is not None else _login_gate(os.environ)
+    if login is not None:
+        print("corpus serve: a browser signs in at the login service.")
+        if subsystem.token:
+            print(f"corpus serve: a program sends the token of {TOKEN_FILE_ENV}.")
+    elif subsystem.token:
         print(f"corpus serve: each request needs the bearer token of {TOKEN_FILE_ENV}.")
     try:
-        httpd = make_server(settings, host, port, tls_context, token=subsystem.token)
+        httpd = make_server(
+            settings, host, port, tls_context, token=subsystem.token, login=login
+        )
     except OSError as exc:
         print(bind_failure(host, port, exc))
         raise SystemExit(1) from None
