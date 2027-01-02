@@ -19,7 +19,7 @@ from pathlib import Path
 
 SUBSYSTEM_NAME = "emailtodisk"
 CONTRACT_VERSION = 4
-#: The port of contract rule 8 and of the RalfSkills port table (owner, 13 December 2026).
+#: The port of contract rule 8 (owner, 13 December 2026).
 SUBSYSTEM_PORT = 8447
 SUBSYSTEM_HOST = "127.0.0.1"
 TOKEN_FILE_ENV = "ORGME_TOKEN_FILE"
