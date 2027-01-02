@@ -13,9 +13,9 @@ from pathlib import Path
 import re
 import time
 
-from email_to_disk.convert.audio import AudioConverter
-from email_to_disk.convert.opendocument import OpenDocumentConverter
-from email_to_disk.convert import (
+from argos.convert.audio import AudioConverter
+from argos.convert.opendocument import OpenDocumentConverter
+from argos.convert import (
     CalendarConverter,
     ConversionResult,
     ConverterRegistry,
@@ -32,17 +32,17 @@ from email_to_disk.convert import (
     is_pipeline_output,
     run_extraction,
 )
-from email_to_disk.archive import provenance
-from email_to_disk.archive.provenance import read_manifest
-from email_to_disk.archive.storage import (
+from argos.archive import provenance
+from argos.archive.provenance import read_manifest
+from argos.archive.storage import (
     UNIT_METADATA_FILENAME,
     is_generated_markdown,
 )
-from email_to_disk.convert import driver as driver_mod
-from email_to_disk.convert import orientation as orientation_mod
-from email_to_disk.convert import pdf as pdf_mod
-from email_to_disk.settings import PipelineSettings
-from email_to_disk.archive.storage import ArchiveStorage
+from argos.convert import driver as driver_mod
+from argos.convert import orientation as orientation_mod
+from argos.convert import pdf as pdf_mod
+from argos.settings import PipelineSettings
+from argos.archive.storage import ArchiveStorage
 import pytest
 
 from tests.fixtures.documents import (
@@ -626,7 +626,7 @@ def test_a_text_only_pdf_is_unchanged_and_its_blank_page_not_ocrd(
 
     id: ADR-0006
     """
-    from email_to_disk.convert.engine import markitdown_engine
+    from argos.convert.engine import markitdown_engine
     from tests.fixtures.documents import make_pdf
 
     path = tmp_path / "report.pdf"
@@ -1177,7 +1177,7 @@ def _pdf_with_annotation(body: str, comment: str, author: str = "Reviewer") -> b
 
 def test_pdf_comments_are_recovered_and_labelled(tmp_path):
     """id: ADR-0006"""
-    from email_to_disk.convert.pdf import COMMENTS_HEADING, _annotation_texts
+    from argos.convert.pdf import COMMENTS_HEADING, _annotation_texts
 
     pdf = tmp_path / "reviewed.pdf"
     pdf.write_bytes(_pdf_with_annotation("Body text of the letter.", "Frist beachten!"))
@@ -1222,7 +1222,7 @@ def test_a_truncated_utf16_annotation_does_not_cost_the_others(tmp_path):
 
     id: ADR-0006
     """
-    from email_to_disk.convert.pdf import _annotation_texts
+    from argos.convert.pdf import _annotation_texts
 
     truncated = b"\xfe\xff" + "Ein Hinweis".encode("utf-16-be") + b"\xa0"
     intact = b"\xfe\xff" + "Zweiter Hinweis".encode("utf-16-be")
@@ -1239,7 +1239,7 @@ def test_a_truncated_utf16_annotation_does_not_cost_the_others(tmp_path):
 
 def test_pdf_text_strings_decode_by_their_byte_order_mark():
     """id: ADR-0006"""
-    from email_to_disk.convert.pdf import _decode_pdf_text
+    from argos.convert.pdf import _decode_pdf_text
 
     assert _decode_pdf_text(b"\xfe\xff" + "Ein".encode("utf-16-be")) == "Ein"
     assert _decode_pdf_text(b"\xff\xfe" + "Ein".encode("utf-16-le")) == "Ein"
@@ -1251,7 +1251,7 @@ def test_pdf_text_strings_decode_by_their_byte_order_mark():
 
 def test_decoding_a_damaged_string_never_raises():
     """id: ADR-0006"""
-    from email_to_disk.convert.pdf import _decode_pdf_text
+    from argos.convert.pdf import _decode_pdf_text
 
     assert _decode_pdf_text(b"\xfe\xff\x00E\xa0")  # odd trailing byte
     assert _decode_pdf_text(b"\xff\xfe\x00")
@@ -1260,7 +1260,7 @@ def test_decoding_a_damaged_string_never_raises():
 def test_a_pdf_without_annotations_is_unchanged(tmp_path):
     """id: ADR-0006"""
     from tests.fixtures.documents import make_text_pdf
-    from email_to_disk.convert.pdf import _with_comments
+    from argos.convert.pdf import _with_comments
 
     pdf = tmp_path / "plain.pdf"
     pdf.write_bytes(make_text_pdf("Just body text."))
@@ -1270,7 +1270,7 @@ def test_a_pdf_without_annotations_is_unchanged(tmp_path):
 
 def test_unreadable_annotations_never_break_extraction(tmp_path):
     """id: ADR-0006"""
-    from email_to_disk.convert.pdf import _with_comments
+    from argos.convert.pdf import _with_comments
 
     broken = tmp_path / "broken.pdf"
     broken.write_bytes(b"%PDF-1.4\ntruncated")
@@ -1339,7 +1339,7 @@ def test_a_highlight_quotes_the_marked_text_not_the_other_end_of_the_page(tmp_pa
 
     id: ADR-0006
     """
-    from email_to_disk.convert.pdf import _annotation_texts
+    from argos.convert.pdf import _annotation_texts
 
     # Measured against this fixture: HEADLINE at PDF y ~748–758, FOOTNOTE ~64–74.
     top = _highlight("50 747 101 747 101 759 50 759", "top comment")
@@ -1356,7 +1356,7 @@ def test_a_highlight_quotes_the_marked_text_not_the_other_end_of_the_page(tmp_pa
     assert top_line.startswith('> "HEADLINE"')
     assert bottom_line.startswith('> "FOOTNOTE"')
 
-    from email_to_disk.convert.pdf import COMMENTS_HEADING, _with_comments
+    from argos.convert.pdf import COMMENTS_HEADING, _with_comments
 
     sidecar = _with_comments("Body of the letter.", pdf, pdf.name)
     assert COMMENTS_HEADING in sidecar
@@ -1370,7 +1370,7 @@ def test_a_sticky_note_is_not_given_the_nearest_paragraph(tmp_path):
 
     id: ADR-0006
     """
-    from email_to_disk.convert.pdf import _annotation_texts
+    from argos.convert.pdf import _annotation_texts
 
     pdf = tmp_path / "reviewed.pdf"
     pdf.write_bytes(_pdf_with_annotation("HEADLINE payment due", "Frist beachten!"))
@@ -1383,7 +1383,7 @@ def test_a_sticky_note_is_not_given_the_nearest_paragraph(tmp_path):
 
 def test_an_underline_quotes_the_marked_text_too(tmp_path):
     """id: ADR-0006"""
-    from email_to_disk.convert.pdf import _annotation_texts
+    from argos.convert.pdf import _annotation_texts
 
     annot = _highlight(
         "50 747 101 747 101 759 50 759", "unterstrichen", subtype="Underline"
@@ -1403,7 +1403,7 @@ def test_a_highlight_on_a_scan_has_a_page_and_no_quoted_anchor(tmp_path):
     id: ADR-0006
     """
     from tests.fixtures.documents import make_scanned_pdf
-    from email_to_disk.convert.pdf import _annotation_texts
+    from argos.convert.pdf import _annotation_texts
 
     annot = _highlight("50 1700 200 1700 200 1740 50 1740", "scan comment")
     pdf = tmp_path / "scanned.pdf"
@@ -1452,12 +1452,12 @@ def test_only_accepts_a_suffix_with_or_without_its_dot(tmp_path):
 
 def test_convert_command_passes_only_through_from_the_cli(tmp_path):
     """Regression guard: --only existed on run_extraction and on the standalone
-    convert-pdfs entry point, but was never wired to `corpus convert`,
+    convert-pdfs entry point, but was never wired to `argos convert`,
     so the documented flag failed with 'unrecognized arguments'.
 
     id: ADR-0006
     """
-    from email_to_disk.cli import build_parser, run_convert
+    from argos.cli import build_parser, run_convert
 
     parser = build_parser()
     args = parser.parse_args(["convert", "--only", "pdf", "--dir", str(tmp_path)])
@@ -1487,7 +1487,7 @@ def test_threads_command_is_registered_with_its_json_flag():
 
     id: ADR-0006
     """
-    from email_to_disk.cli import COMMANDS_BY_NAME, build_parser
+    from argos.cli import COMMANDS_BY_NAME, build_parser
 
     assert "threads" in COMMANDS_BY_NAME
     parser = build_parser()
@@ -1715,7 +1715,7 @@ def test_one_failing_attachment_does_not_take_down_the_pool(tmp_path):
 
 def test_workers_below_one_is_refused_rather_than_silently_serialised():
     """id: ADR-0006"""
-    from email_to_disk.settings import parse_worker_count
+    from argos.settings import parse_worker_count
 
     with pytest.raises(ValueError, match="must be >= 1"):
         parse_worker_count(0, name="extraction.workers")
@@ -1725,7 +1725,7 @@ def test_workers_below_one_is_refused_rather_than_silently_serialised():
 
 def test_workers_auto_resolves_to_a_capped_positive_count():
     """id: ADR-0006"""
-    from email_to_disk.settings import parse_worker_count
+    from argos.settings import parse_worker_count
 
     resolved = parse_worker_count("auto")
     assert 1 <= resolved <= 4, (
@@ -2031,7 +2031,7 @@ def test_a_progress_line_names_a_file_by_its_path_in_the_archive(tmp_path):
 
     id: ADR-0006
     """
-    from email_to_disk.convert.base import display_path, shown_as
+    from argos.convert.base import display_path, shown_as
 
     settings = make_settings(tmp_path)
     scan = (

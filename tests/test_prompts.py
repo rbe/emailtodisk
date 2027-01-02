@@ -13,10 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.analysis import prompts
-from email_to_disk.analysis.analyzers.structured import SYSTEM_PROMPT, system_prompt_for
-from email_to_disk.analysis.event_kind_text import EventKindTextError
-from email_to_disk.analysis.schema import (
+from argos.analysis import prompts
+from argos.analysis.analyzers.structured import SYSTEM_PROMPT, system_prompt_for
+from argos.analysis.event_kind_text import EventKindTextError
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     MAX_ACTION_ITEMS,
     MAX_EVENTS,
@@ -40,7 +40,7 @@ def test_the_packaged_prompt_ships_inside_the_package():
     path = prompts.prompt_path("structured_system")
     assert path.is_file()
     assert path.parent.name == "prompts"
-    assert "email_to_disk" in path.parts
+    assert "argos" in path.parts
 
 
 def test_every_kind_definition_reaches_the_rendered_prompt():
@@ -141,7 +141,7 @@ UNCHANGING_PROMPT = "a system prompt that this test never edits"
 
 def _with_schema(monkeypatch, patched: dict) -> None:
     """Swap in an edited extraction schema and drop the digest cache."""
-    from email_to_disk.analysis import extraction_schema
+    from argos.analysis import extraction_schema
 
     monkeypatch.setattr(extraction_schema, "EXTRACTION_JSON_SCHEMA", patched)
     prompts.reload()
@@ -150,7 +150,7 @@ def _with_schema(monkeypatch, patched: dict) -> None:
 def _edited_schema(**changes) -> dict:
     import copy
 
-    from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
+    from argos.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
 
     patched = copy.deepcopy(EXTRACTION_JSON_SCHEMA)
     patched["properties"].update(changes)
@@ -171,7 +171,7 @@ def test_changing_a_capacity_limit_changes_the_prompt_id(monkeypatch):
     """
     import copy
 
-    from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
+    from argos.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
 
     before = prompts.prompt_id(UNCHANGING_PROMPT)
     patched = copy.deepcopy(EXTRACTION_JSON_SCHEMA)
@@ -184,7 +184,7 @@ def test_loosening_required_changes_the_prompt_id(monkeypatch):
     """id: ADR-0007"""
     import copy
 
-    from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
+    from argos.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
 
     before = prompts.prompt_id(UNCHANGING_PROMPT)
     patched = copy.deepcopy(EXTRACTION_JSON_SCHEMA)
@@ -201,7 +201,7 @@ def test_reordering_properties_changes_the_prompt_id(monkeypatch):
     """
     import copy
 
-    from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
+    from argos.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
 
     before = prompts.prompt_id(UNCHANGING_PROMPT)
     patched = copy.deepcopy(EXTRACTION_JSON_SCHEMA)
@@ -217,8 +217,8 @@ def test_a_schema_change_makes_stored_analyses_stale(
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.pipeline import _prompt_changed_since_analysis
-    from email_to_disk.analysis.schema import EmailAnalysis
+    from argos.analysis.pipeline import _prompt_changed_since_analysis
+    from argos.analysis.schema import EmailAnalysis
 
     settings = settings_for(tmp_path)
     analysed = EmailAnalysis(
@@ -269,8 +269,8 @@ def test_an_analysis_records_which_prompt_produced_it(tmp_path: Path, settings_f
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.pipeline import _prompt_changed_since_analysis
-    from email_to_disk.analysis.schema import EmailAnalysis
+    from argos.analysis.pipeline import _prompt_changed_since_analysis
+    from argos.analysis.schema import EmailAnalysis
 
     settings = settings_for(tmp_path)
     current = prompts.prompt_id(system_prompt_for(settings))
@@ -316,8 +316,8 @@ def test_an_analysis_with_no_recorded_prompt_counts_as_stale(
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.pipeline import _prompt_changed_since_analysis
-    from email_to_disk.analysis.schema import EmailAnalysis
+    from argos.analysis.pipeline import _prompt_changed_since_analysis
+    from argos.analysis.schema import EmailAnalysis
 
     legacy = EmailAnalysis(
         schema_version=5,
@@ -338,8 +338,8 @@ def test_an_analysis_with_no_recorded_prompt_counts_as_stale(
 
 def test_prompt_hash_survives_the_analysis_json_round_trip():
     """id: ADR-0007"""
-    from email_to_disk.analysis.schema import EmailAnalysis
-    from email_to_disk.analysis.serde import analysis_from_dict, analysis_to_dict
+    from argos.analysis.schema import EmailAnalysis
+    from argos.analysis.serde import analysis_from_dict, analysis_to_dict
 
     original = EmailAnalysis(
         schema_version=5,
@@ -362,7 +362,7 @@ def test_migrating_a_schema_4_file_leaves_the_prompt_unknown(tmp_path: Path):
     """id: ADR-0007"""
     import json
 
-    from email_to_disk.analysis import store
+    from argos.analysis import store
 
     payload = {
         "schema_version": 4,
@@ -413,8 +413,8 @@ def test_no_prompt_text_is_left_in_python():
 
     id: ADR-0007
     """
-    import email_to_disk.analysis.analyzers.structured as structured_mod
-    import email_to_disk.analysis.translator as translator_mod
+    import argos.analysis.analyzers.structured as structured_mod
+    import argos.analysis.translator as translator_mod
 
     for module in (structured_mod, translator_mod):
         source = Path(module.__file__).read_text(encoding="utf-8")
@@ -479,7 +479,7 @@ def test_the_extraction_prompt_still_frames_the_source_boundaries():
     """
     from types import SimpleNamespace
 
-    from email_to_disk.analysis.analyzers.structured import build_extraction_prompt
+    from argos.analysis.analyzers.structured import build_extraction_prompt
 
     ctx = SimpleNamespace(
         subject="s", sent_at="t", date_str="", sender="", recipients=()
@@ -498,7 +498,7 @@ def test_a_value_containing_a_dollar_sign_is_inserted_verbatim():
     """
     from types import SimpleNamespace
 
-    from email_to_disk.analysis.analyzers.structured import build_extraction_prompt
+    from argos.analysis.analyzers.structured import build_extraction_prompt
 
     ctx = SimpleNamespace(
         subject="Kosten $500", sent_at="t", date_str="", sender="", recipients=()
@@ -510,7 +510,7 @@ def test_a_value_containing_a_dollar_sign_is_inserted_verbatim():
 
 def test_translation_uses_a_different_prompt_for_a_partial_document():
     """id: ADR-0007"""
-    from email_to_disk.analysis.translator import build_chunk_prompt
+    from argos.analysis.translator import build_chunk_prompt
 
     whole = build_chunk_prompt("x", "de", "en", part=1, total=1)
     part = build_chunk_prompt("x", "de", "en", part=2, total=5)
@@ -525,7 +525,7 @@ def test_translation_uses_a_different_prompt_for_a_partial_document():
 
 
 def _analysis(**kwargs):
-    from email_to_disk.analysis.schema import EmailAnalysis
+    from argos.analysis.schema import EmailAnalysis
 
     base = dict(
         schema_version=5,
@@ -546,7 +546,7 @@ def _analysis(**kwargs):
 
 def test_a_model_swap_is_detected(tmp_path: Path, settings_for):
     """id: ADR-0007"""
-    from email_to_disk.analysis.pipeline import _model_changed_since_analysis
+    from argos.analysis.pipeline import _model_changed_since_analysis
 
     settings = settings_for(tmp_path, **{"llm.model": "Qwen3.5-9B-MLX-4bit"})
     assert not _model_changed_since_analysis(
@@ -560,7 +560,7 @@ def test_an_analysis_with_no_recorded_model_counts_as_stale(
     tmp_path: Path, settings_for
 ):
     """id: ADR-0007"""
-    from email_to_disk.analysis.pipeline import _model_changed_since_analysis
+    from argos.analysis.pipeline import _model_changed_since_analysis
 
     settings = settings_for(tmp_path, **{"llm.model": "m"})
     assert _model_changed_since_analysis(settings, _analysis(model=""))
@@ -572,11 +572,11 @@ def test_the_model_and_prompt_axes_are_independent(tmp_path: Path, settings_for)
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.pipeline import (
+    from argos.analysis.pipeline import (
         _model_changed_since_analysis,
         _prompt_changed_since_analysis,
     )
-    from email_to_disk.analysis.analyzers.structured import system_prompt_for
+    from argos.analysis.analyzers.structured import system_prompt_for
 
     settings = settings_for(tmp_path, **{"llm.model": "m"})
     current_prompt = prompts.prompt_id(system_prompt_for(settings))
@@ -600,8 +600,8 @@ def test_the_schema_limits_are_reported_against_the_token_budget(
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.pipeline import _warn_if_schema_exceeds_token_budget
-    from email_to_disk.analysis.schema import worst_case_response_tokens
+    from argos.analysis.pipeline import _warn_if_schema_exceeds_token_budget
+    from argos.analysis.schema import worst_case_response_tokens
 
     needed = worst_case_response_tokens()
 
@@ -725,7 +725,7 @@ def test_editing_the_extraction_template_changes_the_prompt_id(tmp_path, monkeyp
 
     id: ADR-0007
     """
-    from email_to_disk.analysis import prompts
+    from argos.analysis import prompts
 
     before = prompts.prompt_id("a system prompt")
 
@@ -749,7 +749,7 @@ def test_whitespace_alone_does_not_invalidate_an_archive(tmp_path):
 
     id: ADR-0007
     """
-    from email_to_disk.analysis import prompts
+    from argos.analysis import prompts
 
     override = tmp_path / "prompts"
     override.mkdir()
@@ -914,7 +914,7 @@ def test_a_num_ctx_change_makes_stored_analyses_stale(tmp_path: Path, settings_f
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.pipeline import _prompt_changed_since_analysis
+    from argos.analysis.pipeline import _prompt_changed_since_analysis
 
     wide = settings_for(tmp_path, **{"llm.num_ctx": 16384})
     narrow = settings_for(tmp_path, **{"llm.num_ctx": 8192})
@@ -934,7 +934,7 @@ def test_an_inverted_context_rule_makes_stored_analyses_stale(
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.pipeline import _prompt_changed_since_analysis
+    from argos.analysis.pipeline import _prompt_changed_since_analysis
 
     settings = settings_for(tmp_path)
     analysed = _analysis(
@@ -969,7 +969,7 @@ def test_the_carried_block_of_a_message_uses_the_override(tmp_path: Path):
     """id: ADR-0007"""
     from types import SimpleNamespace
 
-    from email_to_disk.analysis.analyzers.structured import build_extraction_prompt
+    from argos.analysis.analyzers.structured import build_extraction_prompt
 
     out = build_extraction_prompt(
         SimpleNamespace(
@@ -1040,7 +1040,7 @@ def test_an_event_kinds_file_must_define_every_kind(tmp_path: Path):
 @pytest.mark.parametrize("command", ["summarize", "relate", "translate"])
 def test_each_command_that_asks_the_model_takes_a_prompt_dir(command):
     """id: ADR-0010"""
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     args = build_parser().parse_args([command, "--prompt-dir", "/tmp/variant"])
 
@@ -1055,7 +1055,7 @@ def test_each_command_that_asks_the_model_takes_a_prompt_dir(command):
 def _extraction_prompt(sender: str, recipients: tuple[str, ...]) -> str:
     from types import SimpleNamespace
 
-    from email_to_disk.analysis.analyzers.structured import build_extraction_prompt
+    from argos.analysis.analyzers.structured import build_extraction_prompt
 
     ctx = SimpleNamespace(
         subject="s", sent_at="t", date_str="", sender=sender, recipients=recipients
@@ -1100,7 +1100,7 @@ def test_a_refusal_is_defined_by_one_kind_only():
 
 def test_the_model_gives_its_reason_before_its_verdict():
     """id: ADR-0007"""
-    from email_to_disk.index.adjudicate import ADJUDICATION_SCHEMA
+    from argos.index.adjudicate import ADJUDICATION_SCHEMA
 
     assert next(iter(ADJUDICATION_SCHEMA["properties"])) == "reason"
     assert ADJUDICATION_SCHEMA["required"][0] == "reason"

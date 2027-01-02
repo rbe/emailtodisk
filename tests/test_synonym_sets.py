@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from email_to_disk.index import synonym_sets, word_list
+from argos.index import synonym_sets, word_list
 
 TEXT = """\
 # OpenThesaurus test lines, written by hand

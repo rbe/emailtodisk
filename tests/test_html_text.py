@@ -1,6 +1,6 @@
 import pytest
 
-from email_to_disk.archive.html_text import _SKIPPED_ELEMENTS, html_to_text
+from argos.archive.html_text import _SKIPPED_ELEMENTS, html_to_text
 
 
 def test_empty_input():

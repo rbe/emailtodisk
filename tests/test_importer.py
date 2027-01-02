@@ -14,18 +14,18 @@ import json
 
 import pytest
 
-from email_to_disk.acquire.importer import (
+from argos.acquire.importer import (
     MAX_FILES_PER_UNIT,
     plan_import,
     run_import,
 )
-from email_to_disk.archive.identity import digest_file
-from email_to_disk.archive.provenance import (
+from argos.archive.identity import digest_file
+from argos.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,
     render_manifest,
 )
-from email_to_disk.archive.storage import (
+from argos.archive.storage import (
     UNIT_METADATA_FILENAME,
     ArchiveStorage,
     UnitKind,

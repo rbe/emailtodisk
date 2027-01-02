@@ -16,11 +16,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from email_to_disk.serve import http as serve_http
-from email_to_disk.serve.http import make_server, run_serve
-from email_to_disk.serve.login_gate import LoginGate, step_cookie
-from email_to_disk.serve.login_service import LoginService, login_service_from
-from email_to_disk.serve.tls import certificate_files, server_context
+from argos.serve import http as serve_http
+from argos.serve.http import make_server, run_serve
+from argos.serve.login_gate import LoginGate, step_cookie
+from argos.serve.login_service import LoginService, login_service_from
+from argos.serve.tls import certificate_files, server_context
 from tests.test_serve import _archive
 from tests.test_serve_webpage import WARC, _archive as _warc_archive, _page
 
@@ -46,7 +46,7 @@ class FakeLogin(http.server.BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802
         text = self.rfile.read(int(self.headers["Content-Length"])).decode()
         form = dict(urllib.parse.parse_qsl(text))
-        name = base64.b64encode(f"emailtodisk:{SECRET}".encode()).decode()
+        name = base64.b64encode(f"argos:{SECRET}".encode()).decode()
         if self.headers["Authorization"] != f"Basic {name}":
             self.send(401, {"error": "invalid_client"})
         elif self.path == "/introspection":
@@ -88,7 +88,7 @@ class Answer:
 
 
 class Serve:
-    """A running ``corpus serve`` with a sign-in, and a browser for it."""
+    """A running ``argos serve`` with a sign-in, and a browser for it."""
 
     def __init__(self, folder, settings, stop, token=""):
         self._stop = stop
@@ -156,7 +156,7 @@ def test_a_sign_in_opens_the_wanted_page_with_a_token_as_a_cookie(started):
     start, back, signed_in = serve.sign_in("/unit?path=a%20b&tab=files")
     assert start.location.startswith("https://localhost:8453/auth?")
     query = start.query()
-    assert query["client_id"] == "emailtodisk"
+    assert query["client_id"] == "argos"
     assert query["redirect_uri"] == f"{serve.base}/login/callback"
     assert (back.status, back.location) == (303, "/unit?path=a%20b&tab=files")
     sent = serve.login.exchanges
@@ -166,7 +166,7 @@ def test_a_sign_in_opens_the_wanted_page_with_a_token_as_a_cookie(started):
     challenge = base64.urlsafe_b64encode(digest).decode().rstrip("=")
     assert challenge == query["code_challenge"]
     cookie = next(line for line in back.set_cookies if "the-token" in line)
-    assert cookie.startswith("__Host-emailtodisk-login-token=the-token; ")
+    assert cookie.startswith("__Host-argos-login-token=the-token; ")
     for part in ("HttpOnly", "Secure", "SameSite=Lax", "Path=/"):
         assert part in cookie
     assert serve.ask(DATA, signed_in).status == 200
@@ -242,7 +242,7 @@ def test_two_tabs_sign_in_and_only_three_open_sign_ins_stay(started):
     both = {"Cookie": "; ".join(tab.cookie()["Cookie"] for tab in tabs)}
     pages = [serve.come_back(tab, cookies=both).location for tab in tabs]
     assert pages == ["/notes", "/query"]
-    steps = "; ".join(f"__Host-emailtodisk-login-step-{n}=x" for n in range(4))
+    steps = "; ".join(f"__Host-argos-login-step-{n}=x" for n in range(4))
     cookies = serve.ask("/login", {"Cookie": steps}).set_cookies
     dropped = [line.split("=")[0][-1] for line in cookies if "Max-Age=0" in line]
     assert dropped == ["0", "1"]
@@ -254,7 +254,7 @@ def test_each_request_needs_a_sign_in_except_for_the_health(started):
     refused = serve.ask(DATA)
     assert (refused.status, refused.headers["WWW-Authenticate"]) == (401, "Bearer")
     assert list(json.loads(refused.text)) == ["error"]
-    wrong = {"Cookie": "__Host-emailtodisk-login-token=other"}
+    wrong = {"Cookie": "__Host-argos-login-token=other"}
     assert serve.ask(DATA, wrong).status == 401
     for path in ("/api/file?path=a", "/app/assets/index.js", "/tools", "/nowhere"):
         assert serve.ask(path).status == 401
@@ -385,7 +385,7 @@ def test_only_a_serve_that_runs_alone_has_a_sign_in(
         raise OSError
 
     monkeypatch.setattr(serve_http, "make_server", stopped)
-    monkeypatch.setenv("CORPUS_SERVE_TLS_DIR", str(tmp_path / "tls"))
+    monkeypatch.setenv("ARGOS_SERVE_TLS_DIR", str(tmp_path / "tls"))
     monkeypatch.delenv("ORGME_TOKEN_FILE", raising=False)
     monkeypatch.delenv("ORGME_SUBSYSTEM_DIR", raising=False)
     monkeypatch.setenv("ORGME_LOGIN_CLIENT_DIR", str(tmp_path))
@@ -404,7 +404,7 @@ def test_the_service_has_an_https_address(tmp_path, settings_for, monkeypatch, c
     with pytest.raises(ValueError, match="not an https address"):
         login_service_from(env)
     monkeypatch.delenv("ORGME_SUBSYSTEM_DIR", raising=False)
-    monkeypatch.setenv("CORPUS_SERVE_TLS_DIR", str(tmp_path / "tls"))
+    monkeypatch.setenv("ARGOS_SERVE_TLS_DIR", str(tmp_path / "tls"))
     for name, value in env.items():
         monkeypatch.setenv(name, value)
     with pytest.raises(SystemExit):

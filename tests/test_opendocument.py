@@ -11,10 +11,10 @@ from __future__ import annotations
 import zipfile
 from pathlib import Path
 
-from email_to_disk.archive.letter_cues import letter_cues
-from email_to_disk.convert.base import STATUS_EXTRACTED, STATUS_FAILED
-from email_to_disk.convert.opendocument import OpenDocumentConverter
-from email_to_disk.convert.registry import build_default_registry
+from argos.archive.letter_cues import letter_cues
+from argos.convert.base import STATUS_EXTRACTED, STATUS_FAILED
+from argos.convert.opendocument import OpenDocumentConverter
+from argos.convert.registry import build_default_registry
 
 OFFICE = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
 TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"

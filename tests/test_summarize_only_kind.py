@@ -11,9 +11,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.pipeline import _holds_kind, process_mailbox_timeline
-from email_to_disk.analysis.schema import EventKind
+from argos.analysis import store
+from argos.analysis.pipeline import _holds_kind, process_mailbox_timeline
+from argos.analysis.schema import EventKind
 from tests.fixtures import MailboxSpec, build_mailbox
 from tests.test_analyzers import FakeProvider, patch_provider
 
@@ -125,7 +125,7 @@ def test_what_it_declines_to_touch_still_reaches_the_timeline(
 
 def test_the_flag_is_wired_to_the_command(tmp_path):
     """id: ADR-0007"""
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     args = build_parser().parse_args(
         ["summarize", "--only-kind", "payment", "deadline"]

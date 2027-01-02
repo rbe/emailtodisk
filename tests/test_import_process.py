@@ -7,16 +7,16 @@ pay for last year's letters.
 
 from __future__ import annotations
 
-from email_to_disk.analysis import store
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.cli import (
+from argos.analysis import store
+from argos.archive.storage import ArchiveStorage
+from argos.cli import (
     build_parser,
     run_export,
     run_import,
     run_import_chat,
     run_import_url,
 )
-from email_to_disk.acquire.process import process_new_units
+from argos.acquire.process import process_new_units
 from tests.test_index_query import event, unit as mail_unit
 
 
@@ -70,11 +70,11 @@ def test_nothing_new_does_not_walk_the_archive(
     """id: ADR-0005"""
     calls: list[str] = []
     monkeypatch.setattr(
-        "email_to_disk.acquire.process.run_extraction",
+        "argos.acquire.process.run_extraction",
         lambda *a, **k: calls.append("convert"),
     )
     monkeypatch.setattr(
-        "email_to_disk.acquire.process.process_mailbox_timeline",
+        "argos.acquire.process.process_mailbox_timeline",
         lambda *a, **k: calls.append("summarize"),
     )
     process_new_units(settings_for(tmp_path), [])
@@ -101,7 +101,7 @@ def test_import_files_process_leaves_a_sibling_untouched(
     def boom(*_a, **_k):
         raise AssertionError("knowledge must not create a provider")
 
-    monkeypatch.setattr("email_to_disk.analysis.pipeline.create_provider", boom)
+    monkeypatch.setattr("argos.analysis.pipeline.create_provider", boom)
     args = build_parser().parse_args(
         ["import-files", "--from", str(source), "--knowledge", "--process"]
     )
@@ -129,7 +129,7 @@ def test_import_files_without_process_does_not_convert(
     archive = tmp_path / "archive"
     called: list[str] = []
     monkeypatch.setattr(
-        "email_to_disk.cli.process_new_units",
+        "argos.cli.process_new_units",
         lambda *a, **k: called.append("process"),
     )
     args = build_parser().parse_args(["import-files", "--from", str(source)])
@@ -147,11 +147,11 @@ def test_import_imap_process_forwards_only_the_new_paths(
     """id: ADR-0005"""
     seen: dict[str, object] = {}
     monkeypatch.setattr(
-        "email_to_disk.cli.export_emails",
+        "argos.cli.export_emails",
         lambda _settings: ["acct/folder/2024-01-15_0930_a_1001"],
     )
     monkeypatch.setattr(
-        "email_to_disk.cli.process_new_units",
+        "argos.cli.process_new_units",
         lambda _settings, unit_dirs: seen.setdefault("dirs", list(unit_dirs)),
     )
     args = build_parser().parse_args(["import-imap", "--process"])
@@ -166,11 +166,11 @@ def test_import_url_process_forwards_the_new_unit(tmp_path, settings_for, monkey
     new.mkdir(parents=True)
     seen: dict[str, object] = {}
     monkeypatch.setattr(
-        "email_to_disk.acquire.import_url.run_url_import",
+        "argos.acquire.import_url.run_url_import",
         lambda *_a, **_k: new,
     )
     monkeypatch.setattr(
-        "email_to_disk.cli.process_new_units",
+        "argos.cli.process_new_units",
         lambda _settings, unit_dirs: seen.setdefault("dirs", list(unit_dirs)),
     )
     args = build_parser().parse_args(
@@ -197,7 +197,7 @@ def test_import_chat_process_forwards_created_paths(
 
     seen: dict[str, object] = {}
     monkeypatch.setattr(
-        "email_to_disk.cli.process_new_units",
+        "argos.cli.process_new_units",
         lambda _settings, unit_dirs: seen.setdefault("dirs", list(unit_dirs)),
     )
     args = build_parser().parse_args(

@@ -10,11 +10,11 @@ from collections.abc import Iterable
 from dataclasses import replace
 from typing import Any
 
-from email_to_disk.analysis.analyzers.structured import system_prompt_for
-from email_to_disk.analysis.prompts import prompt_id
-from email_to_disk.llm.ai_service import AiServiceRefusal, ModelInUse
-from email_to_disk.llm.service_provider import AiServiceProvider
-from email_to_disk.settings import LLMSettings, PipelineSettings
+from argos.analysis.analyzers.structured import system_prompt_for
+from argos.analysis.prompts import prompt_id
+from argos.llm.ai_service import AiServiceRefusal, ModelInUse
+from argos.llm.service_provider import AiServiceProvider
+from argos.settings import LLMSettings, PipelineSettings
 
 LOCAL_OLLAMA = ModelInUse("ollama", "qwen3:8b", "127.0.0.1:11434", external=False)
 LOCAL_OMLX = ModelInUse("openai-compat", "qwen", "127.0.0.1:8000", external=False)

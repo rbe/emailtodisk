@@ -8,7 +8,7 @@
 # failures come in pairs: the probe fails, the repair breaks it differently.
 #
 # Nine failures in the session history were this and nothing else. Neither
-# `email_to_disk` nor `tests` is unimportable; they are only unimportable from
+# `argos` nor `tests` is unimportable; they are only unimportable from
 # somewhere else.
 #
 #   scripts/probe /path/to/probe.py [args...]

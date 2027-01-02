@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from dataclasses import fields
 
-from email_to_disk.cli import build_parser
-from email_to_disk.index.query_spec import (
+from argos.cli import build_parser
+from argos.index.query_spec import (
     LIST_FIELD_NAMES,
     QUALIFIER,
     QUESTION,
@@ -20,8 +20,8 @@ from email_to_disk.index.query_spec import (
     QuerySpec,
     spec_from_args,
 )
-from email_to_disk.index.saved_queries import spec_from_payload, spec_to_payload
-from email_to_disk.serve.http import _value_problem
+from argos.index.saved_queries import spec_from_payload, spec_to_payload
+from argos.serve.http import _value_problem
 
 
 def test_each_field_names_its_part():
@@ -69,7 +69,7 @@ def test_every_saved_field_survives_a_round_trip_through_the_payload():
     assert again == spec
 
 
-def test_every_saved_field_is_an_option_of_corpus_query():
+def test_every_saved_field_is_an_option_of_argos_query():
     """id: ADR-0008"""
     args = build_parser().parse_args(["query"])
     assert [f.name for f in SAVED_FIELDS if not hasattr(args, f.name)] == []

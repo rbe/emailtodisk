@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from email_to_disk.archive.storage import BODY_FILENAME, ArchiveStorage
+from argos.archive.storage import BODY_FILENAME, ArchiveStorage
 from tests.fixtures import NESTED_TITLE, write_quote_stall_mailbox
 
 

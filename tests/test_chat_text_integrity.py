@@ -31,8 +31,8 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat import body_lines, export_text, whatsapp
-from email_to_disk.acquire.chat.importer import (
+from argos.acquire.chat import body_lines, export_text, whatsapp
+from argos.acquire.chat.importer import (
     SeveralExportsError,
     conversation_fingerprint,
     messages_from_body,
@@ -42,12 +42,12 @@ from email_to_disk.acquire.chat.importer import (
     run_chat_import,
     speaker_of_quote,
 )
-from email_to_disk.acquire.chat.importer import _MESSAGE_LINE_RE
-from email_to_disk.acquire.chat.messages import ChatMessage
-from email_to_disk.acquire.chat.segmentation import Segment
-from email_to_disk.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END
-from email_to_disk.archive.chat_spans import CHAT_LINE
-from email_to_disk.archive.storage import (
+from argos.acquire.chat.importer import _MESSAGE_LINE_RE
+from argos.acquire.chat.messages import ChatMessage
+from argos.acquire.chat.segmentation import Segment
+from argos.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END
+from argos.archive.chat_spans import CHAT_LINE
+from argos.archive.storage import (
     BODY_FILENAME,
     UNIT_METADATA_FILENAME,
     ArchiveStorage,

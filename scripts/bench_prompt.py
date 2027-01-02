@@ -86,7 +86,7 @@ adjudicator about each, without writing ``relations.json``. With ``--src`` the
 same pairs go to an older adjudicator, so only the judge differs between arms.
 
 Needs a local model. The extraction corpus is 22 analysed units; at the 20-40 s
-a unit earlier records show, 10-15 minutes a run. Run `corpus budget` first if
+a unit earlier records show, 10-15 minutes a run. Run `argos budget` first if
 that number matters.
 """
 
@@ -124,20 +124,21 @@ def _source_tree(argv: list[str]) -> Path:
 
 
 SRC = _source_tree(sys.argv[1:])
-if not (SRC / "email_to_disk" / "__init__.py").is_file():
+if not (SRC / "argos" / "__init__.py").is_file():
     raise SystemExit(
-        f"--src {SRC}: no email_to_disk package there. Point it at a checkout's src/."
+        f"--src {SRC}: no argos package there. Point it at a checkout's src/, "
+        "version 0.18.0 or newer."
     )
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(SRC))
 
-from email_to_disk.analysis.analyzers import StructuredAnalyzer  # noqa: E402
-from email_to_disk.analysis.analyzers.structured import system_prompt_for  # noqa: E402
-from email_to_disk.analysis.prompts import extraction_schema_id, prompt_id  # noqa: E402
-from email_to_disk.analysis.schema import precision_for  # noqa: E402
-from email_to_disk.llm import create_provider  # noqa: E402
-from email_to_disk.settings import PipelineSettings  # noqa: E402
-from email_to_disk.archive.storage import ArchiveStorage  # noqa: E402
+from argos.analysis.analyzers import StructuredAnalyzer  # noqa: E402
+from argos.analysis.analyzers.structured import system_prompt_for  # noqa: E402
+from argos.analysis.prompts import extraction_schema_id, prompt_id  # noqa: E402
+from argos.analysis.schema import precision_for  # noqa: E402
+from argos.llm import create_provider  # noqa: E402
+from argos.settings import PipelineSettings  # noqa: E402
+from argos.archive.storage import ArchiveStorage  # noqa: E402
 from tests.fixtures.corpus import (  # noqa: E402
     as_summarize_asks,
     fixture_fingerprints,
@@ -843,12 +844,12 @@ def dump_reply_edges(archive: Path, limit: int) -> list[dict]:
     adjudicators, not recall. Sampled by a digest of the pair, as `relate`
     samples, so the same archive gives the same pairs every time.
     """
-    from email_to_disk.index.schema import index_path
+    from argos.index.schema import index_path
 
     path = index_path(archive)
     if not path.is_file():
         raise SystemExit(
-            f"No index at {path}. Run 'corpus index --archive-dir {archive}' first."
+            f"No index at {path}. Run 'argos index --archive-dir {archive}' first."
         )
     conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
@@ -922,7 +923,7 @@ def relation_pairs(source: str) -> list[dict]:
 
 def measure_relate(settings: PipelineSettings, label: str, source: str) -> dict:
     """Ask the adjudicator of the package under test about every pair once."""
-    from email_to_disk.index import adjudicate
+    from argos.index import adjudicate
 
     pairs = relation_pairs(source)
     provider = RecordingProvider(create_provider(settings.llm))

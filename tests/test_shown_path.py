@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from email_to_disk.archive.display import shown_path
+from argos.archive.display import shown_path
 
 
 def test_a_file_in_the_archive_is_shown_from_its_root(tmp_path):

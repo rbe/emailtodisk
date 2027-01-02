@@ -13,8 +13,8 @@ import json
 
 import pytest
 
-from email_to_disk.archive import storage as storage_module
-from email_to_disk.archive.storage import (
+from argos.archive import storage as storage_module
+from argos.archive.storage import (
     BODY_FILENAME,
     ArchiveStorage,
     analysable_inputs,

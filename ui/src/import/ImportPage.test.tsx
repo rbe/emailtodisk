@@ -83,7 +83,7 @@ function card(name: string) {
 }
 
 beforeEach(() => {
-  window.localStorage.setItem("corpus.language", "en");
+  window.localStorage.setItem("argos.language", "en");
 });
 
 afterEach(() => {
@@ -418,7 +418,7 @@ describe("the page Import", () => {
     const note = await screen.findByRole("note");
     expect(note).toHaveTextContent("only in /home/example/Akten");
     expect(note).toHaveTextContent(
-      'make corpus ARGS="import-imap --archive-dir',
+      'make argos ARGS="import-imap --archive-dir',
     );
     expect(screen.getByRole("button", { name: "Import mail" })).toBeDisabled();
     expect(
@@ -476,7 +476,7 @@ describe("the page Import", () => {
     expect(screen.getByRole("button", { name: "Import mail" })).toBeEnabled();
   });
 
-  it("names CORPUS_IMPORT_DIR when the host reads no folder", async () => {
+  it("names ARGOS_IMPORT_DIR when the host reads no folder", async () => {
     importServer(() => done({}), {
       "GET /api/import": () => ({
         ...HOST,
@@ -487,7 +487,7 @@ describe("the page Import", () => {
     renderPage();
 
     expect(await screen.findByRole("note")).toHaveTextContent(
-      "CORPUS_IMPORT_DIR=/path/to/folder",
+      "ARGOS_IMPORT_DIR=/path/to/folder",
     );
     expect(
       screen.getByRole("button", { name: "Import documents" }),
@@ -546,7 +546,7 @@ describe("the page Import", () => {
   });
 
   it("asks each route under apiBase", async () => {
-    const base = "/api/subsystems/emailtodisk";
+    const base = "/api/subsystems/argos";
     const api = fakeServer({
       [`GET ${base}/api/import`]: () => ({ ...HOST, job: null }),
       [`POST ${base}/api/import`]: () => json(202, { id: "0a1b" }),
@@ -561,7 +561,7 @@ describe("the page Import", () => {
   });
 
   it("shows German texts", async () => {
-    window.localStorage.setItem("corpus.language", "de");
+    window.localStorage.setItem("argos.language", "de");
     importServer(() => done(answer("imap")));
     renderPage("de");
 

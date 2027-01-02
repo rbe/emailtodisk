@@ -9,11 +9,11 @@ two ways lifting it could go wrong: dropping the context, or promoting it.
 
 from __future__ import annotations
 
-from email_to_disk.analysis.analyzers.structured import (
+from argos.analysis.analyzers.structured import (
     build_extraction_prompt,
     chunk_prompts,
 )
-from email_to_disk.analysis.context_block import (
+from argos.analysis.context_block import (
     CONTEXT_BEGIN,
     CONTEXT_END,
     split_context,
@@ -145,11 +145,11 @@ def test_a_chunk_plus_its_context_fits_the_window(settings_for, tmp_path):
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.analyzers.structured import (
+    from argos.analysis.analyzers.structured import (
         context_overhead_tokens,
         system_prompt_for,
     )
-    from email_to_disk.llm.chunking import estimate_tokens
+    from argos.llm.chunking import estimate_tokens
 
     body = "\n".join(
         f"[2018-11-21 16:{i:02d}] N: eine Zeile mit etwas Text und noch mehr Text {i}"
@@ -188,11 +188,11 @@ from datetime import datetime, timedelta  # noqa: E402
 
 import pytest  # noqa: E402
 
-from email_to_disk.acquire.chat.importer import render_segment  # noqa: E402
-from email_to_disk.acquire.chat.messages import ChatMessage  # noqa: E402
-from email_to_disk.acquire.chat.segmentation import Segment  # noqa: E402
-from email_to_disk.analysis.context_block import context_bounds  # noqa: E402
-from email_to_disk.archive.chat_spans import chat_spans  # noqa: E402
+from argos.acquire.chat.importer import render_segment  # noqa: E402
+from argos.acquire.chat.messages import ChatMessage  # noqa: E402
+from argos.acquire.chat.segmentation import Segment  # noqa: E402
+from argos.analysis.context_block import context_bounds  # noqa: E402
+from argos.archive.chat_spans import chat_spans  # noqa: E402
 
 
 def split_context_before_lines(text: str) -> tuple[str, str]:

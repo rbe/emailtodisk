@@ -27,7 +27,7 @@ export function StaleIndex({ t }: { t: Translate }) {
 
   useEffect(() => {
     check();
-    // A change made with `corpus people` while this tab was in the background.
+    // A change made with `argos people` while this tab was in the background.
     const onVisible = () => {
       if (!document.hidden) check();
     };

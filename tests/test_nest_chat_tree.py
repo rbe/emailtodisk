@@ -1,4 +1,4 @@
-"""``corpus nest``, stages 3 and 4: ``chat/`` for what nothing settles, and moving on from it.
+"""``argos nest``, stages 3 and 4: ``chat/`` for what nothing settles, and moving on from it.
 
 After nest no chat is left at the archive root: a conversation whose platform
 nothing settles goes to ``chat/<conversation>/``, claiming nothing and
@@ -18,13 +18,13 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.acquire.importer import run_import
-from email_to_disk.archive import chat_evidence
-from email_to_disk.archive.nest import format_run, nest_archive
-from email_to_disk.archive.nest_mail import RelocationRefused, refuse_until_nested
-from email_to_disk.archive.nest_sources import plan_sources
-from email_to_disk.archive.units import BODY_FILENAME, UNIT_METADATA_FILENAME
+from argos.acquire.chat.importer import run_chat_import
+from argos.acquire.importer import run_import
+from argos.archive import chat_evidence
+from argos.archive.nest import format_run, nest_archive
+from argos.archive.nest_mail import RelocationRefused, refuse_until_nested
+from argos.archive.nest_sources import plan_sources
+from argos.archive.units import BODY_FILENAME, UNIT_METADATA_FILENAME
 from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 
 WANDA = "2024-03-01/2024-03-01_0900_Wanda-1-1_w1"
@@ -151,9 +151,9 @@ def test_after_nest_no_chat_is_left_at_the_root_but_one_with_no_conversation(
     )
     assert f"  {NAMELESS}" in text and "records no conversation" in text
     for hint in (
-        "corpus nest --exports DIR",
-        'corpus nest --platform "NAME=whatsapp"',
-        "corpus import-chat --refresh --from <export>",
+        "argos nest --exports DIR",
+        'argos nest --platform "NAME=whatsapp"',
+        "argos import-chat --refresh --from <export>",
     ):
         assert hint in text
     assert str(tmp_path) not in text
@@ -200,7 +200,7 @@ def test_a_chat_group_that_gains_a_platform_blocks_imports_until_the_next_nest_m
 
     message = refused.value.message
     assert message.startswith(
-        "ERROR: corpus nest has chats to move out of chat/ into their platform's tree."
+        "ERROR: argos nest has chats to move out of chat/ into their platform's tree."
     )
     assert "Chats under chat/ now record their platform" in message
     assert "    telegram/Quiet/: 1 unit(s)" in message

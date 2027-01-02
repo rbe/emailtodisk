@@ -1,9 +1,9 @@
-"""The page of one person in `corpus serve`: the page Person of the React app."""
+"""The page of one person in `argos serve`: the page Person of the React app."""
 
 from __future__ import annotations
 
-from email_to_disk.serve import http
-from email_to_disk.serve.http import dispatch
+from argos.serve import http
+from argos.serve.http import dispatch
 from tests.test_serve import _req
 
 

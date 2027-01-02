@@ -122,7 +122,7 @@ describe("the page Overview", () => {
     expect(screen.getByText("1.250")).toBeVisible();
   });
 
-  it("names the command corpus index when the archive has no index", async () => {
+  it("names the command argos index when the archive has no index", async () => {
     serverAnswers(answer(200, { has_index: false, built_at: "" }));
 
     render(<OverviewPage language="en" />);
@@ -130,7 +130,7 @@ describe("the page Overview", () => {
     expect(
       await screen.findByRole("heading", { name: "The archive has no index" }),
     ).toBeVisible();
-    expect(screen.getByText("corpus index")).toBeVisible();
+    expect(screen.getByText("argos index")).toBeVisible();
   });
 
   it("says so when the index holds no record and no person", async () => {
@@ -244,7 +244,7 @@ describe("the groups on the page Overview", () => {
     const side = await screen.findByRole("region", { name: "Side A" });
     expect(
       within(side).getByRole("row", {
-        name: "Dora Neu The index does not hold this person yet. Run corpus index. 0",
+        name: "Dora Neu The index does not hold this person yet. Run argos index. 0",
       }),
     ).toBeVisible();
     expect(

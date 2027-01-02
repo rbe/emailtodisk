@@ -19,15 +19,15 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire import url_login
-from email_to_disk.acquire.import_url import UrlImportError, run_url_import
-from email_to_disk.acquire.url_login import (
+from argos.acquire import url_login
+from argos.acquire.import_url import UrlImportError, run_url_import
+from argos.acquire.url_login import (
     Login,
     LoginRefused,
     load_cookies,
     login_from_options,
 )
-from email_to_disk.cli import build_parser, run_import_url
+from argos.cli import build_parser, run_import_url
 from tests import test_import_url_hosts as hosts
 from tests.test_import_url_hosts import (
     Tls,
@@ -563,7 +563,7 @@ def test_the_command_refuses_without_a_terminal_and_fetches_nothing(
     monkeypatch.delenv("IMPORT_URL_PASSWORD", raising=False)
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
     monkeypatch.setattr(
-        "email_to_disk.acquire.import_url.run_url_import",
+        "argos.acquire.import_url.run_url_import",
         lambda *a, **k: pytest.fail("fetched without a login"),
     )
     args = build_parser().parse_args(
@@ -584,7 +584,7 @@ def test_the_command_hands_the_login_to_the_import(tmp_path, settings_for, monke
     def fake(settings, url, **kwargs):
         seen.update(kwargs, url=url)
 
-    monkeypatch.setattr("email_to_disk.acquire.import_url.run_url_import", fake)
+    monkeypatch.setattr("argos.acquire.import_url.run_url_import", fake)
     args = build_parser().parse_args(
         ["import-url", "https://example.org/", "--header", "X-Api-Key"]
     )

@@ -20,15 +20,15 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.mail_exporter import extract_body_and_attachments
-from email_to_disk.analysis import attribution, pipeline, store
-from email_to_disk.analysis.attribution import (
+from argos.acquire.mail_exporter import extract_body_and_attachments
+from argos.analysis import attribution, pipeline, store
+from argos.analysis.attribution import (
     LOCATION_CITATION,
     LOCATION_QUOTE,
     Attribution,
 )
-from email_to_disk.analysis.pipeline import process_mailbox_timeline, render_mailbox
-from email_to_disk.analysis.render import (
+from argos.analysis.pipeline import process_mailbox_timeline, render_mailbox
+from argos.analysis.render import (
     SAID_PARTIES_SHOWN,
     WhoSaid,
     _escaped,
@@ -37,24 +37,24 @@ from email_to_disk.analysis.render import (
     render_email_summary,
     render_master_timeline,
 )
-from email_to_disk.analysis.schema import (
+from argos.analysis.schema import (
     ActionItem,
     Event,
     EventKind,
     Participant,
     SourceRef,
 )
-from email_to_disk.analysis.shards import SHARD_DIRNAME, write_timeline
-from email_to_disk.archive import time_frame
-from email_to_disk.archive.envelope import Envelope, Moment, Party
-from email_to_disk.archive.provenance import (
+from argos.analysis.shards import SHARD_DIRNAME, write_timeline
+from argos.archive import time_frame
+from argos.archive.envelope import Envelope, Moment, Party
+from argos.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,
     render_manifest,
 )
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.schema import index_path
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.index.build import build_index
+from argos.index.schema import index_path
 from tests.fixtures.mailbox import build_eml
 from tests.test_analysis_render import (
     HOSTILE_STRINGS,

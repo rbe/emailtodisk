@@ -8,8 +8,8 @@ the same texts in the same order on every shape of unit there is.
 
 from __future__ import annotations
 
-from email_to_disk.archive.storage import BODY_FILENAME, ArchiveStorage
-from email_to_disk.archive.translation_record import Provenance, format_front_matter
+from argos.archive.storage import BODY_FILENAME, ArchiveStorage
+from argos.archive.translation_record import Provenance, format_front_matter
 from tests.fixtures.gate_archive import build_gate_archive
 
 LANGUAGES = ("German",)

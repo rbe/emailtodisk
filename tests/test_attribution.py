@@ -20,8 +20,8 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.attribution import (
+from argos.analysis import store
+from argos.analysis.attribution import (
     LOCATION_AMBIGUOUS,
     LOCATION_CITATION,
     LOCATION_NO_SOURCE,
@@ -38,7 +38,7 @@ from email_to_disk.analysis.attribution import (
     same_party,
     same_statement,
 )
-from email_to_disk.analysis.schema import (
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     EmailAnalysis,
     Event,
@@ -46,12 +46,12 @@ from email_to_disk.analysis.schema import (
     Participant,
     SourceRef,
 )
-from email_to_disk.analysis.verify import (
+from argos.analysis.verify import (
     match_quote,
     normalise_for_matching,
     occurs_normalised,
 )
-from email_to_disk.archive.envelope import (
+from argos.archive.envelope import (
     UNKNOWN_ENVELOPE,
     Envelope,
     Evidence,
@@ -61,16 +61,16 @@ from email_to_disk.archive.envelope import (
     SpanKind,
     partition_problem,
 )
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.people import (
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.people import (
     MANUAL_PEOPLE_FILENAME,
     PersonResolver,
     alias_entries,
     resolve_record_roles,
     shared_name_keys,
 )
-from email_to_disk.index.schema import INDEX_VERSION, create_schema, index_path
+from argos.index.schema import INDEX_VERSION, create_schema, index_path
 
 BODY = "message_body.txt"
 HEADERS = Evidence.HEADERS.value

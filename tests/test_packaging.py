@@ -12,7 +12,7 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-STATIC = "src/email_to_disk/serve/static"
+STATIC = "src/argos/serve/static"
 REACT_BUILD = f"{STATIC}/app/"
 
 

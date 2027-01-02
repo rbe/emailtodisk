@@ -11,14 +11,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from email_to_disk.analysis.explain import MAX_EXPLAIN, explain_mailbox
-from email_to_disk.archive.storage import (
+from argos.analysis.explain import MAX_EXPLAIN, explain_mailbox
+from argos.archive.storage import (
     ArchiveStorage,
     EXPLAIN_FILENAME,
     EXPLAIN_RECORD_FILENAME,
 )
-from email_to_disk.cli import build_parser, run_summarize
-from email_to_disk.settings import PipelineSettings, build_overrides
+from argos.cli import build_parser, run_summarize
+from argos.settings import PipelineSettings, build_overrides
 from tests.test_explain import ThinkingProvider
 
 
@@ -29,7 +29,7 @@ def _install(monkeypatch, provider) -> list[str]:
         created.append("provider")
         return provider
 
-    monkeypatch.setattr("email_to_disk.analysis.explain.create_provider", factory)
+    monkeypatch.setattr("argos.analysis.explain.create_provider", factory)
     return created
 
 
@@ -190,11 +190,11 @@ def test_summarize_unit_still_refuses_a_missing_unit_the_same_way(
 
     id: ADR-0010
     """
-    from email_to_disk.analysis.pipeline import process_mailbox_timeline
+    from argos.analysis.pipeline import process_mailbox_timeline
 
     created: list[str] = []
     monkeypatch.setattr(
-        "email_to_disk.analysis.pipeline.create_provider",
+        "argos.analysis.pipeline.create_provider",
         lambda *a, **k: created.append("provider"),
     )
     _install(monkeypatch, ThinkingProvider())

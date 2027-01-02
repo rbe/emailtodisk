@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 
-from email_to_disk.archive.storage import ArchiveStorage, EMAIL_SUMMARY_FILENAME
-from email_to_disk.index.build import build_index
-from email_to_disk.index.unit_view import EXCERPT_CAP, unit_detail, unit_file
+from argos.archive.storage import ArchiveStorage, EMAIL_SUMMARY_FILENAME
+from argos.index.build import build_index
+from argos.index.unit_view import EXCERPT_CAP, unit_detail, unit_file
 from tests.test_index_query import ANNA, corpus, event, unit
 
 

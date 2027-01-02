@@ -20,8 +20,8 @@ import unicodedata
 
 import pytest
 
-from email_to_disk.archive.reorganize import Move, ReorganizePlan, apply_moves
-from email_to_disk.archive.storage import ArchiveStorage
+from argos.archive.reorganize import Move, ReorganizePlan, apply_moves
+from argos.archive.storage import ArchiveStorage
 from tests.fixtures.filesystem import folds_case
 
 

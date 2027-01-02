@@ -21,14 +21,14 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-from email_to_disk.analysis.schema import EventKind, Participant
-from email_to_disk.archive.annotations import add
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.query_json import render_json
-from email_to_disk.index.query_spec import QuerySpec
-from email_to_disk.index.query_text import render_text
-from email_to_disk.index.schema import index_path
+from argos.analysis.schema import EventKind, Participant
+from argos.archive.annotations import add
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.query_json import render_json
+from argos.index.query_spec import QuerySpec
+from argos.index.query_text import render_text
+from argos.index.schema import index_path
 from tests.test_index_query import ANNA, BODY, ask, event, unit
 
 CARL = Participant("Carl Dritter", "carl@example.test", "sender")
@@ -184,7 +184,7 @@ def test_a_candidate_alone_leaves_the_obligation_listed_as_possibly_answered(tmp
     assert "possibly answered" in printed
     assert f"{ANSWERS}#0" in printed
     assert "shared person, 17d later" in printed
-    assert "`corpus relate`" in printed
+    assert "`argos relate`" in printed
     record = next(
         r
         for u in payload["units"]
@@ -367,7 +367,7 @@ def test_a_note_without_an_outcome_closes_nothing_and_stands_beside_the_obligati
     assert result.outcome_not_stated == 1
     assert "Resolved by telephone." in printed
     assert "outcome not stated" in printed
-    assert "corpus annotate --outcome responded|fulfilled|refused" in printed
+    assert "argos annotate --outcome responded|fulfilled|refused" in printed
     record = next(
         r
         for u in payload["units"]

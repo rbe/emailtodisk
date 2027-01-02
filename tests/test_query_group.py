@@ -6,17 +6,17 @@ import json
 import sqlite3
 from types import SimpleNamespace
 
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
-from email_to_disk.index.query import search
-from email_to_disk.index.query_command import open_index
-from email_to_disk.index.query_spec import QuerySpec, spec_from_args
-from email_to_disk.index.schema import index_path
-from email_to_disk.index.saved_queries import (
+from argos.index.people import MANUAL_PEOPLE_FILENAME
+from argos.index.query import search
+from argos.index.query_command import open_index
+from argos.index.query_spec import QuerySpec, spec_from_args
+from argos.index.schema import index_path
+from argos.index.saved_queries import (
     SAVED_QUERIES_FILENAME,
     spec_from_payload,
     spec_to_payload,
 )
-from email_to_disk.serve.http import dispatch
+from argos.serve.http import dispatch
 from tests.test_serve import _req
 from tests.test_timeline_person_filter import _archive
 
@@ -232,7 +232,7 @@ def test_the_payload_round_trips_the_group(tmp_path):
 
 def test_the_command_line_names_the_group_and_its_roles():
     """id: ADR-0016"""
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     parsed = build_parser().parse_args(
         ["query", "--group", "Team", "--group-role", "said-by", "--group-role", "about"]

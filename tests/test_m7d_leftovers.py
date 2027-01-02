@@ -1,4 +1,4 @@
-"""``corpus report`` names what imports before wave 102 left, and changes nothing."""
+"""``argos report`` names what imports before wave 102 left, and changes nothing."""
 
 from __future__ import annotations
 
@@ -6,10 +6,10 @@ import json
 from pathlib import Path
 import time
 
-from email_to_disk.analysis.report import build_report, render_json, render_text
-from email_to_disk.archive.leftovers import Leftovers, scan_unit
-from email_to_disk.archive.identity import identity_for_documents
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.analysis.report import build_report, render_json, render_text
+from argos.archive.leftovers import Leftovers, scan_unit
+from argos.archive.identity import identity_for_documents
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 
 PDF_A = b"%PDF-1.4 first scan"
 PDF_B = b"%PDF-1.4 a different scan"
@@ -257,7 +257,7 @@ def test_a_long_cannot_tell_list_names_ten_and_counts_the_rest():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.report import CANNOT_TELL_SHOWN, _first_few
+    from argos.analysis.report import CANNOT_TELL_SHOWN, _first_few
 
     units = [f"files/2024/unit_{i:02d}" for i in range(CANNOT_TELL_SHOWN + 2)]
     lines = _first_few(units)

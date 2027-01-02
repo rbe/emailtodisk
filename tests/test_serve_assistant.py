@@ -1,4 +1,4 @@
-"""The tools of ``corpus serve`` for the OrgMe assistant (contract rule 17, ADR-2026-12-22-z3g)."""
+"""The tools of ``argos serve`` for the OrgMe assistant (contract rule 17, ADR-2026-12-22-z3g)."""
 
 from __future__ import annotations
 
@@ -9,13 +9,13 @@ from urllib.parse import urlencode
 
 import pytest
 
-from email_to_disk.analysis.schema import EventKind, Participant
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.serve import assistant_changes
-from email_to_disk.serve.assistant_reads import ANSWER_CHARS, TEXT_CHARS
-from email_to_disk.serve.assistant_tools import FOREIGN_TEXT, tool_list
-from email_to_disk.serve.http import dispatch
+from argos.analysis.schema import EventKind, Participant
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.serve import assistant_changes
+from argos.serve.assistant_reads import ANSWER_CHARS, TEXT_CHARS
+from argos.serve.assistant_tools import FOREIGN_TEXT, tool_list
+from argos.serve.http import dispatch
 from tests.test_index_query import BODY, event, unit
 from tests.test_serve import _req
 
@@ -173,7 +173,7 @@ def test_a_search_without_an_index_says_to_build_one(tmp_path):
     """id: ADR-2026-12-22-z3g"""
     status, body = _get(tmp_path, "records", text="x")
     assert status == 404
-    assert "corpus index" in body["error"]
+    assert "argos index" in body["error"]
 
 
 def test_the_pages_of_a_long_search_hold_each_unit_once(tmp_path):

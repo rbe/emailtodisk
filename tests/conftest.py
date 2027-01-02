@@ -17,7 +17,7 @@ from typing import Any, Callable
 
 import pytest
 
-from email_to_disk.settings import PipelineSettings
+from argos.settings import PipelineSettings
 from tests.fixtures import MailboxSpec, build_mailbox
 
 SettingsFactory = Callable[..., PipelineSettings]
@@ -33,7 +33,7 @@ def _no_speech_engine_on_this_machine(request, monkeypatch):
     transcription. A test that wants an engine replaces ``state.which`` itself;
     the opt-in ``asr`` tests are the ones that use the real PATH.
     """
-    from email_to_disk.convert.speech import state
+    from argos.convert.speech import state
 
     state.reset_checks()
     if "asr" not in request.keywords:
@@ -76,8 +76,8 @@ def synthetic_mailbox(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def import_folder(tmp_path, monkeypatch) -> Path:
-    """``corpus serve`` reads documents and chats below the folder of the test."""
-    monkeypatch.setenv("CORPUS_IMPORT_DIR", str(tmp_path))
+    """``argos serve`` reads documents and chats below the folder of the test."""
+    monkeypatch.setenv("ARGOS_IMPORT_DIR", str(tmp_path))
     return tmp_path
 
 
@@ -120,7 +120,7 @@ def pytest_addoption(parser):
         default=False,
         help="Run tests that transcribe synthesised speech (see the asr marker).",
     )
-    # An option, not an EMAIL_TO_DISK_* variable: every unknown one of those
+    # An option, not an ARGOS_* variable: every unknown one of those
     # makes each CLI run warn.
     parser.addoption(
         "--asr-model",

@@ -14,14 +14,14 @@ import sys
 import time
 import types
 
-from email_to_disk.acquire import page_render
-from email_to_disk.acquire.import_url import (
+from argos.acquire import page_render
+from argos.acquire.import_url import (
     Fetched,
     HostPolicy,
     RefusedHost,
     UrlImportError,
 )
-from email_to_disk.acquire.page_render import (
+from argos.acquire.page_render import (
     Abort,
     Fulfil,
     RequestAnswerer,

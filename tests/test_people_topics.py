@@ -4,20 +4,20 @@ from __future__ import annotations
 
 import json
 
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
-from email_to_disk.index.people_draft import build_draft
-from email_to_disk.index.people_edit import (
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.people import MANUAL_PEOPLE_FILENAME
+from argos.index.people_draft import build_draft
+from argos.index.people_edit import (
     mark_topic,
     save_person,
     set_status,
     topic_kind,
 )
-from email_to_disk.index.people_queue import list_entries, queue_items
-from email_to_disk.index.query import search
-from email_to_disk.index.query_command import open_index
-from email_to_disk.index.query_spec import QuerySpec
+from argos.index.people_queue import list_entries, queue_items
+from argos.index.query import search
+from argos.index.query_command import open_index
+from argos.index.query_spec import QuerySpec
 from tests.test_index_query import ANNA, event, unit
 from tests.test_people_draft import indexed
 

@@ -22,9 +22,9 @@ import unicodedata
 
 import pytest
 
-from email_to_disk.archive import email_tools, time_frame
-from email_to_disk.acquire import imap as imap_module
-from email_to_disk.acquire.mail_exporter import (
+from argos.archive import email_tools, time_frame
+from argos.acquire import imap as imap_module
+from argos.acquire.mail_exporter import (
     backfill_identities,
     ThreadingHeaders,
     export_emails,
@@ -36,8 +36,8 @@ from email_to_disk.acquire.mail_exporter import (
     quote_folder,
     readable_body_text,
 )
-from email_to_disk.settings import ImapSettings, PipelineSettings
-from email_to_disk.archive.storage import (
+from argos.settings import ImapSettings, PipelineSettings
+from argos.archive.storage import (
     ACQUISITION_FILENAME,
     UNIT_METADATA_FILENAME,
     ArchiveStorage,
@@ -809,7 +809,7 @@ def test_quote_folder_accepts_an_already_encoded_name():
 )
 def test_imap_utf7_round_trips(human):
     """id: ADR-0005"""
-    from email_to_disk.acquire.imap import decode_imap_utf7, encode_imap_utf7
+    from argos.acquire.imap import decode_imap_utf7, encode_imap_utf7
 
     assert decode_imap_utf7(encode_imap_utf7(human)) == human
 
@@ -847,7 +847,7 @@ def test_a_folder_with_an_umlaut_is_selected_as_modified_utf7(tmp_path, fake_ima
 )
 def test_mailbox_from_list_line(line, name):
     """id: ADR-0005"""
-    from email_to_disk.acquire.imap import mailbox_from_list_line
+    from argos.acquire.imap import mailbox_from_list_line
 
     assert mailbox_from_list_line(line) == name
 
@@ -1199,7 +1199,7 @@ def test_an_attachment_name_over_255_bytes_is_capped_and_keeps_its_extension(tmp
 )
 def test_cap_filename_bytes(name):
     """id: ADR-0005"""
-    from email_to_disk.acquire.attachments import MAX_FILENAME_BYTES, cap_filename_bytes
+    from argos.acquire.attachments import MAX_FILENAME_BYTES, cap_filename_bytes
 
     capped = cap_filename_bytes(name)
 
@@ -1218,7 +1218,7 @@ def test_cap_filename_bytes_survives_a_lone_surrogate():
 
     id: ADR-0005
     """
-    from email_to_disk.acquire.attachments import cap_filename_bytes
+    from argos.acquire.attachments import cap_filename_bytes
 
     capped = cap_filename_bytes("ab\udc80" * 200 + ".pdf")
 
@@ -2026,7 +2026,7 @@ def test_malformed_message_id_normalises_the_same_under_either_policy(tmp_path):
 
     id: ADR-0005
     """
-    from email_to_disk.acquire.mail_exporter import parse_message_id
+    from argos.acquire.mail_exporter import parse_message_id
 
     assert parse_message_id("<abc��@example.invalid>") == "abc@example.invalid"
     assert parse_message_id("<abc@example.invalid>") == "abc@example.invalid"
@@ -2719,7 +2719,7 @@ def test_an_archive_the_old_rule_wrote_refuses_with_its_configuration_unchanged(
     out = capsys.readouterr().out
     assert f"Its stream's directory is: {PRIMARY_SLUG}/INBOX\n" in out
     assert str(settings.output_dir) not in out
-    assert "corpus nest --dry-run" in out
+    assert "argos nest --dry-run" in out
 
 
 def test_adding_an_account_refuses_rather_than_relocating_the_archive(
@@ -2757,7 +2757,7 @@ def test_adding_an_account_refuses_rather_than_relocating_the_archive(
     assert "would relocate the mail already exported here" in out
     assert f"{PRIMARY_SLUG}/INBOX" in out
     assert str(settings.output_dir) not in out
-    assert "corpus nest --dry-run" in out
+    assert "argos nest --dry-run" in out
 
 
 def test_a_second_folder_on_the_primary_account_refuses_too(tmp_path, fake_imap):
@@ -2844,7 +2844,7 @@ def test_nest_mail_then_a_second_account_does_not_refetch_the_primary(
 
     id: ADR-0005
     """
-    from email_to_disk.archive.nest_mail import nest_mail_archive
+    from argos.archive.nest_mail import nest_mail_archive
 
     fake_imap.messages = {10: plain_message("Vertrag")}
     settings = make_settings(tmp_path)
@@ -2921,7 +2921,7 @@ def test_mail_under_the_account_slug_without_a_folder_still_refuses(
     assert "would relocate the mail already exported here" in out
     assert f"{PRIMARY_SLUG}/INBOX" in out
     assert str(settings.output_dir) not in out
-    assert "corpus nest --dry-run" in out
+    assert "argos nest --dry-run" in out
 
 
 # --------------------------------------------------------------------------
@@ -2948,8 +2948,8 @@ def test_bug_88_a_second_account_beside_a_two_folder_archive(
 
     id: ADR-0005
     """
-    from email_to_disk.acquire.imap import refuse_relocating_existing_mail
-    from email_to_disk.archive.nest_mail import nest_mail_archive
+    from argos.acquire.imap import refuse_relocating_existing_mail
+    from argos.archive.nest_mail import nest_mail_archive
 
     fake_imap.messages = {10: plain_message("Vertrag"), 20: plain_message("Rechnung")}
     two_folders = make_settings(tmp_path, imap={"folders": ("INBOX", "Sent")})
@@ -2996,8 +2996,8 @@ def test_bug_88_dropping_a_folder_from_a_two_folder_archive(tmp_path, fake_imap)
 
     id: ADR-0005
     """
-    from email_to_disk.acquire.imap import refuse_relocating_existing_mail
-    from email_to_disk.archive.nest_mail import nest_mail_archive
+    from argos.acquire.imap import refuse_relocating_existing_mail
+    from argos.archive.nest_mail import nest_mail_archive
 
     fake_imap.messages = {10: plain_message("Vertrag")}
     two_folders = make_settings(tmp_path, imap={"folders": ("INBOX", "Sent")})
@@ -3032,8 +3032,8 @@ def test_bug_88_a_label_on_the_primary_of_several_accounts(tmp_path, fake_imap, 
 
     id: ADR-0005
     """
-    from email_to_disk.acquire.imap import refuse_relocating_existing_mail
-    from email_to_disk.archive.nest_mail import nest_mail_archive
+    from argos.acquire.imap import refuse_relocating_existing_mail
+    from argos.archive.nest_mail import nest_mail_archive
 
     fake_imap.messages = {10: plain_message("Vertrag")}
     export_emails(make_settings(tmp_path))
@@ -3073,7 +3073,7 @@ def test_a_honoured_stop_clears_the_control_file(tmp_path, fake_imap):
 
     id: ADR-0005
     """
-    from email_to_disk.archive import control
+    from argos.archive import control
 
     fake_imap.messages = {10: plain_message("First"), 20: plain_message("Second")}
     settings = make_settings(tmp_path)
@@ -3230,10 +3230,10 @@ def test_import_imap_refuses_while_a_chat_waits_at_the_archive_root(
     assert len(FakeIMAP.instances) == connections
     out = capsys.readouterr().out
     assert "    whatsapp/Anna/: 1 unit(s)" in out
-    assert "corpus nest --dry-run" in out
+    assert "argos nest --dry-run" in out
     assert str(settings.output_dir) not in out
 
-    from email_to_disk.archive.nest import nest_archive
+    from argos.archive.nest import nest_archive
 
     nest_archive(settings)
     export_emails(settings)

@@ -1,4 +1,4 @@
-# The product image of emailtodisk: `corpus serve`, the browser page and the
+# The product image of argos: `argos serve`, the browser page and the
 # timeline over an archive that the owner mounts at /archive.
 #
 # This file compiles nothing of the project. make build writes the tested
@@ -20,7 +20,7 @@
 # folder to import from is mounted read-only.
 #
 # serve binds loopback only. The one exception is this image: it sets
-# CORPUS_SERVE_CONTAINER=1 and binds 0.0.0.0 inside the container
+# ARGOS_SERVE_CONTAINER=1 and binds 0.0.0.0 inside the container
 # (docs/adr/ADR-0019.md). Podman publishes the port only on 127.0.0.1 of the
 # host, so the page is reachable from this machine only. serve listens on PORT,
 # else 8443, and the host publishes 8447. The Origin check of serve compares
@@ -92,15 +92,15 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     IMAP_OUTPUT_DIR=/archive \
-    CORPUS_SERVE_CONTAINER=1
+    ARGOS_SERVE_CONTAINER=1
 
-# /app is the working directory, where corpus looks for config.json.
+# /app is the working directory, where argos looks for config.json.
 WORKDIR /app
 VOLUME /archive
 EXPOSE 8443
 
 # Arguments to the launcher replace CMD. serve therefore takes 0.0.0.0 from
-# CORPUS_SERVE_CONTAINER and the port from PORT or 8443, not from CMD, so
+# ARGOS_SERVE_CONTAINER and the port from PORT or 8443, not from CMD, so
 # "serve --archive-dir /archive" listens where "serve" listens.
-ENTRYPOINT ["corpus"]
+ENTRYPOINT ["argos"]
 CMD ["serve"]

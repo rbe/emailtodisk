@@ -14,16 +14,16 @@ from typing import Any
 
 import pytest
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.analyzers.structured import parse_extraction
-from email_to_disk.analysis.extraction_schema import (
+from argos.analysis import store
+from argos.analysis.analyzers.structured import parse_extraction
+from argos.analysis.extraction_schema import (
     ANALYSIS_JSON_SCHEMA,
     EXTRACTION_JSON_SCHEMA,
     validate_against_schema,
 )
-from email_to_disk.analysis.prompts import load_prompt
-from email_to_disk.analysis.render import format_event
-from email_to_disk.analysis.schema import (
+from argos.analysis.prompts import load_prompt
+from argos.analysis.render import format_event
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     UNSTATED,
     EmailAnalysis,
@@ -31,7 +31,7 @@ from email_to_disk.analysis.schema import (
     EventKind,
     SourceRef,
 )
-from email_to_disk.analysis.serde import (
+from argos.analysis.serde import (
     analysis_from_dict,
     analysis_to_dict,
     event_from_dict,

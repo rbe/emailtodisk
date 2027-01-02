@@ -11,28 +11,28 @@ import re
 
 import pytest
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.analyzers import (
+from argos.analysis import store
+from argos.analysis.analyzers import (
     StructuredAnalyzer,
 )
-from email_to_disk.analysis.analyzers.structured import (
+from argos.analysis.analyzers.structured import (
     ChunkRecords,
     count_unspecified_other,
     merge_results,
     parse_extraction,
 )
-from email_to_disk.analysis.pipeline import process_mailbox_timeline
-from email_to_disk.analysis.extraction_schema import (
+from argos.analysis.pipeline import process_mailbox_timeline
+from argos.analysis.extraction_schema import (
     ANALYSIS_JSON_SCHEMA,
     validate_against_schema,
 )
-from email_to_disk.analysis.schema import (
+from argos.analysis.schema import (
     UNSPECIFIED_SUBTYPE,
     EventKind,
 )
-from email_to_disk.analysis.serde import analysis_to_dict
-from email_to_disk.analysis.verify import verify_analysis
-from email_to_disk.archive.storage import (
+from argos.analysis.serde import analysis_to_dict
+from argos.analysis.verify import verify_analysis
+from argos.archive.storage import (
     UNIT_METADATA_FILENAME,
     ArchiveStorage,
     is_generated_markdown,
@@ -105,7 +105,7 @@ def marker_echo(prompt: str) -> dict:
 
 def patch_provider(monkeypatch, provider) -> None:
     monkeypatch.setattr(
-        "email_to_disk.analysis.pipeline.create_provider", lambda *a, **k: provider
+        "argos.analysis.pipeline.create_provider", lambda *a, **k: provider
     )
 
 
@@ -772,7 +772,7 @@ def test_redo_changed_sources_does_not_redo_a_unit_for_its_translation(
     import os
     import time
 
-    from email_to_disk.archive.translation_record import Provenance, format_front_matter
+    from argos.archive.translation_record import Provenance, format_front_matter
 
     root = small_mailbox(tmp_path)
     provider = FakeProvider(structured=short_answer)
@@ -936,8 +936,8 @@ def test_kept_unverified_records_are_stored_flagged(
 
 def test_redo_before_treats_an_older_analysis_as_absent():
     """id: ADR-0007"""
-    from email_to_disk.analysis.pipeline import _is_stale
-    from email_to_disk.analysis.schema import EmailAnalysis, SCHEMA_VERSION
+    from argos.analysis.pipeline import _is_stale
+    from argos.analysis.schema import SCHEMA_VERSION, EmailAnalysis
 
     def at(ts: str) -> EmailAnalysis:
         return EmailAnalysis(

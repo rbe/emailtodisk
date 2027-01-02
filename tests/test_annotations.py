@@ -11,22 +11,22 @@ import sqlite3
 
 import pytest
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.pipeline import _write_rendered
-from email_to_disk.analysis.render import (
+from argos.analysis import store
+from argos.analysis.pipeline import _write_rendered
+from argos.analysis.render import (
     DEFAULT_NEAR_MISS_THRESHOLD,
     format_event,
     render_email_summary,
     render_master_timeline,
 )
-from email_to_disk.analysis.schema import (
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     ActionItem,
     EmailAnalysis,
     EventKind,
     SourceRef,
 )
-from email_to_disk.archive.annotations import (
+from argos.archive.annotations import (
     SCHEMA_VERSION as ANNOTATIONS_SCHEMA,
     Annotation,
     AnnotationError,
@@ -36,19 +36,19 @@ from email_to_disk.archive.annotations import (
     load,
     save,
 )
-from email_to_disk.archive.storage import (
+from argos.archive.storage import (
     ANALYSIS_OUTPUT_NAMES,
     ANNOTATIONS_FILENAME,
     PIPELINE_OUTPUT_NAMES,
     ArchiveStorage,
 )
-from email_to_disk.archive.units import ANNOTATIONS_FILENAME as UNITS_NAME
-from email_to_disk.cli import build_parser, run_annotate
-from email_to_disk.index.build import build_index, format_stats
-from email_to_disk.index.query_json import render_json
-from email_to_disk.index.query_spec import QuerySpec
-from email_to_disk.index.query_text import render_text
-from email_to_disk.index.schema import INDEX_VERSION, index_path
+from argos.archive.units import ANNOTATIONS_FILENAME as UNITS_NAME
+from argos.cli import build_parser, run_annotate
+from argos.index.build import build_index, format_stats
+from argos.index.query_json import render_json
+from argos.index.query_spec import QuerySpec
+from argos.index.query_text import render_text
+from argos.index.schema import INDEX_VERSION, index_path
 from tests.test_index_query import ANNA, BODY, ask, event, unit
 
 
@@ -291,7 +291,7 @@ def test_find_unit_dir_ambiguous_and_missing(tmp_path):
 
 
 def _index_listing(root, *paths):
-    """An index file whose ``units`` table lists ``paths``, as ``corpus index`` writes them."""
+    """An index file whose ``units`` table lists ``paths``, as ``argos index`` writes them."""
     conn = sqlite3.connect(index_path(root))
     conn.execute(
         "CREATE TABLE units (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE)"

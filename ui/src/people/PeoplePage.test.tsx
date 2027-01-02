@@ -35,7 +35,7 @@ async function openEditor(name: string) {
 }
 
 beforeEach(() => {
-  window.localStorage.setItem("corpus.language", "en");
+  window.localStorage.setItem("argos.language", "en");
 });
 
 afterEach(() => {
@@ -160,7 +160,7 @@ describe("the page People, the directory", () => {
             queue: 0,
           }),
     );
-    renderPage("en", "/api/subsystems/emailtodisk");
+    renderPage("en", "/api/subsystems/argos");
 
     await screen.findByText("people.json holds no entry yet.");
     expect(
@@ -169,8 +169,8 @@ describe("the page People, the directory", () => {
         .mock.calls.map((call) => String(call[0]))
         .sort(),
     ).toEqual([
-      "/api/subsystems/emailtodisk/api/lookups",
-      "/api/subsystems/emailtodisk/api/people",
+      "/api/subsystems/argos/api/lookups",
+      "/api/subsystems/argos/api/people",
     ]);
   });
 

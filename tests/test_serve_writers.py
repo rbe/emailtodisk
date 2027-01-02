@@ -12,11 +12,11 @@ import json
 import threading
 from pathlib import Path
 
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
-from email_to_disk.index.schema import index_path
-from email_to_disk.serve.http import ServeRequest, dispatch
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.people import MANUAL_PEOPLE_FILENAME
+from argos.index.schema import index_path
+from argos.serve.http import ServeRequest, dispatch
 from tests.test_index_query import event, unit
 
 NAMES = [f"Person {n}" for n in range(8)]
@@ -92,7 +92,7 @@ def test_a_query_is_not_made_to_wait_for_a_writer(tmp_path):
 
     id: ADR-0009
     """
-    import email_to_disk.serve.http as http
+    import argos.serve.http as http
 
     root = archive(tmp_path)
     with http._WRITE_LOCK:  # a long write in progress

@@ -21,8 +21,8 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat import state as chat_state
-from email_to_disk.acquire.chat.importer import (
+from argos.acquire.chat import state as chat_state
+from argos.acquire.chat.importer import (
     CHAT_STATE_FILENAME,
     conversation_fingerprint,
     read_conversation,
@@ -30,8 +30,8 @@ from email_to_disk.acquire.chat.importer import (
     run_chat_import,
     stored_bursts,
 )
-from email_to_disk.acquire.chat.segmentation import adaptive_threshold
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.acquire.chat.segmentation import adaptive_threshold
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 from tests.test_chat_platform_settling import metadata, snapshot, units, write_metadata
 

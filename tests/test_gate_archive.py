@@ -12,11 +12,11 @@ import sqlite3
 
 import pytest
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.verify import quote_occurs
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.schema import index_path
+from argos.analysis import store
+from argos.analysis.verify import quote_occurs
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.schema import index_path
 from tests.fixtures.gate_archive import build_gate_archive
 
 

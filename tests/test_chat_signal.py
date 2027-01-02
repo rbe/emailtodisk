@@ -8,15 +8,15 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from email_to_disk.acquire.chat import importer, signal_app
-from email_to_disk.acquire.chat.importer import (
+from argos.acquire.chat import importer, signal_app
+from argos.acquire.chat.importer import (
     run_chat_import,
     run_fingerprint_backfill,
 )
-from email_to_disk.analysis.attribution import is_voice_note
-from email_to_disk.archive.chat_exports import scan_exports
-from email_to_disk.archive.nest_mail import refuse_until_nested
-from email_to_disk.run_watch import UNWATCHED
+from argos.analysis.attribution import is_voice_note
+from argos.archive.chat_exports import scan_exports
+from argos.archive.nest_mail import refuse_until_nested
+from argos.run_watch import UNWATCHED
 from tests.fixtures.signal import (
     ANNA,
     BOB,

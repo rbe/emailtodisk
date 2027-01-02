@@ -15,13 +15,13 @@ import json
 import re
 from pathlib import Path
 
-from email_to_disk.analysis.analyzers import StructuredAnalyzer
-from email_to_disk.analysis.analyzers.structured import chunk_prompts, system_prompt_for
-from email_to_disk.analysis.pipeline import process_mailbox_timeline
-from email_to_disk.analysis.progress import CallProgress, output_block, progress_line
-from email_to_disk.analysis.prompts import prompt_id
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.llm.base import BaseLLMProvider
+from argos.analysis.analyzers import StructuredAnalyzer
+from argos.analysis.analyzers.structured import chunk_prompts, system_prompt_for
+from argos.analysis.pipeline import process_mailbox_timeline
+from argos.analysis.progress import CallProgress, output_block, progress_line
+from argos.analysis.prompts import prompt_id
+from argos.archive.storage import ArchiveStorage
+from argos.llm.base import BaseLLMProvider
 from tests.fixtures.ai_service import answer, provider_with
 from tests.test_analyzers import (
     FakeProvider,
@@ -258,9 +258,7 @@ def test_the_lines_change_nothing_sent_stored_or_hashed(
 
     id: ADR-0007
     """
-    monkeypatch.setattr(
-        "email_to_disk.archive.timestamps.now", lambda: "2026-10-04T12:00:00"
-    )
+    monkeypatch.setattr("argos.archive.timestamps.now", lambda: "2026-10-04T12:00:00")
     root = tmp_path / "mailbox"
     sentinel_unit(root)
 
@@ -298,7 +296,7 @@ def test_the_lines_change_nothing_sent_stored_or_hashed(
 
 def test_a_knowledge_unit_prints_no_progress_line(tmp_path: Path, settings_for, capsys):
     """id: ADR-0007"""
-    from email_to_disk.cli import build_parser, run_import
+    from argos.cli import build_parser, run_import
 
     source = tmp_path / "docs"
     source.mkdir()

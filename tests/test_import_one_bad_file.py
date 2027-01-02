@@ -8,11 +8,11 @@ import shutil
 
 import pytest
 
-from email_to_disk.acquire.chat import importer
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.acquire.importer import run_import
-from email_to_disk.analysis.pipeline import SummarizeOutcome
-from email_to_disk.archive.storage import ArchiveStorage
+from argos.acquire.chat import importer
+from argos.acquire.chat.importer import run_chat_import
+from argos.acquire.importer import run_import
+from argos.analysis.pipeline import SummarizeOutcome
+from argos.archive.storage import ArchiveStorage
 from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 from tests.import_job import ended_job, started_import
 
@@ -286,7 +286,7 @@ def test_an_import_that_cannot_summarize_still_names_what_it_could_not_read(
     root.mkdir()
     disk.add("b.txt")
     monkeypatch.setattr(
-        "email_to_disk.acquire.process.process_mailbox_timeline",
+        "argos.acquire.process.process_mailbox_timeline",
         lambda *a, **k: SummarizeOutcome("No model."),
     )
     payload = {"kind": "files", "source": str(documents), "process": True}

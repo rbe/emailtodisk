@@ -14,16 +14,16 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.archive.provenance import (
+from argos.archive.provenance import (
     NO_SPEECH,
     NO_TEXT_DETECTED,
     STATUS_NOTHING_FOUND,
     read_manifest,
 )
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.convert.base import ConversionResult, Converter
-from email_to_disk.convert.driver import print_stats_summary, run_extraction
-from email_to_disk.convert.registry import ConverterRegistry
+from argos.archive.storage import ArchiveStorage
+from argos.convert.base import ConversionResult, Converter
+from argos.convert.driver import print_stats_summary, run_extraction
+from argos.convert.registry import ConverterRegistry
 
 UNIT = Path("2024-07") / "2024-07-01_0900_Fotos_6"
 

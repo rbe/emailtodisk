@@ -14,8 +14,8 @@ import sqlite3
 from collections.abc import Sequence
 from pathlib import Path
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.schema import (
+from argos.analysis import store
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     EmailAnalysis,
     Event,
@@ -23,11 +23,11 @@ from email_to_disk.analysis.schema import (
     Participant,
     SourceRef,
 )
-from email_to_disk.index.build import build_index, format_stats
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME, normalise
-from email_to_disk.index.schema import index_path
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.acquire.chat.importer import run_chat_import
+from argos.index.build import build_index, format_stats
+from argos.index.people import MANUAL_PEOPLE_FILENAME, normalise
+from argos.index.schema import index_path
+from argos.archive.storage import ArchiveStorage
+from argos.acquire.chat.importer import run_chat_import
 from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 
 BODY = "message_body.txt"

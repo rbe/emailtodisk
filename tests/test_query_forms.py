@@ -17,11 +17,11 @@ import sqlite3
 
 import pytest
 
-from email_to_disk.index import form_hits, synonym_hits, word_forms
-from email_to_disk.index.query_command import run_query
-from email_to_disk.index.query_json import render_json
-from email_to_disk.index.query_spec import QuerySpec, spec_from_args
-from email_to_disk.index.query_text import render_text
+from argos.index import form_hits, synonym_hits, word_forms
+from argos.index.query_command import run_query
+from argos.index.query_json import render_json
+from argos.index.query_spec import QuerySpec, spec_from_args
+from argos.index.query_text import render_text
 from tests.test_passages import mail
 from tests.test_query_roles import args
 from tests.test_query_text import answer, ask, fts
@@ -928,7 +928,7 @@ def test_the_file_is_the_operator_s_setting_never_a_question_s(
 
 def test_the_command_has_the_flag_and_its_help_names_the_setting():
     """id: ADR-0008"""
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     parsed = build_parser().parse_args(["query", "--text", "zahlen", "--forms"])
 
@@ -964,7 +964,7 @@ def test_the_workshop_cannot_be_asked_for_forms_and_a_request_names_no_file(
     tmp_path, settings_for, forms_file
 ):
     """id: ADR-0008"""
-    from email_to_disk.serve.http import dispatch
+    from argos.serve.http import dispatch
     from tests.test_serve import _req
 
     corpus(tmp_path)
@@ -989,8 +989,8 @@ def test_the_index_is_version_twenty_one_and_an_index_at_nineteen_is_asked_to_be
     tmp_path, capsys
 ):
     """id: ADR-0008"""
-    from email_to_disk.index.query_command import open_index
-    from email_to_disk.index.schema import INDEX_VERSION, index_path
+    from argos.index.query_command import open_index
+    from argos.index.schema import INDEX_VERSION, index_path
 
     corpus(tmp_path)
     assert INDEX_VERSION == 21
@@ -1005,7 +1005,7 @@ def test_the_index_is_version_twenty_one_and_an_index_at_nineteen_is_asked_to_be
     assert (
         "index version 19" in out
         and "this is version 21" in out
-        and "Rebuild it:  corpus index" in out
+        and "Rebuild it:  argos index" in out
     )
 
 
@@ -1129,7 +1129,7 @@ def test_f3_a_passage_in_the_synonym_list_and_the_forms_list_is_said_to_be_in_bo
 
 def test_f6_the_help_names_the_bound_from_the_code_not_a_second_copy(monkeypatch):
     """id: ADR-0008"""
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     monkeypatch.setattr(form_hits, "MAXIMUM_FORMS", 7)
     help_text = next(

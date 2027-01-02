@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "corpus serve",
-    "version": "0.17.0",
-    "description": "The HTTP API of corpus serve, the OrgMe subsystem emailtodisk (docs/adr/ADR-2026-12-13-r22.md). It listens on loopback only. With ORGME_TOKEN_FILE set, every route needs the bearer token. With a login service (rule 20 of rbe/orgme-contract), a browser that is signed in may call every route too, GET /health is open, and a route answers 503 while that service is silent. The server then also answers GET /login and /login/callback with a page or a redirect, which this file does not describe. Each answer of 400 or more has the body {\"error\"}. One lock holds each write request for its whole duration. An import is a job and does not hold it; a write that converts, summarizes, or files units answers 409 while an import runs. A write with an Origin or a Referer of another site answers 403. The HTML pages at /, /groups, /notes, and /classic and their assets are not part of this file."
+    "title": "argos serve",
+    "version": "0.18.0",
+    "description": "The HTTP API of argos serve, the OrgMe subsystem argos (docs/adr/ADR-2026-12-13-r22.md). It listens on loopback only. With ORGME_TOKEN_FILE set, every route needs the bearer token. With a login service (rule 20 of rbe/orgme-contract), a browser that is signed in may call every route too, GET /health is open, and a route answers 503 while that service is silent. The server then also answers GET /login and /login/callback with a page or a redirect, which this file does not describe. Each answer of 400 or more has the body {\"error\"}. One lock holds each write request for its whole duration. An import is a job and does not hold it; a write that converts, summarizes, or files units answers 409 while an import runs. A write with an Origin or a Referer of another site answers 403. The HTML pages at /, /groups, /notes, and /classic and their assets are not part of this file."
   },
   "servers": [
     {
@@ -3406,7 +3406,7 @@
       "bearer": {
         "type": "http",
         "scheme": "bearer",
-        "description": "The token of the file that ORGME_TOKEN_FILE names. Without that variable, and without a login service, corpus serve asks for no token."
+        "description": "The token of the file that ORGME_TOKEN_FILE names. Without that variable, and without a login service, argos serve asks for no token."
       }
     },
     "parameters": {
@@ -3491,7 +3491,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "const": "emailtodisk"
+            "const": "argos"
           },
           "version": {
             "type": "string"

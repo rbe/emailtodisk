@@ -16,15 +16,15 @@ from unittest import mock
 
 import pytest
 
-from email_to_disk.convert import run_extraction
-from email_to_disk.settings import PipelineSettings
-from email_to_disk.archive.provenance import (
+from argos.convert import run_extraction
+from argos.settings import PipelineSettings
+from argos.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,
     read_manifest,
     render_manifest,
 )
-from email_to_disk.archive.storage import (
+from argos.archive.storage import (
     LEGACY_UNIT_METADATA_FILENAME,
     UnitKind,
     UNIT_METADATA_FILENAME,
@@ -38,7 +38,7 @@ from email_to_disk.archive.storage import (
 )
 
 from tests.fixtures.documents import make_docx, make_text_pdf, make_txt
-from email_to_disk.convert.registry import default_registry
+from argos.convert.registry import default_registry
 
 #: The suffix set `convert` and `stats` pass: every format a registered extractor reads.
 SUFFIXES = default_registry().suffixes()
@@ -158,7 +158,7 @@ def test_existing_sidecar_is_none_when_nothing_is_converted(tmp_path):
 
 def test_legacy_archive_is_not_reconverted_or_renamed(tmp_path, monkeypatch):
     """id: ADR-0012"""
-    from email_to_disk.convert import pdf as pdf_mod
+    from argos.convert import pdf as pdf_mod
 
     def fail(*_args, **_kwargs):
         raise AssertionError("a legacy archive must not be re-OCR'd")
@@ -543,7 +543,7 @@ def test_a_failed_record_does_not_make_a_later_file_of_that_name_a_sidecar(tmp_p
     (unit_dir / "broken.pdf").symlink_to(unit_dir / "never_existed.pdf")
     run_extraction(make_settings(tmp_path))
 
-    from email_to_disk.archive.provenance import written_sidecars
+    from argos.archive.provenance import written_sidecars
 
     assert "broken.pdf.md" in read_manifest(unit_dir)
     assert written_sidecars(unit_dir) == {}
@@ -965,7 +965,7 @@ def test_atomic_write_leaves_the_old_file_intact_when_interrupted(
 
     id: ADR-0012
     """
-    from email_to_disk.archive.storage import atomic_write_text
+    from argos.archive.storage import atomic_write_text
 
     target = tmp_path / "analysis.json"
     target.write_text('{"old": "intact"}', encoding="utf-8")
@@ -988,7 +988,7 @@ def test_atomic_write_leaves_the_old_file_intact_when_interrupted(
 
 def test_atomic_write_replaces_content_on_success(tmp_path):
     """id: ADR-0012"""
-    from email_to_disk.archive.storage import atomic_write_text
+    from argos.archive.storage import atomic_write_text
 
     target = tmp_path / "out.md"
     atomic_write_text(target, "first")
@@ -1004,7 +1004,7 @@ def test_two_writes_to_the_same_path_do_not_crash_each_other(tmp_path):
     """
     from concurrent.futures import ThreadPoolExecutor
 
-    from email_to_disk.archive.storage import atomic_write_text
+    from argos.archive.storage import atomic_write_text
 
     target = tmp_path / "out.md"
 
@@ -1032,7 +1032,7 @@ def test_every_json_writer_is_atomic(tmp_path):
 
     id: ADR-0012
     """
-    from email_to_disk.archive.storage import ArchiveStorage
+    from argos.archive.storage import ArchiveStorage
 
     storage = ArchiveStorage(tmp_path)
     writes: list[str] = []
@@ -1067,8 +1067,8 @@ def test_the_summary_is_named_for_the_unit_not_for_mail(tmp_path):
 
     id: ADR-0012
     """
-    from email_to_disk.archive.storage import ArchiveStorage
-    from email_to_disk.archive.units import EMAIL_SUMMARY_FILENAME
+    from argos.archive.storage import ArchiveStorage
+    from argos.archive.units import EMAIL_SUMMARY_FILENAME
 
     unit_dir = tmp_path / "2024-01" / "msg"
     unit_dir.mkdir(parents=True)
@@ -1088,7 +1088,7 @@ def test_the_former_summary_name_can_never_be_read_back_as_an_input(tmp_path):
 
     id: ADR-0012
     """
-    from email_to_disk.archive.units import ANALYSIS_OUTPUT_NAMES
+    from argos.archive.units import ANALYSIS_OUTPUT_NAMES
 
     assert "email_summary.md" in ANALYSIS_OUTPUT_NAMES
     assert "unit_summary.md" in ANALYSIS_OUTPUT_NAMES
@@ -1102,7 +1102,7 @@ def test_a_leftover_summary_under_the_old_name_is_left_alone(tmp_path):
 
     id: ADR-0012
     """
-    from email_to_disk.archive.storage import ArchiveStorage
+    from argos.archive.storage import ArchiveStorage
 
     unit_dir = tmp_path / "2024-01" / "msg"
     unit_dir.mkdir(parents=True)
@@ -1125,7 +1125,7 @@ def test_broken_symlink_attachment_is_found_not_silently_dropped(tmp_path):
 
     id: ADR-0012
     """
-    from email_to_disk.archive.storage import ArchiveStorage
+    from argos.archive.storage import ArchiveStorage
 
     unit_dir = tmp_path / "2024-01-05" / "2024-01-05_0900_Subject_7"
     unit_dir.mkdir(parents=True)
@@ -1142,7 +1142,7 @@ def test_broken_symlink_keeps_its_own_name_not_its_missing_target(tmp_path):
 
     id: ADR-0012
     """
-    from email_to_disk.archive.storage import ArchiveStorage
+    from argos.archive.storage import ArchiveStorage
 
     unit_dir = tmp_path / "2024-01-05" / "2024-01-05_0900_Subject_7"
     unit_dir.mkdir(parents=True)
@@ -1558,7 +1558,7 @@ def test_every_pipeline_timestamp_is_written_the_same_way():
     import re
     from datetime import datetime
 
-    from email_to_disk.archive import timestamps
+    from argos.archive import timestamps
 
     pattern = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
     assert pattern.match(timestamps.now())
@@ -1581,7 +1581,7 @@ def test_no_module_writes_a_timestamp_its_own_way():
     """
     from pathlib import Path
 
-    root = Path(__file__).resolve().parent.parent / "src" / "email_to_disk"
+    root = Path(__file__).resolve().parent.parent / "src" / "argos"
     offenders = []
     for path in sorted(root.rglob("*.py")):
         if path.name == "timestamps.py":
@@ -1598,7 +1598,7 @@ def test_string_uidvalidity_is_the_same_namespace(tmp_path: Path):
 
     id: ADR-0012
     """
-    from email_to_disk.acquire.imap import state_is_reusable, uidvalidity_changed
+    from argos.acquire.imap import state_is_reusable, uidvalidity_changed
 
     storage = ArchiveStorage(tmp_path)
     (tmp_path / "export_state.json").write_text(

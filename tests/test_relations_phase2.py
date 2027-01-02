@@ -14,9 +14,9 @@ import sqlite3
 from dataclasses import replace
 from pathlib import Path
 
-from email_to_disk.analysis.schema import EventKind, Participant
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.adjudicate import (
+from argos.analysis.schema import EventKind, Participant
+from argos.archive.storage import ArchiveStorage
+from argos.index.adjudicate import (
     ADJUDICATION_SCHEMA,
     RELATIONS_FILENAME,
     Verdict,
@@ -27,8 +27,8 @@ from email_to_disk.index.adjudicate import (
     shown_date,
     write_verdicts,
 )
-from email_to_disk.index.build import build_index, format_stats
-from email_to_disk.index.relations import (
+from argos.index.build import build_index, format_stats
+from argos.index.relations import (
     CLOSING_DERIVATIONS,
     DERIVATION_HEURISTIC,
     DERIVATION_MODEL,
@@ -41,7 +41,7 @@ from email_to_disk.index.relations import (
     count_open,
     relation_outcome,
 )
-from email_to_disk.index.schema import index_path
+from argos.index.schema import index_path
 
 from tests.test_index_relations import event, unit
 
@@ -252,7 +252,7 @@ def test_an_owner_address_not_in_the_archive_is_said_to_drop_no_one(tmp_path):
 
 def test_run_index_reads_the_owner_from_the_settings(tmp_path, settings_for, capsys):
     """id: ADR-0008"""
-    from email_to_disk.index.build import run_index
+    from argos.index.build import run_index
 
     _owner_corpus(tmp_path)
     settings = settings_for(tmp_path, owner_addresses=(ANNA,))
@@ -492,7 +492,7 @@ def test_the_outcome_round_trips_through_the_file(tmp_path):
 
 def test_the_prompt_says_a_refusal_answers():
     """id: ADR-0008"""
-    from email_to_disk.analysis.prompts import load_template
+    from argos.analysis.prompts import load_template
 
     template, _ = load_template("relation_adjudication", None)
     assert "A\nrefusal answers" in template or "A refusal answers" in template.replace(
@@ -657,7 +657,7 @@ def test_only_a_note_that_states_its_outcome_closes_an_obligation(tmp_path):
 
     id: ADR-0008
     """
-    from email_to_disk.archive import annotations
+    from argos.archive import annotations
 
     first = unit(tmp_path, "2024-01-15_0930_a_1001", [event(EventKind.REQUEST)])
     second = unit(
@@ -693,9 +693,9 @@ def test_count_open_agrees_with_query_unanswered(tmp_path):
 
     id: ADR-0008
     """
-    from email_to_disk.index.query import search
-    from email_to_disk.index.query_command import open_index
-    from email_to_disk.index.query_spec import QuerySpec
+    from argos.index.query import search
+    from argos.index.query_command import open_index
+    from argos.index.query_spec import QuerySpec
 
     unit(
         tmp_path,
@@ -752,7 +752,7 @@ def test_count_open_agrees_with_query_unanswered(tmp_path):
         participants=alone,
         date="2025-12-10T09:30:00",
     )
-    from email_to_disk.archive import annotations
+    from argos.archive import annotations
 
     annotations.add(
         silent, source_file="message_body.txt", quote="the quoted span", note="n"

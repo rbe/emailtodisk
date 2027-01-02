@@ -18,15 +18,15 @@ import unicodedata
 
 import pytest
 
-from email_to_disk.archive.reorganize import (
+from argos.archive.reorganize import (
     Move,
     ReorganizePlan,
     apply_moves,
     rewrite_reanalyze_paths,
     rewrite_relation_keys,
 )
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.reanalyze import REANALYZE_FILENAME
+from argos.archive.storage import ArchiveStorage
+from argos.index.reanalyze import REANALYZE_FILENAME
 from tests.fixtures.filesystem import folds_case
 
 UNIT = "2024-03-02_0900_Anna-1-1_wa2"

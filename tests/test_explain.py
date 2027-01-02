@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.analysis.explain import MAX_EXPLAIN, explain_mailbox
-from email_to_disk.llm.completion import Completion
-from email_to_disk.archive.storage import (
+from argos.analysis.explain import MAX_EXPLAIN, explain_mailbox
+from argos.llm.completion import Completion
+from argos.archive.storage import (
     ANALYSIS_FILENAME,
     ArchiveStorage,
     EXPLAIN_FILENAME,
@@ -68,7 +68,7 @@ def mailbox(tmp_path: Path) -> Path:
 
 def _install(monkeypatch, provider) -> None:
     monkeypatch.setattr(
-        "email_to_disk.analysis.explain.create_provider", lambda *a, **k: provider
+        "argos.analysis.explain.create_provider", lambda *a, **k: provider
     )
 
 
@@ -154,7 +154,7 @@ def test_a_trace_lands_beside_the_unit_and_at_the_root(
 
 def test_explain_artifacts_are_excluded_from_analysis_inputs():
     """id: ADR-0007"""
-    from email_to_disk.archive.storage import (
+    from argos.archive.storage import (
         ANALYSIS_OUTPUT_NAMES,
         is_generated_markdown,
     )
@@ -168,7 +168,7 @@ def test_sends_the_same_system_prompt_the_analyzer_sends(
     mailbox, settings_for, monkeypatch
 ):
     """id: ADR-0007"""
-    from email_to_disk.analysis.analyzers.structured import SYSTEM_PROMPT
+    from argos.analysis.analyzers.structured import SYSTEM_PROMPT
 
     provider = ThinkingProvider()
     _install(monkeypatch, provider)
@@ -336,8 +336,8 @@ def test_a_trace_beside_a_different_prompt_is_marked_stale(
 
 def test_a_matching_analysis_is_not_marked_stale(mailbox, settings_for, monkeypatch):
     """id: ADR-0007"""
-    from email_to_disk.analysis.analyzers.structured import system_prompt_for
-    from email_to_disk.analysis.prompts import prompt_id
+    from argos.analysis.analyzers.structured import system_prompt_for
+    from argos.analysis.prompts import prompt_id
 
     settings = settings_for(mailbox)
     prompt = system_prompt_for(settings)

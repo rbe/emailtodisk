@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 
-from email_to_disk.analysis.schema import EventKind, Participant
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.overview import PEOPLE_SHOWN, archive_overview
-from email_to_disk.index.query_command import open_index
-from email_to_disk.serve import http
-from email_to_disk.serve.http import dispatch
+from argos.analysis.schema import EventKind, Participant
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.overview import PEOPLE_SHOWN, archive_overview
+from argos.index.query_command import open_index
+from argos.serve import http
+from argos.serve.http import dispatch
 from tests.test_index_query import event, unit
 from tests.test_serve import _req
 

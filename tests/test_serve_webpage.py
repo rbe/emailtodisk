@@ -13,15 +13,15 @@ from urllib.parse import quote
 from warcio.statusandheaders import StatusAndHeaders
 from warcio.warcwriter import WARCWriter
 
-from email_to_disk.index.unit_view import FILE_CSP, unit_detail
-from email_to_disk.index.webpage_view import (
+from argos.index.unit_view import FILE_CSP, unit_detail
+from argos.index.webpage_view import (
     LIVE_LINK_ATTRIBUTE,
     LIVE_LINK_MARK,
     WEBPAGE_CSP,
     webpage_file,
     webpage_href,
 )
-from email_to_disk.serve.http import dispatch, response_headers
+from argos.serve.http import dispatch, response_headers
 from tests.test_index_query import unit
 from tests.test_serve import _req
 

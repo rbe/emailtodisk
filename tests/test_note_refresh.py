@@ -13,13 +13,13 @@ import sqlite3
 
 import pytest
 
-from email_to_disk.analysis.schema import EventKind
-from email_to_disk.archive.annotations import add
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index, refresh_unit_notes
-from email_to_disk.index.schema import index_path
-from email_to_disk.serve import http as serve_http
-from email_to_disk.serve.http import ServeRequest, dispatch
+from argos.analysis.schema import EventKind
+from argos.archive.annotations import add
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index, refresh_unit_notes
+from argos.index.schema import index_path
+from argos.serve import http as serve_http
+from argos.serve.http import ServeRequest, dispatch
 from tests.test_index_query import ANNA, BODY, event, unit
 
 UNIT = "2024-01-15_0930_a_1001"

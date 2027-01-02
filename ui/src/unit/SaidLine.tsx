@@ -28,7 +28,7 @@ function saidText(said: Said, t: Translate): string {
 }
 
 // What the server took last. After Re-analyze the line links to the Redo list
-// where corpus serve runs on its own origin.
+// where argos serve runs on its own origin.
 export function SaidLine({ said, t }: { said: Said; t: Translate }) {
   const redoLinks = useRedoLinks();
   return (

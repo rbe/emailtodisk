@@ -26,7 +26,7 @@ to_analyze/
 **/message_body.html
 **/export_metadata.json
 **/unit_metadata.json
-# The derived query index. Rebuildable from the tree by `corpus index`,
+# The derived query index. Rebuildable from the tree by `argos index`,
 # and it holds a copy of every quote and description in the archive - so it is
 # ignored for the same reason the artifacts above are.
 **/.index.sqlite3
@@ -69,6 +69,6 @@ __pycache__/
 .venv/
 node_modules/
 ui/coverage/
-src/email_to_disk/serve/static/app/
+src/argos/serve/static/app/
 docs/adr/index.toon
 docs/requirements-index.toon

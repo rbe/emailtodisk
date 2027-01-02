@@ -20,23 +20,23 @@ import shutil
 
 import pytest
 
-from email_to_disk.acquire.chat import importer as chat_importer
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.acquire.chat.messages import ChatConversation, ChatMessage
-from email_to_disk.acquire.import_url import Fetched, UrlImportError, run_url_import
-from email_to_disk.acquire.importer import run_import
-from email_to_disk.analysis import store
-from email_to_disk.analysis.knowledge import STRATEGY_KNOWLEDGE
-from email_to_disk.archive.annotations import resolve_unit_dirs
-from email_to_disk.archive.conversion import ConversionHistory
-from email_to_disk.archive.refile import refile_unit
-from email_to_disk.archive.storage import (
+from argos.acquire.chat import importer as chat_importer
+from argos.acquire.chat.importer import run_chat_import
+from argos.acquire.chat.messages import ChatConversation, ChatMessage
+from argos.acquire.import_url import Fetched, UrlImportError, run_url_import
+from argos.acquire.importer import run_import
+from argos.analysis import store
+from argos.analysis.knowledge import STRATEGY_KNOWLEDGE
+from argos.archive.annotations import resolve_unit_dirs
+from argos.archive.conversion import ConversionHistory
+from argos.archive.refile import refile_unit
+from argos.archive.storage import (
     BODY_FILENAME,
     UNIT_METADATA_FILENAME,
     ArchiveStorage,
 )
-from email_to_disk.archive.units import REGISTER_CORRESPONDENCE, REGISTER_KNOWLEDGE
-from email_to_disk.cli import build_parser, run_import_chat, run_import_url
+from argos.archive.units import REGISTER_CORRESPONDENCE, REGISTER_KNOWLEDGE
+from argos.cli import build_parser, run_import_chat, run_import_url
 from tests.fixtures.chat import telegram_one_to_one_with_replies, write_chat_export
 
 
@@ -458,11 +458,9 @@ def resolving_stages(monkeypatch, settings, seen: dict[str, list[Path]]) -> None
 
         return run
 
+    monkeypatch.setattr("argos.acquire.process.run_extraction", stage("convert"))
     monkeypatch.setattr(
-        "email_to_disk.acquire.process.run_extraction", stage("convert")
-    )
-    monkeypatch.setattr(
-        "email_to_disk.acquire.process.process_mailbox_timeline", stage("summarize")
+        "argos.acquire.process.process_mailbox_timeline", stage("summarize")
     )
 
 
@@ -497,16 +495,14 @@ class TestProcessFindsTheNewUnits:
         """
         settings = settings_for(tmp_path / "archive")
         monkeypatch.setattr(
-            "email_to_disk.acquire.import_url.fetch_https",
+            "argos.acquire.import_url.fetch_https",
             lambda url, **_k: redirected_fetcher(url),
         )
 
         def no_provider(*_a, **_k):
             raise AssertionError("knowledge must not create a provider")
 
-        monkeypatch.setattr(
-            "email_to_disk.analysis.pipeline.create_provider", no_provider
-        )
+        monkeypatch.setattr("argos.analysis.pipeline.create_provider", no_provider)
 
         run_import_url(
             settings,

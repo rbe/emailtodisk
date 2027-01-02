@@ -46,9 +46,9 @@ from pathlib import Path
 import re
 from typing import Callable, Mapping, Sequence
 
-from email_to_disk.archive.email_tools import EmailTools
-from email_to_disk.acquire.mail_exporter import extract_body_and_attachments
-from email_to_disk.archive.storage import ArchiveStorage
+from argos.archive.email_tools import EmailTools
+from argos.acquire.mail_exporter import extract_body_and_attachments
+from argos.archive.storage import ArchiveStorage
 
 from tests.fixtures.documents import (
     make_corrupt_pdf,
@@ -1349,8 +1349,8 @@ def build_answered_thread(root: Path, seed: int = 1_700_000_000) -> Path:
     `REQUESTER` to `ANSWERER` and the reply back, and each unit gets the
     metadata `write_export_metadata` writes, with its Date and threading.
     """
-    from email_to_disk.acquire.imap import write_export_metadata
-    from email_to_disk.acquire.mime import extract_threading_headers
+    from argos.acquire.imap import write_export_metadata
+    from argos.acquire.mime import extract_threading_headers
     from email.utils import parsedate_to_datetime
 
     root = Path(root)

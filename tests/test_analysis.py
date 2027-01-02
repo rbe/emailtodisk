@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.analyzers.structured import SYSTEM_PROMPT
-from email_to_disk.analysis.schema import (
+from argos.analysis import store
+from argos.analysis.analyzers.structured import SYSTEM_PROMPT
+from argos.analysis.schema import (
     ACTION_ITEM_FIELDS_LEFT_OUT,
     EVENT_FIELDS_LEFT_OUT,
     EVENT_KIND_DEFINITIONS,
@@ -32,13 +32,13 @@ from email_to_disk.analysis.schema import (
     grade_for,
     precision_for,
 )
-from email_to_disk.analysis.extraction_schema import (
+from argos.analysis.extraction_schema import (
     ANALYSIS_JSON_SCHEMA,
     EXTRACTION_JSON_SCHEMA,
     _assert_schemas_in_sync,
     validate_against_schema,
 )
-from email_to_disk.analysis.serde import (
+from argos.analysis.serde import (
     action_item_from_dict,
     action_item_to_dict,
     analysis_from_dict,
@@ -48,19 +48,19 @@ from email_to_disk.analysis.serde import (
     participant_from_dict,
     participant_to_dict,
 )
-from email_to_disk.analysis.store import (
+from argos.analysis.store import (
     AnalysisReadError,
     FutureSchemaVersionError,
 )
-from email_to_disk.analysis.verify import (
+from argos.analysis.verify import (
     match_quote,
     normalise_for_matching,
     quote_occurs,
     summary_line,
     verify_analysis,
 )
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.archive.upgrade import upgrade_archive
+from argos.archive.storage import ArchiveStorage
+from argos.archive.upgrade import upgrade_archive
 
 BODY = "message_body.txt"
 
@@ -363,7 +363,7 @@ def test_future_schema_version_is_refused_with_a_clear_message(tmp_path: Path):
 
     message = str(excinfo.value)
     assert str(SCHEMA_VERSION + 7) in message
-    assert "upgrade email_to_disk" in message
+    assert "upgrade argos" in message
 
 
 def test_unreadable_file_is_reported_not_crashed(tmp_path: Path, capsys):
@@ -1076,13 +1076,13 @@ def test_loading_pre_bug_20_verdicts_says_once_per_run_to_reverify(
 
     store.load_all([first, second], archive_root=tmp_path)
     printed = capsys.readouterr().out
-    assert printed.count("corpus reverify") == 1
+    assert printed.count("argos reverify") == 1
     assert "a/analysis.json" in printed
 
     # The next run: the files were upgraded in place, and still say so.
     monkeypatch.setattr(store, "_reverify_reminded", False)
     store.load_all([first, second], archive_root=tmp_path)
-    assert capsys.readouterr().out.count("corpus reverify") == 1
+    assert capsys.readouterr().out.count("argos reverify") == 1
 
 
 def test_no_reminder_for_measured_records_or_when_asked_not_to(
@@ -1284,8 +1284,8 @@ def test_extraction_schema_bounds_every_array():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
-    from email_to_disk.analysis.schema import (
+    from argos.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
+    from argos.analysis.schema import (
         MAX_ACTION_ITEMS,
         MAX_EVENTS,
         MAX_PARTICIPANTS,
@@ -1308,7 +1308,7 @@ def test_the_bounds_sit_far_above_real_output():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.schema import MAX_EVENTS
+    from argos.analysis.schema import MAX_EVENTS
 
     corpus_average = 1025 / 419
     assert MAX_EVENTS > corpus_average * 10
@@ -1320,8 +1320,8 @@ def test_the_prompt_states_the_same_bounds_as_the_schema():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.analyzers.structured import SYSTEM_PROMPT
-    from email_to_disk.analysis.schema import MAX_ACTION_ITEMS, MAX_EVENTS
+    from argos.analysis.analyzers.structured import SYSTEM_PROMPT
+    from argos.analysis.schema import MAX_ACTION_ITEMS, MAX_EVENTS
 
     assert str(MAX_EVENTS) in SYSTEM_PROMPT
     assert str(MAX_ACTION_ITEMS) in SYSTEM_PROMPT
@@ -1389,7 +1389,7 @@ def test_an_event_must_earn_a_place_on_the_timeline():
 
 
 def _analysis_with(**overrides):
-    from email_to_disk.analysis.schema import SCHEMA_VERSION, EmailAnalysis
+    from argos.analysis.schema import SCHEMA_VERSION, EmailAnalysis
 
     base = dict(
         schema_version=SCHEMA_VERSION,
@@ -1410,7 +1410,7 @@ def _analysis_with(**overrides):
 
 def test_the_gate_verdict_reaches_the_stored_analysis():
     """id: ADR-0007"""
-    from email_to_disk.analysis.serde import analysis_from_dict, analysis_to_dict
+    from argos.analysis.serde import analysis_from_dict, analysis_to_dict
 
     stored = analysis_to_dict(
         _analysis_with(
@@ -1433,7 +1433,7 @@ def test_an_unrecorded_verdict_stays_unknown_rather_than_becoming_false():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.serde import analysis_from_dict
+    from argos.analysis.serde import analysis_from_dict
 
     back = analysis_from_dict({"schema_version": 6, "message_uid": "1", "model": "m"})
     assert back.inference_local is None
@@ -1449,8 +1449,8 @@ def test_migrating_a_schema_5_file_leaves_the_location_unknown(tmp_path):
     """
     import json
 
-    from email_to_disk.analysis import store
-    from email_to_disk.analysis.schema import SCHEMA_VERSION
+    from argos.analysis import store
+    from argos.analysis.schema import SCHEMA_VERSION
 
     payload = {
         "schema_version": 5,
@@ -1485,7 +1485,7 @@ def test_a_report_separates_unknown_from_local():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.report import ReportData, _fold_analysis, render_text
+    from argos.analysis.report import ReportData, _fold_analysis, render_text
 
     data = ReportData(messages_found=3, messages_with_analysis=3)
     for analysis in (
@@ -1509,7 +1509,7 @@ def test_a_report_separates_unknown_from_local():
 
 def test_a_report_stays_quiet_when_nothing_left_the_machine():
     """id: ADR-0007"""
-    from email_to_disk.analysis.report import ReportData, _fold_analysis, render_text
+    from argos.analysis.report import ReportData, _fold_analysis, render_text
 
     data = ReportData(messages_found=1, messages_with_analysis=1)
     _fold_analysis(data, _analysis_with(inference_local=True), 0.8)
@@ -1539,7 +1539,7 @@ def test_a_header_participant_is_stamped_rather_than_left_to_the_default():
 
     id: ADR-0007
     """
-    from email_to_disk.archive.storage import AnalysisUnit
+    from argos.archive.storage import AnalysisUnit
 
     unit = AnalysisUnit(
         unit_dir=Path("."),
@@ -1589,7 +1589,7 @@ def test_a_quoted_participant_is_verified_like_any_other_record():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.verify import verify_analysis
+    from argos.analysis.verify import verify_analysis
 
     supported = participant(
         provenance=ParticipantSource.DOCUMENT.value,
@@ -1617,7 +1617,7 @@ def test_a_header_participant_is_never_marked_unverified():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.verify import verify_analysis
+    from argos.analysis.verify import verify_analysis
 
     analysis = _analysis_with(
         participants=(participant(provenance=ParticipantSource.HEADERS.value),)
@@ -1636,7 +1636,7 @@ def test_participants_stay_out_of_the_verification_summary():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.verify import verify_analysis
+    from argos.analysis.verify import verify_analysis
 
     analysis = _analysis_with(
         participants=(
@@ -1660,7 +1660,7 @@ def test_migrating_from_six_marks_participants_unrecorded_not_headers():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.store import MIGRATIONS
+    from argos.analysis.store import MIGRATIONS
 
     upgraded = MIGRATIONS[6](
         {
@@ -1699,7 +1699,7 @@ def test_the_model_is_not_asked_for_a_filename_it_never_gets_to_choose():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
+    from argos.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
 
     properties = EXTRACTION_JSON_SCHEMA["properties"]["participants"]["items"][
         "properties"
@@ -1711,7 +1711,7 @@ def test_the_model_is_not_asked_for_a_filename_it_never_gets_to_choose():
 
 def test_a_model_quote_becomes_a_source_naming_the_file_actually_read():
     """id: ADR-0007"""
-    from email_to_disk.analysis.serde import participant_from_dict
+    from argos.analysis.serde import participant_from_dict
 
     parsed = participant_from_dict(
         {"name": "Anna", "address": "", "role": "mentioned", "quote": "Anna Meier"}
@@ -1727,7 +1727,7 @@ def test_a_stored_participant_still_round_trips_through_its_full_source():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.serde import participant_from_dict, participant_to_dict
+    from argos.analysis.serde import participant_from_dict, participant_to_dict
 
     stored = participant_to_dict(
         Participant(
@@ -1758,7 +1758,7 @@ def test_every_model_authored_string_in_the_extraction_schema_is_bounded():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
+    from argos.analysis.extraction_schema import EXTRACTION_JSON_SCHEMA
 
     unbounded: list[str] = []
 
@@ -1790,7 +1790,7 @@ def test_the_bounds_sit_above_what_real_records_reach():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis import extraction_schema
+    from argos.analysis import extraction_schema
 
     assert extraction_schema.MAX_QUOTE_CHARS > 1160
     assert extraction_schema.MAX_DESCRIPTION_CHARS > 274
@@ -1807,7 +1807,7 @@ def test_bounding_the_strings_changes_the_schema_identity():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.prompts import extraction_schema_id
+    from argos.analysis.prompts import extraction_schema_id
 
     # The id in force before the bounds were added, recorded by the benchmark.
     assert extraction_schema_id() != "b3d1780dd831"
@@ -1827,7 +1827,7 @@ def test_a_stated_time_is_kept_and_a_bare_day_gains_none():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.schema import has_time_of_day, precision_for
+    from argos.analysis.schema import has_time_of_day, precision_for
 
     assert has_time_of_day("2024-07-15T14:30") is True
     assert has_time_of_day("2024-07-15") is False
@@ -1841,7 +1841,7 @@ def test_a_timestamped_date_still_sorts_after_the_bare_day():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.schema import parse_date
+    from argos.analysis.schema import parse_date
 
     assert parse_date("2024-07-15") < parse_date("2024-07-15T09:30")
     assert parse_date("2024-07-15T09:30") < parse_date("2024-07-15T14:30")
@@ -1858,7 +1858,7 @@ def test_a_timestamped_date_is_not_reported_as_unparseable():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.report import _classify_date
+    from argos.analysis.report import _classify_date
 
     assert _classify_date("2024-07-15T14:30") == "iso"
     assert _classify_date("2024-07-15T14:30:05") == "iso"
@@ -1869,7 +1869,7 @@ def test_a_timestamped_date_is_not_reported_as_unparseable():
 
 def test_the_month_shard_key_is_unaffected_by_a_time():
     """id: ADR-0007"""
-    from email_to_disk.analysis.shards import shard_key
+    from argos.analysis.shards import shard_key
 
     assert shard_key("2024-07-15T14:30") == "2024-07"
 
@@ -1883,10 +1883,10 @@ def test_reverify_measures_migrated_verdicts_and_the_reminder_stops(
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.pipeline import reverify_mailbox
+    from argos.analysis.pipeline import reverify_mailbox
 
     monkeypatch.setattr(
-        "email_to_disk.analysis.pipeline.create_provider",
+        "argos.analysis.pipeline.create_provider",
         lambda *a, **k: pytest.fail("reverify must not create a provider"),
     )
     root = tmp_path / "mailbox"
@@ -1895,11 +1895,11 @@ def test_reverify_measures_migrated_verdicts_and_the_reminder_stops(
 
     monkeypatch.setattr(store, "_reverify_reminded", False)
     assert reverify_mailbox(settings_for(root)) == 1
-    assert "corpus reverify" not in capsys.readouterr().out
+    assert "argos reverify" not in capsys.readouterr().out
 
     reloaded = store.load(unit_dir)
     assert all(r.verified and r.overlap == 1.0 for r in reloaded.action_items)
-    assert "corpus reverify" not in capsys.readouterr().out
+    assert "argos reverify" not in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------------------

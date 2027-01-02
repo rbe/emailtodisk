@@ -20,11 +20,11 @@ import json
 
 import pytest
 
-from email_to_disk.acquire.import_url import Fetched, run_url_import
-from email_to_disk.acquire.importer import run_import
-from email_to_disk.acquire.mail_exporter import extract_body_and_attachments
-from email_to_disk.archive.identity import digest_file, identity_for_documents
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.acquire.import_url import Fetched, run_url_import
+from argos.acquire.importer import run_import
+from argos.acquire.mail_exporter import extract_body_and_attachments
+from argos.archive.identity import digest_file, identity_for_documents
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 from tests.fixtures.mailbox import Attachment, build_eml
 
 PAGE = "https://example.org/akte/"

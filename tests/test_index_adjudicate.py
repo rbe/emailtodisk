@@ -12,8 +12,8 @@ import json
 import sqlite3
 from pathlib import Path
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.schema import (
+from argos.analysis import store
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     EmailAnalysis,
     Event,
@@ -21,7 +21,7 @@ from email_to_disk.analysis.schema import (
     Participant,
     SourceRef,
 )
-from email_to_disk.index.adjudicate import (
+from argos.index.adjudicate import (
     RELATIONS_FILENAME,
     Verdict,
     adjudicate,
@@ -32,12 +32,12 @@ from email_to_disk.index.adjudicate import (
     run_relate,
     write_verdicts,
 )
-from email_to_disk.index.build import build_index
-from email_to_disk.index.query import search
-from email_to_disk.index.query_command import open_index
-from email_to_disk.index.query_spec import QuerySpec
-from email_to_disk.index.schema import index_path
-from email_to_disk.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.query import search
+from argos.index.query_command import open_index
+from argos.index.query_spec import QuerySpec
+from argos.index.schema import index_path
+from argos.archive.storage import ArchiveStorage
 
 BODY = "message_body.txt"
 ANNA = Participant("Anna Beispiel", "anna@example.test", "sender")
@@ -195,7 +195,7 @@ def test_the_gap_is_never_negative_for_a_deadline(tmp_path):
 
     id: ADR-0008
     """
-    from email_to_disk.index.adjudicate import _gap_days
+    from argos.index.adjudicate import _gap_days
 
     # Stated on the 11th, due on the 20th, satisfied on the 14th.
     assert _gap_days("2024-03-11T09:00:00", "2024-03-14") == "3"
@@ -418,7 +418,7 @@ def test_write_verdicts_leaves_the_old_file_intact_when_interrupted(
 
     import pytest
 
-    from email_to_disk.index.adjudicate import Verdict, write_verdicts
+    from argos.index.adjudicate import Verdict, write_verdicts
 
     first = {
         ("a#0", "b#1"): Verdict("a#0", "b#1", False, "nein", "m", "2024-01-01T00:00:00")

@@ -14,12 +14,12 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.archive.nest import nest_archive
-from email_to_disk.archive.nest_mail import nest_mail_archive
-from email_to_disk.archive.storage import ArchiveStorage, ExportState
-from email_to_disk.archive.units import UNIT_METADATA_FILENAME
-from email_to_disk.index.reanalyze import REANALYZE_FILENAME
-from email_to_disk.settings import ImapSettings, PipelineSettings
+from argos.archive.nest import nest_archive
+from argos.archive.nest_mail import nest_mail_archive
+from argos.archive.storage import ArchiveStorage, ExportState
+from argos.archive.units import UNIT_METADATA_FILENAME
+from argos.index.reanalyze import REANALYZE_FILENAME
+from argos.settings import ImapSettings, PipelineSettings
 
 WA_1 = "2024-03-01/2024-03-01_1400_Anna-1-2_wa1"
 WA_2 = "2024-03-02/2024-03-02_0900_Anna-2-2_wa2"

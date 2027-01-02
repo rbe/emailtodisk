@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.people_draft import ignore_below, is_unedited_stub
-from email_to_disk.index.people_queue import (
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.people_draft import ignore_below, is_unedited_stub
+from argos.index.people_queue import (
     attach_to_address,
     card_evidence,
     ignore_name,
@@ -19,8 +19,8 @@ from email_to_disk.index.people_queue import (
     set_status,
     detach_alias,
 )
-from email_to_disk.index.query_command import open_index
-from email_to_disk.analysis.schema import Participant
+from argos.index.query_command import open_index
+from argos.analysis.schema import Participant
 from tests.test_index_query import event, unit
 
 

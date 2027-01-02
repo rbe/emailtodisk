@@ -9,16 +9,16 @@ from __future__ import annotations
 
 import json
 
-from email_to_disk.acquire.importer import run_import
-from email_to_disk.analysis import store
-from email_to_disk.analysis.knowledge import STRATEGY_KNOWLEDGE
-from email_to_disk.analysis.pipeline import process_mailbox_timeline
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
-from email_to_disk.archive.units import REGISTER_KNOWLEDGE
-from email_to_disk.index.build import build_index
-from email_to_disk.index.query import search
-from email_to_disk.index.query_command import open_index
-from email_to_disk.index.query_spec import QuerySpec
+from argos.acquire.importer import run_import
+from argos.analysis import store
+from argos.analysis.knowledge import STRATEGY_KNOWLEDGE
+from argos.analysis.pipeline import process_mailbox_timeline
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.archive.units import REGISTER_KNOWLEDGE
+from argos.index.build import build_index
+from argos.index.query import search
+from argos.index.query_command import open_index
+from argos.index.query_spec import QuerySpec
 from tests.test_index_query import event, unit as mail_unit
 
 
@@ -55,7 +55,7 @@ def test_knowledge_summarize_does_not_open_a_provider(
     def boom(*_args, **_kwargs):
         raise AssertionError("knowledge must not create a provider")
 
-    monkeypatch.setattr("email_to_disk.analysis.pipeline.create_provider", boom)
+    monkeypatch.setattr("argos.analysis.pipeline.create_provider", boom)
     process_mailbox_timeline(settings_for(archive))
 
     analysis = store.load(ArchiveStorage(archive).list_unit_dirs()[0])
@@ -76,7 +76,7 @@ def test_knowledge_text_is_queryable_without_events(
     archive = tmp_path / "archive"
     run_import(settings_for(archive), source, register=REGISTER_KNOWLEDGE)
     monkeypatch.setattr(
-        "email_to_disk.analysis.pipeline.create_provider",
+        "argos.analysis.pipeline.create_provider",
         lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("no provider")),
     )
     process_mailbox_timeline(settings_for(archive))

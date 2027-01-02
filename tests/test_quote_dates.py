@@ -12,16 +12,16 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.pipeline import reverify_mailbox
-from email_to_disk.analysis.quote_dates import dates_in, date_check
-from email_to_disk.analysis.render import (
+from argos.analysis import store
+from argos.analysis.pipeline import reverify_mailbox
+from argos.analysis.quote_dates import dates_in, date_check
+from argos.analysis.render import (
     CONTRADICTED_DATE_MARKER,
     UNDATED_SECTION_TITLE,
     render_email_summary,
     render_master_timeline,
 )
-from email_to_disk.analysis.schema import (
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     EmailAnalysis,
     Event,
@@ -29,12 +29,12 @@ from email_to_disk.analysis.schema import (
     SourceRef,
     filed_date,
 )
-from email_to_disk.analysis.serde import (
+from argos.analysis.serde import (
     analysis_from_dict,
     analysis_to_dict,
     event_from_dict,
 )
-from email_to_disk.analysis.verify import verify_analysis
+from argos.analysis.verify import verify_analysis
 
 BODY = "message_body.txt"
 
@@ -315,7 +315,7 @@ def test_reverify_rewrites_an_analysis_whose_only_change_is_date_check(
 ):
     """id: ADR-0007"""
     monkeypatch.setattr(
-        "email_to_disk.analysis.pipeline.create_provider",
+        "argos.analysis.pipeline.create_provider",
         lambda *a, **k: _ExplodingProvider(),
     )
     root = tmp_path / "mailbox"
@@ -369,7 +369,7 @@ def _keys(node) -> set[str]:
 
 def test_date_check_is_in_the_stored_schema_and_not_in_what_the_model_answers():
     """id: ADR-0007"""
-    from email_to_disk.analysis.extraction_schema import (
+    from argos.analysis.extraction_schema import (
         ANALYSIS_JSON_SCHEMA,
         EXTRACTION_JSON_SCHEMA,
     )
@@ -389,7 +389,7 @@ def test_the_stored_schema_is_not_an_ingredient_of_prompt_id(monkeypatch):
 
     id: ADR-0007
     """
-    from email_to_disk.analysis import extraction_schema, prompts
+    from argos.analysis import extraction_schema, prompts
 
     before = (prompts.extraction_schema_id(), prompts.prompt_id("unchanging"))
     events = extraction_schema.ANALYSIS_JSON_SCHEMA["properties"]["events"]["items"]
@@ -406,8 +406,8 @@ def test_a_date_a_human_amended_is_not_marked_with_the_models_verdict():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis import review
-    from email_to_disk.archive.corrections import Correction
+    from argos.analysis import review
+    from argos.archive.corrections import Correction
 
     analysis = _contradicted()
     quote = analysis.events[0].source.quote

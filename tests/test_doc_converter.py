@@ -15,10 +15,10 @@ import struct
 from email.message import EmailMessage
 from pathlib import Path
 
-from email_to_disk.convert.base import STATUS_EXTRACTED, STATUS_FAILED
-from email_to_disk.convert.doc import DocConverter
-from email_to_disk.convert.driver import run_extraction
-from email_to_disk.convert.registry import build_default_registry
+from argos.convert.base import STATUS_EXTRACTED, STATUS_FAILED
+from argos.convert.doc import DocConverter
+from argos.convert.driver import run_extraction
+from argos.convert.registry import build_default_registry
 from tests.fixtures.documents import make_docx
 from tests.fixtures.word97 import SECTOR, compound_file, word6, word97
 

@@ -5,12 +5,12 @@ export type Language = "de" | "en";
 
 export const LANGUAGES: readonly Language[] = ["de", "en"];
 
-const STORAGE_KEY = "corpus.language";
+const STORAGE_KEY = "argos.language";
 
 const TEXTS = {
   en: {
     languageCode: "en",
-    appName: "corpus",
+    appName: "Argos",
     skipToContent: "Skip to content",
     signOut: "Sign out",
     signInEnded:
@@ -54,7 +54,7 @@ const TEXTS = {
     groupRecords: "{count} records",
     noMembers: "The group has no person.",
     memberNotIndexed:
-      "The index does not hold this person yet. Run corpus index.",
+      "The index does not hold this person yet. Run argos index.",
     memberUnknown: "people.json does not hold this person.",
     noPeopleFileTitle: "The archive has no people.json",
     noPeopleFileText:
@@ -692,15 +692,15 @@ const TEXTS = {
     importStopped:
       "Stopped. Run the same import again for the rest. The commands convert and summarize finish the units that are here already.",
     importNotHere:
-      "emailtodisk runs in the pod of OrgMe here and runs no import. Start emailtodisk on its own to import.",
+      "argos runs in the pod of OrgMe here and runs no import. Start argos on its own to import.",
     importFolder:
       "Documents and chats are read only in {folder} and the folders in it.",
     importNoFolderHost:
-      "corpus serve reads no folder of your machine. To import documents or chats, set CORPUS_IMPORT_DIR=/path/to/folder and start corpus serve again.",
+      "argos serve reads no folder of your machine. To import documents or chats, set ARGOS_IMPORT_DIR=/path/to/folder and start argos serve again.",
     importNoFolder:
       "This container sees no folder of your machine. To import documents or chats, start it again with make run IMPORT_DIR=/path/to/folder and the ARCHIVE_DIR of this archive.",
     importMailElsewhere:
-      'Mail: run make corpus ARGS="import-imap --archive-dir /path/to/archive" in a terminal, with the ARCHIVE_DIR of this archive. It asks for the password.',
+      'Mail: run make argos ARGS="import-imap --archive-dir /path/to/archive" in a terminal, with the ARCHIVE_DIR of this archive. It asks for the password.',
     importFailed: "The import failed",
     importResult: "Result of the last import",
     importNothingYet: "Nothing imported this session.",
@@ -744,7 +744,7 @@ const TEXTS = {
   },
   de: {
     languageCode: "de",
-    appName: "corpus",
+    appName: "Argos",
     skipToContent: "Zum Inhalt springen",
     signOut: "Abmelden",
     signInEnded:
@@ -789,7 +789,7 @@ const TEXTS = {
     groupRecords: "{count} Einträge",
     noMembers: "Die Gruppe hat keine Person.",
     memberNotIndexed:
-      "Der Index enthält diese Person noch nicht. Führen Sie corpus index aus.",
+      "Der Index enthält diese Person noch nicht. Führen Sie argos index aus.",
     memberUnknown: "people.json enthält diese Person nicht.",
     noPeopleFileTitle: "Das Archiv hat keine people.json",
     noPeopleFileText:
@@ -1444,15 +1444,15 @@ const TEXTS = {
     importStopped:
       "Angehalten. Starten Sie denselben Import für den Rest noch einmal. Die Befehle convert und summarize bearbeiten die schon importierten Einheiten zu Ende.",
     importNotHere:
-      "emailtodisk läuft hier im Pod von OrgMe und importiert nicht. Starten Sie emailtodisk allein, um zu importieren.",
+      "argos läuft hier im Pod von OrgMe und importiert nicht. Starten Sie argos allein, um zu importieren.",
     importFolder:
       "Dokumente und Chats werden nur in {folder} und den Ordnern darin gelesen.",
     importNoFolderHost:
-      "corpus serve liest keinen Ordner Ihres Rechners. Setzen Sie für Dokumente oder Chats CORPUS_IMPORT_DIR=/pfad/zum/ordner und starten Sie corpus serve neu.",
+      "argos serve liest keinen Ordner Ihres Rechners. Setzen Sie für Dokumente oder Chats ARGOS_IMPORT_DIR=/pfad/zum/ordner und starten Sie argos serve neu.",
     importNoFolder:
       "Dieser Container sieht keinen Ordner Ihres Rechners. Starten Sie ihn für Dokumente oder Chats neu mit make run IMPORT_DIR=/pfad/zum/ordner und dem ARCHIVE_DIR dieses Archivs.",
     importMailElsewhere:
-      'E-Mail: Rufen Sie make corpus ARGS="import-imap --archive-dir /pfad/zum/archiv" im Terminal auf, mit dem ARCHIVE_DIR dieses Archivs. Der Befehl fragt nach dem Passwort.',
+      'E-Mail: Rufen Sie make argos ARGS="import-imap --archive-dir /pfad/zum/archiv" im Terminal auf, mit dem ARCHIVE_DIR dieses Archivs. Der Befehl fragt nach dem Passwort.',
     importFailed: "Der Import ist fehlgeschlagen",
     importResult: "Ergebnis des letzten Imports",
     importNothingYet: "In dieser Sitzung wurde nichts importiert.",

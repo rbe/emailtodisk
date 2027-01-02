@@ -1,9 +1,9 @@
 """Writes the archive of `demo_story` into the demo folder (ADR-0002).
 
 The demo folder is the test world of OrgMe and its subsystems. ``orgme/`` in it
-is the data root of OrgMe, so ``orgme/emailtodisk/`` is the archive that
-`corpus serve` reads in the pod. ``to-import/emailtodisk/`` holds files for an
-import by hand, and ``emailtodisk-config.json`` the settings for this archive.
+is the data root of OrgMe, so ``orgme/argos/`` is the archive that
+`argos serve` reads in the pod. ``to-import/argos/`` holds files for an
+import by hand, and ``argos-config.json`` the settings for this archive.
 
 Mails are filed as an IMAP export files them, chats and documents go through
 their importers, and `convert` reads the attachments. No step reaches the network or a model:
@@ -26,28 +26,28 @@ from email import message_from_bytes
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.acquire.imap import write_export_metadata
-from email_to_disk.acquire.importer import run_import
-from email_to_disk.acquire.mail_exporter import extract_body_and_attachments
-from email_to_disk.acquire.mime import extract_threading_headers
-from email_to_disk.analysis import store
-from email_to_disk.analysis.knowledge import knowledge_analysis
-from email_to_disk.analysis.schema import (
+from argos.acquire.chat.importer import run_chat_import
+from argos.acquire.imap import write_export_metadata
+from argos.acquire.importer import run_import
+from argos.acquire.mail_exporter import extract_body_and_attachments
+from argos.acquire.mime import extract_threading_headers
+from argos.analysis import store
+from argos.analysis.knowledge import knowledge_analysis
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     ActionItem,
     EmailAnalysis,
     Event,
     SourceRef,
 )
-from email_to_disk.analysis.verify import verify_analysis
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.archive.time_frame import DEFAULT_TIME_ZONE
-from email_to_disk.archive.units import BODY_FILENAME, REGISTER_KNOWLEDGE, unit_register
-from email_to_disk.convert.driver import run_extraction
-from email_to_disk.index.build import build_index_for
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
-from email_to_disk.settings import ImapSettings, PipelineSettings
+from argos.analysis.verify import verify_analysis
+from argos.archive.storage import ArchiveStorage
+from argos.archive.time_frame import DEFAULT_TIME_ZONE
+from argos.archive.units import BODY_FILENAME, REGISTER_KNOWLEDGE, unit_register
+from argos.convert.driver import run_extraction
+from argos.index.build import build_index_for
+from argos.index.people import MANUAL_PEOPLE_FILENAME
+from argos.settings import ImapSettings, PipelineSettings
 from tests.fixtures.ai_service import stored_prompt_id
 from tests.fixtures.chat import write_chat_export
 from tests.fixtures.demo_story import (
@@ -64,7 +64,7 @@ from tests.fixtures.mailbox import build_eml
 
 #: OrgMe and reelbox use the same marker file for the same folder.
 DEMO_MARKER_FILE = ".demo-data"
-CONFIG_NAME = "emailtodisk-config.json"
+CONFIG_NAME = "argos-config.json"
 FILES = Path(__file__).resolve().parent / "files"
 
 _ACCOUNT = ImapSettings(server="imap.example.org", username=OWNER)
@@ -86,7 +86,7 @@ class NotADemoFolder(ValueError):
 
 
 def write_demo_data(demo: Path, today: date) -> ArchiveStorage:
-    """Write the demo folder of emailtodisk anew and return its archive."""
+    """Write the demo folder of argos anew and return its archive."""
     archive, to_import = _prepare(demo)
     config = demo / CONFIG_NAME
     config.write_text(json.dumps(_CONFIG, indent=2) + "\n", encoding="utf-8")
@@ -106,7 +106,7 @@ def write_demo_data(demo: Path, today: date) -> ArchiveStorage:
 
 
 def _prepare(demo: Path) -> tuple[Path, Path]:
-    """The two empty folders of emailtodisk in ``demo``, or `NotADemoFolder`."""
+    """The two empty folders of argos in ``demo``, or `NotADemoFolder`."""
     marker = demo / DEMO_MARKER_FILE
     if demo.is_dir() and any(demo.iterdir()) and not marker.is_file():
         raise NotADemoFolder(
@@ -114,7 +114,7 @@ def _prepare(demo: Path) -> tuple[Path, Path]:
         )
     demo.mkdir(parents=True, exist_ok=True)
     marker.touch()
-    folders = demo / "orgme" / "emailtodisk", demo / "to-import" / "emailtodisk"
+    folders = demo / "orgme" / "argos", demo / "to-import" / "argos"
     for folder in folders:
         if folder.exists():
             shutil.rmtree(folder)
@@ -322,7 +322,7 @@ def main(arguments: list[str]) -> int:
     except Exception:
         print(steps.getvalue(), file=sys.stderr)
         raise
-    print(f"demo-data: emailtodisk has {len(storage.list_unit_dirs())} units.")
+    print(f"demo-data: argos has {len(storage.list_unit_dirs())} units.")
     return 0
 
 

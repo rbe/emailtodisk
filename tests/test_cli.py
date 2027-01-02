@@ -8,7 +8,7 @@ def test_every_mailbox_command_accepts_dir_and_verbose():
 
     id: ADR-0010
     """
-    from email_to_disk.cli import COMMANDS, _NO_MAILBOX_COMMANDS, build_parser
+    from argos.cli import _NO_MAILBOX_COMMANDS, COMMANDS, build_parser
 
     parser = build_parser()
     for command in COMMANDS:
@@ -28,7 +28,7 @@ def test_there_is_exactly_one_command_registry():
     """
     from pathlib import Path
 
-    import email_to_disk.cli as cli_module
+    import argos.cli as cli_module
 
     source = Path(cli_module.__file__).read_text(encoding="utf-8")
     assert source.count("\nCOMMANDS: tuple[Command, ...] = (") == 1
@@ -41,7 +41,7 @@ def test_no_subcommand_is_an_error_not_a_missing_menu():
     id: ADR-0010
     """
 
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     parser = build_parser()
     with pytest.raises(SystemExit) as exc:
@@ -53,7 +53,7 @@ def test_cli_does_not_name_interactive_menu():
     """id: ADR-0010"""
     from pathlib import Path
 
-    import email_to_disk.cli as cli_module
+    import argos.cli as cli_module
 
     source = Path(cli_module.__file__).read_text(encoding="utf-8")
     assert "interactive_menu" not in source
@@ -69,7 +69,7 @@ def _subparser(parser, name):
 
 
 def _parser_dests(command_name: str) -> set[str]:
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     sub = _subparser(build_parser(), command_name)
     return {
@@ -136,7 +136,7 @@ def _dests_read_by(fn, seen: set | None = None) -> set[str]:
             name = _call_name(node)
             if name == "spec_from_args":
                 # It reads each saved QuerySpec field by name, from the field list.
-                from email_to_disk.index.query_spec import SAVED_FIELDS
+                from argos.index.query_spec import SAVED_FIELDS
 
                 dests |= {f.name for f in SAVED_FIELDS}
             if name and (name.startswith("run_") or name == "spec_from_args"):
@@ -152,8 +152,8 @@ def test_every_command_dest_is_read():
 
     id: ADR-0010
     """
-    from email_to_disk.cli import COMMANDS
-    from email_to_disk.settings import CLI_ARG_MAPPING
+    from argos.cli import COMMANDS
+    from argos.settings import CLI_ARG_MAPPING
 
     mapped = set(CLI_ARG_MAPPING)
     for command in COMMANDS:
@@ -170,17 +170,17 @@ def test_all_forwards_only_to_convert(monkeypatch, tmp_path, settings_for):
 
     id: ADR-0010
     """
-    from email_to_disk.cli import build_parser, run_all
+    from argos.cli import build_parser, run_all
 
     seen: dict[str, object] = {}
 
-    monkeypatch.setattr("email_to_disk.cli.export_emails", lambda settings: None)
+    monkeypatch.setattr("argos.cli.export_emails", lambda settings: None)
     monkeypatch.setattr(
-        "email_to_disk.cli.run_extraction",
+        "argos.cli.run_extraction",
         lambda settings, only=None, **kwargs: seen.setdefault("only", only),
     )
     monkeypatch.setattr(
-        "email_to_disk.cli.process_mailbox_timeline",
+        "argos.cli.process_mailbox_timeline",
         lambda settings, **kwargs: None,
     )
 
@@ -243,13 +243,13 @@ def test_main_turns_a_bad_config_value_into_an_error_exit(tmp_path, monkeypatch)
     """
     import json
 
-    from email_to_disk.cli import main
+    from argos.cli import main
 
     (tmp_path / "config.json").write_text(
         json.dumps({"llm": {"timeout": "forever"}}), encoding="utf-8"
     )
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("sys.argv", ["corpus", "diag"])
+    monkeypatch.setattr("sys.argv", ["argos", "diag"])
     with pytest.raises(SystemExit) as exc:
         main()
     assert exc.value.code != 0
@@ -269,14 +269,14 @@ def test_main_turns_a_bad_config_value_into_an_error_exit(tmp_path, monkeypatch)
 
 def test_the_acquisition_family_is_named_for_what_it_does():
     """id: ADR-0010"""
-    from email_to_disk.cli import COMMANDS
+    from argos.cli import COMMANDS
 
     names = [command.name for command in COMMANDS]
     assert "import-imap" in names
     assert "import-files" in names
     assert "import-chat" in names
     assert "import-url" in names
-    # Not first-class entries: COMMANDS is what `corpus --help` lists.
+    # Not first-class entries: COMMANDS is what `argos --help` lists.
     assert "export" not in names
     assert "import" not in names
 
@@ -287,7 +287,7 @@ def test_the_old_acquisition_spellings_are_aliases_that_still_dispatch():
 
     id: ADR-0010
     """
-    from email_to_disk.cli import COMMANDS_BY_NAME, build_parser
+    from argos.cli import COMMANDS_BY_NAME, build_parser
 
     parser = build_parser()
 
@@ -305,7 +305,7 @@ def test_the_old_acquisition_spellings_are_aliases_that_still_dispatch():
 
 def test_import_url_parses_the_page_and_the_knowledge_flag():
     """id: ADR-0010"""
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     parsed = build_parser().parse_args(
         ["import-url", "https://example.com/a", "--knowledge", "--dir", "somewhere"]
@@ -317,7 +317,7 @@ def test_import_url_parses_the_page_and_the_knowledge_flag():
 
 def test_refile_parses_the_unit_and_the_register():
     """id: ADR-0010"""
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     parsed = build_parser().parse_args(
         [
@@ -340,7 +340,7 @@ def test_an_alias_carries_the_same_flags_as_the_command_it_stands_for():
 
     id: ADR-0010
     """
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     parser = build_parser()
     assert parser.parse_args(["export", "--force"]).force is True
@@ -353,7 +353,7 @@ def test_archive_dir_is_the_flag_and_dir_is_the_alias():
 
     id: ADR-0010
     """
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     parser = build_parser()
     assert (
@@ -365,7 +365,7 @@ def test_archive_dir_is_the_flag_and_dir_is_the_alias():
 
 def test_every_mailbox_command_accepts_archive_dir():
     """id: ADR-0010"""
-    from email_to_disk.cli import COMMANDS, _NO_MAILBOX_COMMANDS, build_parser
+    from argos.cli import _NO_MAILBOX_COMMANDS, COMMANDS, build_parser
 
     parser = build_parser()
     for command in COMMANDS:
@@ -377,27 +377,28 @@ def test_every_mailbox_command_accepts_archive_dir():
 
 def test_no_user_facing_help_still_calls_this_a_mail_pipeline():
     """id: ADR-0010"""
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     help_text = build_parser().format_help()
-    assert "corpus" in help_text
+    assert "argos" in help_text
     assert "email-pipeline" not in help_text
 
 
-def test_corpus_is_the_console_script_and_its_old_name_is_gone():
-    """`corpus` is the name; `email-pipeline` was kept for one release after
-    wave 49 and went in module 7 (`test_m7c_console_scripts.py`).
+def test_argos_is_the_console_script_and_its_old_name_is_gone():
+    """`argos` is the name; until 0.17.0 it was `corpus`, and before wave 49
+    `email-pipeline` (`test_m7c_console_scripts.py`).
 
     id: ADR-0010
     """
     from pathlib import Path
 
-    import email_to_disk
+    import argos
 
-    root = Path(email_to_disk.__file__).resolve().parents[2]
+    root = Path(argos.__file__).resolve().parents[2]
     scripts = (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'corpus = "email_to_disk.cli:main"' in scripts
+    assert 'argos = "argos.cli:main"' in scripts
     assert "email-pipeline =" not in scripts
+    assert "corpus =" not in scripts
 
 
 def test_remote_is_on_the_commands_that_call_the_model():
@@ -421,7 +422,7 @@ def test_remote_is_a_flag_without_a_value(capsys):
 
     id: ADR-0010
     """
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     parser = build_parser()
     assert parser.parse_args(["summarize", "--remote"]).remote is True
@@ -433,7 +434,7 @@ def test_remote_is_a_flag_without_a_value(capsys):
 @pytest.mark.parametrize("option", ["--model", "--host"])
 def test_no_command_names_a_model(option, capsys):
     """id: ADR-0001"""
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     with pytest.raises(SystemExit):
         build_parser().parse_args(["summarize", option, "x"])
@@ -448,8 +449,8 @@ def test_nest_is_the_command_and_nest_mail_its_alias(tmp_path, capsys):
     """
     import json
 
-    from email_to_disk.cli import COMMANDS, COMMANDS_BY_NAME, build_parser
-    from email_to_disk.settings import PipelineSettings
+    from argos.cli import COMMANDS, COMMANDS_BY_NAME, build_parser
+    from argos.settings import PipelineSettings
 
     names = [command.name for command in COMMANDS]
     assert "nest" in names
@@ -481,8 +482,8 @@ def test_nest_takes_exports_a_date_order_and_repeated_platforms(tmp_path, capsys
     """
     import json
 
-    from email_to_disk.cli import COMMANDS_BY_NAME, build_parser
-    from email_to_disk.settings import PipelineSettings
+    from argos.cli import COMMANDS_BY_NAME, build_parser
+    from argos.settings import PipelineSettings
 
     exports = tmp_path / "exports"
     exports.mkdir()
@@ -538,8 +539,8 @@ def test_nest_refuses_a_flag_that_would_do_nothing(tmp_path, capsys, monkeypatch
     id: ADR-0010
     """
 
-    from email_to_disk.cli import COMMANDS_BY_NAME, build_parser
-    from email_to_disk.settings import PipelineSettings
+    from argos.cli import COMMANDS_BY_NAME, build_parser
+    from argos.settings import PipelineSettings
 
     monkeypatch.chdir(tmp_path)
     for argv, said in (

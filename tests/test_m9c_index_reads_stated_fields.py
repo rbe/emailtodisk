@@ -21,16 +21,16 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.schema import EventKind, Participant, SourceRef
-from email_to_disk.archive.annotations import add
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index, format_stats
-from email_to_disk.index.query_json import render_json
-from email_to_disk.index.query_spec import QuerySpec
-from email_to_disk.index.query_text import render_text
-from email_to_disk.index.record_roles import ABOUT_ACTORS
-from email_to_disk.index.relations import (
+from argos.analysis import store
+from argos.analysis.schema import EventKind, Participant, SourceRef
+from argos.archive.annotations import add
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index, format_stats
+from argos.index.query_json import render_json
+from argos.index.query_spec import QuerySpec
+from argos.index.query_text import render_text
+from argos.index.record_roles import ABOUT_ACTORS
+from argos.index.relations import (
     DERIVATION_MODEL,
     DERIVATION_PAID,
     DERIVATION_REPLY,
@@ -40,8 +40,8 @@ from email_to_disk.index.relations import (
     count_open,
     relation_outcome,
 )
-from email_to_disk.index.schema import INDEX_VERSION, index_path
-from email_to_disk.index.stated import stated_columns
+from argos.index.schema import INDEX_VERSION, index_path
+from argos.index.stated import stated_columns
 from tests.test_index_query import ask
 from tests.test_index_relations import BODY, event, unit
 from tests.test_relations_phase2 import ANNA, BOB, ZOE, headers
@@ -241,8 +241,8 @@ def test_the_closure_is_named_reported_paid_in_the_json(tmp_path):
 
     id: ADR-0008
     """
-    from email_to_disk.index.query import _obligations_in_scope
-    from email_to_disk.index.query_command import open_index
+    from argos.index.query import _obligations_in_scope
+    from argos.index.query_command import open_index
 
     unit(
         tmp_path,
@@ -612,7 +612,7 @@ def _attached(
     root: Path, name: str, *, sender: str, to: str, text: str, events, named=()
 ) -> None:
     """A mail with one attached file, converted, as `test_index_record_roles` builds one."""
-    from email_to_disk.archive.provenance import (
+    from argos.archive.provenance import (
         SIDECAR_MANIFEST_NAME,
         SidecarRecord,
         render_manifest,

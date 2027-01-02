@@ -86,9 +86,9 @@ describe("the request for the overview", () => {
       }),
     );
 
-    await fetchOverview("/api/subsystems/emailtodisk");
+    await fetchOverview("/api/subsystems/argos");
 
-    expect(requested).toEqual(["/api/subsystems/emailtodisk/api/overview"]);
+    expect(requested).toEqual(["/api/subsystems/argos/api/overview"]);
   });
 });
 

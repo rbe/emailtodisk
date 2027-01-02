@@ -14,7 +14,7 @@ import {
 } from "./unitFixtures";
 
 beforeEach(() => {
-  window.localStorage.setItem("corpus.language", "en");
+  window.localStorage.setItem("argos.language", "en");
   openUnit();
 });
 
@@ -246,7 +246,7 @@ describe("the unit page: states", () => {
   });
 
   it("asks the unit under apiBase inside OrgMe", async () => {
-    const base = "/api/subsystems/emailtodisk";
+    const base = "/api/subsystems/argos";
     const api = server(unitRoutes(unitOf()), base);
 
     renderPage(base);
@@ -256,7 +256,7 @@ describe("the unit page: states", () => {
   });
 
   it("shows the texts in German", async () => {
-    window.localStorage.setItem("corpus.language", "de");
+    window.localStorage.setItem("argos.language", "de");
     server(unitRoutes(unitOf()));
 
     renderPage("", "de");

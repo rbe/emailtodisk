@@ -14,14 +14,14 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.analyzers.structured import (
+from argos.analysis import store
+from argos.analysis.analyzers.structured import (
     event_key,
     merge_results,
     parse_extraction,
 )
-from email_to_disk.analysis.pipeline import _is_repair_target, process_mailbox_timeline
-from email_to_disk.analysis.verify import verify_analysis
+from argos.analysis.pipeline import _is_repair_target, process_mailbox_timeline
+from argos.analysis.verify import verify_analysis
 from tests.test_analyzers import FakeProvider, patch_provider
 
 BODY = "message_body.txt"
@@ -210,7 +210,7 @@ def test_only_repair_under_force_clears_a_stored_pair(
 
 
 def _as_analysis(merged):
-    from email_to_disk.analysis.schema import SCHEMA_VERSION, EmailAnalysis
+    from argos.analysis.schema import SCHEMA_VERSION, EmailAnalysis
 
     return EmailAnalysis(
         schema_version=SCHEMA_VERSION,

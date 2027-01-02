@@ -1,11 +1,11 @@
-"""The query in `corpus serve`: the page Query of the React app."""
+"""The query in `argos serve`: the page Query of the React app."""
 
 from __future__ import annotations
 
 import json
 
-from email_to_disk.serve import http
-from email_to_disk.serve.http import dispatch
+from argos.serve import http
+from argos.serve.http import dispatch
 from tests.test_query_outcomes import archive
 from tests.test_serve import _req
 

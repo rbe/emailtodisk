@@ -19,7 +19,7 @@ import unicodedata
 
 import pytest
 
-from email_to_disk.archive.reorganize import Move
+from argos.archive.reorganize import Move
 from tests.test_reorganize_round2_spelling import fold, run
 
 UMLAUT = unicodedata.normalize("NFC", "Rückfrage")

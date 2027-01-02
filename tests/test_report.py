@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.report import (
+from argos.analysis import store
+from argos.analysis.report import (
     body_outcome_for,
     build_report,
     has_analysable_text,
@@ -23,15 +23,15 @@ from email_to_disk.analysis.report import (
     render_text,
     run_report,
 )
-from email_to_disk.archive.body_outcome import BodyOutcome
-from email_to_disk.archive.provenance import (
+from argos.archive.body_outcome import BodyOutcome
+from argos.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,
     TranscriptRecord,
     render_manifest,
 )
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
-from email_to_disk.analysis.schema import (
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     ActionItem,
     EmailAnalysis,
@@ -277,7 +277,7 @@ def test_dates_count_a_contradicted_date_and_one_never_checked(tmp_path):
     assert (data.date_iso, data.date_contradicted, data.date_unchecked) == (4, 1, 1)
     text = render_text(data)
     assert "contradicted by its own quote      1  (filed as undated)" in text
-    assert "never checked against its quote    1  (run `corpus reverify`" in text
+    assert "never checked against its quote    1  (run `argos reverify`" in text
     dates = render_json(data)["dates"]
     assert (dates["contradicted"], dates["unchecked"]) == (1, 1)
 
@@ -420,7 +420,7 @@ def test_report_never_prints_free_text_content(tmp_path):
 
 def test_report_command_registered():
     """id: ADR-0007"""
-    from email_to_disk.cli import COMMANDS_BY_NAME
+    from argos.cli import COMMANDS_BY_NAME
 
     assert "report" in COMMANDS_BY_NAME
     assert COMMANDS_BY_NAME["report"].run is run_report
@@ -832,7 +832,7 @@ def test_the_report_separates_ground_truth_participants_from_quoted_ones(tmp_pat
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.schema import Participant, ParticipantSource, SourceRef
+    from argos.analysis.schema import Participant, ParticipantSource, SourceRef
 
     d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
     store.save(
@@ -883,7 +883,7 @@ def test_participants_do_not_enter_the_verification_totals_the_report_prints(tmp
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.schema import Participant, ParticipantSource, SourceRef
+    from argos.analysis.schema import Participant, ParticipantSource, SourceRef
 
     d = make_dir(tmp_path, "2024-01-15_0930_a_1001")
     store.save(

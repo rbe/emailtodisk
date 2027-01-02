@@ -22,19 +22,19 @@ import zipfile
 
 import pytest
 
-from email_to_disk.archive.provenance import OCR_MARKER, sidecar_shows_ocr
-from email_to_disk.convert import zipped
-from email_to_disk.convert.base import (
+from argos.archive.provenance import OCR_MARKER, sidecar_shows_ocr
+from argos.convert import zipped
+from argos.convert.base import (
     STATUS_FAILED,
     ConversionResult,
     Converter,
     display_path,
 )
-from email_to_disk.convert.plain import PlainTextConverter
-from email_to_disk.convert.registry import ConverterRegistry, build_default_registry
-from email_to_disk.convert.sidecar import convert_file
-from email_to_disk.convert.zipped import ZipConverter
-from email_to_disk.settings import PipelineSettings
+from argos.convert.plain import PlainTextConverter
+from argos.convert.registry import ConverterRegistry, build_default_registry
+from argos.convert.sidecar import convert_file
+from argos.convert.zipped import ZipConverter
+from argos.settings import PipelineSettings
 from tests.fixtures.documents import make_docx, make_text_pdf
 
 

@@ -16,18 +16,18 @@ import sys
 
 import pytest
 
-from email_to_disk.convert import speech
-from email_to_disk.convert.audio import AudioConverter
-from email_to_disk.convert.speech import hub_cache, state
-from email_to_disk.convert.speech.base import (
+from argos.convert import speech
+from argos.convert.audio import AudioConverter
+from argos.convert.speech import hub_cache, state
+from argos.convert.speech.base import (
     NO_MODEL,
     NO_VAD_MODEL,
     NOT_A_URL,
     model_path,
     model_reasons,
 )
-from email_to_disk.diag import machine
-from email_to_disk.settings import PipelineSettings
+from argos.diag import machine
+from argos.settings import PipelineSettings
 from tests.fixtures import speech as fake
 
 COMMIT = "a" * 40

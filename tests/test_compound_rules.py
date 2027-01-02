@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from email_to_disk.index import compound
+from argos.index import compound
 
 
 def lex(*words: str) -> frozenset[str]:

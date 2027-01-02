@@ -5,7 +5,7 @@ settlement, so their accounts cannot drift apart:
 
 - a ``--refresh`` whose guard refuses is previewed as that refusal, not as a
   plain import that would file a burst and split the conversation;
-- an import that stops for ``corpus nest`` is previewed as stopping, without
+- an import that stops for ``argos nest`` is previewed as stopping, without
   the lines about unproven bursts that the real run never reaches.
 
 Every export is synthetic and built in a temporary directory; no socket, no model.
@@ -18,8 +18,8 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import CHAT_STATE_FILENAME, run_chat_import
-from email_to_disk.archive.nest_mail import RelocationRefused
+from argos.acquire.chat.importer import CHAT_STATE_FILENAME, run_chat_import
+from argos.archive.nest_mail import RelocationRefused
 from tests.fixtures.chat import write_chat_export
 from tests.test_chat_platform_settling import (
     as_unsettled,
@@ -126,7 +126,7 @@ def test_a_plain_import_that_stops_for_nest_previews_only_what_it_says(
         run_chat_import(settings, export_of(tmp_path, "whatsapp", days=4))
 
     assert len(telegram) == 2 and len(preview.awaiting_nest) == 3
-    assert "run 'corpus nest' to move them" in refused.value.message
+    assert "run 'argos nest' to move them" in refused.value.message
     for says in UNPROVEN_SAYS:
         assert says not in refused.value.message, says
         assert says not in dry, says

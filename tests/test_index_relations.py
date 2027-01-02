@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.schema import (
+from argos.analysis import store
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     ActionItem,
     EmailAnalysis,
@@ -24,19 +24,19 @@ from email_to_disk.analysis.schema import (
     Participant,
     SourceRef,
 )
-from email_to_disk.index.build import build_index
-from email_to_disk.index.query import search
-from email_to_disk.index.query_command import open_index
-from email_to_disk.index.query_spec import QuerySpec
-from email_to_disk.index.query_text import render_text
-from email_to_disk.index.relations import (
+from argos.index.build import build_index
+from argos.index.query import search
+from argos.index.query_command import open_index
+from argos.index.query_spec import QuerySpec
+from argos.index.query_text import render_text
+from argos.index.relations import (
     DERIVATION_HEURISTIC,
     DERIVATION_REPLY,
     HEURISTIC_WINDOW_DAYS,
     count_open,
 )
-from email_to_disk.index.schema import index_path
-from email_to_disk.archive.storage import ArchiveStorage
+from argos.index.schema import index_path
+from argos.archive.storage import ArchiveStorage
 
 BODY = "message_body.txt"
 ANNA = Participant("Anna Beispiel", "anna@example.test", "sender")

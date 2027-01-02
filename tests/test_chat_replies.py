@@ -19,7 +19,7 @@ import json
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import (
+from argos.acquire.chat.importer import (
     CHAT_STATE_FILENAME,
     conversation_fingerprint,
     count_repeats,
@@ -33,17 +33,17 @@ from email_to_disk.acquire.chat.importer import (
     unit_message_id,
     unit_parents,
 )
-from email_to_disk.acquire.chat.messages import ChatMessage
-from email_to_disk.acquire.chat.segmentation import MAX_REPLY_CONTEXT, Segment, segment
-from email_to_disk.acquire.chat.telegram import parse_html
-from email_to_disk.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END
-from email_to_disk.archive import time_frame
-from email_to_disk.archive.storage import (
+from argos.acquire.chat.messages import ChatMessage
+from argos.acquire.chat.segmentation import MAX_REPLY_CONTEXT, Segment, segment
+from argos.acquire.chat.telegram import parse_html
+from argos.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END
+from argos.archive import time_frame
+from argos.archive.storage import (
     BODY_FILENAME,
     UNIT_METADATA_FILENAME,
     ArchiveStorage,
 )
-from email_to_disk.analysis.threads import build_thread_graph, load_thread_messages
+from argos.analysis.threads import build_thread_graph, load_thread_messages
 
 START = datetime(2024, 3, 12, 9, 0)
 
@@ -258,7 +258,7 @@ class TestWhatsAppStatesNothing:
 
     def test_a_telegram_conversation_says_it_states_replies(self):
         """id: ADR-0005"""
-        from email_to_disk.acquire.chat.messages import ChatConversation
+        from argos.acquire.chat.messages import ChatConversation
 
         conversation = ChatConversation(
             name="x",
@@ -397,7 +397,7 @@ class TestRendering:
             "Anna", Segment(messages=messages), 1, {m.message_id: m for m in messages}
         )
 
-        from email_to_disk.acquire.chat.importer import speaker_of_quote
+        from argos.acquire.chat.importer import speaker_of_quote
 
         assert speaker_of_quote(body, "Ich auch nicht") == "Ralf"
         assert speaker_of_quote(body, "Hab ich nicht bestellt") == "Anna"
@@ -410,13 +410,13 @@ class TestRendering:
         )
         body = render_segment("Anna", Segment(messages=messages), 1, {})
 
-        from email_to_disk.acquire.chat.importer import speaker_of_quote
+        from argos.acquire.chat.importer import speaker_of_quote
 
         assert speaker_of_quote(body, "ok") is None
 
     def test_a_system_line_is_not_a_person(self):
         """id: ADR-0005"""
-        from email_to_disk.acquire.chat.importer import speaker_of_quote
+        from argos.acquire.chat.importer import speaker_of_quote
 
         body = render_segment(
             "Anna",
@@ -449,7 +449,7 @@ class TestRendering:
 
     def test_a_forwarded_line_is_attributed_to_the_forwarder(self):
         """id: ADR-0005"""
-        from email_to_disk.acquire.chat.importer import speaker_of_quote
+        from argos.acquire.chat.importer import speaker_of_quote
 
         body = (
             "[2024-03-12 14:40] Bob (forwarded from Carol Example): Ich zahle nichts mehr\n"
@@ -461,7 +461,7 @@ class TestRendering:
 
     def test_a_forward_that_is_also_a_reply_keeps_both_markers(self):
         """id: ADR-0005"""
-        from email_to_disk.acquire.chat.importer import speaker_of_quote
+        from argos.acquire.chat.importer import speaker_of_quote
 
         target = chat(0, "Anna", "Was hat sie gesagt?", ident="m1")
         forwarded = ChatMessage(
@@ -506,7 +506,7 @@ class TestSpeakerOfQuote:
 
         id: ADR-0005
         """
-        from email_to_disk.acquire.chat.importer import speaker_of_quote
+        from argos.acquire.chat.importer import speaker_of_quote
 
         assert speaker_of_quote(QUOTED_BACK, "Ich hole es Freitag ab") is None
 
@@ -520,20 +520,20 @@ class TestSpeakerOfQuote:
     )
     def test_a_quote_across_one_messages_lines_is_that_speakers(self, quote):
         """id: ADR-0005"""
-        from email_to_disk.acquire.chat.importer import speaker_of_quote
+        from argos.acquire.chat.importer import speaker_of_quote
 
         assert speaker_of_quote(QUOTED_BACK, quote) == "Bob"
 
     def test_a_quote_only_one_speaker_wrote_is_theirs(self):
         """id: ADR-0005"""
-        from email_to_disk.acquire.chat.importer import speaker_of_quote
+        from argos.acquire.chat.importer import speaker_of_quote
 
         assert speaker_of_quote(QUOTED_BACK, "Das habe ich nie gesagt") == "Anna"
         assert speaker_of_quote(QUOTED_BACK, "Das Paket bleibt bei mir") == "Anna"
 
     def test_one_speaker_saying_it_twice_is_still_one_speaker(self):
         """id: ADR-0005"""
-        from email_to_disk.acquire.chat.importer import speaker_of_quote
+        from argos.acquire.chat.importer import speaker_of_quote
 
         body = "[2024-03-01 10:00] Anna: ok\n[2024-03-01 10:01] Bob: gut\n[2024-03-01 10:02] Anna: ok\n"
 
@@ -541,7 +541,7 @@ class TestSpeakerOfQuote:
 
     def test_a_quote_across_two_speakers_names_nobody(self):
         """id: ADR-0005"""
-        from email_to_disk.acquire.chat.importer import speaker_of_quote
+        from argos.acquire.chat.importer import speaker_of_quote
 
         body = "[2024-03-01 10:00] Anna: Das Paket\n[2024-03-01 10:01] Bob: bleibt bei mir\n"
 
@@ -554,7 +554,7 @@ class TestSpeakerOfQuote:
 
         id: ADR-0005
         """
-        from email_to_disk.acquire.chat.importer import speaker_of_quote
+        from argos.acquire.chat.importer import speaker_of_quote
 
         body = (
             "[2024-03-01 10:00] (system): Anna hat den Gruppennamen geaendert\n"
@@ -565,7 +565,7 @@ class TestSpeakerOfQuote:
 
     def test_headers_and_context_markers_belong_to_no_message(self):
         """id: ADR-0005"""
-        from email_to_disk.acquire.chat.importer import speaker_of_quote
+        from argos.acquire.chat.importer import speaker_of_quote
 
         earlier = chat(0, "Anna", "Kannst du die Rechnung schicken?", ident="m1")
         answer = chat(600, "Bob", "Ist raus", ident="m2", reply_to="m1")
@@ -588,16 +588,16 @@ class TestAttributionReachesTheIndex:
     def index_with(self, tmp_path, settings, quote: str, actors: tuple[str, ...]):
         import sqlite3
 
-        from email_to_disk.analysis import store
-        from email_to_disk.analysis.schema import (
+        from argos.analysis import store
+        from argos.analysis.schema import (
             SCHEMA_VERSION,
             EmailAnalysis,
             Event,
             EventKind,
             SourceRef,
         )
-        from email_to_disk.index.build import build_index
-        from email_to_disk.index.schema import index_path
+        from argos.index.build import build_index
+        from argos.index.schema import index_path
 
         export = tmp_path / "wa"
         export.mkdir()

@@ -13,12 +13,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from email_to_disk.analysis import translator
-from email_to_disk.analysis.report import has_analysable_text
-from email_to_disk.archive import translation_record
-from email_to_disk.archive.storage import BODY_FILENAME, ArchiveStorage
-from email_to_disk.archive.translation_record import Provenance, format_front_matter
-from email_to_disk.index.build import ROLE_GENERATED, ROLE_INPUT, ROLE_SIDECAR
+from argos.analysis import translator
+from argos.analysis.report import has_analysable_text
+from argos.archive import translation_record
+from argos.archive.storage import BODY_FILENAME, ArchiveStorage
+from argos.archive.translation_record import Provenance, format_front_matter
+from argos.index.build import ROLE_GENERATED, ROLE_INPUT, ROLE_SIDECAR
 from tests.test_index import indexed, metadata, unit
 
 #: What `translation_languages` is after the operator switched from French.
@@ -166,8 +166,18 @@ def test_the_translator_writes_the_record_every_reader_reads():
     """
     assert translator.parse_front_matter is translation_record.parse_front_matter
     assert translator.format_front_matter is translation_record.format_front_matter
-    assert (
-        translator.GENERATOR
-        == translation_record.GENERATOR
-        == "email-to-disk.translate"
-    )
+    assert translator.GENERATOR == translation_record.GENERATOR == "argos.translate"
+
+
+def test_a_translation_with_the_former_program_name_is_still_ours():
+    """An archive from before 0.18.0 keeps its translations as translations.
+
+    id: ADR-0012
+    """
+    text = translation_of("notes.md", "Rendez-vous")
+    former = text.replace("argos.translate", "email-to-disk.translate")
+    assert former != text
+
+    record = translation_record.parse_front_matter(former)
+    assert record is not None
+    assert record.source_file == "notes.md"

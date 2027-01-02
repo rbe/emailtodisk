@@ -10,10 +10,10 @@ import tempfile
 
 import pytest
 
-from email_to_disk.acquire.chat.attributed_text import attributed_text, read_summary
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.acquire.chat.vcard import Contacts
-from email_to_disk.archive.chat_exports import scan_exports
+from argos.acquire.chat.attributed_text import attributed_text, read_summary
+from argos.acquire.chat.importer import run_chat_import
+from argos.acquire.chat.vcard import Contacts
+from argos.archive.chat_exports import scan_exports
 from tests.fixtures.messages_app import MessagesFolder, attributed
 from tests.import_job import finished_import
 

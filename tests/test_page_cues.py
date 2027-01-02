@@ -12,8 +12,8 @@ import random
 
 import pytest
 
-from email_to_disk.archive.envelope import Envelope, Moment, Party
-from email_to_disk.archive.page_cues import MAX_HTML_CHARS, page_envelope
+from argos.archive.envelope import Envelope, Moment, Party
+from argos.archive.page_cues import MAX_HTML_CHARS, page_envelope
 
 URL = "https://news.example.test/2018/06/stellplatz"
 SITE = Party(name="news.example.test", evidence="page", cue=URL)

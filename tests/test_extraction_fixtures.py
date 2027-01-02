@@ -14,10 +14,10 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.mail_exporter import collect_body, html_to_text
+from argos.acquire.mail_exporter import collect_body, html_to_text
 from tests.fixtures import MailboxSpec, build_mailbox, materialise_fact_corpus
 from tests.fixtures.corpus import group_for_folder, mail_fact_groups
-from tests.fixtures.expectations import MAIL, EXPECTATIONS
+from tests.fixtures.expectations import EXPECTATIONS, MAIL
 from tests.fixtures.mailbox import ALL_GROUPS, build_messages
 
 MAIL_FACT_GROUPS = tuple(mail_fact_groups())
@@ -63,7 +63,7 @@ class TestCorpusStructure:
 
         id: ADR-0002
         """
-        from email_to_disk.analysis.schema import DatePrecision, EventKind
+        from argos.analysis.schema import DatePrecision, EventKind
 
         covered_kinds = set().union(*(e.kinds for e in EXPECTATIONS))
         for kind in EventKind:
@@ -106,7 +106,7 @@ class TestForwardedMessages:
 
     def test_the_boundary_is_marked(self):
         """id: ADR-0002"""
-        from email_to_disk.acquire.mail_exporter import (
+        from argos.acquire.mail_exporter import (
             FORWARDED_CLOSING,
             FORWARDED_OPENING,
         )
@@ -158,10 +158,10 @@ class TestExtractedFacts:
 
     @pytest.fixture(scope="class")
     def analysed(self, tmp_path_factory):
-        from email_to_disk.analysis.analyzers import StructuredAnalyzer
-        from email_to_disk.llm import create_provider
-        from email_to_disk.settings import PipelineSettings
-        from email_to_disk.archive.storage import ArchiveStorage
+        from argos.analysis.analyzers import StructuredAnalyzer
+        from argos.archive.storage import ArchiveStorage
+        from argos.llm import create_provider
+        from argos.settings import PipelineSettings
 
         root = tmp_path_factory.mktemp("facts")
         sources = tmp_path_factory.mktemp("fact-sources")

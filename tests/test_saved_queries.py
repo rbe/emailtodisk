@@ -11,17 +11,17 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.query_command import run_query
-from email_to_disk.index.query_spec import QuerySpec
-from email_to_disk.index.saved_queries import (
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.query_command import run_query
+from argos.index.query_spec import QuerySpec
+from argos.index.saved_queries import (
     SAVED_QUERIES_FILENAME,
     canonical_name,
     spec_from_payload,
     spec_to_payload,
 )
-from email_to_disk.analysis.schema import EventKind, Participant
+from argos.analysis.schema import EventKind, Participant
 from tests.test_index_query import event, unit
 
 
@@ -155,7 +155,7 @@ def test_list_prints_names_without_the_index(tmp_path, settings_for, capsys):
 
 def test_the_flags_are_wired_to_query():
     """id: ADR-0008"""
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     parsed = build_parser().parse_args(
         ["query", "--kind", "payment", "--save", "Payments-2024"]

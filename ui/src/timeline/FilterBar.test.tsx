@@ -80,7 +80,7 @@ function renderPage(language: Language = "en") {
 }
 
 beforeEach(() => {
-  window.localStorage.setItem("corpus.language", "en");
+  window.localStorage.setItem("argos.language", "en");
   window.history.replaceState(null, "", "/timeline");
 });
 
@@ -222,7 +222,7 @@ describe("the person filter of the timeline", () => {
   });
 
   it("shows German texts", async () => {
-    window.localStorage.setItem("corpus.language", "de");
+    window.localStorage.setItem("argos.language", "de");
     serve();
     renderPage("de");
     expect(

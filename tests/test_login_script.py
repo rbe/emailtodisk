@@ -52,7 +52,7 @@ def _start(folder, port="8447", **settings):
         **settings,
     }
     run = subprocess.run(
-        ["sh", str(SCRIPT), "emailtodisk", port, "8447"],
+        ["sh", str(SCRIPT), "argos", port, "8447"],
         env=env,
         capture_output=True,
         text=True,
@@ -64,7 +64,7 @@ def _start(folder, port="8447", **settings):
 
 def test_it_starts_the_service_and_names_the_client_folder(machine):
     """id: ADR-0019"""
-    client = f"{machine}/state/clients/emailtodisk\n"
+    client = f"{machine}/state/clients/argos\n"
     assert _start(machine) == (0, client, "the-link\n", ["start", "link"])
     assert stat.S_IMODE((machine / "state").stat().st_mode) == 0o700
 

@@ -18,7 +18,7 @@ import pytest
 _PROBE = (
     "import importlib, sys\n"
     "importlib.import_module({module!r})\n"
-    "loaded = sorted(m for m in ('imaplib', 'playwright', 'email_to_disk.acquire.imap') if m in sys.modules)\n"
+    "loaded = sorted(m for m in ('imaplib', 'playwright', 'argos.acquire.imap') if m in sys.modules)\n"
     "print(','.join(loaded))\n"
 )
 
@@ -26,11 +26,11 @@ _PROBE = (
 @pytest.mark.parametrize(
     "module",
     [
-        "email_to_disk.analysis.threads",
-        "email_to_disk.acquire.duplicates",
-        "email_to_disk.acquire.mime",
+        "argos.analysis.threads",
+        "argos.acquire.duplicates",
+        "argos.acquire.mime",
         # The command line itself: `import-imap` imports its exporter when it runs.
-        "email_to_disk.cli",
+        "argos.cli",
     ],
 )
 def test_reading_mail_on_disk_does_not_load_imaplib(module, tmp_path):
@@ -51,7 +51,7 @@ def test_the_moved_names_are_still_importable_from_the_facade_and_imap():
 
     id: ADR-0003
     """
-    from email_to_disk.acquire import imap, mail_exporter, mime
+    from argos.acquire import imap, mail_exporter, mime
 
     for name in (
         "MESSAGE_POLICY",
@@ -69,7 +69,7 @@ def test_folder_attachments_digest_reads_the_eml_when_nothing_is_recorded(tmp_pa
     """id: ADR-0003"""
     import email
 
-    from email_to_disk.acquire.mime import (
+    from argos.acquire.mime import (
         MESSAGE_POLICY,
         attachments_digest,
         folder_attachments_digest,
@@ -105,7 +105,7 @@ def test_archive_storage_imports_no_package_above_archive():
     """
     import ast
 
-    from email_to_disk.archive import storage
+    from argos.archive import storage
 
     tree = ast.parse(Path(storage.__file__).read_text(encoding="utf-8"))
     imported = {
@@ -123,8 +123,7 @@ def test_archive_storage_imports_no_package_above_archive():
         sorted(
             name
             for name in imported
-            if name.startswith("email_to_disk.")
-            and not name.startswith("email_to_disk.archive")
+            if name.startswith("argos.") and not name.startswith("argos.archive")
         )
         == []
     )
@@ -132,16 +131,16 @@ def test_archive_storage_imports_no_package_above_archive():
 
 _CONVERTER_PROBE = (
     "import sys\n"
-    "import email_to_disk.cli\n"
-    "heavy = ('markitdown', 'pytesseract', 'pdf2image', 'pandas', 'email_to_disk.convert.driver')\n"
+    "import argos.cli\n"
+    "heavy = ('markitdown', 'pytesseract', 'pdf2image', 'pandas', 'argos.convert.driver')\n"
     "print(','.join(sorted(m for m in heavy if m in sys.modules)))\n"
 )
 
 
 def test_the_command_line_loads_no_converter_library_at_start(tmp_path):
-    """``corpus query`` or ``corpus serve`` do not pay for MarkItDown and Tesseract.
+    """``argos query`` or ``argos serve`` do not pay for MarkItDown and Tesseract.
 
-    Importing them took about 0.46 s of the 0.74 s that ``email_to_disk.cli``
+    Importing them took about 0.46 s of the 0.74 s that ``argos.cli``
     took to import. ``convert``, ``stats`` and the imports load them when they run.
 
     id: ADR-0003
@@ -154,18 +153,16 @@ def test_the_command_line_loads_no_converter_library_at_start(tmp_path):
         timeout=120,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "", (
-        f"email_to_disk.cli loaded {result.stdout.strip()}"
-    )
+    assert result.stdout.strip() == "", f"argos.cli loaded {result.stdout.strip()}"
 
 
 def test_the_convert_package_still_offers_its_public_names():
-    """``from email_to_disk.convert import X`` works for each name in ``__all__``.
+    """``from argos.convert import X`` works for each name in ``__all__``.
 
     id: ADR-0003
     """
-    import email_to_disk.convert as convert
-    from email_to_disk.convert import driver, registry
+    import argos.convert as convert
+    from argos.convert import driver, registry
 
     for name in convert.__all__:
         assert getattr(convert, name) is not None

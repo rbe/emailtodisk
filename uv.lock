@@ -280,8 +280,8 @@ wheels = [
 ]
 
 [[package]]
-name = "email-to-disk"
-version = "0.17.0"
+name = "argos"
+version = "0.18.0"
 source = { editable = "." }
 dependencies = [
     { name = "markitdown", extra = ["docx", "pdf", "pptx", "xlsx"] },

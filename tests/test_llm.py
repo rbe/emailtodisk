@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from email_to_disk.llm.completion import (
+from argos.llm.completion import (
     TRUNCATION_SNIPPET_LIMIT,
     Completion,
     clip_truncation_text,
@@ -15,7 +15,7 @@ from email_to_disk.llm.completion import (
     token_usage_fields,
     truncated_payload_report,
 )
-from email_to_disk.llm.transport import is_loopback_host
+from argos.llm.transport import is_loopback_host
 
 
 class TestIsLoopbackHost:
@@ -144,7 +144,7 @@ class TestParseObject:
 
     def test_an_object_passes_through(self):
         """id: ADR-0011"""
-        from email_to_disk.llm.base import parse_object
+        from argos.llm.base import parse_object
 
         assert parse_object('{"events": []}', backend="X") == {"events": []}
 
@@ -153,7 +153,7 @@ class TestParseObject:
     )
     def test_valid_json_that_is_not_an_object_is_refused(self, payload):
         """id: ADR-0011"""
-        from email_to_disk.llm.base import parse_object
+        from argos.llm.base import parse_object
 
         with pytest.raises(TypeError) as excinfo:
             parse_object(payload, backend="X")
@@ -169,7 +169,7 @@ class TestParseObject:
         """
         import json
 
-        from email_to_disk.llm.base import parse_object
+        from argos.llm.base import parse_object
 
         with pytest.raises(TypeError):
             parse_object("[]", backend="X")
@@ -178,7 +178,7 @@ class TestParseObject:
 
     def test_the_message_names_the_backend_and_the_shape_that_came_back(self):
         """id: ADR-0011"""
-        from email_to_disk.llm.base import parse_object
+        from argos.llm.base import parse_object
 
         with pytest.raises(TypeError) as excinfo:
             parse_object('["nope"]', backend="http://localhost:8000/v1")
@@ -194,7 +194,7 @@ class TestParseObject:
 
         id: ADR-0011
         """
-        from email_to_disk.llm.base import parse_object
+        from argos.llm.base import parse_object
 
         payload = json.dumps(
             [{"name": "Ein Name", "address": "Strasse 1, Stadt", "role": "sender"}]
@@ -212,7 +212,7 @@ class TestParseObject:
 
         id: ADR-0011
         """
-        from email_to_disk.llm.base import parse_object
+        from argos.llm.base import parse_object
 
         payload = json.dumps(
             [{"name": "x", "address": "y", "role": "sender", "source": {}}]
@@ -229,7 +229,7 @@ class TestParseObject:
 
         id: ADR-0011
         """
-        from email_to_disk.llm.base import parse_object
+        from argos.llm.base import parse_object
 
         payload = json.dumps([{"Betreff: etwas Privates": 1, "name": "x"}])
         with pytest.raises(TypeError) as excinfo:
@@ -241,7 +241,7 @@ class TestParseObject:
 
     def test_a_huge_wrong_payload_cannot_bloat_the_message(self):
         """id: ADR-0011"""
-        from email_to_disk.llm.base import parse_object
+        from argos.llm.base import parse_object
 
         with pytest.raises(TypeError) as excinfo:
             parse_object(json.dumps(["x" * 5000]), backend="X")

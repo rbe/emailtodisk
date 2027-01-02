@@ -14,9 +14,9 @@ import zipfile
 
 import pytest
 
-from email_to_disk.acquire.import_url import attachment_urls, document_suffixes
-from email_to_disk.acquire.process import process_new_units
-from email_to_disk.archive.provenance import (
+from argos.acquire.import_url import attachment_urls, document_suffixes
+from argos.acquire.process import process_new_units
+from argos.archive.provenance import (
     AUDIO_SUFFIXES,
     SIDECAR_MANIFEST_NAME,
     VIDEO_SUFFIXES,
@@ -27,19 +27,19 @@ from email_to_disk.archive.provenance import (
     render_manifest,
     written_sidecars,
 )
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.convert import engine as engine_mod
-from email_to_disk.convert.audio import AudioConverter
-from email_to_disk.convert.base import ConversionResult, Converter
-from email_to_disk.convert.driver import (
+from argos.archive.storage import ArchiveStorage
+from argos.convert import engine as engine_mod
+from argos.convert.audio import AudioConverter
+from argos.convert.base import ConversionResult, Converter
+from argos.convert.driver import (
     mark_hand_edited,
     print_stats_summary,
     run_extraction,
 )
-from email_to_disk.convert.registry import ConverterRegistry, build_default_registry
-from email_to_disk.convert.speech import state
+from argos.convert.registry import ConverterRegistry, build_default_registry
+from argos.convert.speech import state
 from tests.fixtures import speech as fake
-from email_to_disk.convert.registry import default_registry
+from argos.convert.registry import default_registry
 
 #: The suffix set `convert` and `stats` pass: every format a registered extractor reads.
 SUFFIXES = default_registry().suffixes()
@@ -299,7 +299,7 @@ def test_a_manifest_from_before_transcripts_reads_unchanged(tmp_path):
     (tmp_path / SIDECAR_MANIFEST_NAME).write_text(
         json.dumps(
             {
-                "generated_by": "email-to-disk.convert",
+                "generated_by": "argos.convert",
                 "manifest_version": 1,
                 "sidecars": {
                     "scan.pdf.md": {"source_file": "scan.pdf", "used_ocr": True},
@@ -659,7 +659,7 @@ def test_process_says_what_it_transcribed(
     folder = unit(tmp_path)
     audio(folder)
     monkeypatch.setattr(
-        "email_to_disk.acquire.process.process_mailbox_timeline", lambda *a, **k: None
+        "argos.acquire.process.process_mailbox_timeline", lambda *a, **k: None
     )
 
     process_new_units(settings_for(tmp_path / "archive", **engine.settings()), [folder])
@@ -677,7 +677,7 @@ def test_process_says_what_it_could_not_transcribe(
     folder = unit(tmp_path)
     audio(folder)
     monkeypatch.setattr(
-        "email_to_disk.acquire.process.process_mailbox_timeline", lambda *a, **k: None
+        "argos.acquire.process.process_mailbox_timeline", lambda *a, **k: None
     )
 
     process_new_units(settings_for(tmp_path / "archive"), [folder])
@@ -688,7 +688,7 @@ def test_process_says_what_it_could_not_transcribe(
 
 
 def redo(root: Path, settings, **payload) -> dict:
-    from email_to_disk.serve.http import ServeRequest, dispatch
+    from argos.serve.http import ServeRequest, dispatch
 
     response = dispatch(
         root,
@@ -1099,15 +1099,15 @@ def test_an_unknown_engine_stops_process_before_anything_is_summarized(
     (folder / "brief.txt").write_text("Brief", encoding="utf-8")
     summarized: list[int] = []
     monkeypatch.setattr(
-        "email_to_disk.acquire.process.process_mailbox_timeline",
+        "argos.acquire.process.process_mailbox_timeline",
         lambda *a, **k: summarized.append(1),
     )
     settings = settings_for(tmp_path / "archive", **{"extraction.asr_engine": "nope"})
 
     import argparse
 
-    from email_to_disk import cli
-    from email_to_disk.convert.speech import UnknownEngine
+    from argos import cli
+    from argos.convert.speech import UnknownEngine
 
     # The workshop calls this inside a request, so it raises; the CLI exits.
     with pytest.raises(UnknownEngine):
@@ -1121,7 +1121,7 @@ def test_an_unknown_engine_stops_process_before_anything_is_summarized(
 
 def test_redo_refuses_an_unknown_engine(tmp_path, settings_for):
     """id: ADR-0006"""
-    from email_to_disk.serve.http import ServeRequest, dispatch
+    from argos.serve.http import ServeRequest, dispatch
 
     unit(tmp_path)
     root = tmp_path / "archive"
@@ -1150,7 +1150,7 @@ def test_process_counts_the_recordings_inside_a_zip(
     )
     audio(folder)
     monkeypatch.setattr(
-        "email_to_disk.acquire.process.process_mailbox_timeline", lambda *a, **k: None
+        "argos.acquire.process.process_mailbox_timeline", lambda *a, **k: None
     )
 
     process_new_units(settings_for(tmp_path / "archive", **engine.settings()), [folder])
@@ -1167,7 +1167,7 @@ def test_the_stored_engine_version_is_the_number_never_the_line_with_a_build_pat
     """id: ADR-0006"""
     import subprocess
 
-    from email_to_disk.convert.speech.whisper_cpp import WhisperCpp
+    from argos.convert.speech.whisper_cpp import WhisperCpp
 
     def run_with(out: bytes, code: int = 0):
         return lambda argv: subprocess.CompletedProcess(argv, code, out, b"")

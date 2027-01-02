@@ -1,4 +1,4 @@
-"""Every import refuses until ``corpus nest`` has run, a dry run included.
+"""Every import refuses until ``argos nest`` has run, a dry run included.
 
 The owner chose one migration and imports that wait for it: an archive that
 still holds a chat, file or web unit in a dated folder at its root would
@@ -15,11 +15,11 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.acquire.imap import RelocationRefused
-from email_to_disk.acquire.import_url import Fetched, run_url_import
-from email_to_disk.acquire.importer import run_import
-from email_to_disk.archive.units import UNIT_METADATA_FILENAME
+from argos.acquire.chat.importer import run_chat_import
+from argos.acquire.imap import RelocationRefused
+from argos.acquire.import_url import Fetched, run_url_import
+from argos.acquire.importer import run_import
+from argos.archive.units import UNIT_METADATA_FILENAME
 from tests.fixtures.chat import ios_one_to_one, write_chat_export
 
 LETTER = "2024-03-01/2024-03-01_1200_Letter_doc1"
@@ -56,7 +56,7 @@ def a_source_folder(tmp_path: Path) -> Path:
 
 
 def nest(settings) -> None:
-    from email_to_disk.archive.nest import nest_archive
+    from argos.archive.nest import nest_archive
 
     nest_archive(settings)
 
@@ -73,7 +73,7 @@ def test_import_files_refuses_until_nested(tmp_path, settings_for, capsys, dry_r
 
     assert refused.value.code == 1
     assert "    files/Scans/: 1 unit(s)" in refused.value.message
-    assert "corpus nest --dry-run" in refused.value.message
+    assert "argos nest --dry-run" in refused.value.message
     assert listing(tmp_path) == before
 
     nest(settings)
@@ -99,7 +99,7 @@ def test_import_chat_refuses_before_reading_the_export(
         raise AssertionError("the export is not read before the refusal")
 
     with monkeypatch.context() as patched:
-        patched.setattr("email_to_disk.acquire.chat.importer.read_conversation", unread)
+        patched.setattr("argos.acquire.chat.importer.read_conversation", unread)
         with pytest.raises(RelocationRefused) as refused:
             run_chat_import(settings, export, **flags)
 

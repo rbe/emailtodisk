@@ -1,4 +1,4 @@
-"""Module 9 review: what `actors` count as, and every rebuild runs as `corpus index` does.
+"""Module 9 review: what `actors` count as, and every rebuild runs as `argos index` does.
 
 Before the module 9 batch nothing told the model what ``actors`` means, so an
 analysis an older prompt wrote is not evidence of whom a record is about: the
@@ -16,13 +16,13 @@ from pathlib import Path
 import re
 import sqlite3
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.schema import EventKind
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index import build as build_module
-from email_to_disk.index.build import build_index, current_prompt_ids, format_stats
-from email_to_disk.index.record_roles import ABOUT_ACTORS
-from email_to_disk.index.schema import index_path
+from argos.analysis import store
+from argos.analysis.schema import EventKind
+from argos.archive.storage import ArchiveStorage
+from argos.index import build as build_module
+from argos.index.build import build_index, current_prompt_ids, format_stats
+from argos.index.record_roles import ABOUT_ACTORS
+from argos.index.schema import index_path
 from tests.test_index_relations import event, unit
 from tests.test_relations_phase2 import ANNA, BOB, headers
 

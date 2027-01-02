@@ -16,9 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.pipeline import render_mailbox, reverify_mailbox
-from email_to_disk.analysis.render import (
+from argos.analysis import store
+from argos.analysis.pipeline import render_mailbox, reverify_mailbox
+from argos.analysis.render import (
     _code_span,
     _date_sort_key,
     _escaped,
@@ -28,7 +28,7 @@ from email_to_disk.analysis.render import (
     render_email_summary,
     render_master_timeline,
 )
-from email_to_disk.analysis.schema import (
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     ActionItem,
     EmailAnalysis,
@@ -398,7 +398,7 @@ def test_a_near_miss_reason_is_shown_and_marked_whatever_its_overlap():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.schema import ParticipantSource
+    from argos.analysis.schema import ParticipantSource
 
     near = event(
         "2024-02-01",
@@ -552,7 +552,7 @@ def test_render_mailbox_rebuilds_everything_without_a_single_provider_call(
         calls.append(args)
         return ExplodingProvider()
 
-    monkeypatch.setattr("email_to_disk.analysis.pipeline.create_provider", forbidden)
+    monkeypatch.setattr("argos.analysis.pipeline.create_provider", forbidden)
 
     root = tmp_path / "mailbox"
     for item in corpus:
@@ -576,7 +576,7 @@ def test_render_mailbox_is_idempotent(
 ):
     """id: ADR-0007"""
     monkeypatch.setattr(
-        "email_to_disk.analysis.pipeline.create_provider",
+        "argos.analysis.pipeline.create_provider",
         lambda *a, **k: ExplodingProvider(),
     )
     root = tmp_path / "mailbox"
@@ -601,10 +601,10 @@ def test_render_mailbox_renders_at_the_configured_near_miss_threshold(
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.shards import SHARD_DIRNAME
+    from argos.analysis.shards import SHARD_DIRNAME
 
     monkeypatch.setattr(
-        "email_to_disk.analysis.pipeline.create_provider",
+        "argos.analysis.pipeline.create_provider",
         lambda *a, **k: ExplodingProvider(),
     )
     probe = event(
@@ -1119,7 +1119,7 @@ def test_reverify_repairs_a_contradictory_precision_without_a_model_call(
     id: ADR-0007
     """
     monkeypatch.setattr(
-        "email_to_disk.analysis.pipeline.create_provider",
+        "argos.analysis.pipeline.create_provider",
         lambda *a, **k: ExplodingProvider(),
     )
     root = tmp_path / "mailbox"
@@ -1167,7 +1167,7 @@ def test_reverify_demotes_a_near_miss_that_an_earlier_verifier_certified(
     id: ADR-0007
     """
     monkeypatch.setattr(
-        "email_to_disk.analysis.pipeline.create_provider",
+        "argos.analysis.pipeline.create_provider",
         lambda *a, **k: ExplodingProvider(),
     )
     root = tmp_path / "mailbox"
@@ -1216,7 +1216,7 @@ def test_reverify_demotes_a_near_miss_that_an_earlier_verifier_certified(
 
 def _loaded(unit_dir: Path, languages: tuple[str, ...] = ()):
     """The unit as the analysis stage loads it: the sources are what the loader read."""
-    from email_to_disk.archive.storage import ArchiveStorage
+    from argos.archive.storage import ArchiveStorage
 
     return ArchiveStorage(unit_dir.parent).load_unit(
         unit_dir, translation_languages=languages
@@ -1225,7 +1225,7 @@ def _loaded(unit_dir: Path, languages: tuple[str, ...] = ()):
 
 def test_sources_changed_is_false_when_nothing_moved(tmp_path, corpus):
     """id: ADR-0007"""
-    from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
+    from argos.analysis.pipeline import _sources_changed_since_analysis
 
     unit_dir = tmp_path / "msg"
     unit_dir.mkdir()
@@ -1242,7 +1242,7 @@ def test_sources_changed_is_true_when_a_sidecar_is_rewritten(tmp_path, corpus):
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
+    from argos.analysis.pipeline import _sources_changed_since_analysis
 
     unit_dir = tmp_path / "msg"
     unit_dir.mkdir()
@@ -1259,7 +1259,7 @@ def test_the_pipelines_own_output_never_counts_as_a_changed_source(tmp_path, cor
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
+    from argos.analysis.pipeline import _sources_changed_since_analysis
 
     unit_dir = tmp_path / "msg"
     unit_dir.mkdir()
@@ -1280,7 +1280,7 @@ def test_the_pipelines_own_output_never_counts_as_a_changed_source(tmp_path, cor
 
 def test_an_analysis_with_no_timestamp_counts_as_changed(tmp_path, corpus):
     """id: ADR-0007"""
-    from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
+    from argos.analysis.pipeline import _sources_changed_since_analysis
 
     unit_dir = tmp_path / "msg"
     unit_dir.mkdir()
@@ -1303,7 +1303,7 @@ def test_an_aware_generated_at_is_compared_correctly(tmp_path, corpus):
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
+    from argos.analysis.pipeline import _sources_changed_since_analysis
 
     unit_dir = tmp_path / "msg"
     unit_dir.mkdir()
@@ -1325,7 +1325,7 @@ def test_a_source_written_in_the_same_second_does_not_count_as_changed(
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
+    from argos.analysis.pipeline import _sources_changed_since_analysis
 
     unit_dir = tmp_path / "msg"
     unit_dir.mkdir()
@@ -1344,7 +1344,7 @@ def test_a_source_written_in_the_same_second_does_not_count_as_changed(
 
 def test_a_source_written_a_second_later_does_count_as_changed(tmp_path, corpus):
     """id: ADR-0007"""
-    from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
+    from argos.analysis.pipeline import _sources_changed_since_analysis
 
     unit_dir = tmp_path / "msg"
     unit_dir.mkdir()
@@ -1368,8 +1368,8 @@ def test_a_translation_written_after_the_analysis_is_not_a_changed_source(
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
-    from email_to_disk.archive.translation_record import Provenance, format_front_matter
+    from argos.analysis.pipeline import _sources_changed_since_analysis
+    from argos.archive.translation_record import Provenance, format_front_matter
 
     unit_dir = tmp_path / "msg"
     unit_dir.mkdir()
@@ -1391,7 +1391,7 @@ def test_a_translation_from_before_the_record_is_not_a_changed_source(tmp_path, 
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.pipeline import _sources_changed_since_analysis
+    from argos.analysis.pipeline import _sources_changed_since_analysis
 
     unit_dir = tmp_path / "msg"
     unit_dir.mkdir()
@@ -1431,7 +1431,7 @@ def test_a_participant_read_from_the_text_is_marked_as_such():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.schema import Participant, ParticipantSource, SourceRef
+    from argos.analysis.schema import Participant, ParticipantSource, SourceRef
 
     analysis = _participants_analysis(
         (
@@ -1466,7 +1466,7 @@ def test_an_unquotable_participant_is_hidden_like_any_other_unsupported_record()
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.schema import Participant, ParticipantSource, SourceRef
+    from argos.analysis.schema import Participant, ParticipantSource, SourceRef
 
     analysis = _participants_analysis(
         (
@@ -1500,7 +1500,7 @@ def test_a_near_miss_participant_is_not_captioned_unverified():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.schema import Participant, ParticipantSource, SourceRef
+    from argos.analysis.schema import Participant, ParticipantSource, SourceRef
 
     paraphrase = Participant(
         name="Nordbau GmbH",

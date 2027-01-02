@@ -1,4 +1,4 @@
-"""``corpus nest-mail``: ACQ-1's operator move, without taking chat with it."""
+"""``argos nest-mail``: ACQ-1's operator move, without taking chat with it."""
 
 from __future__ import annotations
 
@@ -8,12 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.imap import (
+from argos.acquire.imap import (
     RelocationRefused,
     refuse_relocating_existing_mail,
 )
-from email_to_disk.archive.acquisition import ACQUISITION_FILENAME
-from email_to_disk.archive.nest_mail import (
+from argos.archive.acquisition import ACQUISITION_FILENAME
+from argos.archive.nest_mail import (
     classify_unit,
     format_stats,
     nest_mail_archive,
@@ -21,10 +21,10 @@ from email_to_disk.archive.nest_mail import (
     primary_stream_root,
     recorded_stream,
 )
-from email_to_disk.archive.storage import ArchiveStorage, ExportState
-from email_to_disk.archive.units import UNIT_METADATA_FILENAME
-from email_to_disk.cli import COMMANDS_BY_NAME, _NO_MAILBOX_COMMANDS, build_parser
-from email_to_disk.settings import ImapSettings, PipelineSettings
+from argos.archive.storage import ArchiveStorage, ExportState
+from argos.archive.units import UNIT_METADATA_FILENAME
+from argos.cli import COMMANDS_BY_NAME, _NO_MAILBOX_COMMANDS, build_parser
+from argos.settings import ImapSettings, PipelineSettings
 
 PRIMARY = ImapSettings(
     server="imap.example.invalid",
@@ -221,7 +221,7 @@ def test_two_acquisition_stores_refuse_before_any_move(tmp_path):
 
 def test_relation_keys_gain_the_account_slug(tmp_path):
     """id: ADR-0012"""
-    from email_to_disk.index.adjudicate import read_verdicts
+    from argos.index.adjudicate import read_verdicts
 
     write_mail(tmp_path)
     write_store(tmp_path)
@@ -450,7 +450,7 @@ def test_a_folder_directory_gains_the_account_and_the_rest_waits_for_the_source_
 
     id: ADR-0012
     """
-    from email_to_disk.index.adjudicate import read_verdicts
+    from argos.index.adjudicate import read_verdicts
 
     for folder in ("INBOX", "Sent"):
         write_mail(tmp_path / folder)
@@ -484,7 +484,7 @@ def test_a_folder_directory_gains_the_account_and_the_rest_waits_for_the_source_
         refuse_relocating_existing_mail(settings)
     assert "files/import/: 1 unit(s)" in refused.value.message
 
-    from email_to_disk.archive.nest import nest_archive
+    from argos.archive.nest import nest_archive
 
     nest_archive(settings)
 
@@ -633,7 +633,7 @@ def test_the_guard_and_a_dry_run_leave_a_renamed_tree_exactly_as_it_was(tmp_path
 
 def test_a_store_a_killed_run_left_open_is_read_from_its_log_without_writing(tmp_path):
     """id: ADR-0012"""
-    from email_to_disk.archive.acquisition import AcquisitionStore
+    from argos.archive.acquisition import AcquisitionStore
 
     old = tmp_path / "work" / FOLDER_SLUG
     old.mkdir(parents=True)

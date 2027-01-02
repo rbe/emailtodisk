@@ -18,18 +18,18 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.analysis.schema import EventKind
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index import schema as index_schema
-from email_to_disk.index.build import build_index
-from email_to_disk.index.query import search
-from email_to_disk.index.query_command import open_index, run_query
-from email_to_disk.index.query_json import render_json
-from email_to_disk.index.query_spec import QuerySpec
-from email_to_disk.index.query_text import render_text
-from email_to_disk.index.saved_queries import SAVED_QUERIES_FILENAME
-from email_to_disk.serve.http import dispatch
+from argos.acquire.chat.importer import run_chat_import
+from argos.analysis.schema import EventKind
+from argos.archive.storage import ArchiveStorage
+from argos.index import schema as index_schema
+from argos.index.build import build_index
+from argos.index.query import search
+from argos.index.query_command import open_index, run_query
+from argos.index.query_json import render_json
+from argos.index.query_spec import QuerySpec
+from argos.index.query_text import render_text
+from argos.index.saved_queries import SAVED_QUERIES_FILENAME
+from argos.serve.http import dispatch
 from tests.fixtures.chat import (
     WHATSAPP_VOICE_FILE,
     ChatExportSpec,

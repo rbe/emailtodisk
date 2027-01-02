@@ -23,28 +23,28 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat import importer
-from email_to_disk.acquire.chat.importer import (
+from argos.acquire.chat import importer
+from argos.acquire.chat.importer import (
     media_lines_for,
     render_segment,
     run_chat_import,
     run_media_lines_backfill,
 )
-from email_to_disk.acquire.chat.media_lines import (
+from argos.acquire.chat.media_lines import (
     carried_forward,
     reconstructed_telegram_lines,
     stamp_contradicts,
 )
-from email_to_disk.acquire.chat.messages import ChatMessage
-from email_to_disk.acquire.chat.segmentation import Segment
-from email_to_disk.archive.chat_spans import CHAT_LINE, chat_spans
-from email_to_disk.archive.envelope import SpanKind
-from email_to_disk.archive.storage import (
+from argos.acquire.chat.messages import ChatMessage
+from argos.acquire.chat.segmentation import Segment
+from argos.archive.chat_spans import CHAT_LINE, chat_spans
+from argos.archive.envelope import SpanKind
+from argos.archive.storage import (
     BODY_FILENAME,
     UNIT_METADATA_FILENAME,
     ArchiveStorage,
 )
-from email_to_disk.cli import build_parser, run_import_chat
+from argos.cli import build_parser, run_import_chat
 from tests.fixtures.chat import (
     WHATSAPP_VOICE_FILE,
     telegram_forward_voice_and_line_break,

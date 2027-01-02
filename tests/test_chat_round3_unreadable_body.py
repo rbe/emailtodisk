@@ -18,10 +18,10 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import opening_messages_from_units
-from email_to_disk.archive.nest_mail import RelocationRefused, refuse_until_nested
-from email_to_disk.archive.nest_sources import plan_sources
-from email_to_disk.archive.units import BODY_FILENAME
+from argos.acquire.chat.importer import opening_messages_from_units
+from argos.archive.nest_mail import RelocationRefused, refuse_until_nested
+from argos.archive.nest_sources import plan_sources
+from argos.archive.units import BODY_FILENAME
 from tests.test_nest_review_chat_planning import UNSTAMPED, aged, daily, imported
 
 SPOILED = {
@@ -93,4 +93,4 @@ def test_the_guard_and_nest_treat_it_as_a_missing_body(
     if under and record is None:
         assert seen[0] == "pass"
     else:
-        assert seen[0].startswith("ERROR: ") and "corpus nest" in seen[0]
+        assert seen[0].startswith("ERROR: ") and "argos nest" in seen[0]

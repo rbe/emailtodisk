@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from email_to_disk.analysis.schema import Participant
-from email_to_disk.index.unit_view import _file_kind, unit_file
-from email_to_disk.serve.http import dispatch, response_headers
+from argos.analysis.schema import Participant
+from argos.index.unit_view import _file_kind, unit_file
+from argos.serve.http import dispatch, response_headers
 from tests.test_index_query import event, unit
 from tests.test_serve import _req
 

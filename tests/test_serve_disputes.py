@@ -1,11 +1,11 @@
-"""Disputes and sides in `corpus serve`: the routes under `/api/disputes`, the new group routes, and the Overview."""
+"""Disputes and sides in `argos serve`: the routes under `/api/disputes`, the new group routes, and the Overview."""
 
 from __future__ import annotations
 
 import json
 
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
 from tests.test_serve_groups import (
     NO_DETAILS,
     _archive,

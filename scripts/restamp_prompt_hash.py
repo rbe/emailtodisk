@@ -45,12 +45,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from email_to_disk.analysis.analyzers.structured import system_prompt_for  # noqa: E402
-from email_to_disk.analysis.prompts import extraction_schema_id, prompt_id  # noqa: E402
-from email_to_disk.analysis.store import ANALYSIS_FILENAME  # noqa: E402
-from email_to_disk.llm import resolve_model  # noqa: E402
-from email_to_disk.settings import PipelineSettings  # noqa: E402
-from email_to_disk.archive.storage import ArchiveStorage, atomic_write_text  # noqa: E402
+from argos.analysis.analyzers.structured import system_prompt_for  # noqa: E402
+from argos.analysis.prompts import extraction_schema_id, prompt_id  # noqa: E402
+from argos.analysis.store import ANALYSIS_FILENAME  # noqa: E402
+from argos.llm import resolve_model  # noqa: E402
+from argos.settings import PipelineSettings  # noqa: E402
+from argos.archive.storage import ArchiveStorage, atomic_write_text  # noqa: E402
 
 #: Analyses older than this carry no prompt_hash at all (see feature 21).
 FIRST_SCHEMA_WITH_PROMPT_HASH = 5

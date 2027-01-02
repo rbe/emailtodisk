@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from email_to_disk.archive.identity import (
+from argos.archive.identity import (
     digest_attachments,
     digest_text,
     identity_for,

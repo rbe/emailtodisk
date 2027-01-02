@@ -6,16 +6,16 @@ says who said each record. Without the mapping every renderer is what it was.
 
 from __future__ import annotations
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.pipeline import render_mailbox
-from email_to_disk.analysis.render import (
+from argos.analysis import store
+from argos.analysis.pipeline import render_mailbox
+from argos.analysis.render import (
     DerivedFiles,
     format_action_item,
     format_event,
     render_email_summary,
     render_master_timeline,
 )
-from email_to_disk.analysis.shards import SHARD_DIRNAME
+from argos.analysis.shards import SHARD_DIRNAME
 from tests.test_index_record_roles import event, item as an_item, save
 from tests.test_passages import BODY, SAID, mail, sidecar
 
@@ -141,7 +141,7 @@ def test_a_summarize_after_a_render_keeps_the_mark_in_the_timeline(
     tmp_path, settings_for, monkeypatch
 ):
     """id: ADR-0007"""
-    from email_to_disk.analysis import pipeline
+    from argos.analysis import pipeline
 
     unit, name = _unit(tmp_path)
     settings = settings_for(tmp_path)

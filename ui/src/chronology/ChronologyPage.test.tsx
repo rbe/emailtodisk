@@ -546,7 +546,7 @@ describe("the page Chronology", () => {
   });
 
   it("calls only the apiBase and a path under /api", async () => {
-    const base = "https://orgme.test/api/emailtodisk";
+    const base = "https://orgme.test/api/argos";
     const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input);
       const method = init?.method ?? "GET";

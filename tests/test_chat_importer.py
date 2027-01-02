@@ -14,13 +14,13 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import (
+from argos.acquire.chat.importer import (
     CHAT_STATE_FILENAME,
     read_conversation,
     run_chat_import,
 )
-from email_to_disk.acquire.chat.segmentation import adaptive_threshold
-from email_to_disk.archive.storage import (
+from argos.acquire.chat.segmentation import adaptive_threshold
+from argos.archive.storage import (
     BODY_FILENAME,
     UNIT_METADATA_FILENAME,
     ArchiveStorage,
@@ -347,7 +347,7 @@ class TestTheDateOrder:
 
     def test_the_cli_flag_reaches_the_importer(self, tmp_path, settings):
         """id: ADR-0005"""
-        from email_to_disk.cli import build_parser, run_import_chat
+        from argos.cli import build_parser, run_import_chat
 
         source = undecided_export(tmp_path / "chat")
         args = build_parser().parse_args(
@@ -362,7 +362,7 @@ class TestTheDateOrder:
 
     def test_the_cli_offers_only_the_two_orders(self):
         """id: ADR-0005"""
-        from email_to_disk.cli import build_parser
+        from argos.cli import build_parser
 
         with pytest.raises(SystemExit):
             build_parser().parse_args(

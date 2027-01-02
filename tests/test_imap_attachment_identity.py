@@ -19,8 +19,8 @@ from __future__ import annotations
 from email.message import EmailMessage
 import json
 
-from email_to_disk.acquire.mail_exporter import export_emails
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME
+from argos.acquire.mail_exporter import export_emails
+from argos.archive.storage import UNIT_METADATA_FILENAME
 from tests import test_mail_exporter
 from tests.test_mail_exporter import (
     DATE,

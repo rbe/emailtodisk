@@ -17,11 +17,11 @@ import sqlite3
 
 import pytest
 
-from email_to_disk.index import synonym_hits, trigram
-from email_to_disk.index.query_command import run_query
-from email_to_disk.index.query_json import render_json
-from email_to_disk.index.query_spec import QuerySpec, spec_from_args
-from email_to_disk.index.query_text import render_text
+from argos.index import synonym_hits, trigram
+from argos.index.query_command import run_query
+from argos.index.query_json import render_json
+from argos.index.query_spec import QuerySpec, spec_from_args
+from argos.index.query_text import render_text
 from tests.test_passages import mail
 from tests.test_query_roles import args
 from tests.test_query_text import answer, ask, fts
@@ -610,7 +610,7 @@ def test_the_flag_is_read_from_the_command_and_not_saved(
 
 def test_the_command_has_the_flag_and_its_help_names_the_list(tmp_path):
     """id: ADR-0008"""
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     parsed = build_parser().parse_args(["query", "--text", "rechnung", "--synonyms"])
 

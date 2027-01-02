@@ -16,19 +16,19 @@ import re
 
 import pytest
 
-from email_to_disk.acquire.chat import importer
-from email_to_disk.acquire.chat.importer import render_segment
-from email_to_disk.acquire.chat.messages import ChatMessage
-from email_to_disk.acquire.chat.segmentation import Segment
-from email_to_disk.analysis.context_block import (
+from argos.acquire.chat import importer
+from argos.acquire.chat.importer import render_segment
+from argos.acquire.chat.messages import ChatMessage
+from argos.acquire.chat.segmentation import Segment
+from argos.analysis.context_block import (
     CONTEXT_BEGIN,
     CONTEXT_END,
     split_context,
 )
-from email_to_disk.analysis.verify import normalise_for_matching
-import email_to_disk.archive.chat_spans as chat_spans_module
-from email_to_disk.archive.chat_spans import CHAT_LINE, chat_spans
-from email_to_disk.archive.envelope import (
+from argos.analysis.verify import normalise_for_matching
+import argos.archive.chat_spans as chat_spans_module
+from argos.archive.chat_spans import CHAT_LINE, chat_spans
+from argos.archive.envelope import (
     UNKNOWN_ENVELOPE,
     Envelope,
     Moment,
@@ -37,7 +37,7 @@ from email_to_disk.archive.envelope import (
     SpanKind,
     partition_problem,
 )
-from email_to_disk.archive.storage import BODY_FILENAME
+from argos.archive.storage import BODY_FILENAME
 
 START = datetime(2024, 3, 12, 9, 0)
 

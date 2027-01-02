@@ -15,18 +15,18 @@ Date of the facts: 5 and 6 December 2026. The facts about the other projects com
 
 Read in the code at commit `6f4233f`. Not run for this document.
 
-- `src/email_to_disk/convert/pdf.py` asks MarkItDown for the text layer of a PDF first.
+- `src/argos/convert/pdf.py` asks MarkItDown for the text layer of a PDF first.
 - If a page has no text layer but has something drawn on it, Tesseract reads that page. The language setting is `extraction.ocr_lang`, default `deu+eng`.
 - If the whole text layer is empty, Tesseract reads every page, one page at a time, so memory holds one page bitmap.
-- `src/email_to_disk/convert/image.py` sends images and each frame of a multi-page TIFF to Tesseract.
-- `src/email_to_disk/convert/orientation.py` turns a sideways page. It accepts the turn only if the mean word confidence of Tesseract rises by 10 points or more.
+- `src/argos/convert/image.py` sends images and each frame of a multi-page TIFF to Tesseract.
+- `src/argos/convert/orientation.py` turns a sideways page. It accepts the turn only if the mean word confidence of Tesseract rises by 10 points or more.
 - `pdf.py` also reads PDF comments (annotations) with pdfplumber and appends them under their own heading. No OCR engine sees these comments, because they are not drawn on the page.
 - The output is plain text. Each OCR page starts with `<!-- Page N (OCR) -->`. The output has no tables and no headings from OCR pages.
-- `src/email_to_disk/convert/engine.py` removes the audio converter of MarkItDown, because that converter sends audio to a web service.
+- `src/argos/convert/engine.py` removes the audio converter of MarkItDown, because that converter sends audio to a web service.
 
 Facts that a new engine must keep:
 
-- `src/email_to_disk/archive/provenance.py` finds the marker `<!-- Page N (OCR) -->` in a sidecar. If a later `convert` skips the file, this marker is the only record that the text came from OCR. The index then marks each passage of the file `from_ocr`. A new engine must write the same marker.
+- `src/argos/archive/provenance.py` finds the marker `<!-- Page N (OCR) -->` in a sidecar. If a later `convert` skips the file, this marker is the only record that the text came from OCR. The index then marks each passage of the file `from_ocr`. A new engine must write the same marker.
 - `summarize --redo-changed-sources` sees a changed sidecar by its modification time, and the bytes of the sidecar decide that time. A new engine changes the bytes of every OCR sidecar. Then `summarize` with this flag spends model time on each of these units again.
 - [ADR-0001](adr/ADR-0001.md) forbids cloud OCR. Each engine below must run on the owner's machine.
 
@@ -82,7 +82,7 @@ Read on its GitHub page and its OCR page.
 
 My estimate from the code. Not measured.
 
-- A new engine is a new converter in `src/email_to_disk/convert/`, or a new route in `pdf.py` and `image.py`. The registry in `src/email_to_disk/convert/registry.py` chooses a converter by file suffix.
+- A new engine is a new converter in `src/argos/convert/`, or a new route in `pdf.py` and `image.py`. The registry in `src/argos/convert/registry.py` chooses a converter by file suffix.
 - `orientation.py` depends on the word confidences of Tesseract. A vision-language model gives no such confidence, so the turn check must change or stay with Tesseract.
 - Each OCR sidecar changes, so `summarize` runs again on each unit with OCR text.
 - `make check-deps` and the Podman image must know the new engine and its model files.
@@ -91,7 +91,7 @@ My estimate from the code. Not measured.
 
 Measure before a decision:
 
-1. Run `corpus stats` on the archive. It shows how many attachments came "via OCR". If the number is small, no change is needed.
+1. Run `argos stats` on the archive. It shows how many attachments came "via OCR". If the number is small, no change is needed.
 2. Choose 10 to 20 scanned pages with known text, German included.
 3. Read each page with Tesseract (`deu+eng`), Surya, and Docling with ocrmac.
 4. Compare the character error rate and the errors that change a name, a date, or an amount.

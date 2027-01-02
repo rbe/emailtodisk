@@ -1,4 +1,4 @@
-# EmailToDisk
+# Argos
 
 A general-purpose pipeline that exports an IMAP mailbox to disk,
 extracts the text of every attachment, and turns the result into verifiable typed
@@ -47,7 +47,7 @@ same.)
 make setup
 ```
 
-Create `config.json`. `uv run corpus config` (or `make config`, which
+Create `config.json`. `uv run argos config` (or `make config`, which
 calls it) writes one out with **every** setting at its default, rendered from the
 settings defaults themselves so it cannot drift from them — and with no `PASSWORD`
 field, because a slot for a secret is what invites one to be typed in plaintext.
@@ -77,7 +77,7 @@ NFC and NFD spellings of the same umlaut are the same mailbox.
 
 Token counts accept the usual shorthand — `"16k"` is 16384, `"256k"` is 262144 —
 or a plain integer. The same applies to `--num-ctx 32k` and
-`EMAIL_TO_DISK_LLM_NUM_CTX`.
+`ARGOS_LLM_NUM_CTX`.
 
 **Which day a message belongs to** is decided by one zone: `time_zone`, a
 top-level key in `config.json`, `"Europe/Berlin"` unless you set another IANA name.
@@ -91,13 +91,13 @@ that states no offset, such as a WhatsApp line or a file's date, is read in
 Store the password in the macOS Keychain — never in the config file:
 
 ```bash
-uv run corpus secrets --set
+uv run argos secrets --set
 ```
 
 Then run the pipeline:
 
 ```bash
-make corpus ARGS="all"
+make argos ARGS="all"
 ```
 
 An archive made by an older version needs a few steps to read the way this one writes:
@@ -207,10 +207,10 @@ only which kinds of login the run sent, as `"login": ["cookies"]` in its `unit_m
 (`[]` without one): never a value, a user name or a header's name.
 
 ```bash
-uv run corpus import-url https://intranet.example/reports/ --cookies ~/Downloads/cookies.txt
+uv run argos import-url https://intranet.example/reports/ --cookies ~/Downloads/cookies.txt
 ```
 
-`corpus report` also lists what imports before
+`argos report` also lists what imports before
 wave 102 left, and changes
 nothing: attachment copies an earlier `--full` re-export added (`scan_2.pdf` with the same bytes
 as `scan.pdf`; `convert` and `summarize` still read them, deleting is your call), chat files
@@ -220,7 +220,7 @@ cannot decide without the original source, it says so; `report --json` carries e
 `--knowledge` on `import-url` and `import-files` files the unit so `summarize`
 skips obligation extraction and does not call the model. Rebuild the index
 after. `query --register knowledge` filters those units.
-`corpus refile UNIT --register knowledge` files a unit that was imported
+`argos refile UNIT --register knowledge` files a unit that was imported
 without that flag (the workshop unit has **File as knowledge** /
 **File as correspondence**). Knowledge rewrites `analysis.json` without a
 model so invented events go away; correspondence is queued on Redo.
@@ -276,10 +276,10 @@ the root (and mail at the root, under `<folder>/` or under `<account>/`). `nest`
 migration (`nest-mail` is its alias):
 
 ```bash
-uv run corpus nest --dry-run                    # what would move, and why; writes nothing
-uv run corpus nest                              # moves it, then rebuilds the index and the timeline
-uv run corpus nest --exports ~/Exports          # settle chats from the original exports (see below)
-uv run corpus nest --platform "Anna=telegram"   # or "Anna#6399ab02=whatsapp" when two chats share the name
+uv run argos nest --dry-run                    # what would move, and why; writes nothing
+uv run argos nest                              # moves it, then rebuilds the index and the timeline
+uv run argos nest --exports ~/Exports          # settle chats from the original exports (see below)
+uv run argos nest --platform "Anna=telegram"   # or "Anna#6399ab02=whatsapp" when two chats share the name
 ```
 
 It moves mail plus `.acquisition.sqlite3` into `<account>/<folder>/` (from the archive root, from
@@ -295,7 +295,7 @@ moves. A unit it cannot place with certainty is named, not moved, with what to c
 Filing a new burst or page into a tree while its older siblings sit at the root would leave one
 source in two places. (`import-chat --backfill-fingerprints` imports nothing and is not refused.)
 An import exits 1 and the workshop's Import answers 409 with the same text (the list of trees is
-shortened here at `...`; when only chats under `chat/` are waiting, the first line reads `ERROR: corpus
+shortened here at `...`; when only chats under `chat/` are waiting, the first line reads `ERROR: argos
 nest has chats to move out of chat/ into their platform's tree.`):
 
 ```
@@ -307,7 +307,7 @@ ERROR: this archive has not been nested into one tree per source yet.
     telegram/Tom/: 1 unit(s)
     whatsapp/Emil/: 1 unit(s)
   Every import files into its own tree now; importing before these move would leave one source in two places.
-  Refusing to import. Run 'corpus nest --dry-run' to see what would move, then 'corpus nest', then re-run the import.
+  Refusing to import. Run 'argos nest --dry-run' to see what would move, then 'argos nest', then re-run the import.
 ```
 
 **Which messenger a chat came from** is never guessed from its name, because there can be an Anna on
@@ -326,7 +326,7 @@ each. `nest` settles it in four stages, and records `platform` in the units it m
    of two conversations that share NAME, using the id `nest` printed), or a re-import. `import-chat
    --from <export>` records the platform on every earlier burst of that conversation (metadata only,
    matched by fingerprint). If any of them sit under `chat/` or at the root it writes no new burst and
-   says to run `corpus nest` to move them; run it, then import again. An import that finds a burst
+   says to run `argos nest` to move them; run it, then import again. An import that finds a burst
    recording the other messenger is refused.
 
 **WhatsApp and Telegram exports under one folder.** Pass the folder that holds them all; they may
@@ -343,8 +343,8 @@ by the name of its folder, and matched to its conversation by fingerprint:
 ```
 
 ```bash
-uv run corpus nest --exports ~/Exports --dry-run   # read the "matched" and "Skipped" lines
-uv run corpus nest --exports ~/Exports
+uv run argos nest --exports ~/Exports --dry-run   # read the "matched" and "Skipped" lines
+uv run argos nest --exports ~/Exports
 ```
 
 - **Unzipped.** A ZIP is counted ("N ZIP file(s) under it were not opened") and never opened.
@@ -389,15 +389,15 @@ first. The UID is the last part of each unit folder's name.
 `--remote` on `summarize`, `relate`, `translate`, `budget`, `all`,
 and on `import-*` when `--process` will call summarize,
 sends correspondence off this machine **for that run only**. It needs two things of yours: the switch
-"emailtodisk darf die Cloud-KI nutzen" in the AI settings, and this flag on the command. With the switch on and
+"argos darf die Cloud-KI nutzen" in the AI settings, and this flag on the command. With the switch on and
 no flag, the run stops before it sends anything. It is not stored
 and is not a fallback if the local model fails. Scope it (`--archive-dir`, `--only-kind`,
-`--only-repair`) rather than pointing it at the whole archive. The pages of `corpus serve` have no such
+`--only-repair`) rather than pointing it at the whole archive. The pages of `argos serve` have no such
 flag, so Import with summarizing and Redo work with the local AI only.
 
 ```bash
-make corpus ARGS="summarize --remote --archive-dir ./hard-scans"
-make corpus ARGS="relate --remote --limit 50"
+make argos ARGS="summarize --remote --archive-dir ./hard-scans"
+make argos ARGS="relate --remote --limit 50"
 ```
 
 While a unit is analysed, each model call prints one line when it returns:
@@ -413,14 +413,14 @@ so it is for this run only. `config.json` cannot turn it on, and an import
 refuses it without `--process` or with `--knowledge`.
 
 ```bash
-make corpus ARGS="summarize --force --unit 2024-01-15_0930_a_1001 --show-output"
-make corpus ARGS="summarize --explain 1 --unit 2024-01-15_0930_a_1001"   # the model's reasoning about this unit
+make argos ARGS="summarize --force --unit 2024-01-15_0930_a_1001 --show-output"
+make argos ARGS="summarize --explain 1 --unit 2024-01-15_0930_a_1001"   # the model's reasoning about this unit
 ```
 
 ### When a run misbehaves
 
 ```bash
-make diag                        # or: uv run corpus diag
+make diag                        # or: uv run argos diag
 make diag ARGS="--log path/to/server.log"
 ```
 
@@ -452,13 +452,13 @@ that single registry.
 # OCR over every scan in the archive. A re-extraction that produces byte-identical
 # text leaves the sidecar untouched, so only genuinely changed documents move.
 # Recovering the sentence a PDF comment was written about is this path too.
-uv run corpus convert --force --only pdf
+uv run argos convert --force --only pdf
 
 # Concurrency, for a scan-heavy archive only. Measured here: 1.8x faster over
 # 8 scanned PDFs at 4 workers, but ~25% SLOWER over text-layer attachments,
 # because OCR waits on Tesseract while a text layer is Python competing for the
 # GIL. Check the "via OCR" count in `stats` before raising it. Default is 1.
-uv run corpus convert --force --only pdf --workers 4
+uv run argos convert --force --only pdf --workers 4
 
 # Audio attachments (voice messages: .opus .ogg .oga .m4a .mp3 .wav .aac .amr .caf
 # .flac) and the sound track of a video (.mp4 .mov .m4v .webm
@@ -469,10 +469,10 @@ uv run corpus convert --force --only pdf --workers 4
 # reason names what is missing; --retry-failed picks them up afterwards. One inside
 # a ZIP needs --force --only zip instead, and one whose earlier transcript was kept
 # needs --force --only SUFFIX.
-uv run corpus convert --only opus,ogg,m4a
+uv run argos convert --only opus,ogg,m4a
 # Another model or engine later: existing transcripts stay until asked for again.
 # A transcript you corrected by hand is kept even then (see --discard-edits).
-uv run corpus convert --force --only opus,ogg,m4a --asr-model ~/models/ggml-medium.bin
+uv run argos convert --force --only opus,ogg,m4a --asr-model ~/models/ggml-medium.bin
 
 # What no extractor reads (.heic, .xls, winmail.dat, ...) is kept
 # and counted by suffix under "No Extractor For Format"; --verbose lists each file.
@@ -482,42 +482,42 @@ uv run corpus convert --force --only opus,ogg,m4a --asr-model ~/models/ggml-medi
 # video with no sound track) is counted under "No Text Found". A plain convert and
 # --retry-failed do not read it again; --force (with --only SUFFIX) does.
 # Inside a ZIP, its sidecar lists what was not read.
-uv run corpus stats --verbose
+uv run argos stats --verbose
 
 # ...then re-analyse only the messages whose extracted text actually changed,
 # reusing every other stored analysis. The cheap half of the pair above. A source
 # is a file the analysis reads; a translation written since does not count.
-make corpus ARGS="summarize --redo-changed-sources"
+make argos ARGS="summarize --redo-changed-sources"
 
 # Re-analyse only the units whose stored analysis already holds a given kind,
 # reusing every other analysis untouched. A restriction, not a staleness axis:
 # it narrows what --force applies to, so a prompt change aimed at one kind
 # costs those units instead of the archive. Blind spot worth knowing: it can
 # show a kind turning into something else, never something else turning into it.
-make corpus ARGS="summarize --force --only-kind statement"
+make argos ARGS="summarize --force --only-kind statement"
 
 # One folder only — the same restriction the Redo screen uses. Combine with
 # --force to rewrite a sidecar or analysis that is already there. A missing
 # folder is a refusal; the rest of the archive is not walked.
-uv run corpus convert --force --unit 2024-01-15_0930_a_1001
-make corpus ARGS="summarize --force --unit 2024-01-15_0930_a_1001"
+uv run argos convert --force --unit 2024-01-15_0930_a_1001
+make argos ARGS="summarize --force --unit 2024-01-15_0930_a_1001"
 
 # Re-analyse only the quality tail: missing analysis.json, repeated records
 # (bug 51), or a 100% verification drop. Missing analyses run without --force;
 # the other two need it. Quiet units with zero events are left alone.
-make corpus ARGS="summarize --only-repair --force"
+make argos ARGS="summarize --only-repair --force"
 
 # Resume an interrupted --force run: re-analyse only what predates the cutoff.
 # Keyed on the analysis's own generated_at, not file mtime.
-make corpus ARGS="summarize --force --redo-before 2026-08-11T17:00"
+make argos ARGS="summarize --force --redo-before 2026-08-11T17:00"
 
 # Re-check every stored record against its source and repair a date's precision.
 # No model call, so an existing archive is fixed in seconds.
-uv run corpus reverify
+uv run argos reverify
 
 # Write a config.json holding every setting at its default (refuses to
 # overwrite an existing one without --force).
-uv run corpus config
+uv run argos config
 ```
 
 **Conversations.** `threads` reads the `Message-ID` / `In-Reply-To` / `References`
@@ -560,8 +560,8 @@ folder `files/`. Put that folder on the machine that runs the import, and import
 Import, or with:
 
 ```bash
-make corpus ARGS="import-chat --from /path/to/signal-export --dry-run"   # what it would write
-make corpus ARGS="import-chat --from /path/to/signal-export"
+make argos ARGS="import-chat --from /path/to/signal-export --dry-run"   # what it would write
+make argos ARGS="import-chat --from /path/to/signal-export"
 ```
 
 - Each chat becomes a conversation of its own under `signal/`. The notes to yourself are the chat
@@ -593,8 +593,8 @@ of that app holds them. The import reads a copy of it:
 4. Import the copied folder on the page Import, or with:
 
 ```bash
-make corpus ARGS="import-chat --from /path/to/Messages --dry-run"   # what it would write
-make corpus ARGS="import-chat --from /path/to/Messages"
+make argos ARGS="import-chat --from /path/to/Messages --dry-run"   # what it would write
+make argos ARGS="import-chat --from /path/to/Messages"
 ```
 
 Each number, address, or group becomes a conversation under `messages/`. SMS and iMessage with one
@@ -616,7 +616,7 @@ file that shows both orders is refused. A file that never shows its order
 (`1/3/24` could be either) is refused until you pass it:
 
 ```bash
-uv run corpus import-chat --from ./export --date-order dmy   # or mdy
+uv run argos import-chat --from ./export --date-order dmy   # or mdy
 ```
 
 **Which line carried each file.** An import records, per chat unit, the line that carried each
@@ -665,8 +665,8 @@ refused as "a different conversation", because that is what the digest it checks
 cannot tell apart. Say which it is with a re-parse, after reading its plan:
 
 ```bash
-uv run corpus import-chat --from ./export --refresh --reparse --dry-run   # the plan
-uv run corpus import-chat --from ./export --refresh --reparse
+uv run argos import-chat --from ./export --refresh --reparse --dry-run   # the plan
+uv run argos import-chat --from ./export --refresh --reparse
 ```
 
 The plan prints both digests and what happens to each burst: unchanged, rewritten in
@@ -685,7 +685,7 @@ archive's clock: `time_zone` in `config.json`, `Europe/Berlin` unless you set an
 For an export made on a phone in another zone, say so for that import:
 
 ```bash
-uv run corpus import-chat --from ./export --zone America/New_York
+uv run argos import-chat --from ./export --zone America/New_York
 ```
 
 It is read in New York and written, filed and shown in `time_zone`, like everything
@@ -694,29 +694,29 @@ Telegram states each message's offset, and that offset is used. Signal and Messa
 state each time as an instant, so `--zone` changes nothing for them.
 
 ```bash
-uv run corpus threads              # add --json for the machine-readable form
-uv run corpus annotate UNIT --quote "..." --note "Resolved by phone." --on 2024-06-03 --outcome fulfilled
-uv run corpus annotate UNIT --quote "..." --outcome refused   # an outcome for a note already written
-uv run corpus refile UNIT --register knowledge
-uv run corpus index                # so --unanswered sees the note
-uv run corpus query --unanswered   # obligations nothing later answers
-uv run corpus query --unanswered --grade near_miss --as-of 2024-06-01
-uv run corpus query --says-attached          # claimed attachment, nothing recorded
-uv run corpus query --unresolved-people      # mention strings that couldn't be resolved, ranked
-uv run corpus people --draft                 # write people.json stubs; revise, then index
-uv run corpus people --counts                # mention buckets over those stubs (including after index)
-uv run corpus people --ignore-below 5        # move unedited low-count stubs to ignore
-uv run corpus serve                          # loopback: overview, queue, people, query, timeline, import, redo
-uv run corpus query --kind payment --save payments
-uv run corpus query --load payments
-uv run corpus query --list
+uv run argos threads              # add --json for the machine-readable form
+uv run argos annotate UNIT --quote "..." --note "Resolved by phone." --on 2024-06-03 --outcome fulfilled
+uv run argos annotate UNIT --quote "..." --outcome refused   # an outcome for a note already written
+uv run argos refile UNIT --register knowledge
+uv run argos index                # so --unanswered sees the note
+uv run argos query --unanswered   # obligations nothing later answers
+uv run argos query --unanswered --grade near_miss --as-of 2024-06-01
+uv run argos query --says-attached          # claimed attachment, nothing recorded
+uv run argos query --unresolved-people      # mention strings that couldn't be resolved, ranked
+uv run argos people --draft                 # write people.json stubs; revise, then index
+uv run argos people --counts                # mention buckets over those stubs (including after index)
+uv run argos people --ignore-below 5        # move unedited low-count stubs to ignore
+uv run argos serve                          # loopback: overview, queue, people, query, timeline, import, redo
+uv run argos query --kind payment --save payments
+uv run argos query --load payments
+uv run argos query --list
 ```
 
 In the workshop, every page says when `people.json` changed after the index was built (an edit
-there, or with `corpus people`) and offers **Rebuild**, so a batch of edits costs one rebuild. Every
+there, or with `argos people`) and offers **Rebuild**, so a batch of edits costs one rebuild. Every
 people action can be undone with **Undo** (or **U** in the queue) until the next one; it puts the
 entry back exactly, and holding a key down repeats nothing. Query's dates take `YYYY`, `YYYY-MM` or
-`YYYY-MM-DD`, as `corpus query` does, and anything else is refused rather than read as text. Under
+`YYYY-MM-DD`, as `argos query` does, and anything else is refused rather than read as text. Under
 *unanswered* the form has **Grade** and **As of**, and the page prints the same statements as the
 command line: people coverage, the uncertain and overdue counts, *possibly answered*, and refusals.
 
@@ -726,8 +726,8 @@ the link. `people.json` keeps only the id of that person, in the key `orgme_pers
 
 The page **Import** runs the same four imports as the command line, one at a time, as a job in the
 server. It shows the step and a progress bar, also after a reload, and **Stop the import** ends it
-after the item in work. The same import run again takes what is missing; `corpus convert` and
-`corpus summarize` finish the units that the stopped import wrote. Notes, corrections, people and
+after the item in work. The same import run again takes what is missing; `argos convert` and
+`argos summarize` finish the units that the stopped import wrote. Notes, corrections, people and
 queries stay open meanwhile. Redo, refile and a second import are refused until it has ended. In the
 container image it reads one folder that you name ([Container image](#container-image),
 [ADR-2026-12-22-yzx](docs/adr/ADR-2026-12-22-yzx.md)).
@@ -739,25 +739,25 @@ the corrections; nothing that writes `analysis.json` reads them. A record is nam
 cites, the file and the quote:
 
 ```bash
-uv run corpus correct UNIT --file report.pdf.md --quote "zahlbar bis 15.03.2026" \
+uv run argos correct UNIT --file report.pdf.md --quote "zahlbar bis 15.03.2026" \
     --set date=2026-03-15 --reason "OCR read 03 as 05"
-uv run corpus correct UNIT --file message_body.txt --quote "..." --hide --reason "not a request"
-uv run corpus correct UNIT --file message_body.txt --quote "..." --set said_by="Clara Klein"
-uv run corpus correct UNIT --file message_body.txt --quote "..." --set payment_state=paid
-uv run corpus correct UNIT --record gist --set gist="What the message is actually about."
-uv run corpus correct UNIT --add --file report.pdf.md --quote "..." \
+uv run argos correct UNIT --file message_body.txt --quote "..." --hide --reason "not a request"
+uv run argos correct UNIT --file message_body.txt --quote "..." --set said_by="Clara Klein"
+uv run argos correct UNIT --file message_body.txt --quote "..." --set payment_state=paid
+uv run argos correct UNIT --record gist --set gist="What the message is actually about."
+uv run argos correct UNIT --add --file report.pdf.md --quote "..." \
     --set kind=deadline --set description="..." --set date=2026-04-01
-uv run corpus correct UNIT --list          # each correction and what became of it
-uv run corpus correct UNIT --withdraw 2    # stays in the file, stamped; stops applying
-uv run corpus render && uv run corpus index
-uv run corpus query --include-hidden ...   # hidden records are left out by default
-uv run corpus query --corrections          # applied, agrees, changed, ambiguous, dangling
+uv run argos correct UNIT --list          # each correction and what became of it
+uv run argos correct UNIT --withdraw 2    # stays in the file, stamped; stops applying
+uv run argos render && uv run argos index
+uv run argos query --include-hidden ...   # hidden records are left out by default
+uv run argos query --corrections          # applied, agrees, changed, ambiguous, dangling
 ```
 
 When two records cite one sentence, `--pick N` chooses. A correction stays applied when a
 re-analysis moves its record (`index` lists it to re-check), and is reported when nothing matches
 any more. A correction never makes an unsupported record verified, and an added record's quote
-must be in the file word for word. The workshop (`corpus serve`) has Correct, Hide and Restore on
+must be in the file word for word. The workshop (`argos serve`) has Correct, Hide and Restore on
 each record card.
 
 **Converted text** is corrected in your editor, in the sidecar itself (`report.pdf.md`).
@@ -767,8 +767,8 @@ under `--force` and the workshop's Redo, and says so. Then `summarize --unit UNI
 a chat, an attachment) is never edited: correct its records instead.
 
 ```bash
-uv run corpus convert --mark-edited Inbox/2026-03-01_.../report.pdf.md   # edited before digests existed
-uv run corpus convert --discard-edits     # replace edited sidecars; yours is kept as a hidden copy
+uv run argos convert --mark-edited Inbox/2026-03-01_.../report.pdf.md   # edited before digests existed
+uv run argos convert --discard-edits     # replace edited sidecars; yours is kept as a hidden copy
 ```
 
 `query --unanswered` answers the question the typed records exist for: **which
@@ -810,7 +810,7 @@ does an event whose own quote states a different date ("am 12.07.2024" dated
 `⚠️ contradicts its quote`. Verification checks each event's date against the
 dates its quote states (digit dates and German and English month names; a slash
 date is never read), and flags only a contradiction. `report` counts them, and the
-dates stored before the check, which `corpus reverify` checks with no model call.
+dates stored before the check, which `argos reverify` checks with no model call.
 
 All of it is derived: `render` rebuilds every shard with no model calls, and a
 shard that no longer has content is removed rather than left behind claiming
@@ -828,12 +828,12 @@ and a schema mistake costs seconds rather than a re-run of local inference. It
 only ever reads the mailbox, which is asserted by a test rather than intended.
 
 ```bash
-uv run corpus index
-uv run corpus query --from anna@example.test --text "Rechnung 4711"
-uv run corpus query --person "Andrea Müller" --kind payment --since 2021-01 --until 2021-12
-uv run corpus query --to bob@example.test --source-kind chat
-uv run corpus query --said-by anna@example.test --kind commitment --said-since 2018-06-01
-uv run corpus query --group "Seite Vater" --group-role said_by --kind commitment
+uv run argos index
+uv run argos query --from anna@example.test --text "Rechnung 4711"
+uv run argos query --person "Andrea Müller" --kind payment --since 2021-01 --until 2021-12
+uv run argos query --to bob@example.test --source-kind chat
+uv run argos query --said-by anna@example.test --kind commitment --said-since 2018-06-01
+uv run argos query --group "Seite Vater" --group-role said_by --kind commitment
 ```
 
 **Searching for words.** `--text` looks in every passage of every source file (a message body, an
@@ -841,12 +841,12 @@ attachment, an imported file, a page, a transcript), in each record's descriptio
 an analysed unit's subject and gist. It is lexical, not semantic: a hit can be shown and checked.
 
 ```bash
-uv run corpus query --text Zahlung                         # also finds "Zahlungen"
-uv run corpus query --text "Kosten Schule"                 # finds "Kosten der Schule"
-uv run corpus query --text '"Kosten der Schule"'           # exactly these words in this order
-uv run corpus query --text 1.840,00                        # a number is a phrase of its parts
-uv run corpus query --said-by anna@example.test --text Miete --said-since 2021-01
-uv run corpus query --text Kündigung --passages 5 --by-relevance
+uv run argos query --text Zahlung                         # also finds "Zahlungen"
+uv run argos query --text "Kosten Schule"                 # finds "Kosten der Schule"
+uv run argos query --text '"Kosten der Schule"'           # exactly these words in this order
+uv run argos query --text 1.840,00                        # a number is a phrase of its parts
+uv run argos query --said-by anna@example.test --text Miete --said-since 2021-01
+uv run argos query --text Kündigung --passages 5 --by-relevance
 ```
 
 - Bare words are ANDed, and each is a **prefix**, inside one row: one passage, or one record's
@@ -864,7 +864,7 @@ uv run corpus query --text Kündigung --passages 5 --by-relevance
   from other short words, which the second pass finds inside accent-folded words (`ü` is `u`);
   a longer word is the remedy. Common function words, German and English (`der`, `und`, `ich`,
   `the`, `and`; the list is the table `[stop_words]` of `de.toml` and `en.toml` in
-  `src/email_to_disk/archive/languages/`), get **no** second pass:
+  `src/argos/archive/languages/`), get **no** second pass:
   `der` finds "der", never "fordert". Such a word still has to hold as a word, in the same
   passage, and `query` says which words it did not search inside longer words ("Not searched
   inside longer words, as common function words: der, und (each still has to hold as a word)").
@@ -1006,7 +1006,7 @@ uv run corpus query --text Kündigung --passages 5 --by-relevance
     gives no legal reading of either.
   - **Limits.** Nothing leaves the machine and no index change is needed: the list is read when
     `query` runs, so a command-line `query` with a list pays the load (a fraction of a second for the
-    OpenThesaurus file) on every run. The workshop (`corpus serve`) uses the same configured list.
+    OpenThesaurus file) on every run. The workshop (`argos serve`) uses the same configured list.
     Searching an inflected word (`zahlungen`) is not confirmed, because the typed word itself must be
     in the list. Whether this separates well on your archive has not been measured: the project's
     only numbers are from a template-generated one and three hand-labelled pair fixtures (precision
@@ -1079,7 +1079,7 @@ the record under the stretch its quote lies in. No model is called and nothing i
   name. It also counts the passages (every sentence of every source file, found by `--text`):
   by kind of file, how many have a known speaker, how many quoted copies are hidden, how many
   come from OCR or a transcript, and how many files could not be cut.
-- An index built before this is refused by `query` until `corpus index` rebuilds it: `query`
+- An index built before this is refused by `query` until `argos index` rebuilds it: `query`
   refuses any index of another `INDEX_VERSION` ([`docs/artifacts.md`](docs/artifacts.md) gives
   the current one).
 
@@ -1096,7 +1096,7 @@ no model, and a unit whose files cannot be read or cut is rendered without them 
 `summarize` writes them into each `unit_summary.md` as it goes, but its end-of-run timeline
 does not carry them: `render`, the last step of the run order, gives the shards theirs.
 
-`corpus serve` shows the same from the index. Query has **Said by**, **Said to** and **About**
+`argos serve` shows the same from the index. Query has **Said by**, **Said to** and **About**
 (several names, separated by `;`), **Said since** and **Said until**, and **show quoted copies**. The date fields **Records dated since** and **Records dated until** bound the date a record is about. With a text, each hit shows its first matching passage with its file and who said it.
 Each record carries one line saying who said it, to whom, about whom and when, each with how it
 was known, and the role denominators and the number of hidden quoted copies sit above the hits.
@@ -1106,7 +1106,7 @@ still orders by the date a record is about, not by when it was said, and the wor
 show action items.
 
 `query` **opens no socket**. Most of what people ask a corpus is a structured join,
-not a search, so a command answers it without a server. `corpus serve` is the
+not a search, so a command answers it without a server. `argos serve` is the
 loopback UI over the same index and the same files; it refuses any non-loopback
 bind. Files it shows carry a Content-Security-Policy, and HTML is served without
 its `<link>` and `<meta http-equiv>` tags, so previewing a mail loads nothing
@@ -1125,9 +1125,9 @@ silently taken to mean "A. Mueller". A name two people answer to returns both an
 says so. Everything else stays an unresolved mention — a visible, counted row —
 and every person query prints how much of the corpus it could not reach, because
 an incomplete answer that does not admit it is worse than none. `people.json`
-at the archive root is the merge path — `corpus people --draft` writes stubs from
+at the archive root is the merge path — `argos people --draft` writes stubs from
 unresolved mentions; you revise aliases, then `index`. Deleting the file does
-not undo that index. `corpus serve` is a loopback people queue over that file.
+not undo that index. `argos serve` is a loopback people queue over that file.
 The one thing a rebuild reads back instead of regenerating.
 
 Unverified records are shown and marked (`~`) rather than hidden. That is a
@@ -1143,7 +1143,7 @@ not contradict it; a note counts the records that therefore count as undated. A
 unit with no record at all is found by its send date and labelled so.
 `--date-check confirmed|contradicted|absent|unchecked` selects records by that
 check. In the workshop's timeline a year-only record is a `2024 · month unknown`
-group, and a month cut at 80 records gives the `corpus query` that lists the rest.
+group, and a month cut at 80 records gives the `argos query` that lists the rest.
 
 `query --says-attached` reports units where the body or subject claims an
 attachment (`im Anhang`, `attached`, and similar) but acquisition recorded an
@@ -1151,12 +1151,12 @@ empty list. Units from chat and `import-files` have no recorded list and are
 counted in a separate denominator note, not in the finding.
 
 `query --unresolved-people` lists the mention strings whose resolution is unknown
-or ambiguous, grouped by string and ordered by count. `corpus people --draft`
+or ambiguous, grouped by string and ordered by count. `argos people --draft`
 writes those unknowns as stubs in `people.json` (ambiguous names go to `review`,
 not into people). `people --counts` shows mention buckets, including stubs this
 index already resolved; `--ignore-below N` moves unedited low-count stubs to
 `ignore`. Deleting `people.json` does not reset the index — rebuild, then draft
-again. `corpus serve` is the loopback workshop over the same file, and a QuerySpec
+again. `argos serve` is the loopback workshop over the same file, and a QuerySpec
 form over `queries.json`. `/list` is everyone in the file, and an editor: notes,
 identities you can take off, status, and merge into this person. Merge sits next to the
 name; a stub or review on List folds into the kept person. The List editor does not
@@ -1210,9 +1210,9 @@ that is an address, plus any listed in `config.json`:
 local model whether a candidate really answers its obligation.
 
 ```bash
-make corpus ARGS="relate --limit 50"   # resumable; decided pairs are never re-asked
-uv run corpus index               # applies the verdicts
-uv run corpus query --unanswered
+make argos ARGS="relate --limit 50"   # resumable; decided pairs are never re-asked
+uv run argos index               # applies the verdicts
+uv run argos query --unanswered
 ```
 
 Unsure is a no — anything that is not an explicit yes is recorded as a
@@ -1359,7 +1359,7 @@ single character — OCR noise, or "eine" for "keine" — is kept, graded near-m
 captioned "check the original", never verified. In a mail's quoted history the `>` markers
 are not part of the sentence: a quote is also looked for in each quoted block without them,
 one block at a time, so a sentence that wraps across two quoted lines verifies and one joining
-the reply to the quoted line below it does not. `corpus reverify`, then `render` and
+the reply to the quoted line below it does not. `argos reverify`, then `render` and
 `index`, applies a verifier change to an archive with no model calls. That is a
 cheap mechanical hallucination filter, and it is the reason to prefer this over
 free-text summarization when a small local model is doing the reading. The drop rate
@@ -1372,7 +1372,7 @@ keeps everything the model produced and presentation decides what to show — wh
 makes the call reversible for free:
 
 ```bash
-uv run corpus render --include-unverified
+uv run argos render --include-unverified
 ```
 
 Extraction always happens in the **source** language, because quotes have to stay
@@ -1389,7 +1389,7 @@ at `32k` — where the merge step disappears entirely. Raise it as far as your R
 allows.
 
 **Your own prompts.** Each instruction to the model is a text file in
-[`src/email_to_disk/prompts/`](src/email_to_disk/prompts/):
+[`src/argos/prompts/`](src/argos/prompts/):
 
 | File | Used for |
 | --- | --- |
@@ -1405,8 +1405,8 @@ file that is not in the folder stays the packaged one:
 
 ```bash
 mkdir my-prompts
-cp src/email_to_disk/prompts/event_kinds.md my-prompts/   # edit the copy
-make corpus ARGS="summarize --prompt-dir my-prompts --explain 1 --unit 2024-01-15_0930_a_1001"
+cp src/argos/prompts/event_kinds.md my-prompts/   # edit the copy
+make argos ARGS="summarize --prompt-dir my-prompts --explain 1 --unit 2024-01-15_0930_a_1001"
 ```
 
 `relate` and `translate` take `--prompt-dir` too, and `analysis.prompt_dir` in
@@ -1425,7 +1425,7 @@ timeline can be regenerated, re-sorted, or filtered by event kind at any time
 without touching the model:
 
 ```bash
-uv run corpus render --kinds payment deadline
+uv run argos render --kinds payment deadline
 ```
 
 ## Configuration
@@ -1433,18 +1433,18 @@ uv run corpus render --kinds payment deadline
 Layered, later wins: **built-in defaults → `config.json` → environment → CLI flags**.
 Every CLI flag defaults to `None` and unset flags are dropped before merging, so
 passing no flag never silently overrides `config.json`. A key `config.json` or
-an `EMAIL_TO_DISK_*` variable the resolver does not know is **warned and
+an `ARGOS_*` variable the resolver does not know is **warned and
 ignored** — a file or environment of typos no longer looks like no setting,
 and the run still starts. `IMAP_*` typos outside that prefix are not scanned.
 
 Environment: `IMAP_SERVER`, `IMAP_USER`, `IMAP_FOLDER`, `IMAP_OUTPUT_DIR`,
-`TARGET_LANGUAGE`, plus `EMAIL_TO_DISK_*` for newer settings
-(`EMAIL_TO_DISK_LLM_NUM_CTX`, `EMAIL_TO_DISK_LLM_TIMEOUT`, `EMAIL_TO_DISK_OCR_LANG`,
-`EMAIL_TO_DISK_ANALYSIS_MIN_CONFIDENCE`, …).
+`TARGET_LANGUAGE`, plus `ARGOS_*` for newer settings
+(`ARGOS_LLM_NUM_CTX`, `ARGOS_LLM_TIMEOUT`, `ARGOS_OCR_LANG`,
+`ARGOS_ANALYSIS_MIN_CONFIDENCE`, …).
 
-The model is no setting of `corpus`. The AI service of OrgMe holds the provider, the model, the address,
+The model is no setting of `argos`. The AI service of OrgMe holds the provider, the model, the address,
 and the key. `provider`, `model`, and `host` in the `llm` section, and the variables
-`EMAIL_TO_DISK_LLM_PROVIDER`, `_MODEL`, `_HOST`, and `_API_KEY`, are warned about and ignored.
+`ARGOS_LLM_PROVIDER`, `_MODEL`, `_HOST`, and `_API_KEY`, are warned about and ignored.
 
 The IMAP password is never a settings field, never printed, and never written to
 any file the pipeline produces. It is read lazily at connect time from the Keychain,
@@ -1470,7 +1470,7 @@ ollama pull gemma4:12b
 
 `make check-deps` verifies these, and ffmpeg and `whisper-cli` for audio (see *Transcribing
 audio*). Choose the model in the AI settings (*Container image*, "Summaries in the container"). Before
-a batch starts, `corpus` asks that model one small question, so a server that does not run, or a model
+a batch starts, `argos` asks that model one small question, so a server that does not run, or a model
 that is not there, fails at the start and not on message 200.
 
 ### Running the model on oMLX
@@ -1589,7 +1589,7 @@ transcription run, `summarize --redo-changed-sources` re-analyses the units that
 transcript.
 
 `query --text` now also finds the text of source files, a transcript's sentences among them
-(rebuild the index first: `corpus index`). Words match as prefixes (see *Searching for words*
+(rebuild the index first: `argos index`). Words match as prefixes (see *Searching for words*
 above). A record read from a transcript is marked `from a transcript` in the text output, and a
 passage's line ends `· from a transcript`, plus `· possibly not speech` where it holds a segment
 the manifest flagged; the JSON carries `from_transcript` and `suspect`, and the workshop shows
@@ -1607,7 +1607,7 @@ a given codec (Ogg Opus in Safari, for one) was not checked. `ß` and `ss` are t
 ### Transcribing the voice messages of an archive you already have
 
 Step by step, for an archive whose WhatsApp or Telegram chats were imported before the transcriber
-existed. Run the steps in order; add `--archive-dir PATH` to every `corpus` command if your archive
+existed. Run the steps in order; add `--archive-dir PATH` to every `argos` command if your archive
 is not the one `config.json` names. Steps 1 to 6 and 8 call no model for analysis and no network;
 **step 7 costs inference**. [UPDATING_ARCHIVE.md](UPDATING_ARCHIVE.md) holds every other step an
 older archive may need; this is the path for the audio alone.
@@ -1706,7 +1706,7 @@ espeak-ng)`. Mend that and run it again before going on; a skipped check has che
 **5. Refresh each chat from its export**, once per export folder, if you still have it:
 
 ```bash
-uv run corpus import-chat --from /path/to/export-folder --refresh
+uv run argos import-chat --from /path/to/export-folder --refresh
 ```
 
 This records which chat line carried each file (`media_lines`), which is what later gives a
@@ -1728,11 +1728,11 @@ the run is refused as "a different conversation", see step 6 of
 For a chat whose export is gone, link what the stored bodies alone allow. Preview, then write:
 
 ```bash
-uv run corpus import-chat --backfill-media-lines --dry-run
+uv run argos import-chat --backfill-media-lines --dry-run
 ```
 
 ```bash
-uv run corpus import-chat --backfill-media-lines
+uv run argos import-chat --backfill-media-lines
 ```
 
 `Would link 0 file(s) in 0 unit(s)` with every unit counted as "already had a map" means step 5 has
@@ -1742,11 +1742,11 @@ done all there is to do, and the second command can be left out.
 that holds a voice message), read its transcript, then run the archive:
 
 ```bash
-uv run corpus convert --unit FOLDER-NAME
+uv run argos convert --unit FOLDER-NAME
 ```
 
 ```bash
-uv run corpus convert
+uv run argos convert
 ```
 
 A plain run touches only files that have no sidecar yet, so it can be stopped and started again. The
@@ -1756,33 +1756,33 @@ each failed file by its path. A voice message **inside a ZIP** converted earlier
 the plain run and needs:
 
 ```bash
-uv run corpus convert --force --only zip
+uv run argos convert --force --only zip
 ```
 
 **7. Re-analyse the units that gained a transcript.** This calls the model, once per such unit:
 
 ```bash
-make corpus ARGS="summarize --redo-changed-sources"
+make argos ARGS="summarize --redo-changed-sources"
 ```
 
 **8. Render, then rebuild the index.**
 
 ```bash
-uv run corpus render
+uv run argos render
 ```
 
 ```bash
-uv run corpus index
+uv run argos index
 ```
 
 **9. Look at the result.**
 
 ```bash
-uv run corpus query --text WORD
+uv run argos query --text WORD
 ```
 
 A passage heard in a voice message ends `· from a transcript`, with the speaker and the time of
-the chat line that carried the file where step 5 linked it. `uv run corpus report` counts records
+the chat line that carried the file where step 5 linked it. `uv run argos report` counts records
 from a transcript on a line of their own.
 
 What this was checked on: a synthetic voice and generated archives, on Linux. Nobody has run these
@@ -1791,18 +1791,18 @@ not measured. A transcript is a machine's hearing; read the ones that matter.
 
 ## Container image
 
-The image `ghcr.io/rbe/emailtodisk` runs `corpus serve`: the browser page and the timeline over an
+The image `ghcr.io/rbe/argos` runs `argos serve`: the browser page and the timeline over an
 archive. It holds the package, the built React page, Tesseract with German and English, and Poppler,
 so it also imports and converts. It holds ffmpeg and whisper.cpp, so it transcribes audio with a speech
 model of this machine. It summarizes with the model that the AI service of OrgMe names
 ([ADR-0019](docs/adr/ADR-0019.md)).
 
 ```bash
-make image            # build localhost/emailtodisk:local from the Containerfile and the tested build/dist output
+make image            # build localhost/argos:local from the Containerfile and the tested build/dist output
 make image-ci         # build, and run the smoke check against an empty archive
-make install          # write the launcher ~/.local/bin/emailtodisk (PREFIX=... changes the folder)
-emailtodisk           # run the image: serve at https://127.0.0.1:8447
-emailtodisk query --text WORD   # any other corpus command runs in the image the same way
+make install          # write the launcher ~/.local/bin/argos (PREFIX=... changes the folder)
+argos           # run the image: serve at https://127.0.0.1:8447
+argos query --text WORD   # any other argos command runs in the image the same way
 make uninstall        # remove the launcher
 make run              # build the image and start it at https://127.0.0.1:8447 with an empty archive
 make run ARCHIVE_DIR=/path/to/archive   # the same, over your archive
@@ -1813,8 +1813,8 @@ make sign-in          # print a new sign-in link of the login service
 **Sign-in.** With the image of the login service [rbe/orgme-login](https://github.com/rbe/orgme-login)
 on your machine, `make run` starts that service too and prints its sign-in link. Only a signed-in
 browser may then open `https://127.0.0.1:8447`. The menu shows "Abmelden" or "Sign out", and
-`corpus serve` follows within one minute. This works only on the port 8447: with another `HOST_PORT`,
-`make run` has no sign-in. The launcher, `make corpus`, and `corpus serve` on the host have none
+`argos serve` follows within one minute. This works only on the port 8447: with another `HOST_PORT`,
+`make run` has no sign-in. The launcher, `make argos`, and `argos serve` on the host have none
 either. `make stop` leaves the login service running, because other apps use it too.
 
 A script cannot sign in. Give it a token: `ORGME_TOKEN_FILE` names a file with mode `600` by its
@@ -1832,9 +1832,9 @@ make demo-data
 make run DEMO=1
 ```
 
-The page Import then reads `build/demo/to-import/emailtodisk`: a WhatsApp chat with a voice message
+The page Import then reads `build/demo/to-import/argos`: a WhatsApp chat with a voice message
 and a photo, and three documents, one of them a scan. The settings are in
-`build/demo/emailtodisk-config.json`, with the speech models of `make speech-model`. Another
+`build/demo/argos-config.json`, with the speech models of `make speech-model`. Another
 `make demo-data` deletes every change. It refuses a folder that has files and no marker file
 `.demo-data`, so it never writes into an archive of yours. In a checkout of `rbe/orgme`, the same
 command writes this archive together with the demo data of OrgMe.
@@ -1843,27 +1843,27 @@ command writes this archive together with the demo data of OrgMe.
 `https://127.0.0.1:8447/import`:
 
 ```bash
-make run ARCHIVE_DIR=~/EmailToDisk IMPORT_DIR=~/Documents/Letters
+make run ARCHIVE_DIR=~/Argos IMPORT_DIR=~/Documents/Letters
 ```
 
 The container reads only that folder and the folders in it, and it cannot change them. To import from
-another folder, run the command again. `corpus serve` on the host has the same limit: it reads documents
-and chats only below the folder of `CORPUS_IMPORT_DIR`, and none without it. The page Import fetches a
+another folder, run the command again. `argos serve` on the host has the same limit: it reads documents
+and chats only below the folder of `ARGOS_IMPORT_DIR`, and none without it. The page Import fetches a
 web page only from a public address; for a page of your own network, run `import-url` in the terminal.
 The same works in the terminal, without `IMPORT_DIR`:
 
 ```bash
-make corpus ARGS="import-files --from ~/Documents/Letters --archive-dir ~/EmailToDisk"
-make corpus ARGS="convert --archive-dir ~/EmailToDisk"
-make corpus ARGS="index --archive-dir ~/EmailToDisk"
-make corpus ARGS="import-imap --archive-dir ~/EmailToDisk"   # asks for the password; your real mailbox
+make argos ARGS="import-files --from ~/Documents/Letters --archive-dir ~/Argos"
+make argos ARGS="convert --archive-dir ~/Argos"
+make argos ARGS="index --archive-dir ~/Argos"
+make argos ARGS="import-imap --archive-dir ~/Argos"   # asks for the password; your real mailbox
 ```
 
 Each command reads `config.json` of the folder where you run it, and `output_dir` in it names the
 archive when no `--archive-dir` does. The container has no Keychain. Of your files it sees only
 the archive, `config.json`, the Hugging Face cache, the import folder, and the path of `--from`, of
 `nest --exports`, of `import-url --cookies`, or of `--prompt-dir`. Another path of this machine does not work there, in an
-option such as `--asr-model` or in a setting such as `search.word_list`. `corpus config` does not work
+option such as `--asr-model` or in a setting such as `search.word_list`. `argos config` does not work
 either: use `make config`.
 
 **Audio in the container.** Download the speech models once. The command loads about 1.6 GB from
@@ -1884,7 +1884,7 @@ Then name them in `config.json` (`make config` writes that file when it is missi
 ```
 
 Start the container again after that. It mounts the cache read-only and downloads nothing itself. The
-page Import and `make corpus ARGS="convert --archive-dir ~/EmailToDisk"` then transcribe voice messages
+page Import and `make argos ARGS="convert --archive-dir ~/Argos"` then transcribe voice messages
 and the sound of videos. For audio that failed before, add `--retry-failed`. A path such as
 `~/models/model.bin` does not work in the container, only an `hf:` name does. When `HF_HOME` or
 `HF_HUB_CACHE` names a folder on another disk, the Podman machine must share that disk.
@@ -1894,43 +1894,43 @@ cores of an x86 cloud machine, 44 seconds of synthetic German speech took 55 sec
 measured. `make build` compiles whisper.cpp the first time, which took about 4 minutes there.
 
 **Summaries in the container.** The model comes from the AI service of OrgMe,
-[rbe/orgme-ai](https://github.com/rbe/orgme-ai). `make run`, `make corpus`, and the launcher start it
-beside `corpus`, in one pod, for each command that asks a model. Do this once:
+[rbe/orgme-ai](https://github.com/rbe/orgme-ai). `make run`, `make argos`, and the launcher start it
+beside `argos`, in one pod, for each command that asks a model. Do this once:
 
 1. In the checkout of `rbe/orgme-ai`, run `make build` and `make image`.
 2. There, run `make run`, open https://127.0.0.1:8451, and choose the local AI. OrgMe shows the same
    settings under Einstellungen. They are in `~/.config/orgme-ai`, so each app uses them.
 
-Start Ollama or oMLX before a run. Without the image of the AI service `corpus` runs and has no model,
+Start Ollama or oMLX before a run. Without the image of the AI service `argos` runs and has no model,
 and it says so. The page Import converts and summarizes the new units. In the terminal:
 
 ```bash
-make corpus ARGS="summarize --archive-dir ~/EmailToDisk"
+make argos ARGS="summarize --archive-dir ~/Argos"
 ```
 
 `make run` needs the output of `make build`. Its archive is `build/run-archive`, which is empty,
 unless the command line names `ARCHIVE_DIR`. It does not read `IMAP_OUTPUT_DIR` from your shell.
 
 The launcher mounts the archive at `/archive`. The archive is the folder of `--archive-dir DIR` (or
-`--dir DIR`) when you pass one, for example `emailtodisk serve --archive-dir ~/EmailToDisk`. The
+`--dir DIR`) when you pass one, for example `argos serve --archive-dir ~/Argos`. The
 launcher then passes `--archive-dir /archive` to the image. Without that argument, the archive is
 `IMAP_OUTPUT_DIR` when that variable is set, else `output_dir` of `config.json`, else
-`Organized_Mailbox/`, both in the folder where you run the launcher. Without `--port`, `corpus serve` listens on port 8447 on the host. In the image it
+`Organized_Mailbox/`, both in the folder where you run the launcher. Without `--port`, `argos serve` listens on port 8447 on the host. In the image it
 listens on `PORT`, which the launcher sets to 8443, else on 8443. The launcher creates the
-folder when it is missing. The launcher runs `localhost/emailtodisk:local` when `make image` built it
-on this machine, else `ghcr.io/rbe/emailtodisk:latest`. `EMAILTODISK_IMAGE` names another image.
+folder when it is missing. The launcher runs `localhost/argos:local` when `make image` built it
+on this machine, else `ghcr.io/rbe/argos:latest`. `ARGOS_IMAGE` names another image.
 
-`corpus serve` binds loopback only ([ADR-0009](docs/adr/ADR-0009.md)). The one exception is the
-image, which sets `CORPUS_SERVE_CONTAINER=1` and so lets serve listen on `0.0.0.0` inside the
+`argos serve` binds loopback only ([ADR-0009](docs/adr/ADR-0009.md)). The one exception is the
+image, which sets `ARGOS_SERVE_CONTAINER=1` and so lets serve listen on `0.0.0.0` inside the
 container ([ADR-0019](docs/adr/ADR-0019.md)). Every other address stays refused, with or without
 that variable. The launcher publishes port 8443 of the container only on `127.0.0.1:8447` of the
 host, so the page opens from this machine and from no other. serve accepts a write when its Origin,
 or the Origin of its Referer, is `https` and names the host and port of its `Host` header. That
 `Host` header must name loopback. Rootless Podman is the supported way to run the launcher.
 
-`corpus serve` speaks HTTPS only ([ADR-0020](docs/adr/ADR-0020.md)). It reads `cert.pem` and
-`key.pem` from `--tls-dir`, else from `CORPUS_SERVE_TLS_DIR`, else from
-`~/.local/state/emailtodisk/tls` (`$XDG_STATE_HOME/emailtodisk/tls` when that variable is set).
+`argos serve` speaks HTTPS only ([ADR-0020](docs/adr/ADR-0020.md)). It reads `cert.pem` and
+`key.pem` from `--tls-dir`, else from `ARGOS_SERVE_TLS_DIR`, else from
+`~/.local/state/argos/tls` (`$XDG_STATE_HOME/argos/tls` when that variable is set).
 When both files are missing or the certificate has expired, serve writes a new self-signed pair with
 `openssl`. The browser warns once about the self-signed certificate. When only one of the two files
 exists, serve does not start.
@@ -1945,9 +1945,9 @@ unless its help text starts with "Host:". A host target needs `uv` and a tool of
 ([ADR-0013](docs/adr/ADR-0013.md)).
 
 ```bash
-make setup            # build the tool image localhost/emailtodisk-tools and install the packages of ui/
+make setup            # build the tool image localhost/argos-tools and install the packages of ui/
 make build            # build the React page, the wheel and requirements.txt in build/dist, then the image (run it after each git pull)
-make image            # build the product image of `corpus serve` from build/dist ([Container image](#container-image))
+make image            # build the product image of `argos serve` from build/dist ([Container image](#container-image))
 make host-setup       # Host: create the virtual environment for the host targets (uv sync)
 make testdata         # build a synthetic mailbox in .bench/mailbox/
 make demo-data        # write an invented archive to build/demo ([below](#demo-data)); then: make run DEMO=1
@@ -1955,12 +1955,12 @@ make quote-stall      # one nested-quote unit in .bench/quote-stall/ (not the te
 make test             # hermetic suite (pytest -q); no network, no model, no OCR
 make editorconfig format lint integration coverage   # the other five gates
 make test-ocr         # real Tesseract in the image
-make corpus ARGS="query --text WORD"   # the CLI corpus with these arguments, in the image
+make argos ARGS="query --text WORD"   # the CLI with these arguments, in the image
 make test-asr ASR_MODEL=~/models/ggml-large-v3-turbo.bin
                       # real whisper.cpp over speech synthesised here (say or espeak-ng)
 make test-model       # fact fixtures against a local model
 make test-relations   # known answer-relation fixture against a local model
-make bench ARGS="--label NAME"   # measure the prompts with the local model; BASE=COMMIT measures older code
+make bench ARGS="--label NAME"   # measure the prompts with the local model; BASE=COMMIT measures older code, from 0.18.0
 make speech-model     # download the speech models from huggingface.co (1.6 GB)
 make install-omlx     # Host: install oMLX with xgrammar through Homebrew when missing, then test xgrammar
 ```

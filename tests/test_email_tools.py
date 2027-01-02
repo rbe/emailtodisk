@@ -9,8 +9,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from email_to_disk.acquire.mime import MESSAGE_POLICY
-from email_to_disk.archive.email_tools import EmailTools
+from argos.acquire.mime import MESSAGE_POLICY
+from argos.archive.email_tools import EmailTools
 
 # Two byte sequences for one visible name: precomposed, and a bare "e" followed
 # by a combining acute. Built rather than typed, so the encoding this file

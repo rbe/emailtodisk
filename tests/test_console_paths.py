@@ -16,15 +16,15 @@ from datetime import datetime
 import json
 from pathlib import Path
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.analysis import translator
-from email_to_disk.analysis.explain import explain_mailbox
-from email_to_disk.analysis.pipeline import process_mailbox_timeline, render_mailbox
-from email_to_disk.analysis.translator import translate_markdown_exports
-from email_to_disk.archive import corrections
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
-from email_to_disk.cli import build_parser, run_import, run_query
-from email_to_disk.index.schema import INDEX_FILENAME
+from argos.acquire.chat.importer import run_chat_import
+from argos.analysis import translator
+from argos.analysis.explain import explain_mailbox
+from argos.analysis.pipeline import process_mailbox_timeline, render_mailbox
+from argos.analysis.translator import translate_markdown_exports
+from argos.archive import corrections
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.cli import build_parser, run_import, run_query
+from argos.index.schema import INDEX_FILENAME
 from tests.test_analyzers import FakeProvider, patch_provider
 from tests.test_call_progress import BODY_SENTINEL, quoting_the_body
 from tests.test_explain import ThinkingProvider
@@ -143,7 +143,7 @@ def test_explain_names_the_unit_and_the_file_it_asks_about_by_their_archive_path
     root = tmp_path / "archive"
     stream_unit(root)
     monkeypatch.setattr(
-        "email_to_disk.analysis.explain.create_provider",
+        "argos.analysis.explain.create_provider",
         lambda *a, **k: ThinkingProvider(),
     )
 

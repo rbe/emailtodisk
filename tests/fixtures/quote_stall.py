@@ -12,8 +12,8 @@ from datetime import datetime, timedelta, timezone
 from email import message_from_bytes
 from pathlib import Path
 
-from email_to_disk.acquire.mail_exporter import extract_body_and_attachments
-from email_to_disk.archive.storage import ArchiveStorage
+from argos.acquire.mail_exporter import extract_body_and_attachments
+from argos.archive.storage import ArchiveStorage
 
 from tests.fixtures.mailbox import build_eml
 

@@ -1,9 +1,9 @@
-# The Makefile of emailtodisk on project.mk, from the template of the
+# The Makefile of argos on project.mk, from the template of the
 # r-python skill. .coveragerc comes from the same skill.
 #
 # make setup builds the tool image from tools/Containerfile, through the
 # ensure step of tool-image.mk of r-project-setup. $(TOOL_IMAGE) is that
-# image, localhost/emailtodisk-tools:CHECKSUM. The tests and the tools of
+# image, localhost/argos-tools:CHECKSUM. The tests and the tools of
 # this project run in it through $(DEV), which is $(PYTHON) of
 # r-project-setup with $(TOOL_IMAGE) as PYTHON_IMAGE. The Regelwerk
 # scripts run in the same image, and every contract target builds or
@@ -12,10 +12,10 @@
 # so pytest_cover.py of the r-project-report skill runs them for coverage
 # and test-changed in place of the unittest scripts of that skill.
 #
-# The React page of `corpus serve` is in ui/. Node and npm run through
+# The React page of `argos serve` is in ui/. Node and npm run through
 # $(NODE) of r-node, which is Podman with ui/ as the working directory. Prettier,
 # ESLint, the TypeScript compiler, and Vitest come from ui/package.json.
-# make build writes the page to src/email_to_disk/serve/static/app/,
+# make build writes the page to src/argos/serve/static/app/,
 # which Git ignores. docs/adr/ADR-0014.md has the rules.
 #
 # make coverage first writes build/change.diff with CHANGE_DIFF of
@@ -26,6 +26,9 @@
 # The targets after the include that are marked "host" need a tool of
 # the owner's machine. docs/adr/ADR-0013.md says which and why.
 
+# The name of the image, the pod, the launcher, and the client folders. Without it, the name
+# would come from the Git remote, which can still be the former name of the repository.
+NAME ?= argos
 PYTHON_IMAGE = $(TOOL_IMAGE)
 # tools/Containerfile copies pyproject.toml and uv.lock from the repository
 # root, so the root is the build context and both files count in the checksum.
@@ -92,7 +95,7 @@ COVERAGE_REPORTS = build/coverage/coverage.xml build/coverage/ui/lcov.info@ui
 # The targets that run a tool on the host (docs/adr/ADR-0013.md).
 HOST_TARGETS = diag check-deps probe test-asr host-setup install-omlx
 
-# The product image runs `corpus serve` (Containerfile, docs/adr/ADR-0014.md).
+# The product image runs `argos serve` (Containerfile, docs/adr/ADR-0014.md).
 # container.mk of r-github-pipeline supplies image, image-ci, publish-container,
 # install, and uninstall from the settings below. Publish is manual: CI
 # runs publish-container only on workflow_dispatch. There is no docs job
@@ -102,10 +105,10 @@ HOST_TARGETS = diag check-deps probe test-asr host-setup install-omlx
 # image it listens on PORT, which container.mk passes, else 8443. The host
 # publishes HOST_PORT, 8447, on loopback. make run starts the image with the
 # folder ARCHIVE_DIR at /archive, and make stop removes it. The launcher that
-# make install writes runs the image too, and make corpus below runs any command
-# of corpus in it.
+# make install writes runs the image too, and make argos below runs any command
+# of argos in it.
 PUBLISH_IMAGE = 1
-IMAGE ?= ghcr.io/rbe/emailtodisk
+IMAGE ?= ghcr.io/rbe/argos
 HOST_PORT = 8447
 RUN_IMAGE = 1
 # Set with = for the same reason: an exported RUN_BIND must not publish the
@@ -128,9 +131,9 @@ DEMO =
 DEMO_DIR ?= build/demo
 DEMO_PATH = $(abspath $(DEMO_DIR))
 ifeq ($(DEMO),1)
-ARCHIVE_DIR = $(DEMO_PATH)/orgme/emailtodisk
-IMPORT_DIR = $(DEMO_PATH)/to-import/emailtodisk
-CONFIG_FILE = $(DEMO_PATH)/emailtodisk-config.json
+ARCHIVE_DIR = $(DEMO_PATH)/orgme/argos
+IMPORT_DIR = $(DEMO_PATH)/to-import/argos
+CONFIG_FILE = $(DEMO_PATH)/argos-config.json
 # Only the first Make checks, and make demo-data itself needs no demo data.
 ifeq ($(MAKELEVEL)$(filter demo-data,$(MAKECMDGOALS)),0)
 ifneq ($(shell test -f "$(CONFIG_FILE)" && echo yes),yes)
@@ -155,11 +158,11 @@ RUN_PREPARE = $(HUB_FIND); $(TOKEN_CHECK); mkdir -p "$(RUN_ARCHIVE)"; \
 	if [ -n "$(RUN_IMPORT)" ] && [ ! -d "$(RUN_IMPORT)" ]; then echo "run: IMPORT_DIR $(RUN_IMPORT) is no folder." >&2; exit 1; fi; \
 	if [ -n "$(RUN_INTERACTIVE)" ]; then echo "run: RUN_INTERACTIVE starts no AI service, so there is no model." >&2; fi; \
 	$(AI_FOLDERS); $(LOGIN_PREPARE); $(TOKEN_ONLY_WITH_LOGIN)
-# The model comes from the AI service of rbe/orgme-ai, which stands beside corpus in
+# The model comes from the AI service of rbe/orgme-ai, which stands beside argos in
 # one pod (docs/adr/ADR-0001.md). make build and make image in the checkout of
-# rbe/orgme-ai build AI_IMAGE. Without that image corpus starts and has no model. The
+# rbe/orgme-ai build AI_IMAGE. Without that image argos starts and has no model. The
 # service writes its TLS key and one client folder for each app to AI_DATA_DIR. The
-# container of corpus mounts only its own client folder, read only. AI_SETTINGS_DIR holds
+# container of argos mounts only its own client folder, read only. AI_SETTINGS_DIR holds
 # the AI settings of the owner, and every copy of the service on this machine mounts it,
 # so the label z is shared. On a Mac the service needs ORGME_PODMAN_MACHINE=1 to find a
 # model server of the Mac.
@@ -167,14 +170,14 @@ AI_IMAGE ?= localhost/orgme-ai:local
 AI_SETTINGS_DIR ?= $${XDG_CONFIG_HOME:-$$HOME/.config}/orgme-ai
 AI_DATA_DIR ?= $${XDG_STATE_HOME:-$$HOME/.local/state}/orgme-ai/$(POD)
 AI_FOLDERS = mkdir -p "$(AI_SETTINGS_DIR)" "$(AI_DATA_DIR)/clients/$(NAME)"; chmod 700 "$(AI_SETTINGS_DIR)" "$(AI_DATA_DIR)"
-# The Podman arguments of the container of corpus, and of the service.
+# The Podman arguments of the container of argos, and of the service.
 AI_CLIENT_ARGS = -e ORGME_AI_CLIENT_DIR=/ai-client -v "$(AI_DATA_DIR)/clients/$(NAME):/ai-client:ro,z"
 AI_SERVICE_ARGS = -e ORGME_SUBSYSTEM_DIR=/data -v "$(AI_DATA_DIR):/data:z" -v "$(AI_SETTINGS_DIR):/settings:z"
 AI_ON_MAC = -e ORGME_PODMAN_MACHINE=1
 POD_MEMBERS_CMD = printf '%s\n' "ai $(AI_IMAGE)"
 POD_MEMBER_ARGS = $(AI_SERVICE_ARGS) $(if $(filter Darwin,$(shell uname -s)),$(AI_ON_MAC))
 RUN_ARGS = -v "$$(cd "$(RUN_ARCHIVE)" && pwd):/archive:Z" \
-	$(if $(RUN_IMPORT),-v "$$(cd "$(RUN_IMPORT)" && pwd):$$(cd "$(RUN_IMPORT)" && pwd):ro" -e "CORPUS_IMPORT_DIR=$$(cd "$(RUN_IMPORT)" && pwd)") \
+	$(if $(RUN_IMPORT),-v "$$(cd "$(RUN_IMPORT)" && pwd):$$(cd "$(RUN_IMPORT)" && pwd):ro" -e "ARGOS_IMPORT_DIR=$$(cd "$(RUN_IMPORT)" && pwd)") \
 	$(if $(wildcard $(CONFIG_FILE)),-v "$(abspath $(CONFIG_FILE)):/app/config.json:ro") \
 	$(HUB_MOUNT) $(AI_CLIENT_ARGS) $(TOKEN_ARGS) $(LOGIN_ARGS)
 # A program sends the token of ORGME_TOKEN_FILE. The variable names a file with mode 600
@@ -185,11 +188,11 @@ TOKEN_CHECK = case "$${ORGME_TOKEN_FILE:-/}" in (/*) ;; (*) echo "ORGME_TOKEN_FI
 	if [ -n "$${ORGME_TOKEN_FILE:-}" ] && [ -z "$$(find "$$ORGME_TOKEN_FILE" -prune -type f -perm 600)" ]; then \
 	echo "ORGME_TOKEN_FILE must name a file with mode 600." >&2; exit 1; fi
 # With the image of the login service rbe/orgme-login, make run also starts that service,
-# prints its sign-in link, and mounts the client folder of emailtodisk (docs/adr/ADR-0019.md).
+# prints its sign-in link, and mounts the client folder of argos (docs/adr/ADR-0019.md).
 # LOGIN_PREPARE sets the shell variable login_client, which LOGIN_ARGS reads in the same recipe.
 LOGIN_IMAGE ?= localhost/orgme-login:local
 LOGIN_STATE_DIR ?= $${XDG_STATE_HOME:-$$HOME/.local/state}/orgme-login
-LOGIN_SERVICE = LOGIN_IMAGE="$(LOGIN_IMAGE)" LOGIN_STATE_DIR="$(LOGIN_STATE_DIR)" sh scripts/login-service.sh emailtodisk
+LOGIN_SERVICE = LOGIN_IMAGE="$(LOGIN_IMAGE)" LOGIN_STATE_DIR="$(LOGIN_STATE_DIR)" sh scripts/login-service.sh argos
 LOGIN_PREPARE = login_client=$$($(LOGIN_SERVICE) "$(HOST_PORT)" 8447) || exit 1
 # Without the sign-in, a token would lock the browser out, because a browser cannot send it.
 TOKEN_ONLY_WITH_LOGIN = if [ -n "$${ORGME_TOKEN_FILE:-}" ] && [ -z "$$login_client" ]; then \
@@ -220,12 +223,12 @@ INSTALL_LAUNCHER = 1
 # is mounted read-only at the path that it has on the host, so the archive
 # records that path. nest --exports and import-url --cookies work the same way.
 # A ~/ after = stays as typed in sh, so the lines replace it with HOME.
-# Podman copies the IMAP variables only when the host sets them. CORPUS_IMPORT_DIR names such a folder for the page Import.
+# Podman copies the IMAP variables only when the host sets them. ARGOS_IMPORT_DIR names such a folder for the page Import.
 # None of these mounts has :Z, which would relabel the files of the owner.
 # config.json of the folder where the launcher runs is mounted too, and the folder of --prompt-dir.
 # A command that asks a model runs beside the AI service, and serve too, because
 # its pages start such commands. LAUNCH_WITH_AI below ends the launcher then.
-LAUNCH_PREPARE = $(HUB_FIND); archive=; import=$${CORPUS_IMPORT_DIR:-}; config=; reads=; mail=; prompts=; ai=; \
+LAUNCH_PREPARE = $(HUB_FIND); archive=; import=$${ARGOS_IMPORT_DIR:-}; config=; reads=; mail=; prompts=; ai=; \
 	case $${1:-serve} in (serve|summarize|relate|translate|budget|all) ai=1 ;; esac; \
 	if [ -f config.json ]; then config=$$PWD/config.json; fi; \
 	case $${1:-} in \
@@ -233,7 +236,7 @@ LAUNCH_PREPARE = $(HUB_FIND); archive=; import=$${CORPUS_IMPORT_DIR:-}; config=;
 	(import-url) reads=--cookies ;; \
 	(nest) reads=--exports ;; \
 	(import-imap|export|all) mail=1 ;; \
-	(config) printf '%s\n' "emailtodisk: the container keeps no config.json. Run make config in the checkout." >&2; exit 1 ;; \
+	(config) printf '%s\n' "argos: the container keeps no config.json. Run make config in the checkout." >&2; exit 1 ;; \
 	esac; \
 	n=$$\#; while [ "$$n" -gt 0 ]; do a=$$1; shift; n=$$((n - 1)); \
 	if [ -n "$$reads" ]; then case $$a in ("$$reads="*) set -- "$${a\#*=}" "$$@"; n=$$((n + 1)); a=$$reads ;; esac; fi; \
@@ -243,7 +246,7 @@ LAUNCH_PREPARE = $(HUB_FIND); archive=; import=$${CORPUS_IMPORT_DIR:-}; config=;
 	if [ -d "$$from" ]; then import=$$(cd "$$from" && pwd); from=$$import; \
 	elif [ -f "$$from" ]; then import=$$(cd "$$(dirname "$$from")" && pwd); from=$$import/$$(basename "$$from"); \
 	if [ "$$reads" = --cookies ]; then import=$$from; fi; \
-	else printf '%s\n' "emailtodisk: $$from does not exist." >&2; exit 1; fi; \
+	else printf '%s\n' "argos: $$from does not exist." >&2; exit 1; fi; \
 	set -- "$$@" "$$a" "$$from"; continue; fi; \
 	case $$a in (--process|--unload) ai=1 ;; esac; \
 	case $$a in \
@@ -258,16 +261,16 @@ LAUNCH_PREPARE = $(HUB_FIND); archive=; import=$${CORPUS_IMPORT_DIR:-}; config=;
 	case $$archive in ("~/"*) archive=$$HOME/$${archive\#??} ;; esac; \
 	if [ -n "$$import" ]; then \
 	if [ -d "$$import" ]; then import=$$(cd "$$import" && pwd); \
-	elif [ ! -f "$$import" ]; then printf '%s\n' "emailtodisk: $$import does not exist." >&2; exit 1; fi; fi; \
+	elif [ ! -f "$$import" ]; then printf '%s\n' "argos: $$import does not exist." >&2; exit 1; fi; fi; \
 	case $$prompts in ("~/"*) prompts=$$HOME/$${prompts\#??} ;; esac; \
 	if [ -n "$$prompts" ]; then \
 	if [ -d "$$prompts" ]; then prompts=$$(cd "$$prompts" && pwd); \
-	else printf '%s\n' "emailtodisk: $$prompts is not a folder." >&2; exit 1; fi; fi; \
+	else printf '%s\n' "argos: $$prompts is not a folder." >&2; exit 1; fi; fi; \
 	$(LAUNCH_WITH_AI)
-LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z" $${import:+-v "$$import:$$import:ro" -e "CORPUS_IMPORT_DIR=$$import"} $${config:+-v "$$config:/app/config.json:ro"} $${prompts:+-v "$$prompts:/prompts:ro"} $(HUB_MOUNT) $${mail:+-e IMAP_PASS -e IMAP_USER -e IMAP_SERVER -e IMAP_FOLDER}
+LAUNCH_ARGS = --init -v "$$(d=$${archive:-$${IMAP_OUTPUT_DIR:-Organized_Mailbox}}; case $$d in (/*) ;; (*) d=$$PWD/$$d ;; esac; mkdir -p "$$d"; printf '%s' "$$d"):/archive:Z" $${import:+-v "$$import:$$import:ro" -e "ARGOS_IMPORT_DIR=$$import"} $${config:+-v "$$config:/app/config.json:ro"} $${prompts:+-v "$$prompts:/prompts:ro"} $(HUB_MOUNT) $${mail:+-e IMAP_PASS -e IMAP_USER -e IMAP_SERVER -e IMAP_FOLDER}
 # Starts the AI service in a pod of its own for one run. The shell variable ai_pod
 # names the pod, publish can hold the port of serve, and the end of the shell removes
-# the pod. The service prints its address after it wrote the token of corpus, so the
+# the pod. The service prints its address after it wrote the token of argos, so the
 # loop waits for that line. make run uses the same folder: the service keeps a token
 # that it finds, so both can run at the same time.
 AI_POD_START = ai_pod=$(NAME)-ai-$$$$; mac=; if [ "$$(uname -s)" = Darwin ]; then mac=1; fi; \
@@ -279,8 +282,8 @@ AI_POD_START = ai_pod=$(NAME)-ai-$$$$; mac=; if [ "$$(uname -s)" = Darwin ]; the
 	if [ "$$i" -gt 30 ]; then podman logs "$$ai_pod-service" >&2; printf '%s\n' "$(NAME): the AI service did not start." >&2; exit 1; fi; \
 	sleep 1; done
 AI_IMAGE_MISSING = the image $(AI_IMAGE) is missing. Run make build and make image in the checkout of rbe/orgme-ai.
-# corpus runs in the background, so a signal reaches this shell at once. Podman
-# passes INT and TERM on to corpus, and the loop waits until corpus has ended.
+# argos runs in the background, so a signal reaches this shell at once. Podman
+# passes INT and TERM on to argos, and the loop waits until argos has ended.
 LAUNCH_WITH_AI = if [ -n "$$ai" ]; then \
 	if podman image exists "$(AI_IMAGE)"; then \
 	publish=; if [ "$${1:-serve}" = serve ]; then publish="-p $(RUN_BIND):$(HOST_PORT):$(PORT)"; fi; \
@@ -321,12 +324,12 @@ toon check-docs test-ocr test-model test-relations: tool-image
 
 sign-in: ## Print a new sign-in link of the login service
 	@client=$$($(LOGIN_SERVICE) 8447 8447) || exit 1; \
-	if [ -z "$$client" ]; then echo "sign-in: the image $(LOGIN_IMAGE) is missing. Without it, emailtodisk needs no sign-in." >&2; exit 1; fi
+	if [ -z "$$client" ]; then echo "sign-in: the image $(LOGIN_IMAGE) is missing. Without it, argos needs no sign-in." >&2; exit 1; fi
 
 # The CLI renders config.json from the settings defaults themselves. A
 # template written out here would be a second copy of those defaults.
 config: ## Write config.json from the settings defaults when it is missing
-	$(DEV) -m email_to_disk.cli config
+	$(DEV) -m argos.cli config
 
 # The synthetic mailbox lives under .bench/ in its own subdirectory:
 # `rm -rf .bench` would wipe the prompt-benchmark records.
@@ -394,7 +397,7 @@ test-model: ## Check what the local model extracts from the fact fixtures
 test-relations: ## Check whether the local model confirms a known relation
 	@set -eu; $(WITH_AI) $(DEV) -m pytest -q -p no:cacheprovider -m relation_facts --run-model
 
-# corpus downloads no model (docs/adr/ADR-0006.md). This target does, when the
+# argos downloads no model (docs/adr/ADR-0006.md). This target does, when the
 # owner types it: from huggingface.co into the cache of this machine, which
 # rbe/reelbox uses too. A file that the cache holds is not loaded again.
 SPEECH_MODELS = hf:ggerganov/whisper.cpp/ggml-large-v3-turbo.bin hf:ggml-org/whisper-vad/ggml-silero-v6.2.0.bin
@@ -421,19 +424,19 @@ clean: ## Remove build artifacts, caches, and the host virtual environment
 	@rm -rf .venv build dist *.egg-info src/*.egg-info
 	@find . -type d -name "__pycache__" -exec rm -rf {} +
 
-.PHONY: corpus
+.PHONY: argos
 
 # The folders of the host come in as LAUNCH_PREPARE says. Only serve publishes
 # a port. A terminal is passed on, because import-imap asks for the password,
 # and without one the password would show while it is typed.
-# Without Podman (TOOLS=host) uv runs corpus on this machine.
-corpus: ## Run a command of corpus in the image. Set ARGS to the command and its options
+# Without Podman (TOOLS=host) uv runs argos on this machine.
+argos: ## Run a command of argos in the image. Set ARGS to the command and its options
 ifeq ($(value TOOLS),host)
-	uv run corpus $(ARGS)
+	uv run argos $(ARGS)
 else
 	@set -eu; \
-	podman image exists "$(LOCAL_IMAGE)" || { echo "corpus: the image is missing. Run make build and make image." >&2; exit 1; }; \
-	CORPUS_IMPORT_DIR="$(RUN_IMPORT)"; \
+	podman image exists "$(LOCAL_IMAGE)" || { echo "argos: the image is missing. Run make build and make image." >&2; exit 1; }; \
+	ARGOS_IMPORT_DIR="$(RUN_IMPORT)"; \
 	image="$(LOCAL_IMAGE)"; set -- $(ARGS); \
 	$(LAUNCH_PREPARE); \
 	tty=-i; if [ -t 0 ] && { [ -t 1 ] || [ -n "$$mail" ]; }; then tty=-it; fi; \
@@ -463,7 +466,7 @@ check-deps: ## Host: say which of ffmpeg, whisper-cli, ollama, tesseract, pdftop
 	done
 
 diag: ## Host: write the redacted diagnostic bundle of this machine
-	uv run corpus diag $(ARGS)
+	uv run argos diag $(ARGS)
 
 probe: ## Host: run a throwaway script against this project. Set F
 	scripts/probe $(F)

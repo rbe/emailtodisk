@@ -13,8 +13,8 @@ import json
 import sqlite3
 from pathlib import Path
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.schema import (
+from argos.analysis import store
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     EmailAnalysis,
     Event,
@@ -22,15 +22,15 @@ from email_to_disk.analysis.schema import (
     Participant,
     SourceRef,
 )
-from email_to_disk.index.build import build_index
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
-from email_to_disk.index.query import search, thread_mates
-from email_to_disk.index.query_command import open_index, run_query
-from email_to_disk.index.query_json import render_json
-from email_to_disk.index.query_spec import QuerySpec
-from email_to_disk.index.query_text import render_text
-from email_to_disk.index.schema import index_path
-from email_to_disk.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.people import MANUAL_PEOPLE_FILENAME
+from argos.index.query import search, thread_mates
+from argos.index.query_command import open_index, run_query
+from argos.index.query_json import render_json
+from argos.index.query_spec import QuerySpec
+from argos.index.query_text import render_text
+from argos.index.schema import index_path
+from argos.archive.storage import ArchiveStorage
 
 BODY = "message_body.txt"
 
@@ -414,7 +414,7 @@ def test_query_refuses_rather_than_building_an_index_behind_your_back(
     run_query(settings_for(tmp_path), None)
 
     out = capsys.readouterr().out
-    assert "No index" in out and "corpus index" in out
+    assert "No index" in out and "argos index" in out
     assert not index_path(tmp_path).exists()
 
 

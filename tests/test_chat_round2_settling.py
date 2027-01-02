@@ -1,7 +1,7 @@
 """import-chat's settling, as the second review round found it.
 
 - A ``--refresh`` whose paired bursts sit under ``chat/`` stamps them and
-  stops for ``corpus nest`` before filing a new burst, as every other import
+  stops for ``argos nest`` before filing a new burst, as every other import
   does; it no longer files the new one into ``whatsapp/`` beside them.
 - A dry run says a new burst would split the conversation only when the real
   run would file one.
@@ -21,14 +21,14 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import (
+from argos.acquire.chat.importer import (
     CHAT_STATE_FILENAME,
     run_chat_import,
     run_fingerprint_backfill,
 )
-from email_to_disk.archive.nest import nest_archive
-from email_to_disk.archive.nest_mail import RelocationRefused
-from email_to_disk.archive.storage import BODY_FILENAME
+from argos.archive.nest import nest_archive
+from argos.archive.nest_mail import RelocationRefused
+from argos.archive.storage import BODY_FILENAME
 from tests.test_chat_platform_settling import (
     as_unsettled,
     export_of,
@@ -41,7 +41,7 @@ from tests.test_chat_review_settling import (
     two_annas_before_fingerprints,
 )
 
-CHOICE = re.compile(r"'corpus nest (--platform \"(Anna#[0-9a-f]{8}=whatsapp)\")'")
+CHOICE = re.compile(r"'argos nest (--platform \"(Anna#[0-9a-f]{8}=whatsapp)\")'")
 
 
 def drifted(tmp_path: Path, settings) -> list[str]:
@@ -89,7 +89,7 @@ def test_a_refresh_of_a_grown_export_stamps_what_it_pairs_and_files_nothing_unti
     } == {("whatsapp", True)}
     message = refused.value.message
     assert message.splitlines()[0] == (
-        "3 earlier burst(s) of 'Anna' now record platform whatsapp; run 'corpus nest' to "
+        "3 earlier burst(s) of 'Anna' now record platform whatsapp; run 'argos nest' to "
         "move them to whatsapp/Anna/, then re-run this import."
     )
     assert "This --refresh rewrote 3 of them first" in message

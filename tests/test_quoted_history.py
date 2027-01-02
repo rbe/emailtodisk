@@ -18,23 +18,23 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from email_to_disk.acquire.mime import (
+from argos.acquire.mime import (
     FORWARDED_CLOSING,
     FORWARDED_OPENING,
     MESSAGE_POLICY,
     extract_body_and_attachments,
 )
-from email_to_disk.analysis.verify import normalise_for_matching
-from email_to_disk.archive.envelope import (
+from argos.analysis.verify import normalise_for_matching
+from argos.archive.envelope import (
     Envelope,
     Moment,
     Party,
     Span,
     partition_problem,
 )
-from email_to_disk.archive.html_text import html_to_text
-from email_to_disk.archive.quoted_history import _Cutter, mail_spans, parties_of
-from email_to_disk.archive.units import BODY_FILENAME
+from argos.archive.html_text import html_to_text
+from argos.archive.quoted_history import _Cutter, mail_spans, parties_of
+from argos.archive.units import BODY_FILENAME
 from tests.fixtures.mailbox import build_eml
 
 ZONE = "Europe/Berlin"

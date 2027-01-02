@@ -1,4 +1,4 @@
-"""``corpus nest``: chat, files and web units out of the archive root, mail as before.
+"""``argos nest``: chat, files and web units out of the archive root, mail as before.
 
 Each import kind files under a tree of its own (``archive.layout``). An archive
 written before that holds those units in dated folders at the root; ``nest``
@@ -15,18 +15,18 @@ import shutil
 
 import pytest
 
-from email_to_disk.acquire.imap import (
+from argos.acquire.imap import (
     RelocationRefused,
     refuse_relocating_existing_mail,
 )
-from email_to_disk.archive.nest import format_run, nest_archive
-from email_to_disk.archive.nest_mail import refuse_until_nested
-from email_to_disk.archive.nest_sources import chat_platform, plan_sources
-from email_to_disk.archive.reorganize import reorganize_archive
-from email_to_disk.archive.storage import ArchiveStorage, ExportState
-from email_to_disk.archive.units import UNIT_METADATA_FILENAME
-from email_to_disk.index.reanalyze import REANALYZE_FILENAME
-from email_to_disk.settings import ImapSettings, PipelineSettings
+from argos.archive.nest import format_run, nest_archive
+from argos.archive.nest_mail import refuse_until_nested
+from argos.archive.nest_sources import chat_platform, plan_sources
+from argos.archive.reorganize import reorganize_archive
+from argos.archive.storage import ArchiveStorage, ExportState
+from argos.archive.units import UNIT_METADATA_FILENAME
+from argos.index.reanalyze import REANALYZE_FILENAME
+from argos.settings import ImapSettings, PipelineSettings
 
 PRIMARY = ImapSettings(
     server="imap.example.invalid",
@@ -264,7 +264,7 @@ def test_a_dry_run_writes_nothing_and_lists_every_move(tmp_path):
     assert f"  {MYSTERY}" in text
     assert 'Would record "platform" in 2 unit(s)\' unit_metadata.json' in text
     assert f"  {WA_TREE}/  1 unit(s)" in text, "WA_2 records it already; WA_1 does not"
-    assert "corpus nest --exports DIR" in text
+    assert "argos nest --exports DIR" in text
     assert str(tmp_path) not in text
 
 
@@ -325,7 +325,7 @@ def test_a_real_run_moves_every_kind_into_its_tree_and_mail_into_its_stream(tmp_
 
 def test_relation_keys_and_reanalyze_entries_follow_both_plans(tmp_path):
     """id: ADR-0012"""
-    from email_to_disk.index.adjudicate import read_verdicts
+    from argos.index.adjudicate import read_verdicts
 
     settings = old_archive(tmp_path)
     archive = settings.output_dir
@@ -536,7 +536,7 @@ def test_import_imap_refuses_while_a_source_move_is_pending_and_not_after_nest(
     message = refused.value.message
     assert refused.value.code == 1
     assert f"    {FILES_TREE}/: 1 unit(s)" in message
-    assert "corpus nest --dry-run" in message
+    assert "argos nest --dry-run" in message
     assert "would relocate the mail" not in message, "no mail is pending here"
     assert str(tmp_path) not in message
 

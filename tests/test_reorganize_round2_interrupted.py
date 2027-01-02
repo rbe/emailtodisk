@@ -14,9 +14,9 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.archive.reorganize import reorganize_archive
-from email_to_disk.archive.units import UNIT_METADATA_FILENAME
-from email_to_disk.index.reanalyze import REANALYZE_FILENAME
+from argos.archive.reorganize import reorganize_archive
+from argos.archive.units import UNIT_METADATA_FILENAME
+from argos.index.reanalyze import REANALYZE_FILENAME
 
 FIRST = "2024-01/2024-01-15_0930_Offer_7"
 SECOND = "2024-01/2024-01-16_1000_Reply_8"

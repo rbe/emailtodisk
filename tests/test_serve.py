@@ -1,4 +1,4 @@
-"""corpus serve: loopback gate, people workshop, QuerySpec. No live socket."""
+"""argos serve: loopback gate, people workshop, QuerySpec. No live socket."""
 
 from __future__ import annotations
 
@@ -6,13 +6,13 @@ import json
 
 import pytest
 
-from email_to_disk.analysis.pipeline import SummarizeOutcome
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
-from email_to_disk.analysis.schema import Participant
-from email_to_disk.serve.bind import BindNotAllowed, listen_address
-from email_to_disk.serve.http import ServeRequest, dispatch
+from argos.analysis.pipeline import SummarizeOutcome
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.people import MANUAL_PEOPLE_FILENAME
+from argos.analysis.schema import Participant
+from argos.serve.bind import BindNotAllowed, listen_address
+from argos.serve.http import ServeRequest, dispatch
 from tests.import_job import finished_import
 from tests.test_index_query import event, unit
 
@@ -62,7 +62,7 @@ def _archive(tmp_path):
 
 def test_non_loopback_bind_is_refused(monkeypatch):
     """id: ADR-0009"""
-    monkeypatch.delenv("CORPUS_SERVE_CONTAINER", raising=False)
+    monkeypatch.delenv("ARGOS_SERVE_CONTAINER", raising=False)
     try:
         listen_address("0.0.0.0", 8765)
     except BindNotAllowed as exc:
@@ -280,7 +280,7 @@ def test_empty_query_lists_the_shelf(tmp_path):
 
 def test_workshop_knowledge_register_hides_mail(tmp_path):
     """id: ADR-0009"""
-    from email_to_disk.archive.units import UNIT_METADATA_FILENAME
+    from argos.archive.units import UNIT_METADATA_FILENAME
 
     root = _archive(tmp_path)
     folder = unit(root, "2024-02-01_handbook_k1", events=(), subject="Opening hours")
@@ -345,7 +345,7 @@ def test_workshop_import_imap_uses_the_exporter(tmp_path, settings_for, monkeypa
         return ["acct/folder/2024-01-15_0930_a_1001"]
 
     monkeypatch.setattr(
-        "email_to_disk.acquire.mail_exporter.export_emails",
+        "argos.acquire.mail_exporter.export_emails",
         fake_export,
     )
     root = tmp_path / "archive"
@@ -359,9 +359,9 @@ def test_workshop_import_imap_uses_the_exporter(tmp_path, settings_for, monkeypa
 
 def test_lookups_are_the_python_vocabulary(tmp_path):
     """id: ADR-0009"""
-    from email_to_disk.analysis.schema import EventKind
-    from email_to_disk.archive.units import REGISTERS, UnitKind
-    from email_to_disk.index.people_edit import PERSON_STATUSES, TOPIC_KINDS
+    from argos.analysis.schema import EventKind
+    from argos.archive.units import REGISTERS, UnitKind
+    from argos.index.people_edit import PERSON_STATUSES, TOPIC_KINDS
 
     response = dispatch(tmp_path, _req("GET", "/api/lookups"))
     assert response.status == 200
@@ -382,7 +382,7 @@ def test_lookups_are_the_python_vocabulary(tmp_path):
 
 def test_the_flag_is_wired_to_the_command():
     """id: ADR-0009"""
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     parsed = build_parser().parse_args(
         ["serve", "--bind", "127.0.0.1", "--port", "9000"]
@@ -396,8 +396,8 @@ def test_serve_bind_dest_is_not_llm_host():
 
     id: ADR-0009
     """
-    from email_to_disk.cli import build_parser
-    from email_to_disk.settings import CLI_ARG_MAPPING
+    from argos.cli import build_parser
+    from argos.settings import CLI_ARG_MAPPING
 
     parsed = build_parser().parse_args(["serve", "--bind", "localhost"])
     assert parsed.bind_host == "localhost"
@@ -630,7 +630,7 @@ def test_reanalyze_summarize_passes_only_that_unit(tmp_path, settings_for, monke
     root = _archive(tmp_path)
     seen: dict = {}
     monkeypatch.setattr(
-        "email_to_disk.analysis.pipeline.process_mailbox_timeline",
+        "argos.analysis.pipeline.process_mailbox_timeline",
         lambda settings, **kwargs: (
             seen.update(only_units=kwargs.get("only_units"), force=settings.force)
             or SummarizeOutcome()
@@ -663,7 +663,7 @@ def test_workshop_refile_knowledge_moves_the_unit_off_documents(
     """id: ADR-0009"""
     root = _archive(tmp_path)
     monkeypatch.setattr(
-        "email_to_disk.analysis.pipeline.create_provider",
+        "argos.analysis.pipeline.create_provider",
         lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("no provider")),
     )
     refused = dispatch(
@@ -711,7 +711,7 @@ def test_workshop_refile_correspondence_queues_redo(
     """id: ADR-0009"""
     root = _archive(tmp_path)
     monkeypatch.setattr(
-        "email_to_disk.analysis.pipeline.create_provider",
+        "argos.analysis.pipeline.create_provider",
         lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("no provider")),
     )
     dispatch(
@@ -841,7 +841,7 @@ def test_api_file_forbids_remote_loads_and_scripts_on_every_file(
     assert served.body == content
     assert served.extra_headers["Content-Security-Policy"] == _FILE_POLICY
     # The dispatch result is not the wire: what the handler sends is what counts.
-    from email_to_disk.serve.http import response_headers
+    from argos.serve.http import response_headers
 
     sent = dict(response_headers(served))
     assert sent["Content-Security-Policy"] == _FILE_POLICY
@@ -887,16 +887,16 @@ def test_unit_api_says_when_the_body_is_cut(tmp_path):
 
 def test_wildcard_bind_is_refused_when_the_container_variable_is_unset(monkeypatch):
     """id: ADR-0019"""
-    monkeypatch.delenv("CORPUS_SERVE_CONTAINER", raising=False)
+    monkeypatch.delenv("ARGOS_SERVE_CONTAINER", raising=False)
     with pytest.raises(BindNotAllowed) as refused:
         listen_address("0.0.0.0", 8765)
-    assert "CORPUS_SERVE_CONTAINER" in str(refused.value)
+    assert "ARGOS_SERVE_CONTAINER" in str(refused.value)
     assert "no override" not in str(refused.value).lower()
 
 
 def test_wildcard_bind_is_accepted_when_the_container_variable_is_one(monkeypatch):
     """id: ADR-0019"""
-    monkeypatch.setenv("CORPUS_SERVE_CONTAINER", "1")
+    monkeypatch.setenv("ARGOS_SERVE_CONTAINER", "1")
     assert listen_address("0.0.0.0", 8765) == ("0.0.0.0", 8765)
     assert listen_address("127.0.0.1", 8765) == ("127.0.0.1", 8765)
 
@@ -906,7 +906,7 @@ def test_wildcard_bind_is_accepted_when_the_container_variable_is_one(monkeypatc
 )
 def test_another_address_is_refused_even_with_the_container_variable(monkeypatch, host):
     """id: ADR-0019"""
-    monkeypatch.setenv("CORPUS_SERVE_CONTAINER", "1")
+    monkeypatch.setenv("ARGOS_SERVE_CONTAINER", "1")
     with pytest.raises(BindNotAllowed):
         listen_address(host, 8765)
 
@@ -916,7 +916,7 @@ def test_serve_names_no_port_without_a_port_argument():
 
     id: ADR-0019
     """
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     parsed = build_parser().parse_args(["serve", "--archive-dir", "/archive"])
     assert parsed.bind_port is None
@@ -924,9 +924,9 @@ def test_serve_names_no_port_without_a_port_argument():
 
 def test_serve_on_the_host_listens_on_8447_and_ignores_the_variable_port(monkeypatch):
     """id: ADR-0019"""
-    from email_to_disk.serve.bind import default_bind_port
+    from argos.serve.bind import default_bind_port
 
-    monkeypatch.delenv("CORPUS_SERVE_CONTAINER", raising=False)
+    monkeypatch.delenv("ARGOS_SERVE_CONTAINER", raising=False)
     monkeypatch.setenv("PORT", "9000")
     assert default_bind_port() == 8447
 
@@ -934,9 +934,9 @@ def test_serve_on_the_host_listens_on_8447_and_ignores_the_variable_port(monkeyp
 @pytest.mark.parametrize("value, port", [(None, 8443), ("", 8443), ("9000", "9000")])
 def test_serve_in_the_image_listens_on_port_else_8443(monkeypatch, value, port):
     """id: ADR-0019"""
-    from email_to_disk.serve.bind import default_bind_port
+    from argos.serve.bind import default_bind_port
 
-    monkeypatch.setenv("CORPUS_SERVE_CONTAINER", "1")
+    monkeypatch.setenv("ARGOS_SERVE_CONTAINER", "1")
     if value is None:
         monkeypatch.delenv("PORT", raising=False)
     else:
@@ -949,11 +949,11 @@ def test_serve_binds_the_wildcard_without_a_bind_argument_in_the_image(monkeypat
 
     id: ADR-0019
     """
-    from email_to_disk.serve.bind import default_bind_host
+    from argos.serve.bind import default_bind_host
 
-    monkeypatch.setenv("CORPUS_SERVE_CONTAINER", "1")
+    monkeypatch.setenv("ARGOS_SERVE_CONTAINER", "1")
     assert default_bind_host() == "0.0.0.0"
-    monkeypatch.delenv("CORPUS_SERVE_CONTAINER")
+    monkeypatch.delenv("ARGOS_SERVE_CONTAINER")
     assert default_bind_host() == "127.0.0.1"
 
 
@@ -962,7 +962,7 @@ def test_a_container_variable_other_than_one_does_not_open_the_wildcard(
     monkeypatch, value
 ):
     """id: ADR-0019"""
-    monkeypatch.setenv("CORPUS_SERVE_CONTAINER", value)
+    monkeypatch.setenv("ARGOS_SERVE_CONTAINER", value)
     with pytest.raises(BindNotAllowed):
         listen_address("0.0.0.0", 8765)
 
@@ -981,7 +981,7 @@ def test_a_container_variable_other_than_one_does_not_open_the_wildcard(
 )
 def test_an_origin_with_the_host_and_port_of_the_request_is_this_server(origin, host):
     """id: ADR-0019"""
-    from email_to_disk.serve.bind import origin_is_this_server
+    from argos.serve.bind import origin_is_this_server
 
     assert origin_is_this_server(origin, host=host)
 
@@ -1011,7 +1011,7 @@ def test_an_origin_with_the_host_and_port_of_the_request_is_this_server(origin, 
 )
 def test_another_or_malformed_origin_is_not_this_server(origin, host):
     """id: ADR-0020"""
-    from email_to_disk.serve.bind import origin_is_this_server
+    from argos.serve.bind import origin_is_this_server
 
     assert not origin_is_this_server(origin, host=host)
 

@@ -14,8 +14,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from email_to_disk.acquire.imap import process_single_email
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.acquire.imap import process_single_email
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 
 UID = 7
 

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from email_to_disk.llm.debug import describe_payload
+from argos.llm.debug import describe_payload
 from tests.fixtures.ai_service import answer, provider_with
 
 

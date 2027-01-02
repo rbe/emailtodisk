@@ -15,13 +15,13 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.analysis.report import build_report, has_analysable_text
-from email_to_disk.archive.storage import (
+from argos.analysis.report import build_report, has_analysable_text
+from argos.archive.storage import (
     BODY_FILENAME,
     UNIT_METADATA_FILENAME,
     ArchiveStorage,
 )
-from email_to_disk.archive.translation_record import Provenance, format_front_matter
+from argos.archive.translation_record import Provenance, format_front_matter
 
 LANGUAGES = ("German",)
 
