@@ -87,7 +87,7 @@ def test_a_target_that_asks_the_model_runs_beside_the_ai_service(target):
     assert "$(WITH_AI) $(DEV)" in recipe
 
 
-#: What the included makefiles of RalfSkills set.
+#: What the included makefiles of Regelwerk set.
 _OF_THE_SKILLS = {"NAME": "argos", "PORT": str(IMAGE_PORT), "POD": "test-pod"}
 
 
