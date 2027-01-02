@@ -31,7 +31,7 @@ import urllib.request
 
 import pytest
 
-from email_to_disk.acquire.import_url import (
+from argos.acquire.import_url import (
     Fetched,
     HostPolicy,
     HttpsOnlyRedirectHandler,
@@ -42,7 +42,7 @@ from email_to_disk.acquire.import_url import (
     public_addresses,
     run_url_import,
 )
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME
+from argos.archive.storage import UNIT_METADATA_FILENAME
 
 
 #: Globally routable, so the policy treats it as public; the guard routes it to loopback.
@@ -347,7 +347,7 @@ def warc_uris(unit_dir: Path) -> list[str]:
 
 def warc_names(unit_dir: Path) -> list[str]:
     """The file name each part of the unit's WARC would have had as a separate file."""
-    from email_to_disk.acquire.import_url import filename_for
+    from argos.acquire.import_url import filename_for
 
     names = []
     for uri in warc_uris(unit_dir):

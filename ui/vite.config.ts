@@ -1,13 +1,13 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
-// `corpus serve` serves the built page at `/` and its files under
+// `argos serve` serves the built page at `/` and its files under
 // `/app/assets/`. Git does not hold the build output (ADR-0014).
 export default defineConfig({
   base: "/app/",
   plugins: [react()],
   build: {
-    outDir: "../src/email_to_disk/serve/static/app",
+    outDir: "../src/argos/serve/static/app",
     emptyOutDir: true,
   },
   test: {

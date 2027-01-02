@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from email_to_disk.archive.unit_kinds import FILE_KINDS, KIND_TRAITS, traits_of
-from email_to_disk.archive.units import UnitKind
+from argos.archive.unit_kinds import FILE_KINDS, KIND_TRAITS, traits_of
+from argos.archive.units import UnitKind
 
 
 def test_every_unit_kind_has_one_row_of_traits():

@@ -31,11 +31,11 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import Path
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.acquire.importer import run_import
-from email_to_disk.analysis import store
-from email_to_disk.analysis.knowledge import knowledge_analysis
-from email_to_disk.analysis.schema import (
+from argos.acquire.chat.importer import run_chat_import
+from argos.acquire.importer import run_import
+from argos.analysis import store
+from argos.analysis.knowledge import knowledge_analysis
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     ActionItem,
     EmailAnalysis,
@@ -43,10 +43,10 @@ from email_to_disk.analysis.schema import (
     EventKind,
     SourceRef,
 )
-from email_to_disk.analysis.verify import quote_occurs
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.archive.units import BODY_FILENAME, REGISTER_KNOWLEDGE, unit_register
-from email_to_disk.settings import PipelineSettings
+from argos.analysis.verify import quote_occurs
+from argos.archive.storage import ArchiveStorage
+from argos.archive.units import BODY_FILENAME, REGISTER_KNOWLEDGE, unit_register
+from argos.settings import PipelineSettings
 from tests.fixtures.ai_service import stored_prompt_id
 from tests.fixtures.chat import (
     COVERAGE_SPECS,

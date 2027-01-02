@@ -20,10 +20,10 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.acquire.mime import FORWARDED_CLOSING
-from email_to_disk.analysis import attribution, store
-from email_to_disk.analysis.schema import (
+from argos.acquire.chat.importer import run_chat_import
+from argos.acquire.mime import FORWARDED_CLOSING
+from argos.analysis import attribution, store
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     EmailAnalysis,
     Event,
@@ -31,22 +31,22 @@ from email_to_disk.analysis.schema import (
     Participant,
     SourceRef,
 )
-from email_to_disk.archive.envelope import Envelope, Party, SpanKind
-from email_to_disk.archive.provenance import (
+from argos.archive.envelope import Envelope, Party, SpanKind
+from argos.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,
     read_manifest,
     render_manifest,
 )
-from email_to_disk.archive.quoted_history import mail_spans
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
-from email_to_disk.index import passages as passage_cut
-from email_to_disk.index.build import build_index, format_stats
-from email_to_disk.index.query import search
-from email_to_disk.index.query_command import index_unavailable, open_index
-from email_to_disk.index.query_spec import QuerySpec
-from email_to_disk.index.schema import INDEX_VERSION, index_path
-from email_to_disk.index.search_fold import search_fold
+from argos.archive.quoted_history import mail_spans
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.index import passages as passage_cut
+from argos.index.build import build_index, format_stats
+from argos.index.query import search
+from argos.index.query_command import index_unavailable, open_index
+from argos.index.query_spec import QuerySpec
+from argos.index.schema import INDEX_VERSION, index_path
+from argos.index.search_fold import search_fold
 from tests.fixtures.chat import (
     WHATSAPP_VOICE_FILE,
     whatsapp_voice_note,

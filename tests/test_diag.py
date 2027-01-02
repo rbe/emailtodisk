@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from email_to_disk.diag import backend_log, bundle
-from email_to_disk.diag.redact import GENERIC_NAMES, redact, redact_path
+from argos.diag import backend_log, bundle
+from argos.diag.redact import GENERIC_NAMES, redact, redact_path
 
 # One `srv update_slots` line, the shape that appeared 1,016 times in the pastes.
 SERVER_LOG = """\
@@ -188,7 +188,7 @@ def test_archive_counts_reach_mail_under_its_account_and_folder(tmp_path, settin
 
 def test_diag_is_registered_and_takes_a_log_path():
     """id: ADR-0010"""
-    from email_to_disk.cli import COMMANDS_BY_NAME, build_parser
+    from argos.cli import COMMANDS_BY_NAME, build_parser
 
     assert "diag" in COMMANDS_BY_NAME
     args = build_parser().parse_args(["diag", "--log", "/tmp/x.log"])
@@ -202,7 +202,7 @@ def test_diag_makes_no_model_call(tmp_path, settings_for, monkeypatch):
 
     id: ADR-0010
     """
-    import email_to_disk.llm.budget as budget_module
+    import argos.llm.budget as budget_module
 
     def explode(*_args, **_kwargs):  # pragma: no cover - the point is it never runs
         raise AssertionError("diag called the model")
@@ -316,7 +316,7 @@ def test_each_model_server_of_this_machine_is_asked_for_its_version(monkeypatch)
 
     id: ADR-0010
     """
-    from email_to_disk.diag import machine
+    from argos.diag import machine
 
     versions = {"omlx": "0.5.7", "ollama": ""}
     monkeypatch.setattr(machine, "_run", lambda *argv: versions[argv[0]])
@@ -330,7 +330,7 @@ def test_a_non_version_answer_is_not_reported_as_a_version(monkeypatch):
 
     id: ADR-0010
     """
-    from email_to_disk.diag import machine
+    from argos.diag import machine
 
     monkeypatch.setattr(machine, "_run", lambda *argv: "Warning: could not connect")
     facts = machine.provider_facts()
@@ -360,8 +360,8 @@ def test_speech_facts_name_the_engine_binary_model_and_vad_without_paths(
     """
     import subprocess
 
-    from email_to_disk.convert.speech import state
-    from email_to_disk.diag import machine
+    from argos.convert.speech import state
+    from argos.diag import machine
 
     model = tmp_path / "secret-dir" / "ggml-small.bin"
     model.parent.mkdir()
@@ -402,8 +402,8 @@ def test_speech_facts_when_nothing_is_installed_or_configured(
     tmp_path, monkeypatch, settings_for
 ):
     """id: ADR-0010"""
-    from email_to_disk.convert.speech import state
-    from email_to_disk.diag import machine
+    from argos.convert.speech import state
+    from argos.diag import machine
 
     monkeypatch.setattr(state, "which", lambda name: None)
     shown = {
@@ -419,7 +419,7 @@ def test_speech_facts_when_nothing_is_installed_or_configured(
 
 def test_the_bundle_carries_the_speech_facts(tmp_path, monkeypatch, settings_for):
     """id: ADR-0010"""
-    from email_to_disk.convert.speech import state
+    from argos.convert.speech import state
 
     monkeypatch.setattr(state, "which", lambda name: None)
     text = bundle.build_bundle(settings_for(tmp_path / "archive"))
@@ -427,7 +427,7 @@ def test_the_bundle_carries_the_speech_facts(tmp_path, monkeypatch, settings_for
 
 
 def _fake_whisper(monkeypatch, runner):
-    from email_to_disk.convert.speech import state
+    from argos.convert.speech import state
 
     monkeypatch.setattr(
         state,
@@ -443,7 +443,7 @@ def test_whisper_version_call_has_a_time_out_and_a_hang_is_version_unknown(
     """id: ADR-0010"""
     import subprocess
 
-    from email_to_disk.diag import machine
+    from argos.diag import machine
 
     seen = {}
 
@@ -466,7 +466,7 @@ def test_whisper_version_fact_is_only_the_matched_number_never_the_line(
     """id: ADR-0010"""
     import subprocess
 
-    from email_to_disk.diag import machine
+    from argos.diag import machine
 
     out = b"whisper.cpp version: 1.7.5 (built from /opt/builds/alice-private/whisper.cpp)\n"
     _fake_whisper(
@@ -497,8 +497,8 @@ def test_whisper_version_fact_is_only_the_matched_number_never_the_line(
 
 def test_vad_is_on_only_when_its_model_file_exists(tmp_path, monkeypatch, settings_for):
     """id: ADR-0010"""
-    from email_to_disk.convert.speech import state
-    from email_to_disk.diag import machine
+    from argos.convert.speech import state
+    from argos.diag import machine
 
     monkeypatch.setattr(state, "which", lambda name: None)
     missing = tmp_path / "models" / "vad-bob.bin"
@@ -533,10 +533,10 @@ def test_diag_prints_the_facts_of_any_registered_engine_without_naming_it(
     """
     from dataclasses import replace
 
-    from email_to_disk.convert import speech
-    from email_to_disk.convert.speech import state
-    from email_to_disk.convert.speech.base import Transcriber
-    from email_to_disk.diag import machine
+    from argos.convert import speech
+    from argos.convert.speech import state
+    from argos.convert.speech.base import Transcriber
+    from argos.diag import machine
 
     asked = {}
 

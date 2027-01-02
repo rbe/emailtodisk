@@ -18,8 +18,8 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.archive.storage import (
+from argos.acquire.chat.importer import run_chat_import
+from argos.archive.storage import (
     BODY_FILENAME,
     UNIT_METADATA_FILENAME,
     ArchiveStorage,

@@ -14,12 +14,12 @@ import json
 
 import pytest
 
-from email_to_disk.acquire.attachments import clear_of_pipeline_names, is_sidecar_shaped
-from email_to_disk.acquire.import_url import Fetched, run_url_import
-from email_to_disk.acquire.importer import run_import
-from email_to_disk.acquire.mail_exporter import extract_body_and_attachments
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
-from email_to_disk.convert.driver import run_extraction
+from argos.acquire.attachments import clear_of_pipeline_names, is_sidecar_shaped
+from argos.acquire.import_url import Fetched, run_url_import
+from argos.acquire.importer import run_import
+from argos.acquire.mail_exporter import extract_body_and_attachments
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.convert.driver import run_extraction
 from tests.fixtures.mailbox import Attachment, build_eml
 
 LETTER = "Sehr geehrte Damen und Herren, anbei der Bescheid."

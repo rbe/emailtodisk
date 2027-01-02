@@ -1,12 +1,12 @@
-"""Start an import job of ``corpus serve`` in a test and wait for its end."""
+"""Start an import job of ``argos serve`` in a test and wait for its end."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-from email_to_disk.serve.http import ServeRequest, dispatch
-from email_to_disk.serve.import_jobs import JOBS
+from argos.serve.http import ServeRequest, dispatch
+from argos.serve.import_jobs import JOBS
 
 #: Longer than any import of a test; a job that hangs fails its test instead.
 PATIENCE_SECONDS = 30

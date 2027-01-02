@@ -42,13 +42,13 @@ function ownNavGroup(language: Language) {
     ...group,
     items: [
       ...group.items.map((item) => ({ ...item, href: `/${item.href}` })),
-      { id: "emailtodisk-redo", label: t("redo"), href: "/redo" },
-      { id: "emailtodisk-import", label: t("import"), href: "/import" },
+      { id: "argos-redo", label: t("redo"), href: "/redo" },
+      { id: "argos-import", label: t("import"), href: "/import" },
     ],
   };
 }
 
-// The page of corpus serve on its own: the bar of the design package with only
+// The page of argos serve on its own: the bar of the design package with only
 // this group (ADR-0026 decision 6 of rbe/orgme). Inside OrgMe,
 // src/package.tsx shows the same pages in the shell of OrgMe.
 export function App() {
@@ -91,7 +91,7 @@ export function App() {
           />
         )}
       >
-        <div id="main" className="emailtodisk-ui" tabIndex={-1}>
+        <div id="main" className="argos-ui" tabIndex={-1}>
           <SignedOutNotice t={t} />
           <StaleIndex t={t} />
           <Page language={language} />

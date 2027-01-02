@@ -29,8 +29,8 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat import whatsapp
-from email_to_disk.acquire.chat.importer import (
+from argos.acquire.chat import whatsapp
+from argos.acquire.chat.importer import (
     conversation_fingerprint,
     opening_messages_from_units,
     read_conversation,

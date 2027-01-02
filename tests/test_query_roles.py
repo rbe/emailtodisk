@@ -23,8 +23,8 @@ from email.message import EmailMessage
 from pathlib import Path
 from types import SimpleNamespace
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.schema import (
+from argos.analysis import store
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     EmailAnalysis,
     Event,
@@ -32,28 +32,28 @@ from email_to_disk.analysis.schema import (
     Participant,
     SourceRef,
 )
-from email_to_disk.archive import time_frame
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.archive.provenance import (
+from argos.archive import time_frame
+from argos.archive.storage import ArchiveStorage
+from argos.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,
     render_manifest,
 )
-from email_to_disk.index.build import build_index
-from email_to_disk.index.dates import filed_date
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME, normalise
-from email_to_disk.index.query import said_at_shown, search
-from email_to_disk.index.query_command import open_index, run_query
-from email_to_disk.index.query_json import render_json
-from email_to_disk.index.query_spec import QuerySpec, spec_from_args
-from email_to_disk.index.query_text import render_text
-from email_to_disk.index.saved_queries import (
+from argos.index.build import build_index
+from argos.index.dates import filed_date
+from argos.index.people import MANUAL_PEOPLE_FILENAME, normalise
+from argos.index.query import said_at_shown, search
+from argos.index.query_command import open_index, run_query
+from argos.index.query_json import render_json
+from argos.index.query_spec import QuerySpec, spec_from_args
+from argos.index.query_text import render_text
+from argos.index.saved_queries import (
     SAVED_QUERIES_FILENAME,
     spec_from_payload,
     spec_to_payload,
 )
-from email_to_disk.index.record_roles import format_attribution
-from email_to_disk.index.schema import create_schema, index_path
+from argos.index.record_roles import format_attribution
+from argos.index.schema import create_schema, index_path
 
 ZONE = "Europe/Berlin"
 FIRST = "2024-01-10_0800_a_1000"
@@ -672,7 +672,7 @@ def test_a_record_filter_nobody_resolved_narrows_to_nothing():
 
     id: ADR-0008
     """
-    from email_to_disk.index.query import _event_clauses
+    from argos.index.query import _event_clauses
 
     where, _ = _event_clauses(QuerySpec(said_by=("Anna",)))
 
@@ -1233,7 +1233,7 @@ def test_a_loaded_question_refuses_quoted_copies_on_top(tmp_path, settings_for, 
 
 def test_the_flags_are_wired_to_query():
     """id: ADR-0008"""
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     parsed = build_parser().parse_args(
         [
@@ -1312,7 +1312,7 @@ def test_a_record_question_on_such_an_index_says_to_rebuild(tmp_path):
 
     rebuild = (
         "No record in this index says who said it, to whom or when: it was built before "
-        "records had roles. Rebuild it with `corpus index`."
+        "records had roles. Rebuild it with `argos index`."
     )
     assert result.matched_units == 0
     assert rebuild in result.notes
@@ -1338,7 +1338,7 @@ def test_an_index_without_the_tables_at_all_still_answers(tmp_path):
         "Termin am Dienstag",
     ]
     assert by_anna.matched_units == 0
-    assert any("Rebuild it with `corpus index`" in note for note in by_anna.notes)
+    assert any("Rebuild it with `argos index`" in note for note in by_anna.notes)
 
 
 # ---------------------------------------------------------------------------

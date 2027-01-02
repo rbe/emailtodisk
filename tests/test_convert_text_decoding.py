@@ -17,10 +17,10 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.convert.base import decode_text
-from email_to_disk.convert.plain import PlainTextConverter
-from email_to_disk.convert.sidecar import convert_file
-from email_to_disk.settings import PipelineSettings
+from argos.convert.base import decode_text
+from argos.convert.plain import PlainTextConverter
+from argos.convert.sidecar import convert_file
+from argos.settings import PipelineSettings
 
 LETTER = "Die „Kaution“ von 1.500 € – fällig am 30.06.\nGrüße\n"
 C1_CONTROLS = {chr(c) for c in range(0x80, 0xA0)}
@@ -223,7 +223,7 @@ CP1252_CALENDAR = (
 
 def test_a_calendar_line_in_cp1252_keeps_its_quotes_and_euro_sign(tmp_path):
     """id: ADR-0006"""
-    from email_to_disk.convert.ics import CalendarConverter
+    from argos.convert.ics import CalendarConverter
 
     path = tmp_path / "Termin.ics"
     path.write_bytes(CP1252_CALENDAR.encode("cp1252"))
@@ -236,7 +236,7 @@ def test_a_calendar_line_in_cp1252_keeps_its_quotes_and_euro_sign(tmp_path):
 
 def test_pdf_doc_encoding_reads_its_typographic_block_not_control_characters():
     """id: ADR-0006"""
-    from email_to_disk.convert.pdf import _decode_pdf_text
+    from argos.convert.pdf import _decode_pdf_text
 
     # „ “ ” – — € • ™ Š œ in PDFDocEncoding (ISO 32000-1, table D.2).
     raw = b"\x8cBitte\x8d \x8eja\x8e \x85 \x84 \xa0 \x80 \x92 \x97 \x9c caf\xe9"
@@ -251,7 +251,7 @@ def test_pdf_doc_encoding_matches_pdfminers_table_wherever_the_spec_defines_a_by
     """id: ADR-0006"""
     from pdfminer.utils import PDFDocEncoding
 
-    from email_to_disk.convert.pdf import _decode_pdf_text
+    from argos.convert.pdf import _decode_pdf_text
 
     differ = {
         byte
@@ -264,6 +264,6 @@ def test_pdf_doc_encoding_matches_pdfminers_table_wherever_the_spec_defines_a_by
 
 def test_a_pdf_2_text_string_in_utf8_drops_its_byte_order_mark():
     """id: ADR-0006"""
-    from email_to_disk.convert.pdf import _decode_pdf_text
+    from argos.convert.pdf import _decode_pdf_text
 
     assert _decode_pdf_text(b"\xef\xbb\xbf" + "Grüße €".encode("utf-8")) == "Grüße €"

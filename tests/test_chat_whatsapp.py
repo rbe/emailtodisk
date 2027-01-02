@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from email_to_disk.acquire.chat.whatsapp import DateOrderError, parse_chat
+from argos.acquire.chat.whatsapp import DateOrderError, parse_chat
 from tests.fixtures.chat import (
     COVERAGE_SPECS,
     as_messages,

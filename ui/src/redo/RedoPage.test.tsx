@@ -26,7 +26,7 @@ function renderPage(language: Language = "en", base = "") {
 }
 
 beforeEach(() => {
-  window.localStorage.setItem("corpus.language", "en");
+  window.localStorage.setItem("argos.language", "en");
 });
 
 afterEach(() => {
@@ -100,16 +100,16 @@ describe("the page Redo, the list", () => {
   it("asks under apiBase inside OrgMe", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => json(200, LIST));
     vi.stubGlobal("fetch", fetchMock);
-    renderPage("en", "/api/subsystems/emailtodisk");
+    renderPage("en", "/api/subsystems/argos");
 
     expect(await screen.findByText(FIRST)).toBeVisible();
     expect(String(fetchMock.mock.calls[0]![0])).toBe(
-      "/api/subsystems/emailtodisk/api/reanalyze",
+      "/api/subsystems/argos/api/reanalyze",
     );
   });
 
   it("shows German texts", async () => {
-    window.localStorage.setItem("corpus.language", "de");
+    window.localStorage.setItem("argos.language", "de");
     fakeServer({ "GET /api/reanalyze": () => LIST });
     renderPage("de");
 
@@ -368,7 +368,7 @@ describe("the page Redo, the actions", () => {
     fakeServer({
       "GET /api/reanalyze": () => LIST,
       "POST /api/reanalyze/summarize": () =>
-        json(503, { error: "corpus serve needs pipeline settings." }),
+        json(503, { error: "argos serve needs pipeline settings." }),
     });
     renderPage();
     await screen.findByText(FIRST);
@@ -378,7 +378,7 @@ describe("the page Redo, the actions", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Status 503");
-    expect(alert).toHaveTextContent("corpus serve needs pipeline settings.");
+    expect(alert).toHaveTextContent("argos serve needs pipeline settings.");
     expect(screen.queryByText("Summarizing…")).toBeNull();
     expect(button).toBeEnabled();
   });

@@ -1,4 +1,4 @@
-"""``corpus serve`` as the OrgMe subsystem ``emailtodisk`` (ADR-2026-12-13-r22).
+"""``argos serve`` as the OrgMe subsystem ``argos`` (ADR-2026-12-13-r22).
 
 The health route, the token file, and the archive folder of the OrgMe
 contract. Most tests call ``dispatch`` with no socket. One runs the real
@@ -19,16 +19,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from email_to_disk.serve import http as serve_http
-from email_to_disk.serve.http import dispatch, make_server, run_serve
-from email_to_disk.serve.subsystem import (
+from argos.serve import http as serve_http
+from argos.serve.http import dispatch, make_server, run_serve
+from argos.serve.subsystem import (
     SUBSYSTEM_PORT,
     TokenFileRefused,
     bearer_accepted,
     read_or_create_token,
     subsystem_settings,
 )
-from email_to_disk.serve.tls import certificate_files, server_context
+from argos.serve.tls import certificate_files, server_context
 from tests.test_serve import _archive, _req
 
 TOKEN = "a" * 64
@@ -50,8 +50,8 @@ def test_health_names_the_subsystem_its_version_and_the_contract(tmp_path):
     response = dispatch(tmp_path / "no-archive", _req("GET", "/health"))
     assert response.status == 200
     assert json.loads(response.body) == {
-        "name": "emailtodisk",
-        "version": version("email-to-disk"),
+        "name": "argos",
+        "version": version("argos"),
         "contract": 4,
         "import": True,
         "tools": True,
@@ -140,7 +140,7 @@ def test_the_live_server_refuses_a_request_without_the_token(tmp_path, settings_
 
 def test_a_missing_token_file_gets_a_new_token_with_mode_0600(tmp_path):
     """id: ADR-2026-12-13-r22"""
-    path = tmp_path / "emailtodisk" / "token"
+    path = tmp_path / "argos" / "token"
     token = read_or_create_token(path)
     assert len(token) == 64
     assert set(token) <= set("0123456789abcdef")
@@ -220,9 +220,9 @@ def test_the_subsystem_folder_wins_over_the_flags_of_the_image(
     tmp_path, settings_for, monkeypatch, capsys
 ):
     """id: ADR-2026-12-13-r22"""
-    folder = tmp_path / "emailtodisk"
+    folder = tmp_path / "argos"
     folder.mkdir()
-    monkeypatch.setenv("CORPUS_SERVE_CONTAINER", "1")
+    monkeypatch.setenv("ARGOS_SERVE_CONTAINER", "1")
     monkeypatch.setenv("ORGME_SUBSYSTEM_DIR", str(folder))
     monkeypatch.setenv("ORGME_TOKEN_FILE", str(folder / "token"))
     seen = _started(monkeypatch)
@@ -270,7 +270,7 @@ def test_the_pair_of_the_pod_is_in_tls_of_the_subsystem_folder(
 
     id: ADR-2026-12-13-r22
     """
-    folder = tmp_path / "emailtodisk"
+    folder = tmp_path / "argos"
     folder.mkdir()
     monkeypatch.setenv("ORGME_SUBSYSTEM_DIR", str(folder))
     monkeypatch.delenv("ORGME_TOKEN_FILE", raising=False)
@@ -315,14 +315,14 @@ def test_the_live_server_speaks_https_with_the_certificate_of_the_folder(
         server.shutdown()
         server.server_close()
     assert b" 200 " in answer.split(b"\r\n", 1)[0]
-    assert b'"name": "emailtodisk"' in answer
+    assert b'"name": "argos"' in answer
 
 
 def test_a_refused_certificate_stops_the_start(
     tmp_path, settings_for, monkeypatch, capsys
 ):
     """id: ADR-2026-12-13-r22"""
-    folder = tmp_path / "emailtodisk"
+    folder = tmp_path / "argos"
     (folder / "tls").mkdir(parents=True)
     (folder / "tls" / "key.pem").write_text("x", encoding="utf-8")
     monkeypatch.setenv("ORGME_SUBSYSTEM_DIR", str(folder))

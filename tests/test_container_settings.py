@@ -9,15 +9,15 @@ import subprocess
 
 import pytest
 
-from email_to_disk.convert.speech import decode, whisper_cpp
-from email_to_disk.convert.speech.hub_cache import cache_root
-from email_to_disk.serve.bind import DEFAULT_PORT, IMAGE_PORT
+from argos.convert.speech import decode, whisper_cpp
+from argos.convert.speech.hub_cache import cache_root
+from argos.serve.bind import DEFAULT_PORT, IMAGE_PORT
 
 PROJECT = Path(__file__).resolve().parents[1]
 
 
 def _image_hub_cache() -> str:
-    """HF_HUB_CACHE in the image, where ``corpus`` looks for a speech model."""
+    """HF_HUB_CACHE in the image, where ``argos`` looks for a speech model."""
     containerfile = (PROJECT / "Containerfile").read_text(encoding="utf-8")
     (folder,) = re.findall(r"HF_HUB_CACHE=(\S+)", containerfile)
     return folder
@@ -88,7 +88,7 @@ def test_a_target_that_asks_the_model_runs_beside_the_ai_service(target):
 
 
 #: What the included makefiles of RalfSkills set.
-_OF_THE_SKILLS = {"NAME": "emailtodisk", "PORT": str(IMAGE_PORT), "POD": "test-pod"}
+_OF_THE_SKILLS = {"NAME": "argos", "PORT": str(IMAGE_PORT), "POD": "test-pod"}
 
 
 def _recipe_text(name: str) -> str:
@@ -111,7 +111,7 @@ if [ "$1" = logs ]; then echo "orgme-ai 1.0 at https://127.0.0.1:4175"; exit 0; 
 { printf '%s|' "$@"; echo; } >> "$PODMAN_CALLS"
 case "$*" in *IMAGE*)
   if [ -n "${LAUNCHER_GETS:-}" ]; then kill -"$LAUNCHER_GETS" "$PPID"; exec sleep 2; fi
-  exit "${CORPUS_CODE:-0}" ;;
+  exit "${ARGOS_CODE:-0}" ;;
 esac
 """
 
@@ -249,9 +249,9 @@ def test_serve_gets_the_import_folder_and_the_config_file(launched, tmp_path):
     config = tmp_path / "work" / "config.json"
     config.write_text("{}", encoding="utf-8")
 
-    words = launched("serve", CORPUS_IMPORT_DIR=str(tmp_path)).stdout.splitlines()
+    words = launched("serve", ARGOS_IMPORT_DIR=str(tmp_path)).stdout.splitlines()
 
-    assert f"CORPUS_IMPORT_DIR={tmp_path}" in words
+    assert f"ARGOS_IMPORT_DIR={tmp_path}" in words
     assert f"{tmp_path}:{tmp_path}:ro" in words
     assert f"{config}:/app/config.json:ro" in words
 
@@ -294,8 +294,8 @@ def test_an_import_folder_of_the_page_is_made_absolute_or_refused(launched, tmp_
     letters = tmp_path / "work" / "letters"
     letters.mkdir()
 
-    words = launched("serve", CORPUS_IMPORT_DIR="letters").stdout.splitlines()
-    refused = launched("serve", CORPUS_IMPORT_DIR="missing")
+    words = launched("serve", ARGOS_IMPORT_DIR="letters").stdout.splitlines()
+    refused = launched("serve", ARGOS_IMPORT_DIR="missing")
 
     assert f"{letters}:{letters}:ro" in words
     assert refused.returncode == 1
@@ -342,14 +342,14 @@ def test_a_command_that_asks_a_model_runs_beside_the_ai_service(
     """id: ADR-0001"""
     done = launched(*arguments, AI_IMAGE_MISSING="0", HOME=str(tmp_path))
 
-    create, service, corpus, remove = podman_calls()
+    create, service, argos, remove = podman_calls()
     pod = create[create.index("--name") + 1]
     assert create[:2] == ["pod", "create"] and "-p" not in create
     assert service[service.index("--pod") + 1] == pod
-    assert corpus[corpus.index("--pod") + 1] == pod
-    assert corpus[corpus.index("IMAGE") + 1 :] == arguments
+    assert argos[argos.index("--pod") + 1] == pod
+    assert argos[argos.index("IMAGE") + 1 :] == arguments
     assert remove == ["pod", "rm", "-f", pod]
-    assert (done.returncode, done.stdout) == (0, ""), "corpus ran a second time"
+    assert (done.returncode, done.stdout) == (0, ""), "argos ran a second time"
 
 
 @pytest.mark.parametrize("signal, code", [("TERM", 143), ("HUP", 129)])
@@ -365,28 +365,28 @@ def test_a_signal_ends_the_launcher_and_removes_its_pod(
     assert podman_calls()[-1][:3] == ["pod", "rm", "-f"]
 
 
-def test_corpus_sees_its_own_client_folder_and_no_key(launched, podman_calls, tmp_path):
+def test_argos_sees_its_own_client_folder_and_no_key(launched, podman_calls, tmp_path):
     """The key of the service and the tokens of other apps stay with the service.
 
     id: ADR-0001
     """
     launched("summarize", AI_IMAGE_MISSING="0", HOME=str(tmp_path))
 
-    _create, service, corpus, _remove = podman_calls()
+    _create, service, argos, _remove = podman_calls()
     data = f"{tmp_path}/.local/state/orgme-ai/test-pod"
     assert f"{data}:/data:z" in service
     assert f"{tmp_path}/.config/orgme-ai:/settings:z" in service
-    assert f"{data}/clients/emailtodisk:/ai-client:ro,z" in corpus
-    assert not any(word.startswith(f"{data}:") for word in corpus)
+    assert f"{data}/clients/argos:/ai-client:ro,z" in argos
+    assert not any(word.startswith(f"{data}:") for word in argos)
     assert Path(data).stat().st_mode & 0o777 == 0o700
 
 
-def test_the_exit_code_of_corpus_is_the_exit_code_of_the_launcher(
+def test_the_exit_code_of_argos_is_the_exit_code_of_the_launcher(
     launched, podman_calls, tmp_path
 ):
     """id: ADR-0019"""
     done = launched(
-        "summarize", AI_IMAGE_MISSING="0", CORPUS_CODE="3", HOME=str(tmp_path)
+        "summarize", AI_IMAGE_MISSING="0", ARGOS_CODE="3", HOME=str(tmp_path)
     )
 
     assert done.returncode == 3
@@ -403,9 +403,9 @@ def test_serve_publishes_its_port_with_the_pod(
     """
     launched(*arguments, AI_IMAGE_MISSING="0", HOME=str(tmp_path))
 
-    create, _service, corpus, _remove = podman_calls()
+    create, _service, argos, _remove = podman_calls()
     assert create[-2:] == ["-p", f"127.0.0.1:{DEFAULT_PORT}:{IMAGE_PORT}"]
-    assert "-p" not in corpus
+    assert "-p" not in argos
 
 
 @pytest.mark.parametrize("arguments", [["query", "text"], ["control"], ["convert"]])
@@ -417,7 +417,7 @@ def test_a_command_without_a_model_starts_no_ai_service(launched, tmp_path, argu
     assert done.stdout.splitlines()[-len(arguments) :] == arguments
 
 
-def test_without_the_image_of_the_ai_service_corpus_runs_and_says_so(launched):
+def test_without_the_image_of_the_ai_service_argos_runs_and_says_so(launched):
     """id: ADR-0001"""
     done = launched("summarize")
 
@@ -443,7 +443,7 @@ def test_the_ai_service_on_a_mac_knows_that_it_runs_there(
         PATH=f"{uname.parent}:{os.environ['PATH']}",
     )
 
-    _create, service, _corpus, _remove = podman_calls()
+    _create, service, _argos, _remove = podman_calls()
     assert ("ORGME_PODMAN_MACHINE=1" in service) is passed
 
 
@@ -465,7 +465,7 @@ def test_config_is_refused_because_the_container_would_lose_the_file(launched):
         ("HOME", ".cache/huggingface/hub"),
     ],
 )
-def test_the_speech_models_are_mounted_where_corpus_looks_for_them(
+def test_the_speech_models_are_mounted_where_argos_looks_for_them(
     launched, monkeypatch, tmp_path, variable, folder
 ):
     """The launcher finds the cache as ``hub_cache.cache_root`` finds it.

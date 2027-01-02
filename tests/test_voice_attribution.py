@@ -20,10 +20,10 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.archive.carrying_line import is_voice_note
-from email_to_disk.analysis import attribution, store
-from email_to_disk.analysis.schema import (
+from argos.acquire.chat.importer import run_chat_import
+from argos.archive.carrying_line import is_voice_note
+from argos.analysis import attribution, store
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     EmailAnalysis,
     Event,
@@ -31,17 +31,17 @@ from email_to_disk.analysis.schema import (
     Participant,
     SourceRef,
 )
-from email_to_disk.archive.provenance import (
+from argos.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,
     read_manifest,
     render_manifest,
 )
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
-from email_to_disk.convert.driver import run_extraction
-from email_to_disk.convert.speech import state
-from email_to_disk.index.build import build_index, format_stats
-from email_to_disk.index.schema import index_path
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.convert.driver import run_extraction
+from argos.convert.speech import state
+from argos.index.build import build_index, format_stats
+from argos.index.schema import index_path
 from tests.fixtures import speech as fake
 from tests.fixtures.chat import (
     WHATSAPP_VOICE_FILE,

@@ -3,7 +3,7 @@
 The rest of the suite cannot see an import-order defect: pytest itself loads
 ``email.message`` (through ``importlib.metadata``) long before any test
 imports this package, so a module that uses ``email.message`` without
-importing it passes every in-process test and still crashes ``corpus`` on the
+importing it passes every in-process test and still crashes ``argos`` on the
 first line - on every Python before 3.14, where annotations stopped being
 evaluated at definition time. Only a new process sees what a user's shell
 sees, which is why these tests spawn one.
@@ -51,7 +51,7 @@ def _run(code: str, tmp_path: Path) -> subprocess.CompletedProcess:
 
 def test_pyproject_declares_the_console_scripts():
     """id: ADR-0010"""
-    assert "corpus" in _console_scripts()
+    assert "argos" in _console_scripts()
 
 
 @pytest.mark.parametrize("name", sorted(_console_scripts()))
@@ -71,14 +71,14 @@ def test_console_script_imports_in_a_fresh_interpreter(name, tmp_path):
 #: back half-initialised - so importing everything in one process proves
 #: nothing about any order but the one it happened to use.
 _PACKAGES = (
-    "email_to_disk.acquire",
-    "email_to_disk.analysis",
-    "email_to_disk.archive.annotations",
-    "email_to_disk.convert",
-    "email_to_disk.diag",
-    "email_to_disk.index",
-    "email_to_disk.llm",
-    "email_to_disk.serve",
+    "argos.acquire",
+    "argos.analysis",
+    "argos.archive.annotations",
+    "argos.convert",
+    "argos.diag",
+    "argos.index",
+    "argos.llm",
+    "argos.serve",
 )
 
 
@@ -89,12 +89,12 @@ def test_package_imports_first_in_a_fresh_interpreter(module, tmp_path):
     assert result.returncode == 0, f"{module}\n{result.stderr}"
 
 
-def test_corpus_help_runs_in_a_fresh_interpreter(tmp_path):
+def test_argos_help_runs_in_a_fresh_interpreter(tmp_path):
     """id: ADR-0010"""
     result = _run(
         "import sys\n"
-        "from email_to_disk.cli import main\n"
-        "sys.argv = ['corpus', '--help']\n"
+        "from argos.cli import main\n"
+        "sys.argv = ['argos', '--help']\n"
         "main()\n",
         tmp_path,
     )

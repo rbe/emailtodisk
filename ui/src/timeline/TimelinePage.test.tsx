@@ -193,7 +193,7 @@ function centreCard() {
 }
 
 beforeEach(() => {
-  window.localStorage.setItem("corpus.language", "en");
+  window.localStorage.setItem("argos.language", "en");
 });
 
 afterEach(() => {
@@ -464,9 +464,9 @@ describe("the selected record", () => {
 
     server(
       timelineBy(() => CENTRED),
-      "/api/subsystems/emailtodisk",
+      "/api/subsystems/argos",
     );
-    renderPage("/api/subsystems/emailtodisk");
+    renderPage("/api/subsystems/argos");
     await centreCard();
 
     expect(
@@ -754,7 +754,7 @@ describe("the states of the page", () => {
 
   // id: ADR-0014
   it("shows the page in German", async () => {
-    window.localStorage.setItem("corpus.language", "de");
+    window.localStorage.setItem("argos.language", "de");
     server(timelineBy(() => LATEST));
 
     render(<TimelinePage language="de" />);
@@ -766,7 +766,7 @@ describe("the states of the page", () => {
 
   // id: ADR-2026-12-13-r22
   it("calls only apiBase plus a path under /api", async () => {
-    const base = "/api/subsystems/emailtodisk";
+    const base = "/api/subsystems/argos";
     const answers = server(
       {
         "POST /api/timeline": () => LATEST,

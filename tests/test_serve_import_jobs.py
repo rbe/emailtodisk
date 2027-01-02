@@ -7,15 +7,15 @@ import threading
 
 import pytest
 
-from email_to_disk.acquire import importer
-from email_to_disk.analysis import pipeline
-from email_to_disk.analysis.pipeline import SummarizeOutcome
-from email_to_disk.archive import control
-from email_to_disk.convert import driver
-from email_to_disk.run_watch import STEP_ACQUIRE, STEP_CONVERT, STEP_SUMMARIZE
-from email_to_disk.serve import job_output as output_module
-from email_to_disk.serve.import_jobs import JOBS, ImportJob
-from email_to_disk.serve.job_output import job_output, mark_server_thread
+from argos.acquire import importer
+from argos.analysis import pipeline
+from argos.analysis.pipeline import SummarizeOutcome
+from argos.archive import control
+from argos.convert import driver
+from argos.run_watch import STEP_ACQUIRE, STEP_CONVERT, STEP_SUMMARIZE
+from argos.serve import job_output as output_module
+from argos.serve.import_jobs import JOBS, ImportJob
+from argos.serve.job_output import job_output, mark_server_thread
 from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 from tests.import_job import (
     PATIENCE_SECONDS,
@@ -25,7 +25,7 @@ from tests.import_job import (
     started_import,
 )
 
-EXPORT_EMAILS = "email_to_disk.acquire.mail_exporter.export_emails"
+EXPORT_EMAILS = "argos.acquire.mail_exporter.export_emails"
 CREATED = ["acct/folder/2024-01-15_0930_a_1001"]
 
 
@@ -222,9 +222,7 @@ def test_a_stop_during_convert_runs_no_summarize(
         raise AssertionError("summarize ran after the stop")
 
     monkeypatch.setattr(driver, "_extract_or_pass_over", stopping)
-    monkeypatch.setattr(
-        "email_to_disk.acquire.process.process_mailbox_timeline", no_model
-    )
+    monkeypatch.setattr("argos.acquire.process.process_mailbox_timeline", no_model)
 
     job = ended_job(
         archive,
@@ -241,7 +239,7 @@ def test_a_stop_during_convert_runs_no_summarize(
     assert not control.control_path(archive).exists()
 
 
-def test_a_stop_of_corpus_control_ends_the_job_before_summarize(
+def test_a_stop_of_argos_control_ends_the_job_before_summarize(
     archive, scans, settings_for, monkeypatch
 ):
     """id: ADR-2026-12-22-yzx"""
@@ -255,9 +253,7 @@ def test_a_stop_of_corpus_control_ends_the_job_before_summarize(
         raise AssertionError("summarize ran after the stop")
 
     monkeypatch.setattr(importer, "import_unit", stopped_in_a_terminal)
-    monkeypatch.setattr(
-        "email_to_disk.acquire.process.process_mailbox_timeline", no_model
-    )
+    monkeypatch.setattr("argos.acquire.process.process_mailbox_timeline", no_model)
     (scans / "table.csv").write_text("day,sum\n1,2\n", encoding="utf-8")
     payload = {"kind": "files", "source": str(scans), "process": True}
 
@@ -373,9 +369,9 @@ def test_a_request_that_names_no_import_starts_no_job(archive, settings_for, pay
 
 @pytest.fixture
 def container(monkeypatch):
-    """``corpus serve`` as the image starts it, with no folder of the host."""
-    monkeypatch.setenv("CORPUS_SERVE_CONTAINER", "1")
-    monkeypatch.delenv("CORPUS_IMPORT_DIR", raising=False)
+    """``argos serve`` as the image starts it, with no folder of the host."""
+    monkeypatch.setenv("ARGOS_SERVE_CONTAINER", "1")
+    monkeypatch.delenv("ARGOS_IMPORT_DIR", raising=False)
     monkeypatch.delenv("ORGME_SUBSYSTEM_DIR", raising=False)
     return monkeypatch
 
@@ -387,8 +383,8 @@ def _place(root):
 
 def test_the_host_imports_every_kind_and_reads_one_named_folder(archive, monkeypatch):
     """id: ADR-2026-12-22-yzx"""
-    monkeypatch.delenv("CORPUS_SERVE_CONTAINER", raising=False)
-    monkeypatch.setenv("CORPUS_IMPORT_DIR", "/somewhere")
+    monkeypatch.delenv("ARGOS_SERVE_CONTAINER", raising=False)
+    monkeypatch.setenv("ARGOS_IMPORT_DIR", "/somewhere")
 
     assert _place(archive) == (
         True,
@@ -405,8 +401,8 @@ def test_the_host_without_a_folder_reads_no_folder_of_the_machine(
 
     id: ADR-2026-12-22-yzx
     """
-    monkeypatch.delenv("CORPUS_SERVE_CONTAINER", raising=False)
-    monkeypatch.delenv("CORPUS_IMPORT_DIR", raising=False)
+    monkeypatch.delenv("ARGOS_SERVE_CONTAINER", raising=False)
+    monkeypatch.delenv("ARGOS_IMPORT_DIR", raising=False)
 
     status, body = call(
         archive,
@@ -417,7 +413,7 @@ def test_the_host_without_a_folder_reads_no_folder_of_the_machine(
     )
 
     assert status == 503
-    assert "CORPUS_IMPORT_DIR=/path/to/folder" in body["error"]
+    assert "ARGOS_IMPORT_DIR=/path/to/folder" in body["error"]
     assert _place(archive) == (True, ["imap", "url"], None)
 
 
@@ -426,12 +422,12 @@ def test_the_host_refuses_a_source_that_is_not_in_its_folder(
     archive, tmp_path, settings_for, monkeypatch, source
 ):
     """id: ADR-2026-12-22-yzx"""
-    monkeypatch.delenv("CORPUS_SERVE_CONTAINER", raising=False)
+    monkeypatch.delenv("ARGOS_SERVE_CONTAINER", raising=False)
     folder = tmp_path / "Akten"
     folder.mkdir()
     (tmp_path / "other").mkdir()
     (folder / "link").symlink_to(tmp_path / "other")
-    monkeypatch.setenv("CORPUS_IMPORT_DIR", str(folder))
+    monkeypatch.setenv("ARGOS_IMPORT_DIR", str(folder))
 
     status, body = call(
         archive,
@@ -456,7 +452,7 @@ def test_a_web_page_on_a_private_address_is_refused_before_any_fetch(
     def no_fetch(*args, **kwargs):
         raise AssertionError("the refusal comes before any fetch")
 
-    monkeypatch.setattr("email_to_disk.acquire.import_url.fetch_https", no_fetch)
+    monkeypatch.setattr("argos.acquire.import_url.fetch_https", no_fetch)
 
     for source in (
         "https://127.0.0.1:8447/",
@@ -469,13 +465,13 @@ def test_a_web_page_on_a_private_address_is_refused_before_any_fetch(
 
         assert job["state"] == "failed", source
         assert "only from a public address" in job["error"]
-        assert "corpus import-url" in job["error"]
+        assert "argos import-url" in job["error"]
 
 
 @pytest.mark.parametrize(
     "kind, words",
     [
-        ("imap", 'make corpus ARGS="import-imap --archive-dir'),
+        ("imap", 'make argos ARGS="import-imap --archive-dir'),
         ("files", "make run IMPORT_DIR="),
         ("chat", "make run IMPORT_DIR="),
     ],
@@ -506,7 +502,7 @@ def test_the_container_imports_converts_and_summarizes_from_its_folder(
     """id: ADR-2026-12-22-yzx"""
     summarized = []
     container.setattr(
-        "email_to_disk.acquire.process.process_mailbox_timeline",
+        "argos.acquire.process.process_mailbox_timeline",
         lambda settings, only_units, **_: (
             summarized.extend(only_units) or SummarizeOutcome()
         ),
@@ -514,7 +510,7 @@ def test_the_container_imports_converts_and_summarizes_from_its_folder(
     folder = tmp_path / "Akten"
     (folder / "2024").mkdir(parents=True)
     (folder / "2024" / "note.txt").write_text("Example text", encoding="utf-8")
-    container.setenv("CORPUS_IMPORT_DIR", str(folder))
+    container.setenv("ARGOS_IMPORT_DIR", str(folder))
 
     job = finished_import(
         archive,
@@ -548,7 +544,7 @@ def test_the_container_refuses_a_source_that_is_not_in_its_folder(
     folder.mkdir()
     (tmp_path / "other").mkdir()
     (folder / "link").symlink_to(tmp_path / "other")
-    container.setenv("CORPUS_IMPORT_DIR", str(folder))
+    container.setenv("ARGOS_IMPORT_DIR", str(folder))
 
     status, body = call(
         archive,
@@ -565,7 +561,7 @@ def test_the_container_refuses_a_source_that_is_not_in_its_folder(
 def test_the_pod_of_orgme_runs_no_import(archive, settings_for, container):
     """id: ADR-2026-12-22-yzx"""
     container.setenv("ORGME_SUBSYSTEM_DIR", str(archive))
-    container.setenv("CORPUS_IMPORT_DIR", str(archive))
+    container.setenv("ARGOS_IMPORT_DIR", str(archive))
 
     status, body = call(
         archive,
@@ -654,7 +650,7 @@ def test_an_import_without_the_ai_service_says_what_is_missing(
 
     assert (job["state"], job["result"]) == ("failed", None)
     assert "1 unit was imported and converted, and not all summarized." in job["error"]
-    assert "corpus has no access to the AI service" in job["error"]
+    assert "argos has no access to the AI service" in job["error"]
     assert "summarize --archive-dir" in job["error"]
     (unit,) = archive.rglob("note.txt")
     status, body = call(
@@ -668,7 +664,7 @@ def test_an_import_without_the_ai_service_says_what_is_missing(
     assert "Nothing was summarized." in body["error"]
 
 
-def test_a_stop_of_corpus_control_ends_a_files_import_and_is_consumed(
+def test_a_stop_of_argos_control_ends_a_files_import_and_is_consumed(
     archive, scans, settings_for, monkeypatch
 ):
     """Without ``process`` no later step reads the request, so the job must.

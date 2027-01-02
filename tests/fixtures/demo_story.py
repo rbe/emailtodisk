@@ -12,8 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
-from email_to_disk.analysis.schema import EventKind
-from email_to_disk.archive.units import BODY_FILENAME
+from argos.analysis.schema import EventKind
+from argos.archive.units import BODY_FILENAME
 
 from tests.fixtures.chat import ChatExportSpec, ChatLine
 from tests.fixtures.documents import make_corrupt_pdf, make_docx, make_text_pdf

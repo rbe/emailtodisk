@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from email_to_disk.index.people_draft import build_draft
-from email_to_disk.index.people_groups import (
+from argos.index.people_draft import build_draft
+from argos.index.people_groups import (
     NAME_TAKEN,
     NO_GROUP,
     NO_NAME,
@@ -17,8 +17,8 @@ from email_to_disk.index.people_groups import (
     rename_group,
     set_member,
 )
-from email_to_disk.index.people_queue import ignore_name, merge_names, save_person
-from email_to_disk.index.unresolved_people import UnresolvedPeople
+from argos.index.people_queue import ignore_name, merge_names, save_person
+from argos.index.unresolved_people import UnresolvedPeople
 
 
 def _document() -> dict:

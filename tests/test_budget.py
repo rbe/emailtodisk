@@ -12,10 +12,10 @@ from unittest.mock import patch
 
 import pytest
 
-from email_to_disk.analysis.serde import event_from_dict, event_to_dict
-from email_to_disk.llm import estimate_tokens
-from email_to_disk.llm.ai_service import AiService
-from email_to_disk.llm.budget import (
+from argos.analysis.serde import event_from_dict, event_to_dict
+from argos.llm import estimate_tokens
+from argos.llm.ai_service import AiService
+from argos.llm.budget import (
     PROBE_TOKENS,
     REPRESENTATIVE_CONTEXT,
     Throughput,
@@ -25,7 +25,7 @@ from email_to_disk.llm.budget import (
     measure_throughput,
     report_budget,
 )
-from email_to_disk.analysis.schema import (
+from argos.analysis.schema import (
     MAX_PARTICIPANTS,
     TOKENS_PER_ENVELOPE,
     TOKENS_PER_PARTICIPANT,
@@ -243,8 +243,8 @@ def test_a_carried_context_that_eats_the_window_is_reported(tmp_path, settings_f
 
 def test_context_tokens_come_from_the_archive_when_a_unit_carries_a_block(tmp_path):
     """id: ADR-0011"""
-    from email_to_disk.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END
-    from email_to_disk.analysis.analyzers.structured import context_overhead_tokens
+    from argos.analysis.analyzers.structured import context_overhead_tokens
+    from argos.analysis.context_block import CONTEXT_BEGIN, CONTEXT_END
 
     folder = tmp_path / "2024-01" / "chat_1"
     folder.mkdir(parents=True)
@@ -261,7 +261,7 @@ def test_context_tokens_come_from_the_archive_when_a_unit_carries_a_block(tmp_pa
 
 def test_context_tokens_fall_back_to_a_representative_chat_block(tmp_path):
     """id: ADR-0011"""
-    from email_to_disk.analysis.analyzers.structured import context_overhead_tokens
+    from argos.analysis.analyzers.structured import context_overhead_tokens
 
     tokens, sample = measure_context_tokens(tmp_path)
     assert sample == 0
@@ -281,7 +281,7 @@ def test_superseded_folders_are_not_measured(tmp_path):
 
 def test_no_measure_makes_no_model_call(tmp_path, settings_for, capsys):
     """id: ADR-0011"""
-    with patch("email_to_disk.llm.budget.create_provider") as create:
+    with patch("argos.llm.budget.create_provider") as create:
         create.side_effect = AssertionError("--no-measure must not reach a provider")
         report_budget(settings_for(tmp_path), measure=False)
     assert "not measured" in capsys.readouterr().out
@@ -293,9 +293,7 @@ def test_a_contended_measurement_is_flagged(tmp_path, settings_for, capsys):
 
     id: ADR-0011
     """
-    with patch(
-        "email_to_disk.llm.budget.measure_throughput", return_value=_measured(3.6)
-    ):
+    with patch("argos.llm.budget.measure_throughput", return_value=_measured(3.6)):
         report_budget(settings_for(tmp_path), measure=True)
 
     out = capsys.readouterr().out
@@ -305,16 +303,14 @@ def test_a_contended_measurement_is_flagged(tmp_path, settings_for, capsys):
 
 def test_a_healthy_measurement_is_not_flagged(tmp_path, settings_for, capsys):
     """id: ADR-0011"""
-    with patch(
-        "email_to_disk.llm.budget.measure_throughput", return_value=_measured(17.0)
-    ):
+    with patch("argos.llm.budget.measure_throughput", return_value=_measured(17.0)):
         report_budget(settings_for(tmp_path), measure=True)
     assert "unusually low" not in capsys.readouterr().out
 
 
 def test_the_exit_code_reports_whether_anything_is_misaligned(tmp_path, settings_for):
     """id: ADR-0011"""
-    with patch("email_to_disk.llm.budget.measure_throughput", return_value=None):
+    with patch("argos.llm.budget.measure_throughput", return_value=None):
         bad = report_budget(
             settings_for(tmp_path, **{"llm.num_predict": 128}), measure=False
         )
@@ -395,7 +391,7 @@ def test_a_model_that_does_not_answer_is_named_not_guessed(
 
     provider.check_health = not_there
     settings = settings_for(tmp_path)
-    with patch("email_to_disk.llm.budget.create_provider", return_value=provider):
+    with patch("argos.llm.budget.create_provider", return_value=provider):
         measured = measure_throughput(settings)
         report_budget(settings, measure=True)
 
@@ -417,7 +413,7 @@ def test_without_the_ai_service_the_report_still_shows_the_checks(
 
     out = capsys.readouterr().out
     assert "Model       unknown:" in out
-    assert "corpus has no access to the AI service" in out
+    assert "argos has no access to the AI service" in out
     assert "Context     num_ctx" in out
 
 
@@ -429,7 +425,7 @@ def test_a_probe_call_that_fails_after_the_health_check_says_so(tmp_path, settin
         raise RuntimeError("Ollama HTTP 500 Error: model failed to load")
 
     provider.generate = refused
-    with patch("email_to_disk.llm.budget.create_provider", return_value=provider):
+    with patch("argos.llm.budget.create_provider", return_value=provider):
         measured = measure_throughput(settings_for(tmp_path))
 
     assert not measured
@@ -445,7 +441,7 @@ def test_the_probe_is_capped_and_the_setting_is_put_back(tmp_path, settings_for)
     id: ADR-0011
     """
     provider = _Recorder()
-    with patch("email_to_disk.llm.budget.create_provider", return_value=provider):
+    with patch("argos.llm.budget.create_provider", return_value=provider):
         measure_throughput(settings_for(tmp_path, **{"llm.num_predict": 8192}))
 
     assert provider.cap_during_call == PROBE_TOKENS
@@ -470,7 +466,7 @@ def test_the_rate_comes_from_generated_tokens_not_the_visible_answer(
         return "Due dates exist so payment has a deadline."
 
     provider.generate = deliberate
-    with patch("email_to_disk.llm.budget.create_provider", return_value=provider):
+    with patch("argos.llm.budget.create_provider", return_value=provider):
         measured = measure_throughput(settings_for(tmp_path))
 
     assert measured.generated == 3202
@@ -497,7 +493,7 @@ def test_a_grammar_backend_is_not_charged_for_the_probes_deliberation(
     (tmp_path / "2026-01-01_msg_1").mkdir(parents=True)
     settings = settings_for(tmp_path, **{"llm.provider": "ollama"})
     with patch(
-        "email_to_disk.llm.budget.measure_throughput",
+        "argos.llm.budget.measure_throughput",
         return_value=_measured(17.0, generated=1000, visible=100),
     ):
         report_budget(settings, measure=True)
@@ -513,7 +509,7 @@ def test_the_archive_scan_is_bounded_and_shallow(tmp_path, settings_for):
 
     id: ADR-0011
     """
-    from email_to_disk.llm.budget import MAX_SAMPLED_ANALYSES, _analysis_paths
+    from argos.llm.budget import MAX_SAMPLED_ANALYSES, _analysis_paths
 
     root = tmp_path / "mailbox"
     for i in range(3):
@@ -544,7 +540,7 @@ def test_the_archive_scan_reaches_mail_under_its_account_and_folder(tmp_path):
 
     id: ADR-0011
     """
-    from email_to_disk.llm.budget import _analysis_paths, _body_paths
+    from argos.llm.budget import _analysis_paths, _body_paths
 
     root = tmp_path / "mailbox"
     mail = (
@@ -580,7 +576,7 @@ def test_the_probe_does_not_charge_weight_loading_to_decoding(tmp_path, settings
         return "one two three"
 
     provider.generate = cold
-    with patch("email_to_disk.llm.budget.create_provider", return_value=provider):
+    with patch("argos.llm.budget.create_provider", return_value=provider):
         measured = measure_throughput(settings_for(tmp_path))
 
     assert measured.seconds == 7.0, "the backend's own timing must win"
@@ -595,7 +591,7 @@ def test_the_wall_clock_is_used_when_the_backend_reports_nothing(
     id: ADR-0011
     """
     provider = _Recorder()
-    with patch("email_to_disk.llm.budget.create_provider", return_value=provider):
+    with patch("argos.llm.budget.create_provider", return_value=provider):
         measured = measure_throughput(settings_for(tmp_path))
 
     assert measured.seconds > 0
@@ -614,12 +610,10 @@ def test_a_low_reading_on_battery_blames_the_battery_not_the_server(
     """
     with (
         patch(
-            "email_to_disk.llm.budget.power_state",
+            "argos.llm.budget.power_state",
             return_value="on battery at 70%, Low Power Mode ON",
         ),
-        patch(
-            "email_to_disk.llm.budget.measure_throughput", return_value=_measured(3.6)
-        ),
+        patch("argos.llm.budget.measure_throughput", return_value=_measured(3.6)),
     ):
         report_budget(settings_for(tmp_path), measure=True)
 
@@ -632,10 +626,8 @@ def test_a_low_reading_on_battery_blames_the_battery_not_the_server(
 def test_a_low_reading_on_ac_still_blames_contention(tmp_path, settings_for, capsys):
     """id: ADR-0011"""
     with (
-        patch("email_to_disk.llm.budget.power_state", return_value="on AC power"),
-        patch(
-            "email_to_disk.llm.budget.measure_throughput", return_value=_measured(3.6)
-        ),
+        patch("argos.llm.budget.power_state", return_value="on AC power"),
+        patch("argos.llm.budget.measure_throughput", return_value=_measured(3.6)),
     ):
         report_budget(settings_for(tmp_path), measure=True)
 
@@ -651,10 +643,8 @@ def test_the_power_line_is_silent_where_it_cannot_be_read(
     id: ADR-0011
     """
     with (
-        patch("email_to_disk.llm.budget.power_state", return_value=""),
-        patch(
-            "email_to_disk.llm.budget.measure_throughput", return_value=_measured(17.0)
-        ),
+        patch("argos.llm.budget.power_state", return_value=""),
+        patch("argos.llm.budget.measure_throughput", return_value=_measured(17.0)),
     ):
         report_budget(settings_for(tmp_path), measure=True)
 
@@ -667,9 +657,7 @@ def test_budget_says_what_thinking_does_to_the_estimate(
     """id: ADR-0011"""
     (tmp_path / "2026-01-01_msg_1").mkdir(parents=True)
     settings = settings_for(tmp_path, **{"llm.enable_thinking": True})
-    with patch(
-        "email_to_disk.llm.budget.measure_throughput", return_value=_measured(17.0)
-    ):
+    with patch("argos.llm.budget.measure_throughput", return_value=_measured(17.0)):
         report_budget(settings, measure=True)
 
     out = capsys.readouterr().out
@@ -681,7 +669,7 @@ def test_the_rate_is_measured_with_thinking_off_and_the_switch_is_put_back():
     """id: ADR-0011"""
     from types import SimpleNamespace
 
-    from email_to_disk.llm.budget import _capped
+    from argos.llm.budget import _capped
 
     provider = SimpleNamespace(num_predict=8192, enable_thinking=True)
     with _capped(provider, PROBE_TOKENS) as probe:

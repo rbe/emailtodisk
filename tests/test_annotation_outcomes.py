@@ -13,8 +13,8 @@ import json
 
 import pytest
 
-from email_to_disk.analysis.schema import EventKind
-from email_to_disk.archive.annotations import (
+from argos.analysis.schema import EventKind
+from argos.archive.annotations import (
     OUTCOMES,
     Annotation,
     AnnotationError,
@@ -24,8 +24,8 @@ from email_to_disk.archive.annotations import (
     save,
     set_outcome,
 )
-from email_to_disk.cli import build_parser, run_annotate
-from email_to_disk.serve.http import ServeRequest, dispatch
+from argos.cli import build_parser, run_annotate
+from argos.serve.http import ServeRequest, dispatch
 from tests.test_index_query import ANNA, BODY, event, unit
 
 QUOTE = "the quoted span"
@@ -316,7 +316,7 @@ def test_adding_the_same_note_with_an_outcome_sets_it_without_a_second_entry(tmp
 
 
 # ---------------------------------------------------------------------------
-# corpus annotate
+# argos annotate
 # ---------------------------------------------------------------------------
 
 
@@ -516,9 +516,9 @@ def test_the_timeline_hands_the_page_each_notes_outcome(tmp_path):
 
     id: ADR-0008
     """
-    from email_to_disk.archive.storage import ArchiveStorage
-    from email_to_disk.index.build import build_index
-    from email_to_disk.index.timeline import timeline_window
+    from argos.archive.storage import ArchiveStorage
+    from argos.index.build import build_index
+    from argos.index.timeline import timeline_window
 
     d = _unit(tmp_path)
     add(d, source_file=BODY, quote=QUOTE, note="Called.", on="2024-08-14")
@@ -544,9 +544,9 @@ def test_the_timeline_hands_the_page_each_edges_outcome(tmp_path):
     """id: ADR-0008"""
     import sqlite3
 
-    from email_to_disk.archive.storage import ArchiveStorage
-    from email_to_disk.index.build import build_index
-    from email_to_disk.index.timeline import timeline_window
+    from argos.archive.storage import ArchiveStorage
+    from argos.index.build import build_index
+    from argos.index.timeline import timeline_window
 
     _unit(tmp_path)
     build_index(ArchiveStorage(tmp_path))

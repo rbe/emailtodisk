@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
-from email_to_disk.index.timeline import timeline_window
-from email_to_disk.serve.http import ServeRequest, dispatch
+from argos.index.people import MANUAL_PEOPLE_FILENAME
+from argos.index.timeline import timeline_window
+from argos.serve.http import ServeRequest, dispatch
 from tests.test_query_roles import Index
 
 ANNA = "anna@example.test"

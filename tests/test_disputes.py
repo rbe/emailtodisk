@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from email_to_disk.index.disputes import (
+from argos.index.disputes import (
     DESCRIPTION_LIMIT,
     DESCRIPTION_TOO_LONG,
     NAME_LIMIT,
@@ -19,7 +19,7 @@ from email_to_disk.index.disputes import (
     rename_dispute,
     write_disputes_document,
 )
-from email_to_disk.index.people_groups import (
+from argos.index.people_groups import (
     NO_COLOUR,
     NO_DIRECTION,
     NO_GROUP,

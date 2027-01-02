@@ -8,19 +8,19 @@ transcript's mark is shown, and ``report`` says how many it could not split.
 
 from __future__ import annotations
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.attribution import heard_inside, source_of
-from email_to_disk.analysis.pipeline import _derived_in, render_mailbox
-from email_to_disk.analysis.render import render_email_summary
-from email_to_disk.analysis.report import build_report, render_json, render_text
-from email_to_disk.analysis.shards import SHARD_DIRNAME
-from email_to_disk.archive.provenance import TranscriptRecord
-from email_to_disk.index.query import search
-from email_to_disk.index.query_command import open_index
-from email_to_disk.index.query_spec import QuerySpec
-from email_to_disk.index.query_text import render_text as query_text
-from email_to_disk.index.timeline import timeline_window
-from email_to_disk.index.unit_view import unit_detail
+from argos.analysis import store
+from argos.analysis.attribution import heard_inside, source_of
+from argos.analysis.pipeline import _derived_in, render_mailbox
+from argos.analysis.render import render_email_summary
+from argos.analysis.report import build_report, render_json, render_text
+from argos.analysis.shards import SHARD_DIRNAME
+from argos.archive.provenance import TranscriptRecord
+from argos.index.query import search
+from argos.index.query_command import open_index
+from argos.index.query_spec import QuerySpec
+from argos.index.query_text import render_text as query_text
+from argos.index.timeline import timeline_window
+from argos.index.unit_view import unit_detail
 from tests.test_index_record_roles import event, save
 from tests.test_passages import SAID, indexed, mail, needs_fts, sidecar
 

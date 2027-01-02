@@ -12,10 +12,10 @@ from dataclasses import replace
 from pathlib import Path
 from collections.abc import Callable
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.acquire.importer import run_import
-from email_to_disk.convert.driver import run_extraction
-from email_to_disk.settings import PipelineSettings
+from argos.acquire.chat.importer import run_chat_import
+from argos.acquire.importer import run_import
+from argos.convert.driver import run_extraction
+from argos.settings import PipelineSettings
 from tests.fixtures.chat import FACT_SPECS, write_chat_export
 from tests.fixtures.directory import fact_documents, write_directory
 from tests.fixtures.expectations import EXPECTATIONS, SUBJECT_FOR
@@ -76,8 +76,8 @@ def as_summarize_asks(storage, analyzer) -> Callable:
     what that package's ``summarize`` did.
     """
     try:
-        from email_to_disk.analysis.pipeline import model_input
-        from email_to_disk.analysis.quoted_readings import QuotedOriginals
+        from argos.analysis.pipeline import model_input
+        from argos.analysis.quoted_readings import QuotedOriginals
     except ImportError:
         return lambda unit: unit
     originals = QuotedOriginals.of(storage)

@@ -22,7 +22,7 @@ indent_style = unset
 indent_size = unset
 
 # A prompt file is stored byte for byte. A changed byte changes prompt_id (ADR-0007).
-[src/email_to_disk/prompts/*.md]
+[src/argos/prompts/*.md]
 end_of_line = unset
 insert_final_newline = unset
 trim_trailing_whitespace = unset

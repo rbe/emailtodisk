@@ -21,19 +21,19 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat import importer
-from email_to_disk.acquire.chat.importer import (
+from argos.acquire.chat import importer
+from argos.acquire.chat.importer import (
     conversation_fingerprint,
     run_chat_import,
     run_media_lines_backfill,
 )
-from email_to_disk.acquire.chat.media_lines import (
+from argos.acquire.chat.media_lines import (
     carried_forward,
     reconstructed_telegram_lines,
 )
-from email_to_disk.archive.carrying_line import line_seconds
-from email_to_disk.archive.chat_spans import chat_spans
-from email_to_disk.archive.storage import (
+from argos.archive.carrying_line import line_seconds
+from argos.archive.chat_spans import chat_spans
+from argos.archive.storage import (
     BODY_FILENAME,
     UNIT_METADATA_FILENAME,
     ArchiveStorage,

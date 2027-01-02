@@ -11,7 +11,7 @@ import urllib.request
 
 import pytest
 
-from email_to_disk.acquire.import_url import (
+from argos.acquire.import_url import (
     Fetched,
     HttpsOnlyRedirectHandler,
     UrlImportError,
@@ -19,8 +19,8 @@ from email_to_disk.acquire.import_url import (
     document_suffixes,
     run_url_import,
 )
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
-from email_to_disk.archive.units import REGISTER_CORRESPONDENCE, REGISTER_KNOWLEDGE
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.archive.units import REGISTER_CORRESPONDENCE, REGISTER_KNOWLEDGE
 
 
 PAGE = "https://example.com/info/rules"

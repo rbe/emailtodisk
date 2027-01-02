@@ -1,21 +1,21 @@
-# emailtodisk
+# argos
 
-emailtodisk is a local analyser of human communication: the CLI `corpus` acquires mail, chats, and files, converts them, extracts records with a local model, and serves a queryable timeline.
+argos is a local analyser of human communication: the CLI `argos` acquires mail, chats, and files, converts them, extracts records with a local model, and serves a queryable timeline.
 
 You are a Principal Systems and Software Architect.
 You evaluate technical architecture, system design, scalability, and code quality with deep pragmatic rigor, prioritizing robust, maintainable, and battle-tested solutions.
 Discuss options with me, then implement in small modules.
 
-This project ships as the container image `ghcr.io/rbe/emailtodisk`, which runs `corpus serve`, with a manual publish. `make install` writes a launcher that runs the image. It publishes no package and no release. `.github/workflows/ci.yml` runs `setup`, `build`, `test`, and `report`, and a nightly job updates the skills. `publish-container` runs only on `workflow_dispatch`. The six host targets of [ADR-0013](docs/adr/ADR-0013.md) stay out of CI. [`docs/pipeline-rules.md`](docs/pipeline-rules.md) holds the facts and the divergences. The skill `r-github-pipeline` supplies `ci.yml` and the shared makefile `sdlc.mk`.
+This project ships as the container image `ghcr.io/rbe/argos`, which runs `argos serve`, with a manual publish. `make install` writes a launcher that runs the image. It publishes no package and no release. `.github/workflows/ci.yml` runs `setup`, `build`, `test`, and `report`, and a nightly job updates the skills. `publish-container` runs only on `workflow_dispatch`. The six host targets of [ADR-0013](docs/adr/ADR-0013.md) stay out of CI. [`docs/pipeline-rules.md`](docs/pipeline-rules.md) holds the facts and the divergences. The skill `r-github-pipeline` supplies `ci.yml` and the shared makefile `sdlc.mk`.
 
 @.claude/skills/r-project-setup/rules.md
 
 ## Project
 
 - The board is under `docs/`: start at [docs/README.md](docs/README.md). The work is one file for each row in [docs/roadmap/](docs/roadmap/), the rules are the ADRs in `docs/adr/`, and the plans are in `docs/proposals/`.
-- Pipeline: `acquire → convert → summarize → render` (translate opt-in). Usage is [README.md](README.md). What an agent needs beyond it is the [pipeline reference](.claude/skills/corpus-pipeline/reference.md).
+- Pipeline: `acquire → convert → summarize → render` (translate opt-in). Usage is [README.md](README.md). What an agent needs beyond it is the [pipeline reference](.claude/skills/argos-pipeline/reference.md).
 - APM installs the guard hooks of Regelwerk to `.claude/hooks/Regelwerk/` and adds them to `.claude/settings.json`. The hooks refuse `git add` without a path and an inline Python script that writes a file of the project outside `build/`.
-- The browser page of `corpus serve` is a React page in `ui/`. `make build` builds it, and Git does not hold the build. [ADR-0014](docs/adr/ADR-0014.md) has the rules.
+- The browser page of `argos serve` is a React page in `ui/`. `make build` builds it, and Git does not hold the build. [ADR-0014](docs/adr/ADR-0014.md) has the rules.
 - Six Make targets run on the host and not in Podman, because they need whisper.cpp, the files of the machine, or Homebrew. [ADR-0013](docs/adr/ADR-0013.md) names them, and `HOST_TARGETS` in the `Makefile` lists them.
 
 ## Hard rules
@@ -24,9 +24,9 @@ This project ships as the container image `ghcr.io/rbe/emailtodisk`, which runs 
 > **Local by default; remote only on an explicit, per-run request.** No cloud OCR and no telemetry,
 > ever. A hosted model may be used when the operator asks for it by flag (`--remote`),
 > never as a fallback and never from a config default. Every analysis records where it was
-> computed (since schema 6), so the archive can answer which of its contents a `corpus` run sent out.
+> computed (since schema 6), so the archive can answer which of its contents a `argos` run sent out.
 > The second way out is the assistant of OrgMe: when the owner turns on its switch there, it passes what
-> the tools of `corpus serve` answer to the AI provider of OrgMe, and `corpus` does not record it.
+> the tools of `argos serve` answer to the AI provider of OrgMe, and `argos` does not record it.
 > Tests remain hermetic and offline unconditionally. ([ADR-0001](docs/adr/ADR-0001.md))
 - **Do not run these unless asked:** `all`, `import-imap` (alias `export`), `import-files` (alias `import`),
   `import-chat`, `import-url`, `convert`, `summarize`, `translate`, `relate`, and any import with `--process`.

@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-from email_to_disk.index.dates import period_over
-from email_to_disk.index.thread_gaps import (
+from argos.index.dates import period_over
+from argos.index.thread_gaps import (
     UNCERTAIN_DANGLING_PARENT,
     UNCERTAIN_MISSING_ANCESTORS,
     gap_reason,

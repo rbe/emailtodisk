@@ -12,10 +12,10 @@ from __future__ import annotations
 
 import sqlite3
 
-from email_to_disk.analysis.schema import EventKind, Participant
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.schema import index_path
+from argos.analysis.schema import EventKind, Participant
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.schema import index_path
 from tests.test_index_relations import event, unit
 
 OWNER = Participant("Anna Beispiel", "anna@example.test", "sender")

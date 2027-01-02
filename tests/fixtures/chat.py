@@ -17,10 +17,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
-from email_to_disk.acquire.chat.messages import ChatConversation, ChatMessage
-from email_to_disk.acquire.chat.telegram import parse_export
-from email_to_disk.acquire.chat.whatsapp import parse_chat
-from email_to_disk.archive import time_frame
+from argos.acquire.chat.messages import ChatConversation, ChatMessage
+from argos.acquire.chat.telegram import parse_export
+from argos.acquire.chat.whatsapp import parse_chat
+from argos.archive import time_frame
 
 WhatsAppClock = Literal["ios", "android", "twelve_hour"]
 

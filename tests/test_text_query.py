@@ -13,8 +13,8 @@ import sqlite3
 
 import pytest
 
-from email_to_disk.index.search_fold import match_fold, search_fold_display
-from email_to_disk.index.text_query import Term, parse, snippet
+from argos.index.search_fold import match_fold, search_fold_display
+from argos.index.text_query import Term, parse, snippet
 
 
 def test_bare_words_are_anded_each_as_a_prefix():

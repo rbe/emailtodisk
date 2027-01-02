@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from email_to_disk.llm.ai_service import (
+from argos.llm.ai_service import (
     AiService,
     AiServiceError,
     AiServiceRefusal,
@@ -20,7 +20,7 @@ from email_to_disk.llm.ai_service import (
     AiServiceUnreachable,
     ModelInUse,
 )
-from email_to_disk.serve.tls import certificate_files
+from argos.serve.tls import certificate_files
 
 READY = {
     "ready": True,
@@ -103,7 +103,7 @@ def test_the_status_names_the_model_and_where_it_is(service, server):
 @pytest.mark.parametrize(
     "status, problem",
     [
-        ({"ready": False}, "no model for corpus"),
+        ({"ready": False}, "no model for argos"),
         ({**READY, "external": None}, "on this machine"),
         ({**READY, "external": "false"}, "on this machine"),
         ([], "wrong shape"),
@@ -299,7 +299,7 @@ def test_a_token_that_no_header_takes_is_named_without_its_text(server, tmp_path
 
 def test_an_answer_without_an_end_is_an_error(service, server, monkeypatch):
     """id: ADR-0011"""
-    monkeypatch.setattr("email_to_disk.llm.ai_service._MAX_ANSWER_BYTES", 100)
+    monkeypatch.setattr("argos.llm.ai_service._MAX_ANSWER_BYTES", 100)
     server.reply = (200, {**READY, "more": "x" * 200})
 
     with pytest.raises(AiServiceError, match="longer than 100 bytes"):

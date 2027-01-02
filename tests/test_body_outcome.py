@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from email_to_disk.archive.body_outcome import (
+from argos.archive.body_outcome import (
     ALARMING,
     NO_BODY_TEXT,
     BodyOutcome,

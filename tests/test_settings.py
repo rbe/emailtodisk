@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk import settings as settings_module
-from email_to_disk.archive import layout
-from email_to_disk.settings import (
+from argos import settings as settings_module
+from argos.archive import layout
+from argos.settings import (
     ImapSettings,
     LLMSettings,
     PipelineSettings,
@@ -271,14 +271,14 @@ def test_num_ctx_shorthand_from_env_and_cli_override(tmp_path):
     config.write_text(json.dumps({"llm": {"num_ctx": "8k"}}), encoding="utf-8")
 
     from_env = PipelineSettings.resolve(
-        config_file=config, env={"EMAIL_TO_DISK_LLM_NUM_CTX": "64k"}, overrides={}
+        config_file=config, env={"ARGOS_LLM_NUM_CTX": "64k"}, overrides={}
     )
     assert from_env.llm.num_ctx == 65536
 
     # CLI wins over both, and an unset flag (None) still cannot clobber them.
     from_cli = PipelineSettings.resolve(
         config_file=config,
-        env={"EMAIL_TO_DISK_LLM_NUM_CTX": "64k"},
+        env={"ARGOS_LLM_NUM_CTX": "64k"},
         overrides={"llm.num_ctx": "128k"},
     )
     assert from_cli.llm.num_ctx == 131072
@@ -323,10 +323,10 @@ def test_sampling_fields_from_env(tmp_path):
     """id: ADR-0010"""
     missing_config = tmp_path / "does-not-exist.json"
     env = {
-        "EMAIL_TO_DISK_LLM_TEMPERATURE": "0.5",
-        "EMAIL_TO_DISK_LLM_TOP_P": "0.8",
-        "EMAIL_TO_DISK_LLM_TOP_K": "20",
-        "EMAIL_TO_DISK_LLM_SEED": "7",
+        "ARGOS_LLM_TEMPERATURE": "0.5",
+        "ARGOS_LLM_TOP_P": "0.8",
+        "ARGOS_LLM_TOP_K": "20",
+        "ARGOS_LLM_SEED": "7",
     }
     settings = PipelineSettings.resolve(
         config_file=missing_config, env=env, overrides={}
@@ -533,7 +533,7 @@ def test_bad_top_k_in_config_is_reported_with_its_key(tmp_path):
 # --------------------------------------------------------------------------
 # Boolean env var parsing: allow-list of truthy values, fail-closed on anything
 # unrecognised (bug found in an audit of the LLM layer: a deny-list let
-# EMAIL_TO_DISK_LLM_ALLOW_REMOTE=off through as True).
+# ARGOS_LLM_ALLOW_REMOTE=off through as True).
 # --------------------------------------------------------------------------
 
 
@@ -555,7 +555,7 @@ def test_bad_top_k_in_config_is_reported_with_its_key(tmp_path):
 )
 def test_allow_remote_env_cannot_open_the_gate(tmp_path, value, capsys):
     """Feature 35: a sticky env var is how correspondence leaves by accident.
-    EMAIL_TO_DISK_LLM_ALLOW_REMOTE used to parse with a deny-list (bug: 'off'
+    ARGOS_LLM_ALLOW_REMOTE used to parse with a deny-list (bug: 'off'
     enabled it). It now cannot open the gate at all, any spelling.
 
     id: ADR-0010
@@ -563,11 +563,11 @@ def test_allow_remote_env_cannot_open_the_gate(tmp_path, value, capsys):
     missing_config = tmp_path / "does-not-exist.json"
     settings = PipelineSettings.resolve(
         config_file=missing_config,
-        env={"EMAIL_TO_DISK_LLM_ALLOW_REMOTE": value},
+        env={"ARGOS_LLM_ALLOW_REMOTE": value},
         overrides={},
     )
     assert settings.llm.allow_remote_providers is False
-    assert "EMAIL_TO_DISK_LLM_ALLOW_REMOTE is ignored" in capsys.readouterr().out
+    assert "ARGOS_LLM_ALLOW_REMOTE is ignored" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("value", ["1", "true", "yes", "on"])
@@ -576,7 +576,7 @@ def test_use_ssl_env_truthy_values_enable_it(tmp_path, value):
     missing_config = tmp_path / "does-not-exist.json"
     settings = PipelineSettings.resolve(
         config_file=missing_config,
-        env={"EMAIL_TO_DISK_IMAP_USE_SSL": value},
+        env={"ARGOS_IMAP_USE_SSL": value},
         overrides={},
     )
     assert settings.imap.use_ssl is True
@@ -588,7 +588,7 @@ def test_use_ssl_env_falsy_values_disable_it(tmp_path, value):
     missing_config = tmp_path / "does-not-exist.json"
     settings = PipelineSettings.resolve(
         config_file=missing_config,
-        env={"EMAIL_TO_DISK_IMAP_USE_SSL": value},
+        env={"ARGOS_IMAP_USE_SSL": value},
         overrides={},
     )
     assert settings.imap.use_ssl is False
@@ -603,14 +603,14 @@ def test_use_ssl_env_unrecognised_values_fail_closed_to_encrypted(tmp_path, valu
     missing_config = tmp_path / "does-not-exist.json"
     settings = PipelineSettings.resolve(
         config_file=missing_config,
-        env={"EMAIL_TO_DISK_IMAP_USE_SSL": value},
+        env={"ARGOS_IMAP_USE_SSL": value},
         overrides={},
     )
     assert settings.imap.use_ssl is True
 
 
 # --------------------------------------------------------------------------
-# EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED uses the same fail-safe parsing.
+# ARGOS_ANALYSIS_DROP_UNVERIFIED uses the same fail-safe parsing.
 # Safe here means True: an unrecognised value keeps the hallucination filter on
 # rather than silently publishing records whose quote was never found.
 # --------------------------------------------------------------------------
@@ -620,7 +620,7 @@ def test_use_ssl_env_unrecognised_values_fail_closed_to_encrypted(tmp_path, valu
 def test_drop_unverified_env_truthy_values_enable_it(value):
     """id: ADR-0010"""
     settings = PipelineSettings.resolve(
-        config_file=None, env={"EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED": value}
+        config_file=None, env={"ARGOS_ANALYSIS_DROP_UNVERIFIED": value}
     )
     assert settings.analysis.drop_unverified is True
 
@@ -629,7 +629,7 @@ def test_drop_unverified_env_truthy_values_enable_it(value):
 def test_drop_unverified_env_falsy_values_disable_it(value):
     """id: ADR-0010"""
     settings = PipelineSettings.resolve(
-        config_file=None, env={"EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED": value}
+        config_file=None, env={"ARGOS_ANALYSIS_DROP_UNVERIFIED": value}
     )
     assert settings.analysis.drop_unverified is False
 
@@ -638,7 +638,7 @@ def test_drop_unverified_env_falsy_values_disable_it(value):
 def test_drop_unverified_env_unrecognised_values_keep_the_filter_on(value):
     """id: ADR-0010"""
     settings = PipelineSettings.resolve(
-        config_file=None, env={"EMAIL_TO_DISK_ANALYSIS_DROP_UNVERIFIED": value}
+        config_file=None, env={"ARGOS_ANALYSIS_DROP_UNVERIFIED": value}
     )
     assert settings.analysis.drop_unverified is True
 
@@ -885,7 +885,7 @@ def test_remote_flag_opens_the_gate_for_one_invocation(tmp_path):
 
 @pytest.mark.parametrize("name", ["provider", "model", "host"])
 def test_a_model_in_config_json_is_named_and_not_used(tmp_path, capsys, name):
-    """An older config.json has all three, because ``corpus config`` wrote them.
+    """An older config.json has all three, because ``argos config`` wrote them.
 
     id: ADR-0001
     """
@@ -894,7 +894,7 @@ def test_a_model_in_config_json_is_named_and_not_used(tmp_path, capsys, name):
 
     assert settings.llm == LLMSettings()
     out = capsys.readouterr().out
-    assert f"sets llm.{name}, which corpus no longer reads" in out
+    assert f"sets llm.{name}, which argos no longer reads" in out
     assert "AI settings" in out
     assert "value-of-the-owner" not in out
     assert "unknown keys" not in out
@@ -903,12 +903,12 @@ def test_a_model_in_config_json_is_named_and_not_used(tmp_path, capsys, name):
 @pytest.mark.parametrize("name", ["PROVIDER", "MODEL", "HOST", "API_KEY"])
 def test_a_model_in_the_environment_is_named_and_not_used(capsys, name):
     """id: ADR-0001"""
-    env = {f"EMAIL_TO_DISK_LLM_{name}": "synthetic"}
+    env = {f"ARGOS_LLM_{name}": "synthetic"}
     settings = PipelineSettings.resolve(config_file=None, env=env, overrides={})
 
     assert settings.llm == LLMSettings()
     out = capsys.readouterr().out
-    assert f"EMAIL_TO_DISK_LLM_{name}, which corpus no longer reads" in out
+    assert f"ARGOS_LLM_{name}, which argos no longer reads" in out
     assert "synthetic" not in out
     assert "unknown keys" not in out
 
@@ -1156,7 +1156,7 @@ def test_the_merged_timeline_needs_no_home_of_its_own(tmp_path):
 
     id: ADR-0010
     """
-    from email_to_disk.archive.storage import ArchiveStorage
+    from argos.archive.storage import ArchiveStorage
 
     work = ImapSettings(server="s", username="work@x.test")
     home = ImapSettings(server="s", username="home@x.test")
@@ -1193,7 +1193,7 @@ def test_one_account_and_one_folder_gets_the_layout_a_second_account_gets(tmp_pa
 
     id: ADR-0010
     """
-    from email_to_disk.settings import ImapSettings, PipelineSettings
+    from argos.settings import ImapSettings, PipelineSettings
 
     account = ImapSettings(server="s", username="one@x.test", folders=("INBOX",))
     alone = PipelineSettings(output_dir=tmp_path, imap=account)
@@ -1209,7 +1209,7 @@ def test_one_account_and_one_folder_gets_the_layout_a_second_account_gets(tmp_pa
 
 def test_a_second_account_gets_its_own_tree(tmp_path):
     """id: ADR-0010"""
-    from email_to_disk.settings import ImapSettings, PipelineSettings
+    from argos.settings import ImapSettings, PipelineSettings
 
     first = ImapSettings(server="s", username="work@x.test")
     second = ImapSettings(server="s", username="home@x.test")
@@ -1226,7 +1226,7 @@ def test_a_second_folder_gets_its_own_tree(tmp_path):
 
     id: ADR-0010
     """
-    from email_to_disk.settings import ImapSettings, PipelineSettings
+    from argos.settings import ImapSettings, PipelineSettings
 
     account = ImapSettings(
         server="s", username="one@x.test", folders=("INBOX", "Archive")
@@ -1309,7 +1309,7 @@ def test_a_tree_name_never_contains_an_underscore():
 
     id: ADR-0010
     """
-    from email_to_disk.settings import ImapSettings, PipelineSettings
+    from argos.settings import ImapSettings, PipelineSettings
 
     account = ImapSettings(server="s", username="work_gmail@x.test")
     settings = PipelineSettings(
@@ -1324,7 +1324,7 @@ def test_a_tree_name_never_contains_an_underscore():
 
 def test_folders_are_deduplicated_and_ordered_with_the_primary_first():
     """id: ADR-0010"""
-    from email_to_disk.settings import ImapSettings
+    from argos.settings import ImapSettings
 
     account = ImapSettings(folders=("INBOX", "Archive", "INBOX", ""))
 
@@ -1531,6 +1531,27 @@ def test_unknown_nested_key_warns_and_known_keys_still_apply(tmp_path, capsys):
     assert "unknown keys (ignored)" in out
 
 
+def test_the_variables_that_serve_reads_are_not_unknown(capsys):
+    """id: ADR-0010"""
+    env = {
+        "ARGOS_IMPORT_DIR": "/in",
+        "ARGOS_SERVE_CONTAINER": "1",
+        "ARGOS_SERVE_TLS_DIR": "/tls",
+    }
+    PipelineSettings.resolve(config_file=None, env=env, overrides={})
+    assert "Warning" not in capsys.readouterr().out
+
+
+def test_a_variable_with_a_former_prefix_warns_and_changes_nothing(capsys):
+    """id: ADR-0010"""
+    env = {"EMAIL_TO_DISK_OCR_LANG": "fra", "CORPUS_IMPORT_DIR": "/in"}
+    settings = PipelineSettings.resolve(config_file=None, env=env, overrides={})
+    assert settings == PipelineSettings.resolve(config_file=None, env={}, overrides={})
+    out = capsys.readouterr().out
+    assert "former names (ignored): CORPUS_IMPORT_DIR, EMAIL_TO_DISK_OCR_LANG" in out
+    assert "begin with ARGOS_" in out
+
+
 def test_password_and_legacy_flat_keys_are_not_unknown(tmp_path, capsys):
     """id: ADR-0010"""
     config_file = write_config(
@@ -1610,15 +1631,15 @@ def test_unknown_env_var_warns_and_known_env_vars_still_apply(tmp_path, capsys):
     settings = PipelineSettings.resolve(
         config_file=missing,
         env={
-            "EMAIL_TO_DISK_LLM_TIMEOUT": "77",
-            "EMAIL_TO_DISK_LLM_MODLE": "typo",
+            "ARGOS_LLM_TIMEOUT": "77",
+            "ARGOS_LLM_MODLE": "typo",
             "PATH": "/usr/bin",
         },
         overrides={},
     )
     assert settings.llm.timeout == 77
     out = capsys.readouterr().out
-    assert "EMAIL_TO_DISK_LLM_MODLE" in out
+    assert "ARGOS_LLM_MODLE" in out
     assert "environment has unknown keys (ignored)" in out
     assert "PATH" not in out
 
@@ -1629,8 +1650,8 @@ def test_known_env_vars_including_the_api_key_do_not_warn(tmp_path, capsys):
     PipelineSettings.resolve(
         config_file=missing,
         env={
-            "EMAIL_TO_DISK_LLM_TIMEOUT": "77",
-            "EMAIL_TO_DISK_LLM_API_KEY": "not-a-real-key",
+            "ARGOS_LLM_TIMEOUT": "77",
+            "ARGOS_LLM_API_KEY": "not-a-real-key",
             "IMAP_PASS": "secret",
             "IMAP_SERVER": "s",
         },
@@ -1640,7 +1661,7 @@ def test_known_env_vars_including_the_api_key_do_not_warn(tmp_path, capsys):
 
 
 def test_unprefixed_env_typos_are_not_scanned(tmp_path, capsys):
-    """IMAP_* is a crowded namespace; only EMAIL_TO_DISK_* typos are named.
+    """IMAP_* is a crowded namespace; only ARGOS_* typos are named.
 
     id: ADR-0010
     """
@@ -1711,7 +1732,7 @@ def test_unprefixed_env_typos_are_not_scanned(tmp_path, capsys):
             {"server": "s", "username": "Chat"},
             "Chat",
             "Chat",
-            "chats whose platform is not settled yet (corpus nest)",
+            "chats whose platform is not settled yet (argos nest)",
             "Give the account a label",
             id="chat/, where nest files a chat it cannot settle",
         ),

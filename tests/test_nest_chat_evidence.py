@@ -1,4 +1,4 @@
-"""``corpus nest``, stage 1: the evidence a stored chat unit carries about its messenger.
+"""``argos nest``, stage 1: the evidence a stored chat unit carries about its messenger.
 
 Most old chat units record no ``platform`` and no ``message_id`` key, and their
 exports are gone. What they do still hold - stated replies, media file names,
@@ -16,10 +16,10 @@ import shutil
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.archive.chat_evidence import body_evidence, media_platforms
-from email_to_disk.archive.nest_sources import plan_sources
-from email_to_disk.archive.units import BODY_FILENAME, UNIT_METADATA_FILENAME
+from argos.acquire.chat.importer import run_chat_import
+from argos.archive.chat_evidence import body_evidence, media_platforms
+from argos.archive.nest_sources import plan_sources
+from argos.archive.units import BODY_FILENAME, UNIT_METADATA_FILENAME
 from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 
 UNIT = "2024-03-01/2024-03-01_1400_Anna-1-1_c1"

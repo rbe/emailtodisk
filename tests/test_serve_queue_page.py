@@ -1,9 +1,9 @@
-"""The queue of names in `corpus serve`: the page Queue of the React app."""
+"""The queue of names in `argos serve`: the page Queue of the React app."""
 
 from __future__ import annotations
 
-from email_to_disk.serve import http
-from email_to_disk.serve.http import dispatch
+from argos.serve import http
+from argos.serve.http import dispatch
 from tests.test_serve import _req
 
 

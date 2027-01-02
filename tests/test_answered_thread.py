@@ -12,19 +12,19 @@ from __future__ import annotations
 
 import sqlite3
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.analyzers.structured import _with_header_participants
-from email_to_disk.analysis.schema import (
+from argos.analysis import store
+from argos.analysis.analyzers.structured import _with_header_participants
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     EmailAnalysis,
     Event,
     EventKind,
     SourceRef,
 )
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.relations import DERIVATION_HEURISTIC, count_open
-from email_to_disk.index.schema import index_path
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.relations import DERIVATION_HEURISTIC, count_open
+from argos.index.schema import index_path
 from tests.fixtures import MailboxSpec, build_mailbox
 from tests.fixtures.mailbox import build_answered_thread
 

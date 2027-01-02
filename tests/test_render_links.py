@@ -9,13 +9,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.links import UnitLinks, build_unit_paths, encode_path
-from email_to_disk.analysis.render import render_email_summary
-from email_to_disk.analysis.schema import EventKind
-from email_to_disk.analysis.shards import SHARD_DIRNAME, write_timeline
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.archive.units import EMAIL_SUMMARY_FILENAME
+from argos.analysis import store
+from argos.analysis.links import UnitLinks, build_unit_paths, encode_path
+from argos.analysis.render import render_email_summary
+from argos.analysis.schema import EventKind
+from argos.analysis.shards import SHARD_DIRNAME, write_timeline
+from argos.archive.storage import ArchiveStorage
+from argos.archive.units import EMAIL_SUMMARY_FILENAME
 from tests.test_timeline_shards import analysis, event
 
 BODY = "message_body.txt"

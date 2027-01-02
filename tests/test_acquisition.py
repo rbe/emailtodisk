@@ -15,19 +15,19 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.imap import state_is_reusable
-from email_to_disk.archive.acquisition import (
+from argos.acquire.imap import state_is_reusable
+from argos.archive.acquisition import (
     ACQUISITION_FILENAME,
     AcquisitionStore,
     acquisition_path,
 )
-from email_to_disk.archive.reorganize import (
+from argos.archive.reorganize import (
     day_folder_for,
     plan_moves,
     reorganize_archive,
 )
-from email_to_disk.archive.storage import ArchiveStorage, ExportState
-from email_to_disk.archive.units import UNIT_METADATA_FILENAME
+from argos.archive.storage import ArchiveStorage, ExportState
+from argos.archive.units import UNIT_METADATA_FILENAME
 
 
 def write_unit(
@@ -575,7 +575,7 @@ def test_relation_verdicts_follow_the_units_they_were_decided_about(
 
     id: ADR-0005
     """
-    from email_to_disk.index.adjudicate import read_verdicts
+    from argos.index.adjudicate import read_verdicts
 
     (month_archive / "relations.json").write_text(
         json.dumps(
@@ -669,7 +669,7 @@ def test_each_stream_gets_its_own_store_rather_than_one_at_the_root(
 
 def test_reorganize_is_registered_with_both_its_flags():
     """id: ADR-0005"""
-    from email_to_disk.cli import COMMANDS_BY_NAME, build_parser
+    from argos.cli import COMMANDS_BY_NAME, build_parser
 
     assert "reorganize" in COMMANDS_BY_NAME
     parser = build_parser()

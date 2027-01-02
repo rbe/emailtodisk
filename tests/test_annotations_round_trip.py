@@ -14,7 +14,7 @@ import json
 
 import pytest
 
-from email_to_disk.archive.annotations import (
+from argos.archive.annotations import (
     Annotation,
     AnnotationError,
     add,

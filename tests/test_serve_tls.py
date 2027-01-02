@@ -1,4 +1,4 @@
-"""corpus serve speaks HTTPS only (ADR-0020).
+"""argos serve speaks HTTPS only (ADR-0020).
 
 The live tests run the real handler on a loopback port that the kernel picks;
 nothing else is contacted. ``openssl`` writes the self-signed pair.
@@ -15,9 +15,9 @@ import time
 
 import pytest
 
-from email_to_disk.serve import tls
-from email_to_disk.serve.http import make_server
-from email_to_disk.serve.tls import (
+from argos.serve import tls
+from argos.serve.http import make_server
+from argos.serve.tls import (
     CertificateNotReady,
     certificate_files,
     default_tls_dir,
@@ -66,11 +66,11 @@ def test_one_file_of_the_pair_stops_serve(tmp_path):
 
 def test_the_folder_comes_from_the_variable_first(tmp_path, monkeypatch):
     """id: ADR-0020"""
-    monkeypatch.setenv("CORPUS_SERVE_TLS_DIR", str(tmp_path / "mine"))
+    monkeypatch.setenv("ARGOS_SERVE_TLS_DIR", str(tmp_path / "mine"))
     assert default_tls_dir() == tmp_path / "mine"
-    monkeypatch.delenv("CORPUS_SERVE_TLS_DIR")
+    monkeypatch.delenv("ARGOS_SERVE_TLS_DIR")
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    assert default_tls_dir() == tmp_path / "state" / "emailtodisk" / "tls"
+    assert default_tls_dir() == tmp_path / "state" / "argos" / "tls"
 
 
 def test_a_client_that_trusts_the_certificate_gets_the_page(tmp_path, settings_for):

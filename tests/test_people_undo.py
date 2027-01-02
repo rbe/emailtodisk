@@ -12,15 +12,15 @@ import json
 
 import pytest
 
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
-from email_to_disk.index.people_draft import ignore_below
-from email_to_disk.index.people_edit import (
+from argos.index.people import MANUAL_PEOPLE_FILENAME
+from argos.index.people_draft import ignore_below
+from argos.index.people_edit import (
     detach_alias,
     mark_topic,
     save_person,
     set_status,
 )
-from email_to_disk.index.people_queue import (
+from argos.index.people_queue import (
     attach_to_address,
     ignore_name,
     keep_name,
@@ -28,8 +28,8 @@ from email_to_disk.index.people_queue import (
     merge_names,
     restore_name,
 )
-from email_to_disk.index.people_undo import apply_undo, undo_snapshot
-from email_to_disk.serve.http import ServeRequest, dispatch
+from argos.index.people_undo import apply_undo, undo_snapshot
+from argos.serve.http import ServeRequest, dispatch
 
 
 def _document() -> dict:

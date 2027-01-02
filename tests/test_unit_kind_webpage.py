@@ -1,20 +1,20 @@
-"""A fetched web page is the unit kind ``webpage``, and ``corpus upgrade`` rewrites older ones."""
+"""A fetched web page is the unit kind ``webpage``, and ``argos upgrade`` rewrites older ones."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-from email_to_disk.archive.nest_sources import classify_metadata
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.archive.units import (
+from argos.archive.nest_sources import classify_metadata
+from argos.archive.storage import ArchiveStorage
+from argos.archive.units import (
     UNIT_METADATA_FILENAME,
     UnitKind,
     UnitMetadata,
     read_unit_kind,
 )
-from email_to_disk.cli import COMMANDS_BY_NAME, build_parser
-from email_to_disk.settings import PipelineSettings
+from argos.cli import COMMANDS_BY_NAME, build_parser
+from argos.settings import PipelineSettings
 
 
 def unit(root: Path, name: str, metadata: dict) -> Path:
@@ -107,7 +107,7 @@ def test_upgrade_rewrites_only_old_pages_and_then_finds_nothing(tmp_path, capsys
 
     upgrade(tmp_path)
     out = capsys.readouterr().out
-    assert "1 unit(s) upgraded. Run 'corpus index' to rebuild the index." in out
+    assert "1 unit(s) upgraded. Run 'argos index' to rebuild the index." in out
     assert (kind_on_disk(page), kind_on_disk(scan), kind_on_disk(chat)) == (
         "webpage",
         "document",

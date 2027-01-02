@@ -1,4 +1,4 @@
-"""The import guard and ``corpus nest`` decide every chat group they share alike.
+"""The import guard and ``argos nest`` decide every chat group they share alike.
 
 The guard (``refuse_until_nested``) runs nest's chat plan on the groups that
 can hold a pending move - one with a unit at the root, or one under ``chat/``
@@ -25,9 +25,9 @@ import shutil
 
 import pytest
 
-from email_to_disk.archive.nest_mail import RelocationRefused, refuse_until_nested
-from email_to_disk.archive.nest_sources import plan_sources
-from email_to_disk.archive.units import BODY_FILENAME, UNIT_METADATA_FILENAME
+from argos.archive.nest_mail import RelocationRefused, refuse_until_nested
+from argos.archive.nest_sources import plan_sources
+from argos.archive.units import BODY_FILENAME, UNIT_METADATA_FILENAME
 from tests.test_nest_review_chat_planning import (
     UNSTAMPED,
     aged,

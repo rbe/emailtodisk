@@ -1,4 +1,4 @@
-"""Notes in `corpus serve`: the routes under `/api/notes` and the page Notes.
+"""Notes in `argos serve`: the routes under `/api/notes` and the page Notes.
 
 A note is the owner's text about a matter that ended outside the archive. The
 page lists the notes and sets the outcome of each one. The write goes to
@@ -9,14 +9,14 @@ from __future__ import annotations
 
 import json
 
-from email_to_disk.analysis.schema import EventKind, Participant
-from email_to_disk.archive import annotations
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.notes_view import archive_notes
-from email_to_disk.index.query_command import open_index
-from email_to_disk.serve import http
-from email_to_disk.serve.http import dispatch
+from argos.analysis.schema import EventKind, Participant
+from argos.archive import annotations
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.notes_view import archive_notes
+from argos.index.query_command import open_index
+from argos.serve import http
+from argos.serve.http import dispatch
 from tests.test_index_query import BODY, event, unit
 from tests.test_serve import _req
 

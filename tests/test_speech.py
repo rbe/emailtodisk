@@ -15,12 +15,12 @@ import wave
 
 import pytest
 
-from email_to_disk.convert import speech
-from email_to_disk.convert.audio import ONLY_PHANTOMS, AudioConverter
-from email_to_disk.convert.driver import run_extraction
-from email_to_disk.convert.speech import base as speech_base
-from email_to_disk.convert.speech import decode, phantoms, state, whisper_cpp
-from email_to_disk.convert.speech.base import (
+from argos.convert import speech
+from argos.convert.audio import ONLY_PHANTOMS, AudioConverter
+from argos.convert.driver import run_extraction
+from argos.convert.speech import base as speech_base
+from argos.convert.speech import decode, phantoms, state, whisper_cpp
+from argos.convert.speech.base import (
     NO_MODEL,
     NOT_A_URL,
     Segment,
@@ -28,7 +28,7 @@ from email_to_disk.convert.speech.base import (
     Transcriber,
     transcript_text,
 )
-from email_to_disk.settings import PipelineSettings
+from argos.settings import PipelineSettings
 from tests.fixtures import speech as fake
 
 UNIT = "2026-03-01_0900_Sprachnachricht_1"
@@ -159,7 +159,7 @@ def test_the_wav_never_lands_in_the_archive(tmp_path, settings_for, engine):
 
     (argv,) = engine.calls("ffmpeg")
     wav = Path(argv[-1])
-    assert wav.parent.name.startswith("email-to-disk-asr-")
+    assert wav.parent.name.startswith("argos-asr-")
     assert tmp_path.resolve() not in wav.resolve().parents
     assert not wav.exists() and not wav.parent.exists()
     assert sorted(p.name for p in note.parent.iterdir()) == [
@@ -666,8 +666,8 @@ def test_no_environment_variable_and_no_binary_path_is_a_setting(tmp_path):
     settings = PipelineSettings.resolve(
         config_file=None,
         env={
-            "EMAIL_TO_DISK_ASR_MODEL": "/somewhere/model.bin",
-            "EMAIL_TO_DISK_ASR_ENGINE": "other",
+            "ARGOS_ASR_MODEL": "/somewhere/model.bin",
+            "ARGOS_ASR_ENGINE": "other",
         },
         overrides={"output_dir": str(tmp_path)},
     )
@@ -689,7 +689,7 @@ def _why_not_in_the_hub_cache(reference: str) -> str:
     A developer's own diagnosis on his own machine, so it names real paths;
     the pipeline's reasons never do.
     """
-    from email_to_disk.convert.speech import hub_cache
+    from argos.convert.speech import hub_cache
 
     if not hub_cache.is_reference(reference):
         return ""

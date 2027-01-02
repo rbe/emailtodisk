@@ -16,7 +16,7 @@ import {
   unitRoutes,
 } from "./unitFixtures";
 
-const BASE = "/api/subsystems/emailtodisk";
+const BASE = "/api/subsystems/argos";
 
 function entry(more: Partial<UnitCorrection>): UnitCorrection {
   return {
@@ -57,7 +57,7 @@ function card(name: string) {
 }
 
 beforeEach(() => {
-  window.localStorage.setItem("corpus.language", "en");
+  window.localStorage.setItem("argos.language", "en");
   openUnit();
 });
 

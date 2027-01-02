@@ -8,18 +8,18 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.analysis import pipeline, store
-from email_to_disk.analysis.pipeline import (
+from argos.analysis import pipeline, store
+from argos.analysis.pipeline import (
     SummarizeOutcome,
     process_mailbox_timeline,
     render_mailbox,
     reverify_mailbox,
 )
-from email_to_disk.archive.refile import refile_unit
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.archive.units import REGISTER_KNOWLEDGE
-from email_to_disk.llm.service_provider import AiServiceProvider
-from email_to_disk.settings import LLMSettings
+from argos.archive.refile import refile_unit
+from argos.archive.storage import ArchiveStorage
+from argos.archive.units import REGISTER_KNOWLEDGE
+from argos.llm.service_provider import AiServiceProvider
+from argos.settings import LLMSettings
 from tests.fixtures.ai_service import LOCAL_OLLAMA, FakeAiService, answer
 from tests.import_job import call, ended_job, started_import
 from tests.test_index_query import event, unit
@@ -282,7 +282,7 @@ def test_redo_says_that_the_summary_is_not_written(archive, settings_for, servic
     status, body = redo(archive, settings_for(archive))
 
     assert status == 500
-    assert "Run corpus render to write it." in body["error"]
+    assert "Run argos render to write it." in body["error"]
 
 
 def test_refile_says_that_the_knowledge_analysis_is_not_written(
@@ -357,7 +357,7 @@ def test_an_import_job_names_the_units_that_are_not_summarized(
 ):
     """id: ADR-2026-12-22-yzx"""
     monkeypatch.setattr(
-        "email_to_disk.acquire.process.process_mailbox_timeline",
+        "argos.acquire.process.process_mailbox_timeline",
         lambda *a, **k: outcome,
     )
     root, source = tmp_path / "archive", tmp_path / "Scans"

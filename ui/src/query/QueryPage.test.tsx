@@ -196,7 +196,7 @@ async function openDetails(name: string) {
 }
 
 beforeEach(() => {
-  window.localStorage.setItem("corpus.language", "en");
+  window.localStorage.setItem("argos.language", "en");
 });
 
 afterEach(() => {
@@ -367,9 +367,9 @@ describe("the query page: links to the unit", () => {
   });
 
   it("links the same relative href inside OrgMe and keeps the path as a text", async () => {
-    const api = server({}, "/orgme/api/emailtodisk");
+    const api = server({}, "/orgme/api/argos");
 
-    renderPage("/orgme/api/emailtodisk");
+    renderPage("/orgme/api/argos");
 
     const link = await screen.findByRole("link", { name: "The key" });
     expect(link).toHaveAttribute(

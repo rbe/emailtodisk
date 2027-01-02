@@ -68,11 +68,11 @@ describe("the frame of the page", () => {
       "false",
     );
     expect(document.documentElement.lang).toBe("de");
-    expect(window.localStorage.getItem("corpus.language")).toBe("de");
+    expect(window.localStorage.getItem("argos.language")).toBe("de");
   });
 
   it("starts in the language that the reader chose before", () => {
-    window.localStorage.setItem("corpus.language", "de");
+    window.localStorage.setItem("argos.language", "de");
 
     render(<App />);
 
@@ -297,7 +297,7 @@ describe("the frame of the page", () => {
   });
 });
 
-describe("the pages Redo and Import of corpus serve", () => {
+describe("the pages Redo and Import of argos serve", () => {
   // id: ADR-0014
   it.each([
     ["/redo", "Redo", "The Redo list is empty."],
@@ -331,7 +331,7 @@ describe("the pages Redo and Import of corpus serve", () => {
   );
 });
 
-describe("the page People of corpus serve", () => {
+describe("the page People of argos serve", () => {
   // id: ADR-0014
   it("shows /people with a nav link that is the current page", async () => {
     vi.stubGlobal(
@@ -376,7 +376,7 @@ describe("the page People of corpus serve", () => {
   });
 });
 
-describe("the page Chronology of corpus serve", () => {
+describe("the page Chronology of argos serve", () => {
   // id: ADR-2026-12-14-z4w
   it("shows /chronology with a nav link that is the current page", async () => {
     vi.stubGlobal(
@@ -409,7 +409,7 @@ describe("the page Chronology of corpus serve", () => {
   });
 });
 
-describe("the page Queue of corpus serve", () => {
+describe("the page Queue of argos serve", () => {
   // id: ADR-0014
   it("shows /queue with a nav link that is the current page", async () => {
     vi.stubGlobal(

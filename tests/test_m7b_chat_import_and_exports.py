@@ -15,12 +15,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.archive import chat_exports
-from email_to_disk.archive.chat_exports import scan_exports
-from email_to_disk.archive.nest_report import exports_lines
-from email_to_disk.archive.nest_sources import plan_sources
-from email_to_disk.archive.units import UNIT_METADATA_FILENAME
+from argos.acquire.chat.importer import run_chat_import
+from argos.archive import chat_exports
+from argos.archive.chat_exports import scan_exports
+from argos.archive.nest_report import exports_lines
+from argos.archive.nest_sources import plan_sources
+from argos.archive.units import UNIT_METADATA_FILENAME
 from tests.fixtures.chat import write_chat_export
 from tests.test_chat_platform_settling import conversation, export_of
 

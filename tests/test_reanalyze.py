@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from email_to_disk.index.reanalyze import (
+from argos.index.reanalyze import (
     REANALYZE_FILENAME,
     add_unit,
     list_units,

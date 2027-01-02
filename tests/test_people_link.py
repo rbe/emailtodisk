@@ -7,12 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.index.freshness import people_digest
-from email_to_disk.index.people_draft import build_draft, is_unedited_stub
-from email_to_disk.index.people_link import linked_persons
-from email_to_disk.index.people_queue import merge_names
-from email_to_disk.index.unresolved_people import UnresolvedPeople
-from email_to_disk.serve.http import dispatch
+from argos.index.freshness import people_digest
+from argos.index.people_draft import build_draft, is_unedited_stub
+from argos.index.people_link import linked_persons
+from argos.index.people_queue import merge_names
+from argos.index.unresolved_people import UnresolvedPeople
+from argos.serve.http import dispatch
 from tests.test_serve import _req
 
 ID = "0f6c2f5e-1111-4222-8333-444455556666"

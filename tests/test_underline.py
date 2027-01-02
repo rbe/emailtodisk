@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.convert import PdfConverter, underline
-from email_to_disk.convert import pdf as pdf_mod
-from email_to_disk.settings import PipelineSettings
+from argos.convert import PdfConverter, underline
+from argos.convert import pdf as pdf_mod
+from argos.settings import PipelineSettings
 from tests.fixtures.documents import make_placed_pdf
 
 INVOICE = [

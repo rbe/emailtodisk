@@ -16,9 +16,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from email_to_disk.convert.base import STATUS_EXTRACTED, STATUS_FAILED
-from email_to_disk.convert.ics import CalendarConverter
-from email_to_disk.settings import PipelineSettings
+from argos.convert.base import STATUS_EXTRACTED, STATUS_FAILED
+from argos.convert.ics import CalendarConverter
+from argos.settings import PipelineSettings
 
 OUTLOOK = r"""
 BEGIN:VCALENDAR

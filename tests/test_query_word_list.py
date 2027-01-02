@@ -20,10 +20,10 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.index import compound, trigram, word_list
-from email_to_disk.index.query_command import run_query
-from email_to_disk.index.query_json import render_json
-from email_to_disk.index.query_spec import QuerySpec, spec_from_args
+from argos.index import compound, trigram, word_list
+from argos.index.query_command import run_query
+from argos.index.query_json import render_json
+from argos.index.query_spec import QuerySpec, spec_from_args
 from tests.test_passages import mail
 from tests.test_query_roles import args
 from tests.test_query_text import answer, ask, fts
@@ -299,7 +299,7 @@ def test_the_setting_defaults_to_no_list_and_is_read_from_overrides(
 
 def test_a_config_file_sets_the_list(tmp_path, listing):
     """id: ADR-0008"""
-    from email_to_disk.settings import PipelineSettings
+    from argos.settings import PipelineSettings
 
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"search": {"word_list": listing}}), encoding="utf-8")
@@ -525,7 +525,7 @@ def test_no_list_is_today_s_output_plus_one_note(tmp_path):
     """id: ADR-0008"""
     from dataclasses import replace
 
-    from email_to_disk.index.query_text import render_text
+    from argos.index.query_text import render_text
 
     corpus(tmp_path)
     spec = QuerySpec(text="ende")
@@ -613,7 +613,7 @@ def test_the_vocabulary_that_cannot_be_read_is_said_and_the_old_labels_stay(
     tmp_path, listing, monkeypatch
 ):
     """id: ADR-0008"""
-    from email_to_disk.index import inside_parts
+    from argos.index import inside_parts
 
     corpus(tmp_path)
 
@@ -807,7 +807,7 @@ def test_without_a_list_no_unit_carries_the_new_key_or_line(tmp_path):
 
 def test_the_more_words_count_says_when_it_is_capped(tmp_path, listing, monkeypatch):
     """id: ADR-0008"""
-    from email_to_disk.index import inside_parts
+    from argos.index import inside_parts
 
     monkeypatch.setattr(inside_parts, "NAMED", 2)
     monkeypatch.setattr(inside_parts, "CONSIDERED", 3)
@@ -823,7 +823,7 @@ def test_the_more_words_count_says_when_it_is_capped(tmp_path, listing, monkeypa
 
 def test_an_uncapped_count_is_said_as_it_was(tmp_path, listing, monkeypatch):
     """id: ADR-0008"""
-    from email_to_disk.index import inside_parts
+    from argos.index import inside_parts
 
     monkeypatch.setattr(inside_parts, "NAMED", 2)
     corpus(tmp_path)
@@ -839,7 +839,7 @@ def test_the_workshop_applies_the_configured_list_and_never_one_from_the_request
 ):
     """id: ADR-0008"""
     from tests.test_serve import _req
-    from email_to_disk.serve.http import dispatch
+    from argos.serve.http import dispatch
 
     corpus(tmp_path)
     settings = settings_for(tmp_path, **{"search.word_list": listing})
@@ -868,7 +868,7 @@ def test_the_workshop_without_a_configured_list_says_none_is_set(
 ):
     """id: ADR-0008"""
     from tests.test_serve import _req
-    from email_to_disk.serve.http import dispatch
+    from argos.serve.http import dispatch
 
     corpus(tmp_path)
 
@@ -885,7 +885,7 @@ def test_the_workshop_without_a_configured_list_says_none_is_set(
 
 def test_an_unreadable_vocabulary_names_the_real_error(tmp_path, listing, monkeypatch):
     """id: ADR-0008"""
-    from email_to_disk.index import inside_parts
+    from argos.index import inside_parts
 
     corpus(tmp_path)
     monkeypatch.setattr(inside_parts, "_VOCAB", "temp.no such table!")

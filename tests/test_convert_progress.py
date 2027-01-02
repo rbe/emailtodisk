@@ -25,16 +25,16 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from email_to_disk.convert import driver, orientation, sidecar
-from email_to_disk.convert import pdf as pdf_module
-from email_to_disk.convert.base import ConversionResult, Converter, announce_ocr
-from email_to_disk.convert.driver import run_extraction
-from email_to_disk.convert.image import ImageConverter
-from email_to_disk.convert.pdf import PdfConverter
-from email_to_disk.convert.plain import PlainTextConverter
-from email_to_disk.convert.registry import ConverterRegistry
-from email_to_disk.convert.sidecar import _duration, convert_file
-from email_to_disk.convert.zipped import ZipConverter
+from argos.convert import driver, orientation, sidecar
+from argos.convert import pdf as pdf_module
+from argos.convert.base import ConversionResult, Converter, announce_ocr
+from argos.convert.driver import run_extraction
+from argos.convert.image import ImageConverter
+from argos.convert.pdf import PdfConverter
+from argos.convert.plain import PlainTextConverter
+from argos.convert.registry import ConverterRegistry
+from argos.convert.sidecar import _duration, convert_file
+from argos.convert.zipped import ZipConverter
 from tests.fixtures.documents import make_mixed_pdf, make_text_pdf
 
 #: The owner's own example: a unit three folders below the archive root.

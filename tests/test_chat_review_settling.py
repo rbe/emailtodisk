@@ -4,7 +4,7 @@
   the name: a same-named conversation from the other messenger stays
   unrecorded, the paired bursts are stamped and wait for nest, and
   ``--refresh --dry-run`` says what the real run does (split-2).
-- Bursts whose stored evidence disagrees are not moved by plain ``corpus
+- Bursts whose stored evidence disagrees are not moved by plain ``argos
   nest``, so the refusal names the ``--platform`` choice that does (guard-1).
 - A new burst filed while unproven bursts stay under ``chat/`` is said to put
   the conversation in two places, and ``--backfill-fingerprints`` is
@@ -22,10 +22,10 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import CHAT_STATE_FILENAME, run_chat_import
-from email_to_disk.archive.nest import nest_archive
-from email_to_disk.archive.nest_mail import RelocationRefused
-from email_to_disk.archive.storage import BODY_FILENAME, UNIT_METADATA_FILENAME
+from argos.acquire.chat.importer import CHAT_STATE_FILENAME, run_chat_import
+from argos.archive.nest import nest_archive
+from argos.archive.nest_mail import RelocationRefused
+from argos.archive.storage import BODY_FILENAME, UNIT_METADATA_FILENAME
 from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 from tests.test_chat_platform_settling import (
     as_unsettled,
@@ -108,7 +108,7 @@ def test_refresh_leaves_a_same_named_other_conversation_unrecorded(
         relative: metadata_bytes(settings, relative) for relative in telegram
     } == untouched
     assert preview.awaiting_nest == whatsapp
-    assert "run 'corpus nest' to move them to whatsapp/Anna/" in refused.value.message
+    assert "run 'argos nest' to move them to whatsapp/Anna/" in refused.value.message
     assert all(relative not in refused.value.message for relative in telegram)
     fingerprints = {
         metadata(settings, r).get("conversation_fingerprint") for r in whatsapp
@@ -157,7 +157,7 @@ def test_bursts_nest_will_not_settle_are_refused_with_the_platform_choice(
     settings = settings_for(tmp_path / "archive")
     stored = disagreeing(tmp_path, settings)
     short = metadata(settings, stored[0])["conversation_fingerprint"][:8]
-    choice = f'corpus nest --platform "Anna#{short}=whatsapp"'
+    choice = f'argos nest --platform "Anna#{short}=whatsapp"'
     capsys.readouterr()
 
     preview = run_chat_import(
@@ -169,11 +169,11 @@ def test_bursts_nest_will_not_settle_are_refused_with_the_platform_choice(
 
     message = refused.value.message
     assert message.splitlines()[0].startswith(
-        "3 earlier burst(s) of 'Anna' now record platform whatsapp, but 'corpus nest' "
+        "3 earlier burst(s) of 'Anna' now record platform whatsapp, but 'argos nest' "
         "will not move them on that alone: Chat whose evidence disagrees (Telegram by "
     )
     assert f"'{choice}' moves them to whatsapp/Anna/" in message
-    assert "run 'corpus nest'" not in message
+    assert "run 'argos nest'" not in message
     assert units(settings) == stored, "still no new burst"
     assert f"'{choice}' moves them to whatsapp/Anna/" in dry
     assert preview.awaiting_nest == stored

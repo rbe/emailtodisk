@@ -292,7 +292,7 @@ describe("the page Notes", () => {
     expect(
       await screen.findByRole("heading", { name: "The archive has no index" }),
     ).toBeVisible();
-    expect(screen.getByText("corpus index")).toBeVisible();
+    expect(screen.getByText("argos index")).toBeVisible();
   });
 
   it("shows the error state with a control that loads again", async () => {

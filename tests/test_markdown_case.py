@@ -12,14 +12,14 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.analysis import translator
-from email_to_disk.analysis.translator import (
+from argos.analysis import translator
+from argos.analysis.translator import (
     SKIPPED,
     TRANSLATED,
     parse_front_matter,
     translate_files,
 )
-from email_to_disk.archive.storage import ArchiveStorage
+from argos.archive.storage import ArchiveStorage
 
 
 class _EchoProvider:

@@ -1,4 +1,4 @@
-"""``corpus reorganize`` on an archive ``nest`` has not migrated yet.
+"""``argos reorganize`` on an archive ``nest`` has not migrated yet.
 
 The store rebuild runs inside each stream's ``tree_for``. On an archive the old
 rule wrote, that is where the mail is not, so a rebuild there would hand the
@@ -15,16 +15,16 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.archive.acquisition import ACQUISITION_FILENAME
-from email_to_disk.archive.nest_mail import nest_mail_archive
-from email_to_disk.archive.reorganize import (
+from argos.archive.acquisition import ACQUISITION_FILENAME
+from argos.archive.nest_mail import nest_mail_archive
+from argos.archive.reorganize import (
     format_stats,
     reorganize_archive,
     stream_roots,
 )
-from email_to_disk.archive.storage import ArchiveStorage, ExportState
-from email_to_disk.archive.units import UNIT_METADATA_FILENAME
-from email_to_disk.settings import ImapSettings, PipelineSettings
+from argos.archive.storage import ArchiveStorage, ExportState
+from argos.archive.units import UNIT_METADATA_FILENAME
+from argos.settings import ImapSettings, PipelineSettings
 
 PRIMARY = ImapSettings(
     server="imap.example.invalid",
@@ -90,7 +90,7 @@ def test_reorganize_refuses_until_nest_has_run(tmp_path, capsys, keep_layout):
 
     assert refused.value.code == 1
     out = capsys.readouterr().out
-    assert "corpus nest --dry-run" in out
+    assert "argos nest --dry-run" in out
     assert "Exported mail lives in: the archive root\n" in out
     assert f"Its stream's directory is: {STREAM}\n" in out
     assert str(tmp_path) not in out
@@ -109,7 +109,7 @@ def test_a_dry_run_prints_its_plan_and_says_nest_comes_first(tmp_path):
     text = format_stats(stats, dry_run=True, keep_layout=False)
     assert f"{MONTH_REL} -> {DAY_REL}" in text
     assert "nest must run first" in text
-    assert "corpus nest --dry-run" in text
+    assert "argos nest --dry-run" in text
     assert listing(tmp_path) == before
 
 
@@ -238,6 +238,6 @@ def test_reorganize_refuses_while_a_document_waits_at_the_archive_root(
     assert refused.value.code == 1
     out = capsys.readouterr().out
     assert "    files/Scans/: 1 unit(s)" in out
-    assert "corpus nest --dry-run" in out
+    assert "argos nest --dry-run" in out
     assert listing(tmp_path) == before
     assert reorganize_archive(settings, dry_run=True).nest_first

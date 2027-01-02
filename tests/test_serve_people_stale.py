@@ -10,14 +10,14 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.analysis.schema import Participant
-from email_to_disk.index.build import build_index
-from email_to_disk.index.freshness import PEOPLE_DIGEST_KEY
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
-from email_to_disk.index.schema import index_path
-from email_to_disk.serve import http as serve_http
-from email_to_disk.serve.http import dispatch
+from argos.archive.storage import ArchiveStorage
+from argos.analysis.schema import Participant
+from argos.index.build import build_index
+from argos.index.freshness import PEOPLE_DIGEST_KEY
+from argos.index.people import MANUAL_PEOPLE_FILENAME
+from argos.index.schema import index_path
+from argos.serve import http as serve_http
+from argos.serve.http import dispatch
 from tests.test_index_query import event, unit
 from tests.test_serve import _req
 
@@ -54,7 +54,7 @@ def test_an_edit_after_the_build_is_reported_and_a_rebuild_clears_it(tmp_path):
     build_index(ArchiveStorage(tmp_path))
     assert _state(tmp_path)["people_changed"] is False
 
-    # An edit made with `corpus people` on the command line: only the file changes.
+    # An edit made with `argos people` on the command line: only the file changes.
     _write_people(
         tmp_path, {**PEOPLE, "ignore": ["die Sachbearbeiterin"], "review": []}
     )

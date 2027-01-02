@@ -24,7 +24,7 @@ function NoIndex({ t }: { t: Translate }) {
       <h2>{t("noIndexTitle")}</h2>
       <p>{t("noIndexText")}</p>
       <pre>
-        <code>corpus index</code>
+        <code>argos index</code>
       </pre>
     </section>
   );

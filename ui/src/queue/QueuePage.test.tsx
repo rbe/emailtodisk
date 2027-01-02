@@ -42,7 +42,7 @@ async function nextCard(
 }
 
 beforeEach(() => {
-  window.localStorage.setItem("corpus.language", "en");
+  window.localStorage.setItem("argos.language", "en");
 });
 
 afterEach(() => {
@@ -1040,7 +1040,7 @@ describe("the page Queue, errors", () => {
 
 describe("the page Queue in German", () => {
   it("shows the texts in German", async () => {
-    window.localStorage.setItem("corpus.language", "de");
+    window.localStorage.setItem("argos.language", "de");
     queueServer();
     renderPage("de");
 
@@ -1072,7 +1072,7 @@ describe("the page Queue in German", () => {
   });
 
   it("shows the write offer in German", async () => {
-    window.localStorage.setItem("corpus.language", "de");
+    window.localStorage.setItem("argos.language", "de");
     queueServer();
     renderPage("de");
     const user = userEvent.setup();

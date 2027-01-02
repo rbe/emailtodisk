@@ -15,11 +15,11 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index import trigram
-from email_to_disk.index.query_command import open_index
-from email_to_disk.index.query_json import render_json
-from email_to_disk.index.query_spec import QuerySpec
+from argos.archive.storage import ArchiveStorage
+from argos.index import trigram
+from argos.index.query_command import open_index
+from argos.index.query_json import render_json
+from argos.index.query_spec import QuerySpec
 from tests.fixtures.chat import WHATSAPP_VOICE_FILE, whatsapp_voice_note
 from tests.test_passages import (
     ANNA,
@@ -395,7 +395,7 @@ def test_no_term_reaches_the_trigram_match_under_three_folded_characters(text, h
     """id: ADR-0008"""
     import re
 
-    from email_to_disk.index.text_query import parse
+    from argos.index.text_query import parse
 
     expression = trigram.match_expression(parse(text), how)
     for term in re.findall(r'"([^"]*)"', expression):
@@ -436,7 +436,7 @@ def test_passages_caps_the_whole_list_under_a_unit(tmp_path):
 
 def test_the_help_says_what_the_second_pass_and_the_caps_do():
     """id: ADR-0008"""
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     actions = {
         a.dest: a.help
@@ -469,7 +469,7 @@ def test_only_the_words_of_the_second_pass_are_highlighted_inside_words(tmp_path
 
 def test_a_lone_surrogate_in_the_text_is_dropped_not_a_crash(tmp_path):
     """id: ADR-0008"""
-    from email_to_disk.index.text_query import parse
+    from argos.index.text_query import parse
 
     mail(tmp_path, "2018-06-08_0900_a_0001", body="Die Zahlung ist da.\n")
     fts(tmp_path)
@@ -611,8 +611,8 @@ def test_without_the_trigram_table_a_text_of_only_stop_words_still_says_nothing_
 
 def test_no_stop_word_ever_reaches_the_trigram_match_expression():
     """id: ADR-0008"""
-    from email_to_disk.index.stop_words import STOP_WORDS
-    from email_to_disk.index.text_query import parse
+    from argos.index.stop_words import STOP_WORDS
+    from argos.index.text_query import parse
 
     for word in sorted(STOP_WORDS):
         for how in (trigram.TOKENIZER, trigram.PYTHON):
@@ -625,8 +625,8 @@ def test_no_stop_word_ever_reaches_the_trigram_match_expression():
 
 def test_the_stop_word_list_is_hand_written_function_words_only():
     """id: ADR-0008"""
-    from email_to_disk.index.search_fold import match_fold
-    from email_to_disk.index.stop_words import STOP_WORDS
+    from argos.index.search_fold import match_fold
+    from argos.index.stop_words import STOP_WORDS
 
     assert 250 <= len(STOP_WORDS) <= 450
     for word in STOP_WORDS:

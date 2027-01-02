@@ -1,7 +1,7 @@
 """A re-imported chat export settles its conversation's platform, and never splits it.
 
 Most old chat units record no platform and their exports are gone, so
-``corpus nest`` files them under ``chat/<conversation>/``. An export imported
+``argos nest`` files them under ``chat/<conversation>/``. An export imported
 again names its messenger for certain: every stored burst of that
 conversation - found by fingerprint, never by name - gains the platform, a
 burst saying the other messenger refuses the import, and bursts still under
@@ -21,19 +21,19 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import (
+from argos.acquire.chat.importer import (
     CHAT_STATE_FILENAME,
     StoredBurst,
     run_chat_import,
 )
-from email_to_disk.archive.layout import chat_tree, unsettled_chat_tree
-from email_to_disk.archive.nest_mail import RelocationRefused
-from email_to_disk.archive.storage import (
+from argos.archive.layout import chat_tree, unsettled_chat_tree
+from argos.archive.nest_mail import RelocationRefused
+from argos.archive.storage import (
     BODY_FILENAME,
     UNIT_METADATA_FILENAME,
     ArchiveStorage,
 )
-from email_to_disk.cli import build_parser, run_import_chat
+from argos.cli import build_parser, run_import_chat
 from tests.fixtures.chat import (
     ChatExportSpec,
     ChatLine,
@@ -161,7 +161,7 @@ def test_bursts_under_chat_record_the_platform_and_the_import_stops_for_nest(
     assert refused.value.code == 1
     message = refused.value.message
     assert message.splitlines()[0] == (
-        f"3 earlier burst(s) of 'Anna' now record platform {kind}; run 'corpus nest' "
+        f"3 earlier burst(s) of 'Anna' now record platform {kind}; run 'argos nest' "
         f"to move them to {kind}/Anna/, then re-run this import."
     )
     assert [line.strip() for line in message.splitlines()[1:4]] == stored
@@ -192,7 +192,7 @@ def test_through_the_command_line_the_refusal_exits_1(tmp_path, settings_for, ca
     assert exited.value.code == 1
     assert isinstance(exited.value, RelocationRefused)
     out = capsys.readouterr().out
-    assert "run 'corpus nest' to move them to whatsapp/Anna/" in out
+    assert "run 'argos nest' to move them to whatsapp/Anna/" in out
     assert f"\n    {stored[0]}\n" in out, "a path is named from the archive root"
     assert units(settings) == stored
 
@@ -389,7 +389,7 @@ def test_a_dry_run_writes_nothing_and_says_what_it_would_record(
         "none (unit_metadata.json only)."
     ) in out
     assert (
-        "'corpus nest' has to move them to whatsapp/Anna/ first, then this import is re-run."
+        "'argos nest' has to move them to whatsapp/Anna/ first, then this import is re-run."
         in out
     )
     assert "Dry run: nothing was written, and this import would create no unit" in out
@@ -447,7 +447,7 @@ def test_where_a_burst_sits_and_what_it_records_decide_what_settling_takes(
     tmp_path, relative, recorded, expected
 ):
     """id: ADR-0005"""
-    from email_to_disk.acquire.chat.settling import plan_settlement
+    from argos.acquire.chat.settling import plan_settlement
 
     storage = ArchiveStorage(tmp_path / "archive")
     unit_dir = storage.base_path / relative

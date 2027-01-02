@@ -6,9 +6,9 @@ from unittest.mock import patch
 
 import pytest
 
-from email_to_disk.llm.ai_service import AiServiceTimeout, AiServiceUnreachable
-from email_to_disk.llm.completion import TRUNCATION_SNIPPET_LIMIT, ResponseTruncated
-from email_to_disk.llm.service_provider import ModelChanged, _backoff_delay
+from argos.llm.ai_service import AiServiceTimeout, AiServiceUnreachable
+from argos.llm.completion import TRUNCATION_SNIPPET_LIMIT, ResponseTruncated
+from argos.llm.service_provider import ModelChanged, _backoff_delay
 from tests.fixtures.ai_service import (
     CLOUD_OPENAI,
     LOCAL_OLLAMA,
@@ -24,7 +24,7 @@ SCHEMA = {"type": "object", "properties": {"x": {"type": "string"}}}
 @pytest.fixture(autouse=True)
 def pauses():
     """The pauses between two attempts, without waiting for them."""
-    with patch("email_to_disk.llm.service_provider.time.sleep") as sleep:
+    with patch("argos.llm.service_provider.time.sleep") as sleep:
         yield sleep
 
 

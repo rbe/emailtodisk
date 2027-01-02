@@ -11,22 +11,22 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire import import_url
-from email_to_disk.acquire.import_url import Fetched, UrlImportError
-from email_to_disk.analysis import store
-from email_to_disk.analysis.knowledge import STRATEGY_KNOWLEDGE
-from email_to_disk.analysis.pipeline import (
+from argos.acquire import import_url
+from argos.acquire.import_url import Fetched, UrlImportError
+from argos.analysis import store
+from argos.analysis.knowledge import STRATEGY_KNOWLEDGE
+from argos.analysis.pipeline import (
     _model_changed_since_analysis,
     _prompt_changed_since_analysis,
 )
-from email_to_disk.analysis.schema import EmailAnalysis
-from email_to_disk.analysis.store import AnalysisReadError
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.convert import opendocument
-from email_to_disk.convert.base import STATUS_FAILED
-from email_to_disk.index import build, query_command, refresh
-from email_to_disk.index.build import build_index
-from email_to_disk.index.schema import index_path
+from argos.analysis.schema import EmailAnalysis
+from argos.analysis.store import AnalysisReadError
+from argos.archive.storage import ArchiveStorage
+from argos.convert import opendocument
+from argos.convert.base import STATUS_FAILED
+from argos.index import build, query_command, refresh
+from argos.index.build import build_index
+from argos.index.schema import index_path
 from tests.test_index_query import event, unit
 from tests.test_opendocument import extract, odt
 from tests.test_saved_queries import args
@@ -126,7 +126,7 @@ def test_an_index_file_that_is_no_database_is_reported_not_raised(tmp_path, caps
     index_path(tmp_path).write_bytes(b"this is not a database" * 100)
 
     assert query_command.open_index(tmp_path) is None
-    assert "corpus index" in capsys.readouterr().out
+    assert "argos index" in capsys.readouterr().out
     assert query_command.open_index(tmp_path, quiet=True) is None
 
 

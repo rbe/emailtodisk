@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.archive.provenance import (
+from argos.archive.provenance import (
     GENERATOR,
     MANIFEST_VERSION,
     SIDECAR_MANIFEST_NAME,
@@ -28,18 +28,18 @@ from email_to_disk.archive.provenance import (
     render_manifest,
     sidecar_digest,
 )
-from email_to_disk.archive.storage import ArchiveStorage, is_pipeline_output
-from email_to_disk.convert import sidecar as sidecar_module
-from email_to_disk.convert.base import ConversionResult, Converter
-from email_to_disk.convert.driver import (
+from argos.archive.storage import ArchiveStorage, is_pipeline_output
+from argos.convert import sidecar as sidecar_module
+from argos.convert.base import ConversionResult, Converter
+from argos.convert.driver import (
     kept_hand_edited,
     mark_hand_edited,
     run_extraction,
 )
-from email_to_disk.convert.plain import PlainTextConverter
-from email_to_disk.convert.registry import ConverterRegistry
-from email_to_disk.convert.sidecar import STATUS_KEPT_EDITED
-from email_to_disk.convert.registry import default_registry
+from argos.convert.plain import PlainTextConverter
+from argos.convert.registry import ConverterRegistry
+from argos.convert.sidecar import STATUS_KEPT_EDITED
+from argos.convert.registry import default_registry
 
 #: The suffix set `convert` and `stats` pass: every format a registered extractor reads.
 SUFFIXES = default_registry().suffixes()
@@ -310,7 +310,7 @@ def test_verbose_lists_each_kept_sidecar_by_path(tmp_path, settings_for, capsys)
 
 def test_stats_prints_no_kept_line_it_never_checked(tmp_path, settings_for, capsys):
     """id: ADR-0006"""
-    from email_to_disk.convert.driver import print_stats_summary
+    from argos.convert.driver import print_stats_summary
 
     folder = converted_unit(tmp_path, settings_for)
     edit(folder / "scan.txt.md")
@@ -404,7 +404,7 @@ def test_the_workshop_redo_convert_keeps_an_edited_sidecar_and_says_so(
     tmp_path, settings_for, capsys
 ):
     """id: ADR-0006"""
-    from email_to_disk.serve.http import ServeRequest, dispatch
+    from argos.serve.http import ServeRequest, dispatch
 
     folder = converted_unit(tmp_path, settings_for)
     human = edit(folder / "scan.txt.md")
@@ -666,7 +666,7 @@ def test_mark_edited_refuses_what_convert_does_not_write_and_then_marks_nothing(
 
 def test_convert_mark_edited_marks_and_converts_nothing(tmp_path, settings_for, capsys):
     """id: ADR-0006"""
-    from email_to_disk.cli import build_parser, run_convert
+    from argos.cli import build_parser, run_convert
 
     folder = converted_unit(tmp_path, settings_for)
     (folder / "new.txt").write_text("noch nicht gelesen", encoding="utf-8")
@@ -698,7 +698,7 @@ def test_convert_mark_edited_is_refused_beside_an_option_that_converts(
     tmp_path, settings_for, capsys, extra, overrides, flag
 ):
     """id: ADR-0006"""
-    from email_to_disk.cli import build_parser, run_convert
+    from argos.cli import build_parser, run_convert
 
     folder = converted_unit(tmp_path, settings_for)
     capsys.readouterr()
@@ -723,7 +723,7 @@ def test_convert_discard_edits_is_refused_with_retry_failed(
     tmp_path, settings_for, capsys
 ):
     """id: ADR-0006"""
-    from email_to_disk.cli import build_parser, run_convert
+    from argos.cli import build_parser, run_convert
 
     folder = converted_unit(tmp_path, settings_for)
     human = edit(folder / "scan.txt.md")
@@ -740,7 +740,7 @@ def test_convert_discard_edits_is_refused_with_retry_failed(
 
 def test_convert_discard_edits_reaches_the_driver(tmp_path, settings_for):
     """id: ADR-0006"""
-    from email_to_disk.cli import build_parser, run_convert
+    from argos.cli import build_parser, run_convert
 
     folder = converted_unit(tmp_path, settings_for)
     human = edit(folder / "scan.txt.md")
@@ -756,7 +756,7 @@ def test_convert_discard_edits_reaches_the_driver(tmp_path, settings_for):
 
 def test_the_edit_options_are_on_convert_and_not_on_all():
     """id: ADR-0006"""
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     parser = build_parser()
     args = parser.parse_args(

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from email_to_disk.secrets import (
+from argos.secrets import (
     SERVICE_NAME,
     ChainedSecretProvider,
     EnvSecretProvider,

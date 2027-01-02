@@ -1,13 +1,13 @@
 /*
- * Styles of the pages of corpus serve (ADR-0014, ADR-2026-12-13-r22).
- * Every rule applies only inside .emailtodisk-ui, so that a page changes no
+ * Styles of the pages of argos serve (ADR-0014, ADR-2026-12-13-r22).
+ * Every rule applies only inside .argos-ui, so that a page changes no
  * element of OrgMe. The colours, the font, and the radius come from
  * @rbe/orgme-ui: --page, --ink, --radius, and --accent-ink are aliases of its
  * variables. Only the eight group colours are the page's own, because the
  * design package has no group palette.
  */
 
-.emailtodisk-ui {
+.argos-ui {
   --page: var(--bg);
   --ink: var(--fg);
   --radius: var(--r);
@@ -32,7 +32,7 @@
 /* The dark group colours, for the system setting and for the manual switch of */
 /* @rbe/orgme-ui (data-theme on the root element). */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .emailtodisk-ui {
+  :root:not([data-theme="light"]) .argos-ui {
     --colour-blue: #8ab8f0;
     --colour-orange: #f0a35e;
     --colour-green: #7cc47f;
@@ -44,7 +44,7 @@
   }
 }
 
-:root[data-theme="dark"] .emailtodisk-ui {
+:root[data-theme="dark"] .argos-ui {
   --colour-blue: #8ab8f0;
   --colour-orange: #f0a35e;
   --colour-green: #7cc47f;
@@ -55,8 +55,8 @@
   --colour-grey: #b4b8bf;
 }
 
-/* Every rule below is nested in .emailtodisk-ui. */
-.emailtodisk-ui {
+/* Every rule below is nested in .argos-ui. */
+.argos-ui {
   /* The look of .ui-btn of the design package. */
   button:where(:not([class^="ui-"])),
   a.button {

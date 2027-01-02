@@ -13,18 +13,18 @@ from urllib.parse import quote, unquote
 
 import pytest
 
-from email_to_disk.acquire import held_record
-from email_to_disk.analysis.attribution import _sent_at, source_of
-from email_to_disk.archive.provenance import TranscriptRecord, read_manifest
-from email_to_disk.archive.storage import ArchiveStorage, analysable_inputs
-from email_to_disk.convert import audio as audio_module
-from email_to_disk.convert.audio import AudioConverter
-from email_to_disk.convert.base import ConversionResult
-from email_to_disk.convert.driver import run_extraction
-from email_to_disk.index.build import _source_of
-from email_to_disk.archive.units import UnitKind, recorded_transcripts
-from email_to_disk.index.unit_view import unit_detail
-from email_to_disk.serve.http import dispatch
+from argos.acquire import held_record
+from argos.analysis.attribution import _sent_at, source_of
+from argos.archive.provenance import TranscriptRecord, read_manifest
+from argos.archive.storage import ArchiveStorage, analysable_inputs
+from argos.convert import audio as audio_module
+from argos.convert.audio import AudioConverter
+from argos.convert.base import ConversionResult
+from argos.convert.driver import run_extraction
+from argos.index.build import _source_of
+from argos.archive.units import UnitKind, recorded_transcripts
+from argos.index.unit_view import unit_detail
+from argos.serve.http import dispatch
 from tests.test_serve import _req
 
 VIDEO = b"\x00\x01video bytes"

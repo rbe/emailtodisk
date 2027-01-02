@@ -25,8 +25,8 @@ import re
 
 import pytest
 
-from email_to_disk.analysis.analyzers.structured import parse_extraction
-from email_to_disk.analysis.schema import (
+from argos.analysis.analyzers.structured import parse_extraction
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     ActionItem,
     EmailAnalysis,
@@ -38,7 +38,7 @@ from email_to_disk.analysis.schema import (
     VerificationGrade,
     grade_for,
 )
-from email_to_disk.analysis.verify import (
+from argos.analysis.verify import (
     normalise_for_matching,
     quote_occurs,
     quote_overlap,
@@ -255,7 +255,7 @@ def test_grade_for_reads_the_near_miss_reason_and_nothing_else_changes():
 
 def test_the_reason_is_one_constant_shared_by_verify_and_grading():
     """id: ADR-0007"""
-    from email_to_disk.analysis import schema, verify
+    from argos.analysis import schema, verify
 
     assert schema.NEAR_MISS_REASON == "near-miss"
     assert verify.NEAR_MISS_REASON is schema.NEAR_MISS_REASON
@@ -376,7 +376,7 @@ def test_a_hyphenated_compound_keeps_its_hyphen_and_verifies_exactly():
 PROMPT = (
     Path(__file__).resolve().parents[1]
     / "src"
-    / "email_to_disk"
+    / "argos"
     / "prompts"
     / "structured_system.md"
 )
@@ -480,7 +480,7 @@ def test_a_schema_shaped_response_parses_exactly_as_before():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.serde import action_item_from_dict, event_from_dict
+    from argos.analysis.serde import action_item_from_dict, event_from_dict
 
     event_dict = {
         "kind": "payment",
@@ -573,9 +573,9 @@ def test_each_failure_reason_is_captioned_as_what_it_is():
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.render import _grade_caveat
-    from email_to_disk.analysis.verify import PARTIAL_WORD_REASON, QUOTE_REASON
-    from email_to_disk.analysis.schema import NEAR_MISS_REASON
+    from argos.analysis.render import _grade_caveat
+    from argos.analysis.verify import PARTIAL_WORD_REASON, QUOTE_REASON
+    from argos.analysis.schema import NEAR_MISS_REASON
 
     near_miss = _grade_caveat(False, 0.5, CUT, NEAR_MISS_REASON)
     partial = _grade_caveat(False, 1.0, CUT, PARTIAL_WORD_REASON)
@@ -603,7 +603,7 @@ def test_the_boundary_scan_agrees_with_the_regex_rule_it_replaced():
     """
     from random import Random
 
-    from email_to_disk.analysis.verify import occurs_normalised
+    from argos.analysis.verify import occurs_normalised
 
     rng = Random(40)
     alphabet = "ab_1 .,-ßéǗ­?٣日"
@@ -639,8 +639,8 @@ INLINE_BODY = (
 
 def _mail_unit(tmp_path: Path, body: str, *, kind: str | None = None):
     """A synthetic unit in tmp_path, loaded as verification reads it."""
-    from email_to_disk.archive.storage import ArchiveStorage
-    from email_to_disk.archive.units import UNIT_METADATA_FILENAME
+    from argos.archive.storage import ArchiveStorage
+    from argos.archive.units import UNIT_METADATA_FILENAME
 
     unit_dir = tmp_path / "archive" / "2018-06" / "2018-06-07_1000_Miete_1001"
     unit_dir.mkdir(parents=True)
@@ -656,7 +656,7 @@ def _mail_unit(tmp_path: Path, body: str, *, kind: str | None = None):
 
 def _verified_in_unit(unit, *quotes: str) -> tuple[Event, ...]:
     """Each quote checked through `verify_analysis`, as summarize and reverify call it."""
-    from email_to_disk.analysis.quoted_readings import marker_free_readings
+    from argos.analysis.quoted_readings import marker_free_readings
 
     return verify_analysis(
         _analysis(events=tuple(_event(q) for q in quotes)),
@@ -763,7 +763,7 @@ def test_without_readings_the_verifier_reads_the_file_as_before():
 
 def test_action_items_and_participants_read_the_quoted_block_too(tmp_path: Path):
     """id: ADR-0007"""
-    from email_to_disk.analysis.quoted_readings import marker_free_readings
+    from argos.analysis.quoted_readings import marker_free_readings
 
     unit = _mail_unit(tmp_path, WRAPPED_BODY)
     item = ActionItem(
@@ -794,7 +794,7 @@ def test_only_a_mail_body_is_read_without_its_markers(tmp_path: Path):
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.quoted_readings import marker_free_readings
+    from argos.analysis.quoted_readings import marker_free_readings
 
     assert (
         marker_free_readings(_mail_unit(tmp_path / "chat", WRAPPED_BODY, kind="chat"))
@@ -812,13 +812,13 @@ def test_reverify_verifies_a_stored_wrapped_quote_without_the_model(
 
     id: ADR-0007
     """
-    from email_to_disk.analysis import store
-    from email_to_disk.analysis.pipeline import reverify_mailbox
+    from argos.analysis import store
+    from argos.analysis.pipeline import reverify_mailbox
 
     def no_model(*args, **kwargs):  # pragma: no cover - only reached on failure
         raise AssertionError("reverify must not build a provider")
 
-    monkeypatch.setattr("email_to_disk.analysis.pipeline.create_provider", no_model)
+    monkeypatch.setattr("argos.analysis.pipeline.create_provider", no_model)
     unit = _mail_unit(tmp_path, WRAPPED_BODY)
     stored = verify_analysis(
         _analysis(events=(_event(WRAPPED_QUOTE),)), unit.source_documents()

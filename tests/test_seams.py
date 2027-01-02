@@ -18,12 +18,12 @@ import re
 import sqlite3
 from pathlib import Path
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.acquire.importer import run_import
-from email_to_disk.acquire.mail_exporter import export_emails
-from email_to_disk.analysis import store
-from email_to_disk.analysis.pipeline import process_mailbox_timeline, render_mailbox
-from email_to_disk.archive.storage import (
+from argos.acquire.chat.importer import run_chat_import
+from argos.acquire.importer import run_import
+from argos.acquire.mail_exporter import export_emails
+from argos.analysis import store
+from argos.analysis.pipeline import process_mailbox_timeline, render_mailbox
+from argos.archive.storage import (
     BODY_FILENAME,
     MASTER_TIMELINE_FILENAME,
     TIMELINE_DIRNAME,
@@ -31,12 +31,12 @@ from email_to_disk.archive.storage import (
     ArchiveStorage,
     UnitKind,
 )
-from email_to_disk.convert.driver import run_extraction
-from email_to_disk.index.build import build_index
-from email_to_disk.index.query import search
-from email_to_disk.index.query_spec import QuerySpec
-from email_to_disk.index.schema import index_path
-from email_to_disk.settings import PipelineSettings
+from argos.convert.driver import run_extraction
+from argos.index.build import build_index
+from argos.index.query import search
+from argos.index.query_spec import QuerySpec
+from argos.index.schema import index_path
+from argos.settings import PipelineSettings
 from tests.fixtures.chat import (
     ChatExportSpec,
     ChatLine,
@@ -227,7 +227,7 @@ def test_mail_export_survives_convert_summarize_render_index_query(
     FakeIMAP.messages = {10: mail_bytes()}
     monkeypatch.setattr(imaplib, "IMAP4_SSL", FakeIMAP)
     monkeypatch.setattr(
-        "email_to_disk.acquire.imap.get_imap_password", lambda username, **_: "secret"
+        "argos.acquire.imap.get_imap_password", lambda username, **_: "secret"
     )
     install_stub(monkeypatch)
 

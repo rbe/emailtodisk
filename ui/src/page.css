@@ -1,4 +1,4 @@
-/* The page of corpus serve on its own. Inside OrgMe the shell has its own */
+/* The page of argos serve on its own. Inside OrgMe the shell has its own */
 /* link to the content, so the UI package does not load this file. */
 .skip {
   position: absolute;

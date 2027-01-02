@@ -287,7 +287,7 @@ describe("the page Groups", () => {
         name: "The archive has no people.json",
       }),
     ).toBeVisible();
-    expect(screen.getByText("corpus people --draft")).toBeVisible();
+    expect(screen.getByText("argos people --draft")).toBeVisible();
     expect(
       screen.getByRole("link", {
         name: "Open the queue of people",

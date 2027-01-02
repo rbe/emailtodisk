@@ -9,13 +9,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from email_to_disk.analysis.pipeline import process_mailbox_timeline
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.convert.driver import run_extraction
-from email_to_disk.settings import CLI_ARG_MAPPING
+from argos.analysis.pipeline import process_mailbox_timeline
+from argos.archive.storage import ArchiveStorage
+from argos.convert.driver import run_extraction
+from argos.settings import CLI_ARG_MAPPING
 from tests.test_analyzers import FakeProvider, patch_provider
 from tests.test_index_query import event, unit
-
 
 SELECTED = "2024-01-15_0930_a_1001"
 OTHER = "2024-02-15_0930_b_1002"
@@ -119,9 +118,7 @@ def test_summarize_missing_unit_refuses_before_the_provider(
         called.append("provider")
         return FakeProvider()
 
-    monkeypatch.setattr(
-        "email_to_disk.analysis.pipeline.create_provider", fake_provider
-    )
+    monkeypatch.setattr("argos.analysis.pipeline.create_provider", fake_provider)
     process_mailbox_timeline(settings_for(tmp_path), only_units=("does_not_exist",))
 
     assert called == []
@@ -132,7 +129,7 @@ def test_summarize_only_kind_and_unit_must_both_match(
     tmp_path, settings_for, monkeypatch
 ):
     """id: ADR-0010"""
-    from email_to_disk.analysis.schema import EventKind
+    from argos.analysis.schema import EventKind
 
     selected = unit(
         tmp_path,
@@ -170,7 +167,7 @@ def test_unit_dest_is_only_units():
 
     id: ADR-0010
     """
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     converted = build_parser().parse_args(
         ["convert", "--unit", SELECTED, "--unit", OTHER]
@@ -186,11 +183,11 @@ def test_unit_dest_is_only_units():
 
 def test_convert_and_summarize_pass_unit_through(tmp_path, settings_for, monkeypatch):
     """id: ADR-0010"""
-    from email_to_disk.cli import build_parser, run_convert, run_summarize
+    from argos.cli import build_parser, run_convert, run_summarize
 
     converted: dict[str, object] = {}
     monkeypatch.setattr(
-        "email_to_disk.cli.run_extraction",
+        "argos.cli.run_extraction",
         lambda settings, only=None, only_units=(), **_k: converted.update(
             only_units=only_units
         ),
@@ -201,7 +198,7 @@ def test_convert_and_summarize_pass_unit_through(tmp_path, settings_for, monkeyp
 
     summarised: dict[str, object] = {}
     monkeypatch.setattr(
-        "email_to_disk.cli.process_mailbox_timeline",
+        "argos.cli.process_mailbox_timeline",
         lambda settings, **kwargs: summarised.update(kwargs),
     )
     args = build_parser().parse_args(
@@ -215,11 +212,11 @@ def test_convert_and_summarize_pass_unit_through(tmp_path, settings_for, monkeyp
 def test_stats_counts_the_attachments_of_every_format_convert_reads(
     tmp_path, settings_for, capsys
 ):
-    """`corpus stats` passes the registry's suffixes, which storage no longer looks up.
+    """`argos stats` passes the registry's suffixes, which storage no longer looks up.
 
     id: ADR-0003
     """
-    from email_to_disk.cli import run_stats
+    from argos.cli import run_stats
 
     selected, other = two_units(tmp_path)
     (selected / "scan.txt").write_text("ocr junk a", encoding="utf-8")

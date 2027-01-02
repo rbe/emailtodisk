@@ -1,4 +1,4 @@
-"""``shared/openapi.json`` names each route of ``corpus serve`` under ``/api`` (ADR-2026-12-13-r22).
+"""``shared/openapi.json`` names each route of ``argos serve`` under ``/api`` (ADR-2026-12-13-r22).
 
 The routes are Python and the contract file is JSON. These tests read both
 and fail when one names a route that the other does not.
@@ -10,12 +10,12 @@ import json
 from pathlib import Path
 import re
 
-from email_to_disk.index.webpage_view import ROUTE as WEBPAGE_ROUTE
-from email_to_disk.serve import http as serve_http
+from argos.index.webpage_view import ROUTE as WEBPAGE_ROUTE
+from argos.serve import http as serve_http
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 CONTRACT_FILE = REPOSITORY / "shared" / "openapi.json"
-SERVE_SOURCES = (REPOSITORY / "src" / "email_to_disk" / "serve").glob("*.py")
+SERVE_SOURCES = (REPOSITORY / "src" / "argos" / "serve").glob("*.py")
 API_LITERAL = re.compile(r'"(/api/[a-z/-]*[a-z])"')
 
 

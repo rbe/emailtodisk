@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.archive.layout import (
+from argos.archive.layout import (
     RESERVED,
     chat_tree,
     files_tree,
@@ -15,7 +15,7 @@ from email_to_disk.archive.layout import (
     unsettled_chat_tree,
     web_tree,
 )
-from email_to_disk.archive.storage import iter_unit_dirs
+from argos.archive.storage import iter_unit_dirs
 
 
 def test_a_slug_keeps_letters_and_never_carries_an_underscore():

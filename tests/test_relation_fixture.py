@@ -26,18 +26,18 @@ import sqlite3
 
 import pytest
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.analyzers import StructuredAnalyzer
-from email_to_disk.index.adjudicate import (
+from argos.analysis import store
+from argos.analysis.analyzers import StructuredAnalyzer
+from argos.index.adjudicate import (
     ADJUDICATION_SCHEMA,
     build_prompt,
     candidates,
 )
-from email_to_disk.index.build import build_index
-from email_to_disk.index.schema import index_path
-from email_to_disk.llm import create_provider
-from email_to_disk.settings import PipelineSettings
-from email_to_disk.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.schema import index_path
+from argos.llm import create_provider
+from argos.settings import PipelineSettings
+from argos.archive.storage import ArchiveStorage
 from tests.fixtures.mailbox import build_answered_thread
 
 
@@ -172,7 +172,7 @@ def test_tier_three_confirms_an_answer_it_is_known_to_be_looking_at(answered_thr
     # Wave 114 made `outcome` required. A yes without a usable one is stored as
     # "" and read from the kind instead, so it is not wrong - but it is the
     # field costing something, which is what module 9 measures.
-    from email_to_disk.index.relations import OUTCOMES
+    from argos.index.relations import OUTCOMES
 
     yeses = [a for a in answers if a.get("answers") is True]
     assert all(a.get("outcome") in OUTCOMES for a in yeses), (

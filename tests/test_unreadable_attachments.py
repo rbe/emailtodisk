@@ -21,11 +21,11 @@ import email
 import mimetypes
 from pathlib import Path
 
-from email_to_disk.acquire.mail_exporter import extract_body_and_attachments
-from email_to_disk.archive.body_outcome import BodyOutcome, classify_body
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.convert.driver import run_extraction
-from email_to_disk.convert.registry import default_registry
+from argos.acquire.mail_exporter import extract_body_and_attachments
+from argos.archive.body_outcome import BodyOutcome, classify_body
+from argos.archive.storage import ArchiveStorage
+from argos.convert.driver import run_extraction
+from argos.convert.registry import default_registry
 
 #: The suffix set `convert` and `stats` pass: every format a registered extractor reads.
 SUFFIXES = default_registry().suffixes()

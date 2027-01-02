@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.archive.envelope import Envelope, Moment, NamedInText, Party
-from email_to_disk.archive.letter_cues import (
+from argos.archive.envelope import Envelope, Moment, NamedInText, Party
+from argos.archive.letter_cues import (
     CLOSING_WINDOW,
     HEAD_LINES,
     NO_CUES,
@@ -25,8 +25,8 @@ from email_to_disk.archive.letter_cues import (
     document_envelope,
     letter_cues,
 )
-from email_to_disk.convert.doc import DocConverter
-from email_to_disk.convert.opendocument import OpenDocumentConverter
+from argos.convert.doc import DocConverter
+from argos.convert.opendocument import OpenDocumentConverter
 
 FILES = Path(__file__).parent / "fixtures" / "files"
 

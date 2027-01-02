@@ -1,4 +1,4 @@
-"""``corpus nest --platform "NAME=whatsapp"``: the operator settles one conversation.
+"""``argos nest --platform "NAME=whatsapp"``: the operator settles one conversation.
 
 It applies to the unsettled conversations - at the archive root or under
 ``chat/`` - called NAME. A name is not an identity: when two conversations
@@ -15,11 +15,11 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.archive.nest import format_run, nest_archive
-from email_to_disk.archive.nest_platform import PlatformRefused
-from email_to_disk.archive.storage import ArchiveStorage, ExportState
-from email_to_disk.archive.units import BODY_FILENAME, UNIT_METADATA_FILENAME
-from email_to_disk.settings import ImapSettings, PipelineSettings
+from argos.archive.nest import format_run, nest_archive
+from argos.archive.nest_platform import PlatformRefused
+from argos.archive.storage import ArchiveStorage, ExportState
+from argos.archive.units import BODY_FILENAME, UNIT_METADATA_FILENAME
+from argos.settings import ImapSettings, PipelineSettings
 
 PRIMARY = ImapSettings(
     server="imap.example.invalid", username="user@example.invalid", folders=("INBOX",)

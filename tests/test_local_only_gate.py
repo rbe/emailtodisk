@@ -11,15 +11,15 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.llm import factory
-from email_to_disk.llm.factory import (
+from argos.llm import factory
+from argos.llm.factory import (
     RemoteProviderNotAllowedError,
     RemoteProviderNotSetUpError,
     create_provider,
     resolve_model,
 )
-from email_to_disk.llm.transport import is_loopback_host
-from email_to_disk.settings import LLMSettings, PipelineSettings
+from argos.llm.transport import is_loopback_host
+from argos.settings import LLMSettings, PipelineSettings
 from tests.fixtures.ai_service import (
     CLOUD_ANTHROPIC,
     CLOUD_OPENAI,
@@ -203,8 +203,8 @@ def test_the_flag_without_a_cloud_ai_is_refused(model_of_the_service):
 @pytest.mark.parametrize(
     "env",
     [
-        {"EMAIL_TO_DISK_LLM_ALLOW_REMOTE": "true"},
-        {"EMAIL_TO_DISK_LLM_PROVIDER": "openai"},
+        {"ARGOS_LLM_ALLOW_REMOTE": "true"},
+        {"ARGOS_LLM_PROVIDER": "openai"},
         {"OPENAI_API_KEY": "k"},
     ],
 )
@@ -254,7 +254,7 @@ def test_only_the_ai_service_is_asked_over_http():
 
     id: ADR-0001
     """
-    root = Path(__file__).resolve().parent.parent / "src" / "email_to_disk" / "llm"
+    root = Path(__file__).resolve().parent.parent / "src" / "argos" / "llm"
     opening = [
         path.name
         for path in sorted(root.glob("*.py"))
@@ -268,7 +268,7 @@ def test_the_pipeline_does_not_catch_the_gate_and_retry_hosted():
 
     id: ADR-0001
     """
-    root = Path(__file__).resolve().parent.parent / "src" / "email_to_disk"
+    root = Path(__file__).resolve().parent.parent / "src" / "argos"
     for path in (
         root / "analysis" / "pipeline.py",
         root / "analysis" / "translator.py",

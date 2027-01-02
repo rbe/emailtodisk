@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import json
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.acquire.importer import run_import
-from email_to_disk.archive.storage import (
+from argos.acquire.chat.importer import run_chat_import
+from argos.acquire.importer import run_import
+from argos.archive.storage import (
     UNIT_METADATA_FILENAME,
     ArchiveStorage,
     UnitKind,

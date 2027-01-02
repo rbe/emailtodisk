@@ -11,14 +11,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.query import search
-from email_to_disk.index.query_command import open_index
-from email_to_disk.index.query_spec import QuerySpec
-from email_to_disk.index.query_text import render_text
-from email_to_disk.index.timeline import timeline_window
-from email_to_disk.index.unit_view import unit_detail
+from argos.acquire.chat.importer import run_chat_import
+from argos.archive.storage import ArchiveStorage
+from argos.index.query import search
+from argos.index.query_command import open_index
+from argos.index.query_spec import QuerySpec
+from argos.index.query_text import render_text
+from argos.index.timeline import timeline_window
+from argos.index.unit_view import unit_detail
 from tests.fixtures.chat import (
     WHATSAPP_VOICE_FILE,
     whatsapp_voice_note,

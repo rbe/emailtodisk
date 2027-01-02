@@ -12,12 +12,12 @@ import time
 from PIL import Image
 import pytest
 
-from email_to_disk.archive.provenance import read_manifest
-from email_to_disk.convert import limits, orientation
-from email_to_disk.convert import pdf as pdf_module
-from email_to_disk.convert.driver import run_extraction
-from email_to_disk.convert.limits import Deadline, ToolTimeout
-from email_to_disk.convert.speech import state
+from argos.archive.provenance import read_manifest
+from argos.convert import limits, orientation
+from argos.convert import pdf as pdf_module
+from argos.convert.driver import run_extraction
+from argos.convert.limits import Deadline, ToolTimeout
+from argos.convert.speech import state
 from tests.fixtures import speech as fake
 from tests.fixtures.documents import make_mixed_pdf
 from tests.fixtures.hanging import HANGS_SECONDS, first_on_path, hanging

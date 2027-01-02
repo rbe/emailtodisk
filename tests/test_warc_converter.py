@@ -15,10 +15,10 @@ import pytest
 from warcio.statusandheaders import StatusAndHeaders
 from warcio.warcwriter import WARCWriter
 
-from email_to_disk.convert.base import STATUS_FAILED
-from email_to_disk.convert.registry import build_default_registry
-from email_to_disk.convert.warc import WarcConverter
-from email_to_disk.settings import PipelineSettings
+from argos.convert.base import STATUS_FAILED
+from argos.convert.registry import build_default_registry
+from argos.convert.warc import WarcConverter
+from argos.settings import PipelineSettings
 
 PAGE_URL = "https://example.org/start"
 RENDERED = "<html><body><p>Rendered by scripts</p></body></html>"

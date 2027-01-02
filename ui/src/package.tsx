@@ -1,5 +1,5 @@
-// The UI package of corpus serve (docs/adr/ADR-2026-12-13-r22.md, rule 9 of the
-// contract of rbe/orgme-contract). OrgMe imports "emailtodisk/ui". The
+// The UI package of argos serve (docs/adr/ADR-2026-12-13-r22.md, rule 9 of the
+// contract of rbe/orgme-contract). OrgMe imports "argos/ui". The
 // consumer provides react, react-dom, @rbe/orgme-contract, and @rbe/orgme-ui.
 // The package loads the colour variables of @rbe/orgme-ui. The fonts come
 // with "@rbe/orgme-ui/styles.css" of the consumer.
@@ -44,7 +44,7 @@ function packagePage(
     const t = useMemo(() => translator(language), [language]);
     return (
       <ApiBase.Provider value={apiBase}>
-        <div className="emailtodisk-ui" lang={language}>
+        <div className="argos-ui" lang={language}>
           {!ofShell && (
             <LanguageSwitch language={language} choose={choose} t={t} />
           )}
@@ -70,7 +70,7 @@ export const PersonPackagePage = packagePage(PersonPage);
 export const QueuePackagePage = packagePage(QueuePage);
 export const ChronologyPackagePage = packagePage(ChronologyPage);
 
-/** The pages of corpus serve. Each path is relative to the mount place. */
+/** The pages of argos serve. Each path is relative to the mount place. */
 export const routes: SubsystemRoute[] = [
   { path: "", Page: OverviewPackagePage },
   { path: "groups", Page: GroupsPackagePage },
@@ -86,17 +86,17 @@ export const routes: SubsystemRoute[] = [
   { path: "person", Page: PersonPackagePage },
 ];
 
-/** The group of corpus serve in the sidebar. Each href is relative to the mount place. */
+/** The group of argos serve in the sidebar. Each href is relative to the mount place. */
 function navGroupIn(language: Language): SubsystemNavGroup {
   const t = translator(language);
   const item = (id: string, label: TextKey, href: string) => ({
-    id: `emailtodisk-${id}`,
+    id: `argos-${id}`,
     label: t(label),
     href,
   });
   return {
-    id: "emailtodisk",
-    title: "EmailToDisk",
+    id: "argos",
+    title: "Argos",
     items: [
       item("overview", "overview", ""),
       item("groups", "groups", "groups"),
@@ -116,7 +116,7 @@ export const navGroups = { de: navGroupIn("de"), en: navGroupIn("en") };
 export const navGroup = navGroups.de;
 
 /** The whole package, for a shell that takes the exports as one value. */
-export const emailtodiskUi: SubsystemUiPackage = {
+export const argosUi: SubsystemUiPackage = {
   navGroup,
   navGroups,
   routes,

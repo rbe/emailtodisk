@@ -20,9 +20,9 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.imap import process_single_email
-from email_to_disk.acquire.mime import MESSAGE_POLICY, extract_body_and_attachments
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.acquire.imap import process_single_email
+from argos.acquire.mime import MESSAGE_POLICY, extract_body_and_attachments
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 
 DATE = "Mon, 03 Mar 2025 10:00:00 +0100"
 UID = 42

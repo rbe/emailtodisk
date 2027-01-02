@@ -39,7 +39,7 @@ function NoPeopleFile({ t }: { t: Translate }) {
       <h2>{t("noPeopleFileTitle")}</h2>
       <p>{t("noPeopleFileText")}</p>
       <pre>
-        <code>corpus people --draft</code>
+        <code>argos people --draft</code>
       </pre>
       <p>
         <QueueLink t={t} />

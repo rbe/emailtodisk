@@ -14,15 +14,15 @@ import imaplib
 
 import pytest
 
-from email_to_disk import secrets
-from email_to_disk.acquire import imap as imap_module
-from email_to_disk.secrets import (
+from argos import secrets
+from argos.acquire import imap as imap_module
+from argos.secrets import (
     SERVICE_NAME,
     ChainedSecretProvider,
     EnvSecretProvider,
     get_imap_password,
 )
-from email_to_disk.settings import ImapSettings, PipelineSettings
+from argos.settings import ImapSettings, PipelineSettings
 
 ALICE = "alice@example.invalid"
 BOB = "bob@example.invalid"

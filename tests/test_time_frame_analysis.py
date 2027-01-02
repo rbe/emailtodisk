@@ -14,14 +14,14 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.analyzers.structured import build_extraction_prompt
-from email_to_disk.analysis.pipeline import render_mailbox
-from email_to_disk.analysis.render import render_email_summary, render_master_timeline
-from email_to_disk.analysis.schema import SCHEMA_VERSION, EmailAnalysis, Participant
-from email_to_disk.analysis.shards import build_shards
-from email_to_disk.analysis.threads import build_thread_graph, load_thread_messages
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.analysis import store
+from argos.analysis.analyzers.structured import build_extraction_prompt
+from argos.analysis.pipeline import render_mailbox
+from argos.analysis.render import render_email_summary, render_master_timeline
+from argos.analysis.schema import SCHEMA_VERSION, EmailAnalysis, Participant
+from argos.analysis.shards import build_shards
+from argos.analysis.threads import build_thread_graph, load_thread_messages
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
 
 # In instant order. As text they sort UTC_LATE, LEGACY, CHAT, KATHMANDU.
 LEGACY = "2024-03-13T23:40:00"  # naive, pre-#32: Berlin wall time, 22:40 UTC

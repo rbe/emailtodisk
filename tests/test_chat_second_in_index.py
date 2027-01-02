@@ -26,15 +26,15 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
-from email_to_disk.index.build import build_index, build_index_for
-from email_to_disk.index.query import search
-from email_to_disk.index.query_command import open_index
-from email_to_disk.index.query_json import render_json
-from email_to_disk.index.query_spec import QuerySpec
-from email_to_disk.index.query_text import render_text
-from email_to_disk.index.schema import INDEX_VERSION, index_path
+from argos.acquire.chat.importer import run_chat_import
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.index.build import build_index, build_index_for
+from argos.index.query import search
+from argos.index.query_command import open_index
+from argos.index.query_json import render_json
+from argos.index.query_spec import QuerySpec
+from argos.index.query_text import render_text
+from argos.index.schema import INDEX_VERSION, index_path
 from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 from tests.test_passages import indexed, needs_fts
 from tests.test_voice_attribution import SAID, event, save, transcript
@@ -537,7 +537,7 @@ def test_a_date_bound_still_includes_the_period_it_names(tmp_path, settings_for)
 def rows_matching(
     rows: list[tuple[str, str]], since: str = "", until: str = ""
 ) -> list[tuple[str, str]]:
-    from email_to_disk.index.said_bounds import said_at_bounds
+    from argos.index.said_bounds import said_at_bounds
 
     clause, params = said_at_bounds("p.said_at", "p.said_at_precision", since, until)
     conn = sqlite3.connect(":memory:")
@@ -632,7 +632,7 @@ def test_the_index_is_version_twenty_one_and_an_older_one_is_named_as_one_to_reb
     out = capsys.readouterr().out
     assert (
         "built by index version 19, this is version 21" in out
-        and "Rebuild it:  corpus index" in out
+        and "Rebuild it:  argos index" in out
     )
 
 
@@ -646,7 +646,7 @@ def test_the_command_takes_a_said_bound_with_seconds_and_lists_the_right_passage
 ):
     """id: ADR-0008"""
     from tests.test_query_roles import args
-    from email_to_disk.index.query_command import run_query
+    from argos.index.query_command import run_query
 
     settings, _ = imported(tmp_path, settings_for)
     indexed(settings.output_dir)
@@ -686,7 +686,7 @@ def test_a_bad_time_is_still_refused_by_the_command(
 ):
     """id: ADR-0008"""
     from tests.test_query_roles import args
-    from email_to_disk.index.query_command import run_query
+    from argos.index.query_command import run_query
 
     settings, _ = imported(tmp_path, settings_for)
     indexed(settings.output_dir)
@@ -702,7 +702,7 @@ def test_the_server_takes_a_said_bound_with_seconds_and_refuses_a_bad_one(
     tmp_path, settings_for
 ):
     """id: ADR-0008"""
-    from email_to_disk.serve.http import dispatch
+    from argos.serve.http import dispatch
     from tests.test_serve import _req
 
     settings, _ = imported(tmp_path, settings_for)
@@ -794,14 +794,14 @@ def test_a_quote_written_in_two_minutes_has_no_one_time(tmp_path, settings_for):
 )
 def test_a_bound_that_is_not_a_time_is_not_padded_into_one(value):
     """id: ADR-0008"""
-    from email_to_disk.index.said_bounds import floor
+    from argos.index.said_bounds import floor
 
     assert floor(value) is None
 
 
 def test_a_bound_is_padded_to_the_start_of_its_period():
     """id: ADR-0008"""
-    from email_to_disk.index.said_bounds import floor
+    from argos.index.said_bounds import floor
 
     assert floor("2024-12") == "2024-12-01T00:00:00"
     assert floor("2024-03-12 14:41") == "2024-03-12T14:41:00"

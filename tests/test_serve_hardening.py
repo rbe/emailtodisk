@@ -17,21 +17,21 @@ from types import SimpleNamespace
 
 import pytest
 
-from email_to_disk.analysis.schema import Participant
-from email_to_disk.archive.provenance import (
+from argos.analysis.schema import Participant
+from argos.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,
     render_manifest,
 )
-from email_to_disk.serve import http as serve_http
-from email_to_disk.serve.http import (
+from argos.serve import http as serve_http
+from argos.serve.http import (
     ServeRequest,
     dispatch,
     make_server,
     response_headers,
     run_serve,
 )
-from email_to_disk.serve.tls import certificate_files, server_context
+from argos.serve.tls import certificate_files, server_context
 from tests.test_index_query import event, unit
 from tests.test_serve import _archive, _req
 
@@ -351,7 +351,7 @@ def test_head_on_the_wire_sends_no_body(tmp_path, settings_for):
 
 def test_a_refused_address_exits_non_zero(tmp_path, settings_for, capsys, monkeypatch):
     """id: ADR-0009"""
-    monkeypatch.delenv("CORPUS_SERVE_CONTAINER", raising=False)
+    monkeypatch.delenv("ARGOS_SERVE_CONTAINER", raising=False)
     with pytest.raises(SystemExit) as stopped:
         run_serve(
             settings_for(tmp_path), SimpleNamespace(bind_host="0.0.0.0", bind_port=8765)
@@ -555,7 +555,7 @@ def test_serve_in_the_image_says_that_the_host_publishes_another_port(
         def server_close(self):
             pass
 
-    monkeypatch.setenv("CORPUS_SERVE_CONTAINER", "1")
+    monkeypatch.setenv("ARGOS_SERVE_CONTAINER", "1")
     monkeypatch.delenv("PORT", raising=False)
     monkeypatch.setattr(serve_http, "make_server", lambda *args, **kw: Stopped())
     run_serve(
@@ -570,7 +570,7 @@ def test_serve_in_the_image_says_that_the_host_publishes_another_port(
 @pytest.mark.parametrize("length", ["²", "1²"])
 def test_a_content_length_of_other_digits_is_a_400(tmp_path, length):
     """id: ADR-0009"""
-    from email_to_disk.serve.http import preflight
+    from argos.serve.http import preflight
 
     refused = preflight(_req("POST", "/api/query", headers={"Content-Length": length}))
 
@@ -593,7 +593,7 @@ def test_a_failure_outside_dispatch_answers_500_without_a_path(
     def fail(*args, **kwargs):
         raise OSError(f"no space left: {tmp_path}/secret")
 
-    monkeypatch.setattr(f"email_to_disk.serve.http.{failing}", fail)
+    monkeypatch.setattr(f"argos.serve.http.{failing}", fail)
     method = "PUT" if failing == "receive_upload" else "GET"
     with _live(tmp_path, settings_for) as port:
         reply = _exchange(

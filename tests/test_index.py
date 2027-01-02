@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.schema import (
+from argos.analysis import store
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     ActionItem,
     EmailAnalysis,
@@ -26,7 +26,7 @@ from email_to_disk.analysis.schema import (
     Participant,
     SourceRef,
 )
-from email_to_disk.index.build import (
+from argos.index.build import (
     ROLE_GENERATED,
     ROLE_INPUT,
     ROLE_SIDECAR,
@@ -36,14 +36,14 @@ from email_to_disk.index.build import (
     build_index,
     run_index,
 )
-from email_to_disk.index.schema import INDEX_VERSION, index_path
-from email_to_disk.archive.provenance import (
+from argos.index.schema import INDEX_VERSION, index_path
+from argos.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,
     render_manifest,
 )
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
-from email_to_disk.archive.annotations import Annotation, save as save_annotations
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.archive.annotations import Annotation, save as save_annotations
 
 BODY = "message_body.txt"
 
@@ -143,7 +143,7 @@ def test_a_failed_build_leaves_the_previous_index_in_place(tmp_path, monkeypatch
     build_index(ArchiveStorage(tmp_path))
     before = index_path(tmp_path).read_bytes()
 
-    import email_to_disk.index.build as build_module
+    import argos.index.build as build_module
 
     def explode(*args, **kwargs):
         raise RuntimeError("interrupted mid-build")
@@ -161,7 +161,7 @@ def test_the_build_runs_sqlite_in_the_temporary_folder(tmp_path, monkeypatch):
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     unit(archive, "2024-01-15_0930_a_1001")
-    import email_to_disk.index.build as build_module
+    import argos.index.build as build_module
 
     opened: list[Path] = []
     real_connect = sqlite3.connect
@@ -186,7 +186,7 @@ def test_a_failed_copy_leaves_the_previous_index_in_place(tmp_path, monkeypatch)
     unit(tmp_path, "2024-01-15_0930_a_1001")
     build_index(ArchiveStorage(tmp_path))
     before = index_path(tmp_path).read_bytes()
-    import email_to_disk.index.build as build_module
+    import argos.index.build as build_module
 
     def no_space(*args, **kwargs):
         raise OSError(28, "No space left on device")

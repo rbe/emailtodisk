@@ -13,14 +13,14 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
-from email_to_disk.index.adjudicate import Verdict, write_verdicts
-from email_to_disk.index.build import format_stats
-from email_to_disk.index.relations import (
+from argos.index.adjudicate import Verdict, write_verdicts
+from argos.index.build import format_stats
+from argos.index.relations import (
     DERIVATION_HEURISTIC,
     DERIVATION_REPLY,
     count_open,
 )
-from email_to_disk.analysis.schema import EventKind
+from argos.analysis.schema import EventKind
 from tests.test_index_relations import event, unit
 from tests.test_m9c_index_reads_stated_fields import build
 from tests.test_relations_phase2 import ANNA, BOB, headers

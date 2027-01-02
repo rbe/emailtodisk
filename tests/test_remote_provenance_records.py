@@ -16,21 +16,21 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from email_to_disk.analysis.report import (
+from argos.analysis.report import (
     build_report,
     fold_other_inference,
     render_json,
     render_text,
 )
-from email_to_disk.analysis.translator import write_translation
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.archive.translation_record import (
+from argos.analysis.translator import write_translation
+from argos.archive.storage import ArchiveStorage
+from argos.archive.translation_record import (
     Provenance,
     format_front_matter,
     parse_front_matter,
     read_provenance,
 )
-from email_to_disk.index.adjudicate import (
+from argos.index.adjudicate import (
     RELATIONS_FILENAME,
     Verdict,
     adjudicate,

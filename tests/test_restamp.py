@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.analysis.analyzers.structured import system_prompt_for
-from email_to_disk.analysis.prompts import prompt_id
+from argos.analysis.analyzers.structured import system_prompt_for
+from argos.analysis.prompts import prompt_id
 
 
 def _load_script():
@@ -183,8 +183,8 @@ def test_a_restamped_analysis_is_no_longer_stale(mailbox):
 
     id: ADR-0007
     """
-    from email_to_disk.analysis.pipeline import _prompt_changed_since_analysis
-    from email_to_disk.analysis.store import load
+    from argos.analysis.pipeline import _prompt_changed_since_analysis
+    from argos.analysis.store import load
 
     root, settings, old = mailbox
     unit_dir = root / "2026-01-01_old_style"

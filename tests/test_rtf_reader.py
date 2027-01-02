@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.convert.rtf import RtfError, rtf_to_markdown
+from argos.convert.rtf import RtfError, rtf_to_markdown
 
 FILES = Path(__file__).parent / "fixtures" / "files"
 

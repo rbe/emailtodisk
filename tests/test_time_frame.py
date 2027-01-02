@@ -12,11 +12,11 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.archive import time_frame
-from email_to_disk.archive.storage import ArchiveStorage
+from argos.archive import time_frame
+from argos.archive.storage import ArchiveStorage
 
 BERLIN = "Europe/Berlin"
-SRC = Path(__file__).resolve().parents[1] / "src" / "email_to_disk"
+SRC = Path(__file__).resolve().parents[1] / "src" / "argos"
 
 
 def test_a_utc_stamp_late_in_the_evening_is_filed_on_the_next_berlin_day():

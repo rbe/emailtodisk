@@ -16,16 +16,16 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.analysis import review, store
-from email_to_disk.analysis.correct import (
+from argos.analysis import review, store
+from argos.analysis.correct import (
     build_correction,
     describe_outcomes,
     run_correct,
 )
-from email_to_disk.analysis.pipeline import process_mailbox_timeline, render_mailbox
-from email_to_disk.analysis.render import render_email_summary, render_master_timeline
-from email_to_disk.analysis import report
-from email_to_disk.analysis.schema import (
+from argos.analysis.pipeline import process_mailbox_timeline, render_mailbox
+from argos.analysis.render import render_email_summary, render_master_timeline
+from argos.analysis import report
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     ActionItem,
     EmailAnalysis,
@@ -34,31 +34,31 @@ from email_to_disk.analysis.schema import (
     ParticipantSource,
     SourceRef,
 )
-from email_to_disk.archive import corrections
-from email_to_disk.archive.corrections import Correction, CorrectionError
-from email_to_disk.archive.provenance import (
+from argos.archive import corrections
+from argos.archive.corrections import Correction, CorrectionError
+from argos.archive.provenance import (
     SidecarRecord,
     render_manifest,
     sidecar_digest,
 )
-from email_to_disk.archive.storage import (
+from argos.archive.storage import (
     ANALYSIS_OUTPUT_NAMES,
     PIPELINE_OUTPUT_NAMES,
     ArchiveStorage,
 )
-from email_to_disk.archive.units import CORRECTIONS_FILENAME
-from email_to_disk.index.build import build_index, format_stats
-from email_to_disk.index.corrections_view import (
+from argos.archive.units import CORRECTIONS_FILENAME
+from argos.index.build import build_index, format_stats
+from argos.index.corrections_view import (
     corrections_listing,
     render_corrections_text,
 )
-from email_to_disk.index.query_json import render_json
-from email_to_disk.index.query_spec import QuerySpec
-from email_to_disk.index.query_text import render_text
-from email_to_disk.index.schema import index_path
-from email_to_disk.index.unit_view import unit_detail
-from email_to_disk.serve.http import dispatch
-from email_to_disk.settings import PipelineSettings
+from argos.index.query_json import render_json
+from argos.index.query_spec import QuerySpec
+from argos.index.query_text import render_text
+from argos.index.schema import index_path
+from argos.index.unit_view import unit_detail
+from argos.serve.http import dispatch
+from argos.settings import PipelineSettings
 from tests.test_analyzers import FakeProvider, patch_provider
 from tests.test_index_query import BODY, ask, event, unit
 
@@ -356,7 +356,7 @@ def test_corrections_json_is_bookkeeping_in_the_index_and_the_workshop(tmp_path)
 
 def test_a_hidden_document_participant_names_nobody_in_attribution():
     """id: ADR-0007"""
-    from email_to_disk.analysis.attribution import named_in
+    from argos.analysis.attribution import named_in
 
     named = Participant(
         "Wrong Person",
@@ -1033,7 +1033,7 @@ _LOAD = re.compile(r"\bstore\.(load|load_quietly|load_all|load_for_update)\(")
 
 def test_every_reader_of_analysis_json_is_on_one_side_of_the_split():
     """id: ADR-0007"""
-    root = Path(__file__).resolve().parent.parent / "src" / "email_to_disk"
+    root = Path(__file__).resolve().parent.parent / "src" / "argos"
     readers = {
         str(path.relative_to(root)): path.read_text(encoding="utf-8")
         for path in root.rglob("*.py")

@@ -5,7 +5,7 @@
 #
 # Node runs the tests of the browser modules. Tesseract and Poppler run
 # make test-ocr. media-types gives /etc/mime.types, which the standard
-# library reads when `corpus serve` names the type of a file it sends. The
+# library reads when `argos serve` names the type of a file it sends. The
 # name of an attachment with no file name does not read it
 # (acquire/attachments.py, extension_for).
 # coverage.py is the tool of make coverage.
@@ -28,7 +28,7 @@ RUN apt-get update -qq > /dev/null \
 # does not build a new image. The editable install needs a package
 # directory and a README, so empty ones stand in for them.
 COPY pyproject.toml uv.lock /pkg/
-RUN mkdir -p /pkg/src/email_to_disk && touch /pkg/README.md /pkg/src/email_to_disk/__init__.py \
+RUN mkdir -p /pkg/src/argos && touch /pkg/README.md /pkg/src/argos/__init__.py \
     && uv export --project /pkg --frozen --group dev --no-emit-project --output-file /tmp/requirements.txt \
     && pip install -q --no-cache-dir --disable-pip-version-check --root-user-action=ignore \
     --require-hashes -r /tmp/requirements.txt \

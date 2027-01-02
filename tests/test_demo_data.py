@@ -5,11 +5,11 @@ from datetime import date
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.acquire.importer import run_import
-from email_to_disk.analysis import store
-from email_to_disk.index.schema import index_path
-from email_to_disk.settings import PipelineSettings
+from argos.acquire.chat.importer import run_chat_import
+from argos.acquire.importer import run_import
+from argos.analysis import store
+from argos.index.schema import index_path
+from argos.settings import PipelineSettings
 from tests.fixtures.demo_data import (
     CONFIG_NAME,
     DEMO_MARKER_FILE,
@@ -32,12 +32,12 @@ def _settings(folder):
     return PipelineSettings.resolve(
         config_file=folder / CONFIG_NAME,
         env={},
-        overrides={"output_dir": str(folder / "orgme" / "emailtodisk")},
+        overrides={"output_dir": str(folder / "orgme" / "argos")},
     )
 
 
 def _rows(folder, query):
-    with sqlite3.connect(index_path(folder / "orgme" / "emailtodisk")) as conn:
+    with sqlite3.connect(index_path(folder / "orgme" / "argos")) as conn:
         return conn.execute(query).fetchall()
 
 
@@ -89,7 +89,7 @@ def test_demo_files_import_into_the_demo_archive(tmp_path):
     folder = tmp_path / "demo"
     storage = write_demo_data(folder, TODAY)
     before = len(storage.list_unit_dirs())
-    sources = folder / "to-import" / "emailtodisk"
+    sources = folder / "to-import" / "argos"
     settings = _settings(folder)
     run_import(settings, sources / "Dokumente")
     run_chat_import(settings, sources / "WhatsApp Chat - Tom Berger")
@@ -99,13 +99,13 @@ def test_demo_files_import_into_the_demo_archive(tmp_path):
     assert len(voices) == 1
 
 
-def test_demo_run_replaces_only_the_folders_of_emailtodisk(tmp_path):
+def test_demo_run_replaces_only_the_folders_of_argos(tmp_path):
     """id: ADR-0002"""
     folder = tmp_path / "demo"
     write_demo_data(folder, TODAY)
     journal = folder / "orgme" / "journal.md"
     journal.write_text("OrgMe", encoding="utf-8")
-    added = folder / "orgme" / "emailtodisk" / "added.txt"
+    added = folder / "orgme" / "argos" / "added.txt"
     added.touch()
     write_demo_data(folder, TODAY)
     assert journal.is_file()
@@ -115,7 +115,7 @@ def test_demo_run_replaces_only_the_folders_of_emailtodisk(tmp_path):
 def test_demo_folder_without_the_marker_stays_unchanged(tmp_path):
     """id: ADR-0002"""
     folder = tmp_path / "own"
-    archive = folder / "orgme" / "emailtodisk"
+    archive = folder / "orgme" / "argos"
     archive.mkdir(parents=True)
     (archive / "mail.eml").write_text("mine", encoding="utf-8")
     with pytest.raises(NotADemoFolder):

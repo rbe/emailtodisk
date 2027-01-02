@@ -1,4 +1,4 @@
-"""``corpus people --draft``: stubs from unresolved mentions, not a merge.
+"""``argos people --draft``: stubs from unresolved mentions, not a merge.
 
 A listing is how you decide whether a merge pass is worth it. Writing each
 unknown string as its own person is a starting file, not a conclusion: the
@@ -13,19 +13,19 @@ import json
 from types import SimpleNamespace
 from pathlib import Path
 
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME, read_manual_people
-from email_to_disk.index.people_draft import (
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.people import MANUAL_PEOPLE_FILENAME, read_manual_people
+from argos.index.people_draft import (
     DEFAULT_MIN_MENTIONS,
     build_draft,
     ignore_below,
     run_people,
 )
-from email_to_disk.index.query_command import open_index
-from email_to_disk.index.query_spec import QuerySpec
-from email_to_disk.index.unresolved_people import unresolved_people
-from email_to_disk.analysis.schema import Participant
+from argos.index.query_command import open_index
+from argos.index.query_spec import QuerySpec
+from argos.index.unresolved_people import unresolved_people
+from argos.analysis.schema import Participant
 from tests.test_index_query import event, unit
 
 
@@ -223,7 +223,7 @@ def test_run_people_writes_the_file_and_index_reads_it(tmp_path, settings_for, c
 
 def test_the_flag_is_wired_to_the_command():
     """id: ADR-0008"""
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     parsed = build_parser().parse_args(
         ["people", "--draft", "--add", "--min-mentions", "3"]

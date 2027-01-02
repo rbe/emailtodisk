@@ -17,17 +17,17 @@ import json
 import sqlite3
 from pathlib import Path
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.schema import SCHEMA_VERSION, EmailAnalysis, Participant
-from email_to_disk.index.attachment_claim import attachment_claim
-from email_to_disk.index.build import build_index
-from email_to_disk.index.query import search
-from email_to_disk.index.query_command import open_index
-from email_to_disk.index.query_json import render_json
-from email_to_disk.index.query_spec import QuerySpec
-from email_to_disk.index.query_text import render_text
-from email_to_disk.index.schema import INDEX_VERSION, index_path
-from email_to_disk.archive.storage import ArchiveStorage
+from argos.analysis import store
+from argos.analysis.schema import SCHEMA_VERSION, EmailAnalysis, Participant
+from argos.index.attachment_claim import attachment_claim
+from argos.index.build import build_index
+from argos.index.query import search
+from argos.index.query_command import open_index
+from argos.index.query_json import render_json
+from argos.index.query_spec import QuerySpec
+from argos.index.query_text import render_text
+from argos.index.schema import INDEX_VERSION, index_path
+from argos.archive.storage import ArchiveStorage
 
 BODY = "message_body.txt"
 
@@ -385,4 +385,4 @@ def test_an_index_built_by_version_seven_is_refused_with_the_rebuild_message(
     out = capsys.readouterr().out
     assert "index version 7" in out
     assert f"version {INDEX_VERSION}" in out
-    assert "corpus index" in out
+    assert "argos index" in out

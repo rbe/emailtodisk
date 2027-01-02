@@ -12,13 +12,13 @@ import zipfile
 
 import pytest
 
-from email_to_disk.archive import control
-from email_to_disk.archive.provenance import SIDECAR_MANIFEST_NAME, read_manifest
-from email_to_disk.convert import driver, limits, pdf
-from email_to_disk.convert.base import ConversionResult, Converter
-from email_to_disk.convert.driver import run_extraction
-from email_to_disk.convert.registry import ConverterRegistry
-from email_to_disk.convert.zipped import ZipConverter
+from argos.archive import control
+from argos.archive.provenance import SIDECAR_MANIFEST_NAME, read_manifest
+from argos.convert import driver, limits, pdf
+from argos.convert.base import ConversionResult, Converter
+from argos.convert.driver import run_extraction
+from argos.convert.registry import ConverterRegistry
+from argos.convert.zipped import ZipConverter
 
 
 class Told(Converter):
@@ -274,7 +274,7 @@ def test_ctrl_c_ends_a_paused_run_and_lets_no_program_start(
 
 
 def test_a_run_after_ctrl_c_may_start_programs(tmp_path, settings_for):
-    """``corpus serve`` converts again in the same process.
+    """``argos serve`` converts again in the same process.
 
     id: ADR-0006
     """

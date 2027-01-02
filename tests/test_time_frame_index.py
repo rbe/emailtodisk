@@ -13,15 +13,15 @@ import sqlite3
 import time
 from pathlib import Path
 
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.query import search
-from email_to_disk.index.query_command import open_index
-from email_to_disk.index.query_json import render_json
-from email_to_disk.index.query_spec import QuerySpec
-from email_to_disk.index.query_text import render_text
-from email_to_disk.index.schema import index_path, index_zone
-from email_to_disk.index.unit_view import unit_detail
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.index.build import build_index
+from argos.index.query import search
+from argos.index.query_command import open_index
+from argos.index.query_json import render_json
+from argos.index.query_spec import QuerySpec
+from argos.index.query_text import render_text
+from argos.index.schema import index_path, index_zone
+from argos.index.unit_view import unit_detail
 
 # In instant order. As text the recorded stamps sort UTC_LATE, LEGACY, CHAT, KATHMANDU.
 STAMPS = {

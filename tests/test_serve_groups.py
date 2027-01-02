@@ -1,4 +1,4 @@
-"""Groups of people in `corpus serve`: the routes, the page Groups, and the counts of the Overview."""
+"""Groups of people in `argos serve`: the routes, the page Groups, and the counts of the Overview."""
 
 from __future__ import annotations
 
@@ -6,14 +6,14 @@ import json
 
 import pytest
 
-from email_to_disk.analysis.schema import EventKind, Participant
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.people_groups import COLOURS
-from email_to_disk.index.query import _units_for_role
-from email_to_disk.index.query_command import open_index
-from email_to_disk.serve import http
-from email_to_disk.serve.http import dispatch
+from argos.analysis.schema import EventKind, Participant
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.people_groups import COLOURS
+from argos.index.query import _units_for_role
+from argos.index.query_command import open_index
+from argos.serve import http
+from argos.serve.http import dispatch
 from tests.test_index_people import chat_unit
 from tests.test_index_query import event, unit
 from tests.test_serve import _req
@@ -205,7 +205,7 @@ def test_a_group_write_needs_a_people_json(tmp_path):
     status, body = _post(tmp_path, "/api/groups/create", {"name": "Side A"})
 
     assert status == 404
-    assert "corpus people --draft" in body["error"]
+    assert "argos people --draft" in body["error"]
     assert not (tmp_path / "people.json").exists()
 
 

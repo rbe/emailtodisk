@@ -12,7 +12,7 @@ import {
   unitRoutes,
 } from "./unitFixtures";
 
-const BASE = "/api/subsystems/emailtodisk";
+const BASE = "/api/subsystems/argos";
 
 function file(name: string, kind: string, more: Partial<UnitFile> = {}) {
   return {
@@ -33,7 +33,7 @@ function text(body: string) {
 }
 
 beforeEach(() => {
-  window.localStorage.setItem("corpus.language", "en");
+  window.localStorage.setItem("argos.language", "en");
   openUnit();
 });
 

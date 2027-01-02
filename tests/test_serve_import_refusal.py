@@ -2,7 +2,7 @@
 
 Every archive the old layout rules wrote now meets the nest refusal on its
 next import, so the workshop has to say so: a failed job naming what is still to
-move and ``corpus nest``, not "IMAP is not configured" and not a dead job.
+move and ``argos nest``, not "IMAP is not configured" and not a dead job.
 """
 
 from __future__ import annotations
@@ -28,9 +28,7 @@ def test_an_archive_nest_mail_has_not_migrated_fails_the_job_and_names_it(
     def no_connection(*args, **kwargs):
         raise AssertionError("the refusal comes before any IMAP connection")
 
-    monkeypatch.setattr(
-        "email_to_disk.acquire.imap.connect_and_select_folder", no_connection
-    )
+    monkeypatch.setattr("argos.acquire.imap.connect_and_select_folder", no_connection)
     root = tmp_path / "archive"
     unit = root / "2024-01-15" / "2024-01-15_0930_Vertrag_7"
     unit.mkdir(parents=True)
@@ -45,7 +43,7 @@ def test_an_archive_nest_mail_has_not_migrated_fails_the_job_and_names_it(
     assert "would relocate the mail already exported here" in error
     assert "Its stream's directory is: user-example.invalid/INBOX\n" in error
     assert str(root.resolve()) not in error
-    assert "corpus nest --dry-run" in error
+    assert "argos nest --dry-run" in error
     assert "not configured" not in error
     assert (unit / "email.eml").is_file()
     assert not (root / "user-example.invalid").exists()
@@ -83,9 +81,7 @@ def test_a_document_waiting_at_the_archive_root_fails_the_job_too(
     def no_connection(*args, **kwargs):
         raise AssertionError("the refusal comes before any IMAP connection")
 
-    monkeypatch.setattr(
-        "email_to_disk.acquire.imap.connect_and_select_folder", no_connection
-    )
+    monkeypatch.setattr("argos.acquire.imap.connect_and_select_folder", no_connection)
     root = tmp_path / "archive"
     letter = root / "2024-01-15" / "2024-01-15_1200_Letter_d1"
     letter.mkdir(parents=True)
@@ -101,7 +97,7 @@ def test_a_document_waiting_at_the_archive_root_fails_the_job_too(
     assert job["state"] == "failed"
     error = job["error"]
     assert "    files/Scans/: 1 unit(s)" in error
-    assert "corpus nest --dry-run" in error
+    assert "argos nest --dry-run" in error
     assert str(root.resolve()) not in error
     assert letter.is_dir()
 
@@ -109,15 +105,15 @@ def test_a_document_waiting_at_the_archive_root_fails_the_job_too(
 @pytest.mark.parametrize(
     "kind, target, source",
     [
-        ("files", "email_to_disk.acquire.importer.run_import", "Scans"),
+        ("files", "argos.acquire.importer.run_import", "Scans"),
         (
             "chat",
-            "email_to_disk.acquire.chat.importer.run_chat_import",
+            "argos.acquire.chat.importer.run_chat_import",
             "_chat.txt",
         ),
         (
             "url",
-            "email_to_disk.acquire.import_url.run_url_import",
+            "argos.acquire.import_url.run_url_import",
             "https://example.org/",
         ),
     ],
@@ -130,10 +126,10 @@ def test_every_import_kind_fails_with_the_words_of_its_refusal(
 
     id: ADR-0009
     """
-    from email_to_disk.acquire.imap import RelocationRefused
+    from argos.acquire.imap import RelocationRefused
 
     def refused(*args, **kwargs):
-        raise RelocationRefused("ERROR: not nested yet. Run 'corpus nest --dry-run'.")
+        raise RelocationRefused("ERROR: not nested yet. Run 'argos nest --dry-run'.")
 
     monkeypatch.setattr(target, refused)
     root = tmp_path / "archive"
@@ -144,7 +140,7 @@ def test_every_import_kind_fails_with_the_words_of_its_refusal(
     job = finished_import(root, {"kind": kind, "source": source}, settings_for(root))
 
     assert job["state"] == "failed"
-    assert job["error"] == ("ERROR: not nested yet. Run 'corpus nest --dry-run'.")
+    assert job["error"] == ("ERROR: not nested yet. Run 'argos nest --dry-run'.")
 
 
 def test_a_files_import_in_the_workshop_meets_the_same_refusal(

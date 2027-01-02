@@ -60,7 +60,7 @@ function open(name: string) {
 }
 
 beforeEach(() => {
-  window.localStorage.setItem("corpus.language", "en");
+  window.localStorage.setItem("argos.language", "en");
   open(NAME);
 });
 
@@ -236,7 +236,7 @@ describe("the page of one person", () => {
   });
 
   it("shows the texts in German", async () => {
-    window.localStorage.setItem("corpus.language", "de");
+    window.localStorage.setItem("argos.language", "de");
     fakeServer(routes());
 
     render(<PersonPage language="de" />);

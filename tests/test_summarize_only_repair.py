@@ -12,9 +12,9 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.pipeline import _is_repair_target, process_mailbox_timeline
-from email_to_disk.analysis.schema import EventKind, VerificationSummary
+from argos.analysis import store
+from argos.analysis.pipeline import _is_repair_target, process_mailbox_timeline
+from argos.analysis.schema import EventKind, VerificationSummary
 from tests.fixtures import MailboxSpec, build_mailbox
 from tests.test_analyzers import FakeProvider, patch_provider
 from tests.test_report import analysis, event
@@ -162,7 +162,7 @@ def test_what_it_declines_to_touch_still_reaches_the_timeline(
 
 def test_the_flag_is_wired_and_refuses_only_kind(tmp_path, settings_for, capsys):
     """id: ADR-0007"""
-    from email_to_disk.cli import build_parser, run_summarize
+    from argos.cli import build_parser, run_summarize
 
     parsed = build_parser().parse_args(["summarize", "--only-repair", "--force"])
     assert parsed.only_repair is True

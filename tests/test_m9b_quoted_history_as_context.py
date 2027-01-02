@@ -22,22 +22,22 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.analyzers.structured import chunk_prompts
-from email_to_disk.analysis.context_block import (
+from argos.analysis import store
+from argos.analysis.analyzers.structured import chunk_prompts
+from argos.analysis.context_block import (
     CONTEXT_BEGIN,
     CONTEXT_END,
     split_context,
     with_context,
 )
-from email_to_disk.analysis.pipeline import process_mailbox_timeline
-from email_to_disk.analysis.prompts import prompt_id
-from email_to_disk.analysis.analyzers.structured import system_prompt_for
-from email_to_disk.analysis.quoted_readings import (
+from argos.analysis.pipeline import process_mailbox_timeline
+from argos.analysis.prompts import prompt_id
+from argos.analysis.analyzers.structured import system_prompt_for
+from argos.analysis.quoted_readings import (
     QuotedOriginals,
     archived_quotes_as_context,
 )
-from email_to_disk.archive.storage import ArchiveStorage
+from argos.archive.storage import ArchiveStorage
 from tests.test_analyzers import FakeProvider, patch_provider
 from tests.test_index_record_roles import ANNA, RALF, REPLY_BODY, SUMMER, mail
 
@@ -353,7 +353,7 @@ def test_a_grandparent_in_the_archive_is_an_original_too(
 
 def test_a_forward_is_never_lifted(tmp_path, settings_for, monkeypatch):
     """id: ADR-0007"""
-    from email_to_disk.acquire.mime import FORWARDED_CLOSING, FORWARDED_OPENING
+    from argos.acquire.mime import FORWARDED_CLOSING, FORWARDED_OPENING
 
     original(tmp_path)
     body = (

@@ -4,7 +4,7 @@ description: >-
   Measure a prompt, schema or model change against the fact corpus instead of
   asserting it worked: baseline first, both arms in one session, distribution
   rather than pass/fail. Use before editing anything under
-  src/email_to_disk/prompts/, before changing the extraction schema, model or
+  src/argos/prompts/, before changing the extraction schema, model or
   decoding settings, and whenever a change is about *what the model extracts*
   rather than whether the code runs.
 ---
@@ -19,7 +19,7 @@ project five squinting rounds on one prompt fix.
 1. **Check whether it needs benching at all.** A change to control flow, I/O or
    rendering does not: run `make test`. This skill is for changes that alter what
    the model is asked or what it is allowed to answer — the prompts under
-   `src/email_to_disk/prompts/`, the extraction JSON schema, the model, or
+   `src/argos/prompts/`, the extraction JSON schema, the model, or
    decoding settings such as temperature, seed or `enable_thinking`.
 2. **Take the baseline now, before the edit.** There is no way to reconstruct it
    afterwards, and an "improvement" with no before is a claim, not a result.

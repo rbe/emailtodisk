@@ -1,4 +1,4 @@
-"""``corpus nest --exports DIR``, stage 2: original exports settle a conversation's platform.
+"""``argos nest --exports DIR``, stage 2: original exports settle a conversation's platform.
 
 An export is matched to a conversation by its fingerprint - how the
 conversation opens, computed exactly as ``import-chat`` computed the stored one
@@ -17,13 +17,13 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.archive import chat_exports
-from email_to_disk.archive.chat_exports import MAX_EXPORT_DEPTH, scan_exports
-from email_to_disk.archive.nest import format_run, nest_archive
-from email_to_disk.archive.nest_chat import ChatRequest
-from email_to_disk.archive.nest_sources import plan_sources
-from email_to_disk.archive.units import UNIT_METADATA_FILENAME
+from argos.acquire.chat.importer import run_chat_import
+from argos.archive import chat_exports
+from argos.archive.chat_exports import MAX_EXPORT_DEPTH, scan_exports
+from argos.archive.nest import format_run, nest_archive
+from argos.archive.nest_chat import ChatRequest
+from argos.archive.nest_sources import plan_sources
+from argos.archive.units import UNIT_METADATA_FILENAME
 from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 
 #: What an old import left in a unit that ``--exports`` is meant to replace.
@@ -440,7 +440,7 @@ def test_exports_are_not_read_when_nothing_waits_for_a_platform(
     def unread(*args, **kwargs):
         raise AssertionError("DIR is not walked when no chat needs it")
 
-    monkeypatch.setattr("email_to_disk.archive.nest_chat.scan_exports", unread)
+    monkeypatch.setattr("argos.archive.nest_chat.scan_exports", unread)
     run = nest_archive(
         settings_for(tmp_path / "archive"), dry_run=True, exports=exports
     )
@@ -453,8 +453,8 @@ def test_exports_are_not_read_when_nothing_waits_for_a_platform(
 
 def _dry(plan):
     """A dry ``NestRun`` around a source plan, for its report."""
-    from email_to_disk.archive.nest import NestRun
-    from email_to_disk.archive.nest_mail import NestPlan, NestStats
+    from argos.archive.nest import NestRun
+    from argos.archive.nest_mail import NestPlan, NestStats
 
     return NestRun(
         mail=NestStats(
@@ -470,7 +470,7 @@ def test_the_help_states_the_depth_the_walk_enters(capsys):
 
     id: ADR-0012
     """
-    from email_to_disk.cli import build_parser
+    from argos.cli import build_parser
 
     with pytest.raises(SystemExit):
         build_parser().parse_args(["nest", "--help"])

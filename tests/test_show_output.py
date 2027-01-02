@@ -15,11 +15,11 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.analysis.explain import explain_mailbox
-from email_to_disk.analysis.pipeline import process_mailbox_timeline
-from email_to_disk.analysis.progress import SHOW_OUTPUT_NOTICE
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.cli import (
+from argos.analysis.explain import explain_mailbox
+from argos.analysis.pipeline import process_mailbox_timeline
+from argos.analysis.progress import SHOW_OUTPUT_NOTICE
+from argos.archive.storage import ArchiveStorage
+from argos.cli import (
     COMMANDS,
     build_parser,
     run_export,
@@ -28,8 +28,8 @@ from email_to_disk.cli import (
     run_import_url,
     run_summarize,
 )
-from email_to_disk.llm.completion import Completion
-from email_to_disk.settings import PipelineSettings, build_overrides
+from argos.llm.completion import Completion
+from argos.settings import PipelineSettings, build_overrides
 from tests.fixtures.ai_service import answer, provider_with
 from tests.test_analyzers import patch_provider
 from tests.test_call_progress import (
@@ -135,11 +135,11 @@ def test_the_environment_cannot_turn_it_on(tmp_path: Path, capsys):
     """id: ADR-0010"""
     settings = PipelineSettings.resolve(
         config_file=None,
-        env={"EMAIL_TO_DISK_SHOW_OUTPUT": "1"},
+        env={"ARGOS_SHOW_OUTPUT": "1"},
         overrides={"output_dir": str(tmp_path)},
     )
     assert settings.show_output is False
-    assert "EMAIL_TO_DISK_SHOW_OUTPUT" in capsys.readouterr().out
+    assert "ARGOS_SHOW_OUTPUT" in capsys.readouterr().out
 
 
 def test_it_combines_with_remote():
@@ -163,7 +163,7 @@ def test_a_server_that_reports_no_seconds_prints_the_same_way(
 
     id: ADR-0010
     """
-    from email_to_disk.analysis.analyzers import StructuredAnalyzer
+    from argos.analysis.analyzers import StructuredAnalyzer
 
     root = tmp_path / "mailbox"
     unit_dir = sentinel_unit(root)
@@ -302,7 +302,7 @@ def test_import_imap_refuses_it_without_process_before_any_imap(
     def boom(_settings):
         raise AssertionError("the refusal must come before IMAP")
 
-    monkeypatch.setattr("email_to_disk.cli.export_emails", boom)
+    monkeypatch.setattr("argos.cli.export_emails", boom)
     run_export(
         settings_for(tmp_path),
         build_parser().parse_args(["import-imap", "--show-output"]),
@@ -360,7 +360,7 @@ def test_import_url_refuses_it_without_process_before_any_fetch(
     def boom(*_a, **_k):
         raise AssertionError("the refusal must come before the GET")
 
-    monkeypatch.setattr("email_to_disk.acquire.import_url.run_url_import", boom)
+    monkeypatch.setattr("argos.acquire.import_url.run_url_import", boom)
     run_import_url(
         settings_for(tmp_path),
         build_parser().parse_args(
@@ -388,7 +388,7 @@ def test_a_knowledge_import_refuses_it_because_no_model_is_called(
     def boom(*_a, **_k):
         raise AssertionError("the refusal must come before the GET")
 
-    monkeypatch.setattr("email_to_disk.acquire.import_url.run_url_import", boom)
+    monkeypatch.setattr("argos.acquire.import_url.run_url_import", boom)
     argv = [str(source) if part == "SOURCE" else part for part in argv]
     args = build_parser().parse_args(
         [*argv, "--knowledge", "--process", "--show-output"]
@@ -437,7 +437,7 @@ def test_import_process_prints_the_model_output_too(
 
 def _install_explain(monkeypatch, provider) -> None:
     monkeypatch.setattr(
-        "email_to_disk.analysis.explain.create_provider", lambda *a, **k: provider
+        "argos.analysis.explain.create_provider", lambda *a, **k: provider
     )
 
 

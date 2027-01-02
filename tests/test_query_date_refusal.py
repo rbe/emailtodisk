@@ -3,7 +3,7 @@
 The index compares dates as text, so ``05.03.2024`` as ``--since`` kept every
 unit and ``2024-02-30`` as ``--until`` kept every unit, with no note. The page
 refused these since wave 114's module 6 work (now ``ui/src/query/form.ts``);
-the server and ``corpus query`` now refuse them by the same rule, and run
+the server and ``argos query`` now refuse them by the same rule, and run
 nothing.
 """
 
@@ -13,13 +13,13 @@ import json
 
 import pytest
 
-from email_to_disk.index.query_spec import QuerySpec, date_refusal
-from email_to_disk.index.saved_queries import SAVED_QUERIES_FILENAME
-from email_to_disk.index.query_command import run_query
+from argos.index.query_spec import QuerySpec, date_refusal
+from argos.index.saved_queries import SAVED_QUERIES_FILENAME
+from argos.index.query_command import run_query
 from tests.test_query_outcomes import archive
 from tests.test_query_roles import args
 from tests.test_serve import _req
-from email_to_disk.serve.http import dispatch
+from argos.serve.http import dispatch
 
 BAD = [
     "05.03.2024",
@@ -109,7 +109,7 @@ def test_the_other_date_flags_stay_days(field, flag, value):
 def test_the_server_answers_400_and_runs_nothing(tmp_path, monkeypatch, field, value):
     """id: ADR-0008"""
     root = archive(tmp_path)
-    from email_to_disk.serve import http as serve_http
+    from argos.serve import http as serve_http
 
     ran = []
     monkeypatch.setattr(serve_http, "search", lambda *a, **k: ran.append(1))
@@ -165,7 +165,7 @@ def test_the_command_exits_non_zero_and_runs_nothing(
 ):
     """id: ADR-0008"""
     root = archive(tmp_path)
-    from email_to_disk.index import query_command as query_module
+    from argos.index import query_command as query_module
 
     ran = []
     monkeypatch.setattr(query_module, "search", lambda *a, **k: ran.append(1))

@@ -1,4 +1,4 @@
-"""``corpus nest``'s chat plan against the cases the 19 October review confirmed.
+"""``argos nest``'s chat plan against the cases the 19 October review confirmed.
 
 Old chat units carry no fingerprint, no platform and no message ids, and the
 owner used both messengers under shared names. What nest may conclude from
@@ -29,15 +29,15 @@ import shutil
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.archive import nest_chat
-from email_to_disk.archive.nest import format_run, nest_archive
-from email_to_disk.archive.nest_chat import WHY_SHARED_SEGMENT, ChatRequest
-from email_to_disk.archive.nest_mail import RelocationRefused, refuse_until_nested
-from email_to_disk.archive.nest_platform import PlatformRefused
-from email_to_disk.archive.nest_report import hint_lines
-from email_to_disk.archive.nest_sources import plan_sources
-from email_to_disk.archive.units import BODY_FILENAME, UNIT_METADATA_FILENAME
+from argos.acquire.chat.importer import run_chat_import
+from argos.archive import nest_chat
+from argos.archive.nest import format_run, nest_archive
+from argos.archive.nest_chat import WHY_SHARED_SEGMENT, ChatRequest
+from argos.archive.nest_mail import RelocationRefused, refuse_until_nested
+from argos.archive.nest_platform import PlatformRefused
+from argos.archive.nest_report import hint_lines
+from argos.archive.nest_sources import plan_sources
+from argos.archive.units import BODY_FILENAME, UNIT_METADATA_FILENAME
 from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 
 #: What an import before waves 19 and 21 did not write.
@@ -546,8 +546,8 @@ def test_the_hint_points_a_disputed_conversation_at_platform_not_at_import_chat(
         "the next nest moves it when none of its other evidence disagrees" in line
         for line in lines
     )
-    assert '    corpus nest --platform "Club#club0fp=..."' in lines
+    assert '    argos nest --platform "Club#club0fp=..."' in lines
     assert not any("Quiet#" in line for line in lines), (
         "Quiet has no evidence to disagree with"
     )
-    assert '    corpus nest --platform "Club#club0fp=..."' in text
+    assert '    argos nest --platform "Club#club0fp=..."' in text

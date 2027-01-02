@@ -13,21 +13,21 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.archive import storage
-from email_to_disk.archive.provenance import (
+from argos.archive import storage
+from argos.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,
     render_manifest,
     written_sidecars,
 )
-from email_to_disk.archive.storage import (
+from argos.archive.storage import (
     BODY_FILENAME,
     UNIT_METADATA_FILENAME,
     analysable_inputs,
 )
-from email_to_disk.archive.translation_record import Provenance, format_front_matter
-from email_to_disk.index import build
-from email_to_disk.index.build import (
+from argos.archive.translation_record import Provenance, format_front_matter
+from argos.index import build
+from argos.index.build import (
     ROLE_GENERATED,
     _document_role,
     recorded_input_names,

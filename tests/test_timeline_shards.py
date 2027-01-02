@@ -10,9 +10,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from email_to_disk.analysis import store
-from email_to_disk.analysis.render import render_master_timeline
-from email_to_disk.analysis.schema import (
+from argos.analysis import store
+from argos.analysis.render import render_master_timeline
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     EmailAnalysis,
     Event,
@@ -20,7 +20,7 @@ from email_to_disk.analysis.schema import (
     Participant,
     SourceRef,
 )
-from email_to_disk.analysis.shards import (
+from argos.analysis.shards import (
     SHARD_DIRNAME,
     UNDATED_SHARD,
     build_shards,
@@ -29,7 +29,7 @@ from email_to_disk.analysis.shards import (
     shard_key,
     write_timeline,
 )
-from email_to_disk.archive.storage import ArchiveStorage
+from argos.archive.storage import ArchiveStorage
 
 BODY = "message_body.txt"
 

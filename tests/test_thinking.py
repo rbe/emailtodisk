@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import pytest
 
-from email_to_disk.llm.capabilities import can_think, ignored_settings
-from email_to_disk.llm.completion import ResponseTruncated
-from email_to_disk.llm.thinking import PROBE_SCHEMA, PROBE_TOKENS
-from email_to_disk.settings import LLMSettings
+from argos.llm.capabilities import can_think, ignored_settings
+from argos.llm.completion import ResponseTruncated
+from argos.llm.thinking import PROBE_SCHEMA, PROBE_TOKENS
+from argos.settings import LLMSettings
 from tests.fixtures.ai_service import CLOUD_OPENAI, answer, provider_with
 
 SCHEMA = {"type": "object"}

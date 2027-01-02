@@ -1,4 +1,4 @@
-"""Bug 91, for a quote a person types: ``corpus correct --add`` and its re-checks.
+"""Bug 91, for a quote a person types: ``argos correct --add`` and its re-checks.
 
 The verifier finds a quote that wraps across two ``>``-quoted lines in the
 mail's marker-free quoted blocks. A human-added record cites a quote the same
@@ -18,16 +18,16 @@ import sqlite3
 
 import pytest
 
-from email_to_disk.analysis import report, review, store
-from email_to_disk.analysis.correct import build_correction, run_correct
-from email_to_disk.analysis.pipeline import render_mailbox
-from email_to_disk.analysis.quoted_readings import marker_free_readings
-from email_to_disk.analysis.schema import SCHEMA_VERSION, EmailAnalysis
-from email_to_disk.archive import corrections
-from email_to_disk.archive.corrections import Correction, CorrectionError
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.schema import index_path
+from argos.analysis import report, review, store
+from argos.analysis.correct import build_correction, run_correct
+from argos.analysis.pipeline import render_mailbox
+from argos.analysis.quoted_readings import marker_free_readings
+from argos.analysis.schema import SCHEMA_VERSION, EmailAnalysis
+from argos.archive import corrections
+from argos.archive.corrections import Correction, CorrectionError
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.schema import index_path
 from tests.test_verify_strict import INLINE_BODY, WRAPPED_BODY, WRAPPED_QUOTE
 
 BODY = "message_body.txt"
@@ -68,7 +68,7 @@ def _unit(root: Path, body: str, *, kind: str = "mail") -> Path:
 
 
 def _add(settings_for, root: Path, capsys, quote: str) -> str:
-    """``corpus correct --add`` as the command line runs it."""
+    """``argos correct --add`` as the command line runs it."""
     run_correct(
         settings_for(root),
         argparse.Namespace(

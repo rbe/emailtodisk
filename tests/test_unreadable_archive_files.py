@@ -23,22 +23,22 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import messages_from_body, run_chat_import
-from email_to_disk.archive.nest import nest_archive
-from email_to_disk.archive.nest_mail import (
+from argos.acquire.chat.importer import messages_from_body, run_chat_import
+from argos.archive.nest import nest_archive
+from argos.archive.nest_mail import (
     RelocationRefused,
     recorded_stream,
     refuse_until_nested,
 )
-from email_to_disk.archive.storage import ArchiveStorage, ExportState
-from email_to_disk.archive.units import BODY_FILENAME, UNIT_METADATA_FILENAME
-from email_to_disk.index.adjudicate import read_verdicts
-from email_to_disk.index.disputes import DISPUTES_FILENAME, load_disputes_document
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
-from email_to_disk.index.people_draft import load_people_document
-from email_to_disk.index.reanalyze import REANALYZE_FILENAME, load_document
-from email_to_disk.index.saved_queries import load_queries_document
-from email_to_disk.settings import PipelineSettings
+from argos.archive.storage import ArchiveStorage, ExportState
+from argos.archive.units import BODY_FILENAME, UNIT_METADATA_FILENAME
+from argos.index.adjudicate import read_verdicts
+from argos.index.disputes import DISPUTES_FILENAME, load_disputes_document
+from argos.index.people import MANUAL_PEOPLE_FILENAME
+from argos.index.people_draft import load_people_document
+from argos.index.reanalyze import REANALYZE_FILENAME, load_document
+from argos.index.saved_queries import load_queries_document
+from argos.settings import PipelineSettings
 from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 from tests.test_nest_moves_interrupted import (
     TREE,

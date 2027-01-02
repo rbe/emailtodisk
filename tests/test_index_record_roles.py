@@ -18,11 +18,11 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.chat.importer import run_chat_import
-from email_to_disk.acquire.mail_exporter import extract_body_and_attachments
-from email_to_disk.acquire.mime import FORWARDED_OPENING
-from email_to_disk.analysis import attribution, store
-from email_to_disk.analysis.schema import (
+from argos.acquire.chat.importer import run_chat_import
+from argos.acquire.mail_exporter import extract_body_and_attachments
+from argos.acquire.mime import FORWARDED_OPENING
+from argos.analysis import attribution, store
+from argos.analysis.schema import (
     SCHEMA_VERSION,
     ActionItem,
     EmailAnalysis,
@@ -31,15 +31,15 @@ from email_to_disk.analysis.schema import (
     Participant,
     SourceRef,
 )
-from email_to_disk.archive.provenance import (
+from argos.archive.provenance import (
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,
     render_manifest,
 )
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
-from email_to_disk.index import record_roles
-from email_to_disk.index.build import build_index, format_stats
-from email_to_disk.index.schema import index_path
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.index import record_roles
+from argos.index.build import build_index, format_stats
+from argos.index.schema import index_path
 from tests.fixtures.chat import ChatExportSpec, ChatLine, write_chat_export
 from tests.fixtures.mailbox import build_eml
 

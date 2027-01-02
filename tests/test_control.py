@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.archive import control
+from argos.archive import control
 
 
 class TestState:
@@ -303,7 +303,7 @@ class TestTheAnalysisLoopObeysIt:
 
         id: ADR-0007
         """
-        from email_to_disk.analysis.pipeline import process_mailbox_timeline
+        from argos.analysis.pipeline import process_mailbox_timeline
         from tests.test_analyzers import patch_provider
 
         root = self._mailbox(tmp_path)
@@ -341,7 +341,7 @@ class TestTheAnalysisLoopObeysIt:
 
         id: ADR-0007
         """
-        from email_to_disk.analysis.pipeline import process_mailbox_timeline
+        from argos.analysis.pipeline import process_mailbox_timeline
         from tests.test_analyzers import patch_provider
 
         root = self._mailbox(tmp_path)
@@ -369,9 +369,9 @@ class TestTheAnalysisLoopObeysIt:
 
         id: ADR-0007
         """
-        from email_to_disk.analysis import store
-        from email_to_disk.analysis.pipeline import process_mailbox_timeline
-        from email_to_disk.archive.storage import ArchiveStorage
+        from argos.analysis import store
+        from argos.analysis.pipeline import process_mailbox_timeline
+        from argos.archive.storage import ArchiveStorage
         from tests.test_analyzers import patch_provider
 
         root = self._mailbox(tmp_path)
@@ -399,7 +399,7 @@ class TestTheAnalysisLoopObeysIt:
         self, tmp_path: Path, settings_for, monkeypatch, capsys
     ):
         """id: ADR-0007"""
-        from email_to_disk.analysis.pipeline import process_mailbox_timeline
+        from argos.analysis.pipeline import process_mailbox_timeline
 
         calls = []
 
@@ -419,7 +419,7 @@ class TestTheAnalysisLoopObeysIt:
 
         root = self._mailbox(tmp_path)
         monkeypatch.setattr(
-            "email_to_disk.analysis.pipeline.create_provider",
+            "argos.analysis.pipeline.create_provider",
             lambda *a, **k: Counting(),
         )
 
@@ -435,7 +435,7 @@ class TestTheAnalysisLoopObeysIt:
 
         id: ADR-0007
         """
-        from email_to_disk.analysis.pipeline import process_mailbox_timeline
+        from argos.analysis.pipeline import process_mailbox_timeline
 
         seen = []
 
@@ -457,7 +457,7 @@ class TestTheAnalysisLoopObeysIt:
 
         root = self._mailbox(tmp_path)
         monkeypatch.setattr(
-            "email_to_disk.analysis.pipeline.create_provider",
+            "argos.analysis.pipeline.create_provider",
             lambda *a, **k: StopsAfterOne(),
         )
 
@@ -480,7 +480,7 @@ class TestEveryLongStageObeysIt:
         self, tmp_path: Path, settings_for, capsys
     ):
         """id: ADR-0007"""
-        from email_to_disk.convert import run_extraction
+        from argos.convert import run_extraction
         from tests.fixtures import MailboxSpec, build_mailbox
 
         root = build_mailbox(
@@ -502,7 +502,7 @@ class TestEveryLongStageObeysIt:
 
         id: ADR-0007
         """
-        from email_to_disk.convert import run_extraction
+        from argos.convert import run_extraction
         from tests.fixtures import MailboxSpec, build_mailbox
 
         root = build_mailbox(
@@ -525,7 +525,7 @@ class TestEveryLongStageObeysIt:
         """
         import threading
 
-        from email_to_disk.convert import run_extraction
+        from argos.convert import run_extraction
         from tests.fixtures import MailboxSpec, build_mailbox
 
         root = build_mailbox(
@@ -547,7 +547,7 @@ class TestEveryLongStageObeysIt:
         self, tmp_path: Path, settings_for, monkeypatch, capsys
     ):
         """id: ADR-0007"""
-        from email_to_disk.analysis import translator
+        from argos.analysis import translator
 
         class Exploding:
             def check_health(self):
@@ -581,8 +581,8 @@ class TestEveryLongStageObeysIt:
         """
         import imaplib
 
-        from email_to_disk.acquire import imap as imap_module
-        from email_to_disk.acquire import mail_exporter
+        from argos.acquire import imap as imap_module
+        from argos.acquire import mail_exporter
         from tests import test_mail_exporter as harness
 
         # What the module's own `fake_imap` fixture does; it is local to that
@@ -625,11 +625,9 @@ class TestUnload:
 
         id: ADR-0007
         """
-        from email_to_disk.cli import _unload_model
+        from argos.cli import _unload_model
 
-        monkeypatch.setattr(
-            "email_to_disk.llm.create_provider", lambda *a, **k: _Releasing()
-        )
+        monkeypatch.setattr("argos.llm.create_provider", lambda *a, **k: _Releasing())
         _unload_model(settings_for(tmp_path))
 
         out = capsys.readouterr().out
@@ -640,12 +638,10 @@ class TestUnload:
         self, tmp_path: Path, settings_for, monkeypatch, capsys
     ):
         """id: ADR-0007"""
-        from email_to_disk.cli import _unload_model
+        from argos.cli import _unload_model
 
         control.write_state(tmp_path, control.PAUSED)
-        monkeypatch.setattr(
-            "email_to_disk.llm.create_provider", lambda *a, **k: _Releasing()
-        )
+        monkeypatch.setattr("argos.llm.create_provider", lambda *a, **k: _Releasing())
         _unload_model(settings_for(tmp_path))
 
         out = capsys.readouterr().out
@@ -662,10 +658,10 @@ class TestFlagCombinations:
         """id: ADR-0007"""
         from argparse import Namespace
 
-        from email_to_disk.cli import run_control
+        from argos.cli import run_control
 
         control.write_state(tmp_path, control.PAUSED, "old")
-        monkeypatch.setattr("email_to_disk.cli._unload_model", lambda settings: None)
+        monkeypatch.setattr("argos.cli._unload_model", lambda settings: None)
         run_control(
             settings_for(tmp_path),
             Namespace(
@@ -680,11 +676,11 @@ class TestFlagCombinations:
         """id: ADR-0007"""
         from argparse import Namespace
 
-        from email_to_disk.cli import run_control
+        from argos.cli import run_control
 
         called = []
         monkeypatch.setattr(
-            "email_to_disk.cli._unload_model", lambda settings: called.append(True)
+            "argos.cli._unload_model", lambda settings: called.append(True)
         )
         run_control(
             settings_for(tmp_path),
@@ -708,12 +704,12 @@ class TestFlagCombinations:
         """id: ADR-0007"""
         from argparse import Namespace
 
-        from email_to_disk.cli import run_control
+        from argos.cli import run_control
 
         control.write_state(tmp_path, control.PAUSED)
         called = []
         monkeypatch.setattr(
-            "email_to_disk.cli._unload_model", lambda settings: called.append(True)
+            "argos.cli._unload_model", lambda settings: called.append(True)
         )
         run_control(
             settings_for(tmp_path),

@@ -13,13 +13,13 @@ import sqlite3
 from collections import Counter
 from pathlib import Path
 
-from email_to_disk.analysis.schema import EventKind
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.refresh import refresh_people, refresh_unit_records
-from email_to_disk.index.schema import index_path
-from email_to_disk.serve.corrections import correct
-from email_to_disk.serve.http import dispatch
+from argos.analysis.schema import EventKind
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.refresh import refresh_people, refresh_unit_records
+from argos.index.schema import index_path
+from argos.serve.corrections import correct
+from argos.serve.http import dispatch
 from tests.test_index_query import ANNA, BOB, BODY, event, unit
 
 FIRST = "2024-01-15_0930_a_1001"
@@ -192,7 +192,7 @@ def test_the_workshop_corrects_without_rebuilding_the_index(tmp_path):
 
 def test_a_participant_correction_resolves_the_people_as_a_full_build_would(tmp_path):
     """id: ADR-0008"""
-    from email_to_disk.analysis.schema import Participant, ParticipantSource, SourceRef
+    from argos.analysis.schema import Participant, ParticipantSource, SourceRef
 
     found = Participant(
         "Carla Beispiel",

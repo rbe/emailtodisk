@@ -2,11 +2,11 @@
 
 ## Zweck und Begriffe
 
-Dieser Leitfaden zeigt an einem erfundenen Konflikt, wie Sie Streitpunkte und Gruppen in emailtodisk anlegen und lesen. Alle Namen und alle Zahlen in diesem Leitfaden sind erfunden.
+Dieser Leitfaden zeigt an einem erfundenen Konflikt, wie Sie Streitpunkte und Gruppen in argos anlegen und lesen. Alle Namen und alle Zahlen in diesem Leitfaden sind erfunden.
 
 Der Leitfaden beschreibt den Stand des Zweigs `ui-disputes-and-sides` vom 28. November 2026. Die Regeln für Gruppen stehen in der Datei `docs/adr/ADR-0016.md`. Die Regeln für Streitpunkte stehen in der Datei `docs/adr/ADR-0018.md`. Jede Änderung an den Gruppen ändert diesen Leitfaden im selben Pull Request.
 
-| Begriff | Bedeutung in emailtodisk |
+| Begriff | Bedeutung in argos |
 | --- | --- |
 | Gruppe | Ein Name, den Sie wählen, mit den Personen, die Sie zuordnen. |
 | Streitpunkt | Ein Thema, über das die Personen streiten. Ein Streitpunkt ist ein Eintrag in der Datei `disputes.json`. |
@@ -94,7 +94,7 @@ Helga Beispiel zeigt den Nutzen von Seiten je Streitpunkt. Mit nur zwei Gruppen 
 
 ### Eine Stelle ist keine Person
 
-Eine Gruppe enthält nur Personen. Die Schreibweise „das Jugendamt“ oder „die Kita“ in einer Nachricht nennt keine Person. emailtodisk führt eine solche Schreibweise in `people.json` unter `topics` und nicht unter `people`. Sie kann deshalb kein Mitglied sein. Die Gruppe „Jugendamt“ enthält in diesem Beispiel nur Karin Vogel. Einträge, die nur „das Jugendamt“ nennen, zählt die Gruppe nicht.
+Eine Gruppe enthält nur Personen. Die Schreibweise „das Jugendamt“ oder „die Kita“ in einer Nachricht nennt keine Person. argos führt eine solche Schreibweise in `people.json` unter `topics` und nicht unter `people`. Sie kann deshalb kein Mitglied sein. Die Gruppe „Jugendamt“ enthält in diesem Beispiel nur Karin Vogel. Einträge, die nur „das Jugendamt“ nennen, zählt die Gruppe nicht.
 
 ### So steht es in people.json
 
@@ -135,10 +135,10 @@ Ein Mitglied ist der Name der Person, wie er unter `people` steht. Der Schlüsse
 
 Sie brauchen drei Seiten der Oberfläche: die Warteschlange der Personen unter `/queue`, die Seite Gruppen unter `/groups` und die Seite Übersicht unter `/`.
 
-Voraussetzung: Das Archiv hat einen Index, Sie haben `make build` ausgeführt, und `corpus serve` läuft.
+Voraussetzung: Das Archiv hat einen Index, Sie haben `make build` ausgeführt, und `argos serve` läuft.
 
 1. **Personen übernehmen.** Öffnen Sie `/queue`. Wählen Sie jede der 16 Personen, ordnen Sie ihre Adressen zu und drücken Sie „Übernehmen“.
-2. **Index neu erstellen.** Nach Schritt 1 meldet jede Seite, dass sich `people.json` nach dem Index geändert hat. Drücken Sie dort „Index neu aufbauen“ oder führen Sie `corpus index` aus. Ohne diesen Schritt zählt die Übersicht für eine neu übernommene Person keine Einträge.
+2. **Index neu erstellen.** Nach Schritt 1 meldet jede Seite, dass sich `people.json` nach dem Index geändert hat. Drücken Sie dort „Index neu aufbauen“ oder führen Sie `argos index` aus. Ohne diesen Schritt zählt die Übersicht für eine neu übernommene Person keine Einträge.
 3. **Streitpunkte anlegen.** Öffnen Sie `/groups`. Der Abschnitt „Streitpunkte“ steht über den Gruppen. Schreiben Sie „Wohnort“ in das Feld „Name des neuen Streitpunkts“ und drücken Sie „Streitpunkt anlegen“. Legen Sie danach „Umgang“ an. Schreiben Sie die Beschreibung in das Feld „Beschreibung des Streitpunkts …“ und drücken Sie „Beschreibung speichern“.
 4. **Gruppen anlegen.** Schreiben Sie den Namen in das Feld „Name der neuen Gruppe“ und drücken Sie „Gruppe anlegen“. Eine neue Gruppe steht am Ende der Liste.
 5. **Streitpunkt und Farbe wählen.** Jede Gruppe hat die Auswahl „Streitpunkt der Gruppe …“ und „Farbe der Gruppe …“. Die Seite speichert die Wahl sofort. Für „Wohnort: Seite Mutter“ wählen Sie „Wohnort“ und „Rot“. Für einen Kreis und eine Stelle wählen Sie „Kein Streitpunkt“.
@@ -164,7 +164,7 @@ Wenn der Server eine Änderung ablehnt, zeigt die Seite den Status und den Grund
 
 - Nach einer Änderung an einer Gruppe oder an einem Streitpunkt müssen Sie den Index nicht neu erstellen. Der Server liest die Gruppen bei jeder Anfrage aus `people.json` und die Streitpunkte aus `disputes.json`.
 - Wenn Sie eine Person in der Warteschlange umbenennen oder mit einer anderen Person zusammenführen, müssen Sie die Gruppen nicht anpassen. Derselbe Schreibvorgang ändert den Namen in jeder Gruppe.
-- Wenn `corpus people --ignore-below` eine Person aus `people.json` nimmt, müssen Sie die Gruppen nicht anpassen. Derselbe Schreibvorgang entfernt die Person aus jeder Gruppe.
+- Wenn `argos people --ignore-below` eine Person aus `people.json` nimmt, müssen Sie die Gruppen nicht anpassen. Derselbe Schreibvorgang entfernt die Person aus jeder Gruppe.
 
 ## Was die Übersicht zeigt und wie der Server zählt
 
@@ -199,7 +199,7 @@ Eine E-Mail von Maria an Thomas nennt beide. Ihre Einträge zählen deshalb in �
 
 | Hinweis in der Übersicht | Ursache | Was Sie tun |
 | --- | --- | --- |
-| „Der Index enthält diese Person noch nicht.“ | Sie haben die Person nach dem letzten Lauf von `corpus index` übernommen. | Führen Sie `corpus index` aus. |
+| „Der Index enthält diese Person noch nicht.“ | Sie haben die Person nach dem letzten Lauf von `argos index` übernommen. | Führen Sie `argos index` aus. |
 | „people.json enthält diese Person nicht.“ | Jemand hat den Namen von Hand in `groups` geschrieben, oder jemand hat die Person von Hand aus `people` gelöscht. | Entfernen Sie das Mitglied auf der Seite Gruppen, oder übernehmen Sie die Person in der Warteschlange. |
 
 Ein Klick auf ein Mitglied öffnet die Abfrage der klassischen Oberfläche für diese Person. Dort sehen Sie jeden Eintrag mit seiner Quelle.
@@ -219,7 +219,7 @@ Zehn Regeln und vier Grenzen bestimmen, was Sie mit Gruppen und Streitpunkten he
 - Nur eine Person aus `people.json` kann Mitglied sein. Einen Entwurfseintrag, den Sie nicht bearbeitet haben, zeigt die Seite Gruppen nicht.
 - Eine Änderung an einer Gruppe braucht keinen neuen Index.
 - Die Gruppen stehen nur in `people.json`. Der Index enthält sie nicht.
-- `corpus people --draft` behält die Gruppen.
+- `argos people --draft` behält die Gruppen.
 
 ### Grenzen
 
@@ -244,7 +244,7 @@ Der Eigentümer hat am 27. November 2026 eine weitere Änderung entschieden. Sie
 
 Claude hat diesen Leitfaden am 26. November 2026 als Bericht geschrieben und am 28. November 2026 zweimal angepasst: an den Stand von `main` und an die Streitpunkte.
 
-- Claude hat die Regeln und die Zählregeln im Code gelesen und die Tests dazu ausgeführt: `src/email_to_disk/index/people_groups.py`, `src/email_to_disk/index/disputes.py`, `src/email_to_disk/index/overview.py`, `tests/test_people_groups.py`, `tests/test_serve_groups.py`, `tests/test_disputes.py`, `tests/test_serve_disputes.py`.
+- Claude hat die Regeln und die Zählregeln im Code gelesen und die Tests dazu ausgeführt: `src/argos/index/people_groups.py`, `src/argos/index/disputes.py`, `src/argos/index/overview.py`, `tests/test_people_groups.py`, `tests/test_serve_groups.py`, `tests/test_disputes.py`, `tests/test_serve_disputes.py`.
 - Claude hat die Schritte auf den Seiten Gruppen und Übersicht in einem Browser ausgeführt, auf einem erzeugten Archiv mit 4 Personen und 2 Gruppen.
 - Claude hat das Beispiel mit 16 Personen und 11 Gruppen nicht ausgeführt.
-- Claude hat die Schritte in der Warteschlange `/queue` und die Regel für `corpus people --ignore-below` im Code gelesen und nicht ausgeführt.
+- Claude hat die Schritte in der Warteschlange `/queue` und die Regel für `argos people --ignore-below` im Code gelesen und nicht ausgeführt.

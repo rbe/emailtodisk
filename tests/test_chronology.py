@@ -10,7 +10,7 @@ from datetime import date
 
 import pytest
 
-from email_to_disk.index.chronology import (
+from argos.index.chronology import (
     SLUG_LIMIT,
     DraftRefused,
     dispute_draft,
@@ -18,10 +18,10 @@ from email_to_disk.index.chronology import (
     person_draft,
     slug,
 )
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
-from email_to_disk.serve import http
-from email_to_disk.serve.chronologies import TEXT_LIMIT
-from email_to_disk.serve.http import dispatch
+from argos.index.people import MANUAL_PEOPLE_FILENAME
+from argos.serve import http
+from argos.serve.chronologies import TEXT_LIMIT
+from argos.serve.http import dispatch
 from tests.test_query_roles import Index
 from tests.test_serve import _req
 

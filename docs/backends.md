@@ -54,8 +54,8 @@ things, scrap paper and exam sheet:
 - **oMLX** returns `reasoning_content` and `content`, when the model has a *reasoning parser* in the
   settings of oMLX. Without one it knows only one stream.
 
-The AI service of OrgMe names the model, and `corpus` asks it there. The two backends above are the
-local ones. A third kind, a **cloud AI**, is used only when its switch for emailtodisk is on in the AI
+The AI service of OrgMe names the model, and `argos` asks it there. The two backends above are the
+local ones. A third kind, a **cloud AI**, is used only when its switch for argos is on in the AI
 settings and a run passes `--remote`. Its constrained decoding is `best_effort`: the schema is sent, some
 cloud models honour it and some ignore it, and the parser's fallbacks handle both. Anthropic can think
 first. For a cloud AI with the API of OpenAI, `budget` lists `llm.enable_thinking` as ignored.
@@ -115,7 +115,7 @@ Whether thinking improves the extraction on your model is a question for the ben
 Don't guess, and don't trust this page against your own machine. Ask:
 
 ```bash
-make corpus ARGS="budget"
+make argos ARGS="budget"
 make diag
 ```
 
@@ -176,13 +176,13 @@ landed, and wants to bring that archive up without losing what was already compu
 
 **The operational sequence, in order:**
 
-1. **If a run was stopped mid-way:** run `corpus control --clear` before anything else.
+1. **If a run was stopped mid-way:** run `argos control --clear` before anything else.
    A leftover `.run-control.json` set to STOPPING causes the next `summarize` to exit immediately.
 
 2. **Repair the timeline without model calls:**
    ```bash
-   uv run corpus render
-   uv run corpus index
+   uv run argos render
+   uv run argos index
    ```
    `render` tops the timeline up from every `analysis.json` on disk — the Phase 0 fix for the
    prune-on-stop bug (A3/A7/C2). `index` rebuilds the query layer. A real run over this archive
@@ -193,8 +193,8 @@ landed, and wants to bring that archive up without losing what was already compu
    Every IMAP stream lives at `<account>/<folder>/` since
    [wave 92](waves/92-every-stream-gets-its-own-directory-from-the-start.md), and `export` refuses
    while mail still lives at the archive root (or under `<folder>/` or `<account>/` alone). That
-   refusal (ACQ-1) exists because silent migration is not safe. `corpus nest --dry-run`
-   then `corpus nest` (alias `nest-mail`) moves the mail
+   refusal (ACQ-1) exists because silent migration is not safe. `argos nest --dry-run`
+   then `argos nest` (alias `nest-mail`) moves the mail
    ([wave 52](waves/52-the-chat-sat-in-the-same-dated-folder.md),
    [wave 53](waves/53-the-primary-skipped-the-folder-the-others-used.md)), and, since
    [wave 99](waves/99-a-chat-a-scanned-letter-and-a-web-page-shared-one-day-folder.md), chat, file
@@ -202,7 +202,7 @@ landed, and wants to bring that archive up without losing what was already compu
    trigger the refusal as well, for every import. Re-export writes
    back into existing folders, repairing HTML-only bodies and identity (EXT-4/ACQ-2). Then:
    ```bash
-   make corpus ARGS="summarize --redo-changed-sources"
+   make argos ARGS="summarize --redo-changed-sources"
    ```
    only if message bodies actually moved. If `export -v` finds 0 new messages (as it did here at
    resume UID 446), no bodies moved and no re-summarising follows.
@@ -213,7 +213,7 @@ landed, and wants to bring that archive up without losing what was already compu
 
 5. **Attachments: run `convert` without `--force`.**
    ```bash
-   uv run corpus convert
+   uv run argos convert
    ```
    This is the safe backfill. The Phase 0 fix (EXT-1/L11/L12/EXT-2) means `convert --force` no
    longer clobbers a user-authored `.md` file that sits beside a PDF — but a flagless `convert` is
@@ -221,8 +221,8 @@ landed, and wants to bring that archive up without losing what was already compu
 
 6. **Chat: stamp fingerprints from the bodies already on disk.**
    ```bash
-   uv run corpus import-chat --backfill-fingerprints --dry-run
-   uv run corpus import-chat --backfill-fingerprints
+   uv run argos import-chat --backfill-fingerprints --dry-run
+   uv run argos import-chat --backfill-fingerprints
    ```
    That is metadata only — no export, no body rewrite. A later
    `import-chat --from PATH --refresh` then has something to check; without the

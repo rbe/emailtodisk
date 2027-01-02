@@ -1,4 +1,4 @@
-"""The owner changes the AI settings while ``corpus`` runs: the run ends there.
+"""The owner changes the AI settings while ``argos`` runs: the run ends there.
 
 Each unit records which model answered. So no second model may answer in the
 same run, and no unit after the change may count as failed.
@@ -9,11 +9,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from email_to_disk.analysis.pipeline import process_mailbox_timeline
-from email_to_disk.analysis.translator import translate_files
-from email_to_disk.index.adjudicate import adjudicate, format_stats
-from email_to_disk.llm.service_provider import AiServiceProvider
-from email_to_disk.settings import LLMSettings, PipelineSettings
+from argos.analysis.pipeline import process_mailbox_timeline
+from argos.analysis.translator import translate_files
+from argos.index.adjudicate import adjudicate, format_stats
+from argos.llm.service_provider import AiServiceProvider
+from argos.settings import LLMSettings, PipelineSettings
 
 from .fixtures.ai_service import CLOUD_OPENAI, LOCAL_OLLAMA, FakeAiService, answer
 from .test_index_adjudicate import corpus, opened
@@ -43,9 +43,7 @@ def test_summarize_ends_and_says_why(tmp_path: Path, monkeypatch, capsys):
     archive = corpus(tmp_path)
     # One question is the check before the run.
     service = _ChangedAfter('{"gist": "g", "events": []}', answers=1)
-    monkeypatch.setattr(
-        "email_to_disk.analysis.pipeline.create_provider", _provider(service)
-    )
+    monkeypatch.setattr("argos.analysis.pipeline.create_provider", _provider(service))
 
     outcome = process_mailbox_timeline(
         PipelineSettings(output_dir=str(archive), force=True)
@@ -80,9 +78,7 @@ def test_translate_ends_and_counts_no_failure(tmp_path: Path, monkeypatch, capsy
     for unit in archive.glob("*_100?"):
         (unit / "unit_summary.md").write_text("Ein Satz.\n", encoding="utf-8")
     service = _ChangedAfter("A sentence.", answers=1)
-    monkeypatch.setattr(
-        "email_to_disk.analysis.translator.create_provider", _provider(service)
-    )
+    monkeypatch.setattr("argos.analysis.translator.create_provider", _provider(service))
 
     results = translate_files(PipelineSettings(output_dir=str(archive)))
 

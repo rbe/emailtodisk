@@ -14,7 +14,7 @@ import unicodedata
 
 import pytest
 
-from email_to_disk.archive.provenance import (
+from argos.archive.provenance import (
     GENERATOR,
     SIDECAR_MANIFEST_NAME,
     SidecarRecord,
@@ -162,6 +162,23 @@ class TestNothingIsProofButARecord:
         )
 
         assert read_manifest(tmp_path) == {}
+
+    def test_a_manifest_with_the_former_program_name_is_still_ours(self, tmp_path):
+        """An archive from before 0.18.0 keeps the record of its sidecars.
+
+        id: ADR-0012
+        """
+        (tmp_path / SIDECAR_MANIFEST_NAME).write_text(
+            json.dumps(
+                {
+                    "generated_by": "email-to-disk.convert",
+                    "sidecars": {"a.md": {"source_file": "a.pdf"}},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        assert set(read_manifest(tmp_path)) == {"a.md"}
 
     @pytest.mark.parametrize("entries", ["not-a-mapping", [], 7])
     def test_a_manifest_whose_entries_are_the_wrong_shape_makes_no_claim(

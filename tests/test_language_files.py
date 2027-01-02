@@ -8,13 +8,13 @@ from pathlib import Path
 
 import pytest
 
-import email_to_disk.archive as archive_package
-from email_to_disk.analysis.quote_dates import dates_in
-from email_to_disk.archive import language_words
-from email_to_disk.archive.envelope import Envelope, Party
-from email_to_disk.archive.letter_cues import letter_cues
-from email_to_disk.archive.month_names import MONTH_NAMES
-from email_to_disk.archive.quoted_history import mail_spans
+import argos.archive as archive_package
+from argos.analysis.quote_dates import dates_in
+from argos.archive import language_words
+from argos.archive.envelope import Envelope, Party
+from argos.archive.letter_cues import letter_cues
+from argos.archive.month_names import MONTH_NAMES
+from argos.archive.quoted_history import mail_spans
 
 LANGUAGES = Path(archive_package.__file__).parent / "languages"
 

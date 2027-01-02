@@ -3,9 +3,9 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Overview } from "./api";
-import { emailtodiskUi, navGroup, navGroups, routes } from "./package";
+import { argosUi, navGroup, navGroups, routes } from "./package";
 
-const API_BASE = "/api/subsystems/emailtodisk";
+const API_BASE = "/api/subsystems/argos";
 
 const OVERVIEW: Overview = {
   has_index: true,
@@ -46,16 +46,16 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-describe("the UI package emailtodisk/ui", () => {
+describe("the UI package argos/ui", () => {
   it("names one route for each item of its group in the sidebar", () => {
-    expect(navGroup.id).toBe("emailtodisk");
+    expect(navGroup.id).toBe("argos");
     // The routes unit and person have no item: they are reached by a link.
     expect(navGroup.items.map((item) => item.href)).toEqual(
       routes
         .filter((route) => route.path !== "unit" && route.path !== "person")
         .map((route) => route.path),
     );
-    expect(emailtodiskUi).toEqual({ navGroup, navGroups, routes });
+    expect(argosUi).toEqual({ navGroup, navGroups, routes });
   });
 
   it("has the same items in German and in English, with the labels of each language", () => {
@@ -69,7 +69,7 @@ describe("the UI package emailtodisk/ui", () => {
   });
 
   it("follows the language of the shell and shows no switch then", async () => {
-    window.localStorage.setItem("corpus.language", "en");
+    window.localStorage.setItem("argos.language", "en");
     serverAnswers(OVERVIEW);
     const Overview = routes[0]!.Page;
 
@@ -85,11 +85,11 @@ describe("the UI package emailtodisk/ui", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Overview" }),
     ).toBeVisible();
-    expect(window.localStorage.getItem("corpus.language")).toBe("en");
+    expect(window.localStorage.getItem("argos.language")).toBe("en");
   });
 
   it("keeps its own switch in a shell that gives no language", async () => {
-    window.localStorage.setItem("corpus.language", "en");
+    window.localStorage.setItem("argos.language", "en");
     serverAnswers(OVERVIEW);
     const Overview = routes[0]!.Page;
 
@@ -102,7 +102,7 @@ describe("the UI package emailtodisk/ui", () => {
   });
 
   it("asks the API under apiBase and links a person to the relative page of that person", async () => {
-    window.localStorage.setItem("corpus.language", "en");
+    window.localStorage.setItem("argos.language", "en");
     const fetchMock = serverAnswers(OVERVIEW);
     const Overview = routes[0]!.Page;
 
@@ -114,7 +114,7 @@ describe("the UI package emailtodisk/ui", () => {
   });
 
   it("asks the state of the index under apiBase and shows the stale notice inside OrgMe", async () => {
-    window.localStorage.setItem("corpus.language", "en");
+    window.localStorage.setItem("argos.language", "en");
     const fetchMock = serverAnswers({ ...OVERVIEW, people_changed: true });
     const Overview = routes[0]!.Page;
 
@@ -128,7 +128,7 @@ describe("the UI package emailtodisk/ui", () => {
   });
 
   it("names the route timeline with the item Zeitleiste and asks the timeline under apiBase", async () => {
-    window.localStorage.setItem("corpus.language", "en");
+    window.localStorage.setItem("argos.language", "en");
     const fetchMock = vi.fn<typeof fetch>(async (input) =>
       String(input).endsWith("/api/lookups")
         ? new Response(JSON.stringify({ event_kinds: [] }))
@@ -164,7 +164,7 @@ describe("the UI package emailtodisk/ui", () => {
   });
 
   it("names the route query with the item Suche and asks the query under apiBase", async () => {
-    window.localStorage.setItem("corpus.language", "en");
+    window.localStorage.setItem("argos.language", "en");
     const fetchMock = vi.fn<typeof fetch>(async (input) =>
       String(input).endsWith("/api/query")
         ? new Response(JSON.stringify({ matched_units: 0, units: [] }))
@@ -195,7 +195,7 @@ describe("the UI package emailtodisk/ui", () => {
   });
 
   it("names the route people with the item Personen and asks the people under apiBase", async () => {
-    window.localStorage.setItem("corpus.language", "en");
+    window.localStorage.setItem("argos.language", "en");
     const fetchMock = vi.fn<typeof fetch>(async (input) =>
       String(input).endsWith("/api/lookups")
         ? new Response(JSON.stringify({ event_kinds: [], person_statuses: [] }))
@@ -229,7 +229,7 @@ describe("the UI package emailtodisk/ui", () => {
   });
 
   it("names the route queue with the item Warteschlange and asks the queue and the card under apiBase", async () => {
-    window.localStorage.setItem("corpus.language", "en");
+    window.localStorage.setItem("argos.language", "en");
     const state = {
       directory: [],
       people: 0,
@@ -283,7 +283,7 @@ describe("the UI package emailtodisk/ui", () => {
 
   // id: ADR-2026-12-14-z4w
   it("names the route chronology with the item Chronologie and asks the files under apiBase", async () => {
-    window.localStorage.setItem("corpus.language", "en");
+    window.localStorage.setItem("argos.language", "en");
     const fetchMock = vi.fn<typeof fetch>(
       async (input) =>
         new Response(
@@ -314,8 +314,8 @@ describe("the UI package emailtodisk/ui", () => {
   });
 
   it("names the route unit without an item of the sidebar and asks the unit under apiBase", async () => {
-    window.localStorage.setItem("corpus.language", "en");
-    window.history.pushState({}, "", "/subsystems/emailtodisk/unit?path=u");
+    window.localStorage.setItem("argos.language", "en");
+    window.history.pushState({}, "", "/subsystems/argos/unit?path=u");
     const fetchMock = vi.fn<typeof fetch>(
       async () =>
         new Response(JSON.stringify({ error: "No unit." }), { status: 404 }),
@@ -338,12 +338,8 @@ describe("the UI package emailtodisk/ui", () => {
   });
 
   it("names the route person without an item of the sidebar and asks the card under apiBase", async () => {
-    window.localStorage.setItem("corpus.language", "en");
-    window.history.pushState(
-      {},
-      "",
-      "/subsystems/emailtodisk/person?name=Carla",
-    );
+    window.localStorage.setItem("argos.language", "en");
+    window.history.pushState({}, "", "/subsystems/argos/person?name=Carla");
     const fetchMock = vi.fn<typeof fetch>(
       async () =>
         new Response(JSON.stringify({ error: "No such person." }), {
@@ -368,7 +364,7 @@ describe("the UI package emailtodisk/ui", () => {
   });
 
   it("switches the page to German without the language of the shell", async () => {
-    window.localStorage.setItem("corpus.language", "en");
+    window.localStorage.setItem("argos.language", "en");
     document.documentElement.lang = "xx";
     serverAnswers({ has_index: false, built_at: "" });
     const Overview = routes[0]!.Page;
@@ -377,12 +373,12 @@ describe("the UI package emailtodisk/ui", () => {
     await userEvent.click(screen.getByRole("button", { name: "Deutsch" }));
 
     expect(container.firstElementChild).toHaveAttribute("lang", "de");
-    expect(container.firstElementChild).toHaveClass("emailtodisk-ui");
+    expect(container.firstElementChild).toHaveClass("argos-ui");
     expect(document.documentElement.lang).toBe("xx");
   });
 });
 
-describe("the pages that exist only on the origin of corpus serve", () => {
+describe("the pages that exist only on the origin of argos serve", () => {
   // id: ADR-0014
   it("has no route and no item in the sidebar for Redo and Import", () => {
     const paths = routes.map((route) => route.path);

@@ -14,16 +14,16 @@ import threading
 import time
 from urllib.parse import quote
 
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.serve.http import _MAX_BODY, dispatch, make_server
-from email_to_disk.serve.subsystem_import import (
+from argos.archive.storage import ArchiveStorage
+from argos.serve.http import _MAX_BODY, dispatch, make_server
+from argos.serve.subsystem_import import (
     IMPORT_TTL_SECONDS,
     STAGING_DIR,
     is_plain_name,
     remove_stale_imports,
     unit_folder_name,
 )
-from email_to_disk.serve.tls import certificate_files, server_context
+from argos.serve.tls import certificate_files, server_context
 from tests.test_serve import _req
 
 VIDEO = b"\x00\x01video bytes"

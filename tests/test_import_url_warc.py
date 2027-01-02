@@ -12,16 +12,16 @@ from pathlib import Path
 
 from warcio.archiveiterator import ArchiveIterator
 
-from email_to_disk.acquire.import_url import (
+from argos.acquire.import_url import (
     Fetched,
     UrlImportError,
     run_url_import,
 )
-from email_to_disk.archive.identity import identity_for_documents
-from email_to_disk.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
-from email_to_disk.convert.registry import build_default_registry
-from email_to_disk.convert.warc import WarcConverter
-from email_to_disk.settings import PipelineSettings
+from argos.archive.identity import identity_for_documents
+from argos.archive.storage import UNIT_METADATA_FILENAME, ArchiveStorage
+from argos.convert.registry import build_default_registry
+from argos.convert.warc import WarcConverter
+from argos.settings import PipelineSettings
 
 PAGE = "https://example.com/info/rules"
 HOST = "https://example.com"
@@ -137,7 +137,7 @@ def test_the_first_response_is_the_page_and_the_order_is_images_documents_pages(
     records = read_warc(unit / "rules.warc")
     assert records[0]["type"] == "warcinfo"
     assert records[0]["version"] == "WARC/1.1"
-    assert b"software: corpus import-url" in records[0]["body"]
+    assert b"software: argos import-url" in records[0]["body"]
     assert b"format: WARC File Format 1.1" in records[0]["body"]
     uris = [r["uri"] for r in records if r["type"] == "response"]
     assert uris == [PAGE, IMAGE, SRCSET_SMALL, SRCSET_LARGE, PDF, LINKED]
@@ -236,7 +236,7 @@ def test_a_private_address_image_is_refused_and_counted(
     page = html_fetched(PAGE, f'<img src="{private}"><img src="{IMAGE}">'.encode())
     mapping = {PAGE: page, IMAGE: site()[IMAGE]}
     monkeypatch.setattr(
-        "email_to_disk.acquire.import_url.socket.getaddrinfo",
+        "argos.acquire.import_url.socket.getaddrinfo",
         lambda host, port, **kw: [(2, 1, 6, "", (host, port))],
     )
 
@@ -356,7 +356,7 @@ def test_a_failed_write_leaves_no_half_file(tmp_path, settings_for, monkeypatch)
     def boom(*args, **kwargs):
         raise OSError("disk full")
 
-    monkeypatch.setattr("email_to_disk.acquire.import_url.os.replace", boom)
+    monkeypatch.setattr("argos.acquire.import_url.os.replace", boom)
 
     try:
         run(tmp_path, settings_for)
@@ -405,7 +405,7 @@ class FakeRenderer:
         self.calls = 0
 
     def __call__(self, page_url, page, fetch, policy, *, admit, stored, on_failure):
-        from email_to_disk.acquire.page_render import Rendered, RequestAnswerer
+        from argos.acquire.page_render import Rendered, RequestAnswerer
 
         self.calls += 1
         if not self.result:
@@ -520,7 +520,7 @@ def test_a_private_address_the_browser_asks_for_is_refused_and_reported(
     """id: ADR-0001"""
     private = "https://10.0.0.7/track.js"
     monkeypatch.setattr(
-        "email_to_disk.acquire.import_url.socket.getaddrinfo",
+        "argos.acquire.import_url.socket.getaddrinfo",
         lambda host, port, **kw: [(2, 1, 6, "", (host, port))],
     )
 
@@ -541,7 +541,7 @@ def test_without_the_browser_the_run_says_how_to_install_it_and_still_imports(
 ):
     """id: ADR-0005"""
     monkeypatch.setattr(
-        "email_to_disk.acquire.page_render.browser_available",
+        "argos.acquire.page_render.browser_available",
         lambda: "playwright is not installed",
     )
 

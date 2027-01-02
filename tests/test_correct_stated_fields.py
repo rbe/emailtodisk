@@ -3,7 +3,7 @@
 Module 9 (wave 117) gave an event ``payment_direction`` (``sender_receives``,
 ``sender_pays``, ``unstated``), ``payment_state`` (``due``, ``paid``,
 ``unstated``) and ``decision_outcome`` (``accepted``, ``refused``,
-``unstated``), but ``corpus correct`` could not set them. The owner decided on
+``unstated``), but ``argos correct`` could not set them. The owner decided on
 18 November that they are editable, so that a wrong answer is fixed by hand and
 the index files the fix: a corrected ``paid`` closes the payment by itself
 (``reported-paid``), a corrected ``refused`` decision is a refusal.
@@ -27,25 +27,25 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk import cli
-from email_to_disk.analysis import review, store
-from email_to_disk.analysis.correct import build_correction, run_correct
-from email_to_disk.analysis.schema import EventKind
-from email_to_disk.archive import corrections
-from email_to_disk.archive.corrections import Correction, CorrectionError
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.index.build import build_index
-from email_to_disk.index.query_json import render_json
-from email_to_disk.index.query_spec import QuerySpec
-from email_to_disk.index.relations import (
+from argos import cli
+from argos.analysis import review, store
+from argos.analysis.correct import build_correction, run_correct
+from argos.analysis.schema import EventKind
+from argos.archive import corrections
+from argos.archive.corrections import Correction, CorrectionError
+from argos.archive.storage import ArchiveStorage
+from argos.index.build import build_index
+from argos.index.query_json import render_json
+from argos.index.query_spec import QuerySpec
+from argos.index.relations import (
     DERIVATION_PAID,
     DERIVATION_REPLY,
     OUTCOME_FULFILLED,
     OUTCOME_REFUSED,
     OUTCOME_RESPONDED,
 )
-from email_to_disk.index.schema import index_path
-from email_to_disk.serve import corrections as serve_corrections
+from argos.index.schema import index_path
+from argos.serve import corrections as serve_corrections
 from tests.test_index_query import ask
 from tests.test_index_relations import BODY, event, unit
 from tests.test_relations_phase2 import ANNA, BOB, headers
@@ -71,7 +71,7 @@ def decision(outcome: str):
 
 
 def correct(root: Path, settings_for, capsys, unit_name: str, *argv: str) -> str:
-    """``corpus correct UNIT --file BODY --quote QUOTE ARGV...``, parsed by the real parser."""
+    """``argos correct UNIT --file BODY --quote QUOTE ARGV...``, parsed by the real parser."""
     args = cli.build_parser().parse_args(
         ["correct", unit_name, "--file", BODY, "--quote", QUOTE, *argv]
     )
@@ -97,8 +97,8 @@ def unanswered(root: Path) -> list[str]:
 
 
 def closed_by_itself(root: Path) -> list[tuple[str, str, str]]:
-    from email_to_disk.index.query import _obligations_in_scope
-    from email_to_disk.index.query_command import open_index
+    from argos.index.query import _obligations_in_scope
+    from argos.index.query_command import open_index
 
     conn = open_index(root)
     conn.row_factory = sqlite3.Row

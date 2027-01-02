@@ -17,14 +17,14 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.archive import move_journal, nest, nest_mail, reorganize
-from email_to_disk.archive.nest import nest_archive
-from email_to_disk.archive.nest_mail import nest_mail_archive
-from email_to_disk.archive.reorganize import reorganize_archive
-from email_to_disk.archive.storage import ArchiveStorage, ExportState
-from email_to_disk.archive.units import UNIT_METADATA_FILENAME
-from email_to_disk.index.reanalyze import REANALYZE_FILENAME
-from email_to_disk.settings import ImapSettings
+from argos.archive import move_journal, nest, nest_mail, reorganize
+from argos.archive.nest import nest_archive
+from argos.archive.nest_mail import nest_mail_archive
+from argos.archive.reorganize import reorganize_archive
+from argos.archive.storage import ArchiveStorage, ExportState
+from argos.archive.units import UNIT_METADATA_FILENAME
+from argos.index.reanalyze import REANALYZE_FILENAME
+from argos.settings import ImapSettings
 
 JOURNAL = ".move-journal.json"
 
@@ -480,7 +480,7 @@ def test_imports_and_relate_refuse_while_a_journal_waits(
 
     id: ADR-0012
     """
-    from email_to_disk.index.adjudicate import run_relate
+    from argos.index.adjudicate import run_relate
 
     archive = tmp_path / "archive"
     archive.mkdir()
@@ -491,7 +491,7 @@ def test_imports_and_relate_refuse_while_a_journal_waits(
     with pytest.raises(nest_mail.RelocationRefused) as refused:
         nest_mail.refuse_until_nested(settings)
     assert ".move-journal.json" in refused.value.message
-    assert "corpus nest" in refused.value.message
+    assert "argos nest" in refused.value.message
 
     with pytest.raises(SystemExit) as stopped:
         run_relate(settings)

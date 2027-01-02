@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.acquire.duplicates import dedupe_mailbox, scan
+from argos.acquire.duplicates import dedupe_mailbox, scan
 from tests.fixtures import MailboxSpec, build_mailbox
 
 
@@ -176,7 +176,7 @@ def test_superseded_folders_leave_the_pipeline(mailbox, settings_for):
 
     id: ADR-0005
     """
-    from email_to_disk.archive.storage import ArchiveStorage
+    from argos.archive.storage import ArchiveStorage
 
     original = _folders(mailbox)[0]
     _clone(original, "9001")
@@ -284,8 +284,8 @@ def test_a_recorded_digest_and_one_read_from_the_eml_compare(tmp_path, settings_
     """
     import email
 
-    from email_to_disk.acquire.imap import attachments_digest
-    from email_to_disk.acquire.mime import MESSAGE_POLICY
+    from argos.acquire.imap import attachments_digest
+    from argos.acquire.mime import MESSAGE_POLICY
 
     eml = _invoice_eml(b"%PDF invoice 0001")
     recorded = attachments_digest(email.message_from_bytes(eml, policy=MESSAGE_POLICY))

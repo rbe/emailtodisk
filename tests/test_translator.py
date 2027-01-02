@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.analysis import translator
-from email_to_disk.analysis.translator import (
+from argos.analysis import translator
+from argos.analysis.translator import (
     FAILED,
     REFUSED,
     SKIPPED,
@@ -166,7 +166,7 @@ class TestFrontMatter:
             "",
             "# Just a document\n",
             "---\ngenerated_by: something-else\n---\n",  # another tool's block
-            "---\ngenerated_by: email-to-disk.translate\n",  # unterminated
+            "---\ngenerated_by: argos.translate\n",  # unterminated
             "---\nnot a key value line\n---\n",
         ],
     )

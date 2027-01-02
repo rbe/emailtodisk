@@ -1,4 +1,4 @@
-// The page reads JSON from `corpus serve` and counts nothing itself.
+// The page reads JSON from `argos serve` and counts nothing itself.
 
 export interface KindCount {
   kind: string;
@@ -154,7 +154,7 @@ async function request<T>(
 
 // Fired on document when the server asks for a sign-in, which ended while the
 // page is open.
-export const SIGNED_OUT_EVENT = "corpus:signed-out";
+export const SIGNED_OUT_EVENT = "argos:signed-out";
 
 function tellSignedOut(response: Response): void {
   if (response.status === 401)
@@ -163,7 +163,7 @@ function tellSignedOut(response: Response): void {
 
 // Fired on document after each successful write, so that the notice of a stale
 // index asks the server again without each page saying so.
-export const WROTE_EVENT = "corpus:wrote";
+export const WROTE_EVENT = "argos:wrote";
 
 // What GET /api/index/state answers. `people_changed` is true when people.json
 // changed after the index was built.
@@ -271,7 +271,7 @@ export function setNoteOutcome(
   });
 }
 
-// Builds the index, as `corpus index` does.
+// Builds the index, as `argos index` does.
 export function buildIndex(apiBase: string): Promise<unknown> {
   return request<unknown>(apiBase, "/api/index", { method: "POST" });
 }

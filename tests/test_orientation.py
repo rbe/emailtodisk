@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import pytest
 
-from email_to_disk.convert import orientation
-from email_to_disk.convert.orientation import (
+from argos.convert import orientation
+from argos.convert.orientation import (
     ACCEPT_MARGIN,
     UPRIGHT_CONFIDENCE,
     page_marker,
@@ -224,7 +224,7 @@ def test_both_markers_are_recognised_as_ocr_derived():
 
     id: ADR-0006
     """
-    from email_to_disk.archive.provenance import OCR_MARKER
+    from argos.archive.provenance import OCR_MARKER
 
     assert OCR_MARKER.search(page_marker(1, 0))
     assert OCR_MARKER.search(page_marker(1, 270))

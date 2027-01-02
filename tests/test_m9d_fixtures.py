@@ -22,9 +22,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from email_to_disk.archive.envelope import UNKNOWN_ENVELOPE
-from email_to_disk.archive.quoted_history import mail_spans
-from email_to_disk.archive.storage import ArchiveStorage
+from argos.archive.envelope import UNKNOWN_ENVELOPE
+from argos.archive.quoted_history import mail_spans
+from argos.archive.storage import ArchiveStorage
 from tests.fixtures import MailboxSpec, materialise_fact_corpus
 from tests.fixtures.corpus import fixture_fingerprints, group_for_folder
 from tests.fixtures.directory import fact_mentioned_person_letter
@@ -109,7 +109,7 @@ def _spans(text: str) -> dict[str, str]:
 
 @pytest.fixture(scope="module")
 def corpus(tmp_path_factory):
-    from email_to_disk.settings import PipelineSettings
+    from argos.settings import PipelineSettings
 
     root = tmp_path_factory.mktemp("m9d")
     archive = root / "archive"
@@ -652,7 +652,7 @@ def test_a_group_of_two_messages_is_measured_on_its_first(
 
 def test_every_relation_pair_renders_with_this_adjudicator():
     """id: ADR-0002"""
-    from email_to_disk.index.adjudicate import build_prompt
+    from argos.index.adjudicate import build_prompt
 
     assert sum(1 for _, _, answers, _ in RELATION_PAIRS if answers) == 6
     assert sum(1 for _, _, answers, _ in RELATION_PAIRS if not answers) == 6
@@ -689,7 +689,7 @@ def test_relate_scores_recall_and_outcomes(tmp_path, monkeypatch, settings_for):
 
 
 def _tiny_index(root: Path) -> None:
-    from email_to_disk.index.schema import index_path
+    from argos.index.schema import index_path
 
     root.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(index_path(root))
@@ -718,7 +718,7 @@ def _tiny_index(root: Path) -> None:
 
 def test_reply_edges_are_dumped_from_the_index_without_writing_it(tmp_path):
     """id: ADR-0002"""
-    from email_to_disk.index.schema import index_path
+    from argos.index.schema import index_path
 
     _tiny_index(tmp_path)
     before = index_path(tmp_path).read_bytes()
@@ -762,8 +762,8 @@ def test_src_names_the_tree_the_package_is_imported_from(tmp_path):
 
 def test_the_reply_whose_original_is_here_reaches_the_model_as_context(corpus):
     """id: ADR-0002"""
-    from email_to_disk.analysis.analyzers import StructuredAnalyzer
-    from email_to_disk.analysis.context_block import split_context
+    from argos.analysis.analyzers import StructuredAnalyzer
+    from argos.analysis.context_block import split_context
     from tests.fixtures.corpus import as_summarize_asks
 
     archive, _ = corpus
@@ -786,10 +786,10 @@ def test_a_package_without_the_fix_is_asked_as_it_was(monkeypatch, corpus):
 
     id: ADR-0002
     """
-    from email_to_disk.analysis.analyzers import StructuredAnalyzer
+    from argos.analysis.analyzers import StructuredAnalyzer
     from tests.fixtures.corpus import as_summarize_asks
 
-    monkeypatch.setitem(sys.modules, "email_to_disk.analysis.quoted_readings", None)
+    monkeypatch.setitem(sys.modules, "argos.analysis.quoted_readings", None)
     archive, _ = corpus
     unit = object()
     assert (
@@ -863,7 +863,7 @@ def test_a_model_that_reads_them_right_passes_every_payment_and_decision_fixture
     tmp_path, monkeypatch, settings_for
 ):
     """id: ADR-0002"""
-    from email_to_disk.analysis.schema import Event
+    from argos.analysis.schema import Event
 
     class Right(_Counting):
         def generate_structured(self, prompt, system_prompt="", schema=None):

@@ -1,7 +1,7 @@
 import pytest
 
-from email_to_disk.llm import chunking as chunking_mod
-from email_to_disk.llm.chunking import (
+from argos.llm import chunking as chunking_mod
+from argos.llm.chunking import (
     compute_chunk_budget,
     estimate_tokens,
     map_reduce,

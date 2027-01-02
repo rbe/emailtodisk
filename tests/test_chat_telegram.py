@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from email_to_disk.acquire.chat.telegram import parse_export, parse_html
+from argos.acquire.chat.telegram import parse_export, parse_html
 from tests.fixtures.chat import (
     COVERAGE_SPECS,
     as_messages,

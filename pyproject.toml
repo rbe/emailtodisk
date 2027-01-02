@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "email-to-disk"
-version = "0.17.0"
+name = "argos"
+version = "0.18.0"
 description = "Extract IMAP emails, convert PDFs (with OCR) to Markdown, and build AI timelines"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -23,7 +23,7 @@ browser = ["playwright>=1.65.3"]
 
 [project.scripts]
 # The one entry point. Every command is a `cli.COMMANDS` entry, not a script.
-corpus = "email_to_disk.cli:main"
+argos = "argos.cli:main"
 
 [dependency-groups]
 dev = [
@@ -37,8 +37,8 @@ dev = [
 # Git, so `artifacts` adds it when it is built. A `force-include` of the
 # static folder added each file a second time, and hatchling refused the
 # wheel (docs/adr/ADR-0014.md).
-packages = ["src/email_to_disk"]
-artifacts = ["src/email_to_disk/serve/static/app/"]
+packages = ["src/argos"]
+artifacts = ["src/argos/serve/static/app/"]
 
 [tool.pytest.ini_options]
 # Only the project tests. The installed skills under apm_modules/ are not tested here.

@@ -12,17 +12,17 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from email_to_disk.index.build import build_index
-from email_to_disk.index.people import MANUAL_PEOPLE_FILENAME
-from email_to_disk.index.query_command import open_index
-from email_to_disk.index.query_spec import QuerySpec, combination_refusal
-from email_to_disk.index.unresolved_people import (
+from argos.index.build import build_index
+from argos.index.people import MANUAL_PEOPLE_FILENAME
+from argos.index.query_command import open_index
+from argos.index.query_spec import QuerySpec, combination_refusal
+from argos.index.unresolved_people import (
     render_unresolved_json,
     render_unresolved_text,
     unresolved_people,
 )
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.analysis.schema import Participant
+from argos.archive.storage import ArchiveStorage
+from argos.analysis.schema import Participant
 from tests.test_index_query import event, unit
 
 
@@ -241,8 +241,8 @@ def test_the_command_refuses_the_combination_before_it_queries(
     tmp_path, capsys, settings_for
 ):
     """id: ADR-0008"""
-    from email_to_disk.cli import build_parser
-    from email_to_disk.index.query_command import run_query
+    from argos.cli import build_parser
+    from argos.index.query_command import run_query
 
     unit(
         tmp_path,
@@ -262,8 +262,8 @@ def test_the_command_refuses_the_combination_before_it_queries(
 
 def test_the_command_prints_the_listing(tmp_path, capsys, settings_for):
     """id: ADR-0008"""
-    from email_to_disk.cli import build_parser
-    from email_to_disk.index.query_command import run_query
+    from argos.cli import build_parser
+    from argos.index.query_command import run_query
 
     unit(
         tmp_path,

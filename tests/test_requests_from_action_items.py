@@ -10,21 +10,21 @@ other.
 
 from __future__ import annotations
 
-from email_to_disk.analysis.analyzers.structured import (
+from argos.analysis.analyzers.structured import (
     StructuredAnalyzer,
     parse_extraction,
     requests_for_action_items,
 )
-from email_to_disk.analysis.render import format_event
-from email_to_disk.analysis.schema import (
+from argos.analysis.render import format_event
+from argos.analysis.schema import (
     ADDED_FROM_ACTION_ITEM,
     ActionItem,
     Event,
     EventKind,
     SourceRef,
 )
-from email_to_disk.analysis.serde import event_from_dict, event_to_dict
-from email_to_disk.archive.storage import ArchiveStorage
+from argos.analysis.serde import event_from_dict, event_to_dict
+from argos.archive.storage import ArchiveStorage
 from tests.test_analyzers import FakeProvider
 
 BODY = "message_body.txt"

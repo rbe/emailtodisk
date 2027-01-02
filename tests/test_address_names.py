@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from email_to_disk.archive.storage import ArchiveStorage
-from email_to_disk.archive.units import _split_address, format_address
+from argos.archive.storage import ArchiveStorage
+from argos.archive.units import _split_address, format_address
 
 
 def unit_with_envelope(root: Path, headers: bytes) -> Path:

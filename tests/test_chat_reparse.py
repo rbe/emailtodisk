@@ -33,8 +33,8 @@ import time
 
 import pytest
 
-from email_to_disk.acquire.chat import importer
-from email_to_disk.acquire.chat.importer import (
+from argos.acquire.chat import importer
+from argos.acquire.chat.importer import (
     CHAT_STATE_FILENAME,
     ImportReport,
     conversation_fingerprint,
@@ -42,9 +42,9 @@ from email_to_disk.acquire.chat.importer import (
     read_conversation,
     run_chat_import,
 )
-from email_to_disk.acquire.chat.messages import ChatConversation, ChatMessage
-from email_to_disk.archive.layout import WHATSAPP
-from email_to_disk.archive.storage import (
+from argos.acquire.chat.messages import ChatConversation, ChatMessage
+from argos.archive.layout import WHATSAPP
+from argos.archive.storage import (
     ANALYSIS_FILENAME,
     BODY_FILENAME,
     UNIT_METADATA_FILENAME,
@@ -645,7 +645,7 @@ class TestTheExportsClock:
 
     def test_the_cli_passes_zone_and_reparse(self, tmp_path, settings, monkeypatch):
         """id: ADR-0005"""
-        from email_to_disk.cli import build_parser, run_import_chat
+        from argos.cli import build_parser, run_import_chat
 
         seen: dict = {}
 
