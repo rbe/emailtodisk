@@ -1818,8 +1818,9 @@ browser may then open `https://127.0.0.1:8447`. The menu shows "Abmelden" or "Si
 either. `make stop` leaves the login service running, because other apps use it too.
 
 A script cannot sign in. Give it a token: `ORGME_TOKEN_FILE` names a file with mode `600` by its
-absolute path, and the script sends `Authorization: Bearer <token>`. `make run` mounts the file. The
-token works with and without the login service ([ADR-0019](docs/adr/ADR-0019.md)).
+absolute path, and the script sends `Authorization: Bearer <token>`. Without the
+login service, `make run` says that it does not use the file, because a browser cannot send a token
+([ADR-0019](docs/adr/ADR-0019.md)).
 
 <a id="demo-data"></a>**A test without your own mail.** `make demo-data` writes an invented archive to
 `build/demo`, with dates around today: mails with attachments, a WhatsApp chat, a Telegram group, one

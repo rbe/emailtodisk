@@ -151,7 +151,7 @@ HUB_MOUNT = $${hub:+-v "$$hub:/var/cache/huggingface/hub:ro"}
 RUN_PREPARE = $(HUB_FIND); $(TOKEN_CHECK); mkdir -p "$(RUN_ARCHIVE)"; \
 	if [ -n "$(RUN_IMPORT)" ] && [ ! -d "$(RUN_IMPORT)" ]; then echo "run: IMPORT_DIR $(RUN_IMPORT) is no folder." >&2; exit 1; fi; \
 	if [ -n "$(RUN_INTERACTIVE)" ]; then echo "run: RUN_INTERACTIVE starts no AI service, so there is no model." >&2; fi; \
-	$(AI_FOLDERS); $(LOGIN_PREPARE)
+	$(AI_FOLDERS); $(LOGIN_PREPARE); $(TOKEN_ONLY_WITH_LOGIN)
 # The model comes from the AI service of rbe/orgme-ai, which stands beside corpus in
 # one pod (docs/adr/ADR-0001.md). make build and make image in the checkout of
 # rbe/orgme-ai build AI_IMAGE. Without that image corpus starts and has no model. The
@@ -188,6 +188,9 @@ LOGIN_IMAGE ?= localhost/orgme-login:local
 LOGIN_STATE_DIR ?= $${XDG_STATE_HOME:-$$HOME/.local/state}/orgme-login
 LOGIN_SERVICE = LOGIN_IMAGE="$(LOGIN_IMAGE)" LOGIN_STATE_DIR="$(LOGIN_STATE_DIR)" sh scripts/login-service.sh emailtodisk
 LOGIN_PREPARE = login_client=$$($(LOGIN_SERVICE) "$(HOST_PORT)" 8447) || exit 1
+# Without the sign-in, a token would lock the browser out, because a browser cannot send it.
+TOKEN_ONLY_WITH_LOGIN = if [ -n "$${ORGME_TOKEN_FILE:-}" ] && [ -z "$$login_client" ]; then \
+	echo "run: no login service, so ORGME_TOKEN_FILE is not used and serve asks nobody for a sign-in." >&2; ORGME_TOKEN_FILE=; fi
 LOGIN_ARGS = $${login_client:+-e ORGME_LOGIN_CLIENT_DIR=/login-client -v "$$login_client:/login-client:ro,z"}
 # An empty archive answers /api/overview with has_index false, and / is the
 # React page. serve speaks https only (docs/adr/ADR-0020.md), as the HTTP

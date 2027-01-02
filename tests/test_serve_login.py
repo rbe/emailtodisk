@@ -360,7 +360,13 @@ def test_a_link_in_the_frame_of_a_stored_page_needs_no_cookie(started):
     link_pass = urllib.parse.parse_qs(link.partition("?")[2])["pass"][0]
     assert f"pass={link_pass}" in linked.text
 
-    for path in (f"{DATA}?pass={link_pass}", f"/api/webpage?path={WARC}&pass=x"):
+    refused = (
+        f"{DATA}?pass={link_pass}",
+        f"/api/webpage?path={WARC}&pass=x",
+        # Another stored page: a hostile page may send its own pass away.
+        f"/api/webpage?path=2024-01-16_0930_other/start.warc&pass={link_pass}",
+    )
+    for path in refused:
         assert serve.ask(path).status == 401
     assert serve.ask(link, method="POST").status == 401
     serve.login.active = False

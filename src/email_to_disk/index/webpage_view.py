@@ -381,20 +381,20 @@ class _Rewriter(HTMLParser):
             self._out.append(f"&#{name};")
 
     def handle_comment(self, data: str) -> None:
-        if not self._skip_tag:
-            self._out.append(f"<!--{data}-->")
+        """Dropped, like ``<?...>`` and ``<![...]>``: a browser can end it earlier.
+
+        Then it reads the rest as markup that this class did not rewrite.
+        """
 
     def handle_decl(self, decl: str) -> None:
-        if not self._skip_tag:
+        if not self._skip_tag and decl.lower().startswith("doctype"):
             self._out.append(f"<!{decl}>")
 
     def handle_pi(self, data: str) -> None:
-        if not self._skip_tag:
-            self._out.append(f"<?{data}>")
+        """Dropped, see ``handle_comment``."""
 
     def unknown_decl(self, data: str) -> None:
-        if not self._skip_tag:
-            self._out.append(f"<![{data}]>")
+        """Dropped, see ``handle_comment``."""
 
     # Rewrites.
 
@@ -440,6 +440,8 @@ class _Rewriter(HTMLParser):
         live = False
         if tag in _LINK_TAGS:
             href = _attr(attrs, "href")
+            if href is None:
+                href = _attr(attrs, "xlink:href")  # A link in an SVG image.
             if href is not None:
                 link, live = self._link(href)
                 kept.extend(link)
@@ -449,7 +451,7 @@ class _Rewriter(HTMLParser):
             if name.startswith("on") or name in _FETCH_ATTRIBUTES:
                 continue
             if tag in _LINK_TAGS and (
-                name in ("href", LIVE_LINK_ATTRIBUTE)
+                name in ("href", "xlink:href", LIVE_LINK_ATTRIBUTE)
                 or (live and name in ("rel", "title"))
             ):
                 continue

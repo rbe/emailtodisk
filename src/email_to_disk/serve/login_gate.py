@@ -6,8 +6,9 @@ cookie, except GET /health.
 
 A stored web page is shown in a sandboxed frame, and a browser sends no cookie
 when the owner clicks a link there. So each link of such a page carries a link
-pass. It stands for the sign-in of the owner, opens only ``/api/webpage``, and
-ends with the sign-in.
+pass. It stands for the sign-in of the owner and ends with it. It opens only the
+pages of the same WARC file, because a hostile page may find a way to send its
+own links away.
 """
 
 from __future__ import annotations
@@ -189,7 +190,8 @@ class LoginGate:
     def __init__(self, service: LoginService, log: Callable[[str], None]) -> None:
         self._service = service
         self._log = log
-        self._passes: dict[str, str] = {}
+        #: For each pass its token and the path of its WARC file.
+        self._passes: dict[str, tuple[str, str]] = {}
         self._passes_lock = threading.Lock()
 
     def answer(self, visit: Visit) -> PageAnswer | None:
@@ -219,14 +221,17 @@ class LoginGate:
         return None
 
     def link_pass(self, visit: Visit) -> str:
-        """The pass for the links of a stored web page, for the sign-in of this visit."""
+        """The pass for the links of the stored web page that this visit opens."""
         token = self._token_of(visit)
-        if not token:
+        if not token or visit.path != FRAMED_PATH:
             return ""
+        opens = (token, visit.parameter("path"))
         with self._passes_lock:
-            known = (key for key, owner in self._passes.items() if owner == token)
+            known = (
+                key for key, known_for in self._passes.items() if known_for == opens
+            )
             link_pass = next(known, "") or secrets.token_urlsafe(32)
-            self._passes[link_pass] = token
+            self._passes[link_pass] = opens
             if len(self._passes) > MAX_LINK_PASSES:
                 del self._passes[next(iter(self._passes))]
             return link_pass
@@ -236,7 +241,8 @@ class LoginGate:
         if token or visit.method != "GET" or visit.path != FRAMED_PATH:
             return token
         with self._passes_lock:
-            return self._passes.get(visit.parameter(LINK_PASS), "")
+            token, warc_path = self._passes.get(visit.parameter(LINK_PASS), ("", ""))
+        return token if warc_path == visit.parameter("path") else ""
 
     def _refuse_foreign(self, visit: Visit) -> None:
         """A page of another site can reach this port, also under a name of its own."""

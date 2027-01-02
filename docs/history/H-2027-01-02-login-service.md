@@ -1,7 +1,7 @@
 ---
 id: H-2027-01-02-login-service
 title: corpus serve of make run asks for a sign-in
-adrs: [ADR-0019, ADR-2026-12-13-r22]
+adrs: [ADR-0009, ADR-0019, ADR-2026-12-13-r22]
 skills: [r-plan, r-record, r-develop, r-python, r-node, r-shell, r-review, r-security, r-privacy, r-ux-ui-design, r-api-design, r-observability, r-performance]
 roadmap: []
 proposals: []
@@ -15,6 +15,7 @@ The `corpus serve` of `make run` lets the login service `rbe/orgme-login` sign t
 
 - rule change: [ADR-0019](../adr/ADR-0019.md): "Own login service", 2027-01-01. The serve of `make run` follows rule 20 of the contract.
 - rule change: [ADR-2026-12-13-r22](../adr/ADR-2026-12-13-r22.md): "Own login service", 2027-01-01. Outside the pod, a signed-in browser passes beside the token.
+- rule change: [ADR-0009](../adr/ADR-0009.md): "Own login service", 2027-01-01. A stored web page is shown without its comments, because the parser and a browser can end a comment at different places.
 - size: large, because it changes who may read the archive and adds a protocol.
 - boundary: `serve/login_gate.py` decides who may pass, and only it asks `serve/login_service.py`. The routes know nothing of the sign-in.
 - pattern: the gate of `rbe/reelbox`, in Python with the standard library.
@@ -36,4 +37,15 @@ The `corpus serve` of `make run` lets the login service `rbe/orgme-login` sign t
 
 ## Review
 
-Not invoked yet.
+- `r-reviewer` read the plan and the code and found three defects. All are fixed.
+  - A prepared stored page could send its link pass to another site. The pass now opens only the pages of the same WARC file, and the rewriter drops comments and `<![...]>`, and it rewrites `xlink:href`.
+  - `ORGME_TOKEN_FILE` without the login service locked the browser out of `make run`. `make run` now says that it does not use the file.
+  - `docs/artifacts.md` said that every request needs the token.
+- security: two open routes, `/login` and `/login/callback`. The secret and the token file are mounted read-only. No defect is open.
+- privacy: the log holds no token, no code, and no path.
+- ux-ui-design: the sign-out link and the notice were seen in Chromium, in German.
+- api-design: `shared/openapi.json` names `503` at each route except `/health`.
+- observability: one line for each refused sign-in and each silence of the service.
+- performance: one question a minute for each token.
+- Tested in Chromium with the real login service: sign-in, a link in the frame of a stored page, sign-out, and the notice after one minute. The image held no Tesseract and no whisper.cpp there, because the package server of Debian is not reachable from the cloud. CI builds the full image.
+- Not tested: a Mac.

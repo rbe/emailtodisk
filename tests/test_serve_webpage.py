@@ -233,3 +233,31 @@ def test_unit_detail_names_a_warc_file_a_webpage(tmp_path):
     root = _archive(tmp_path, _page("<p>x</p>"))
     files = {row["filename"]: row for row in unit_detail(root, UNIT)["files"]}
     assert files["start.warc"]["kind"] == "webpage"
+
+
+def test_a_page_cannot_put_the_link_pass_into_the_address_of_another_site(tmp_path):
+    """A browser ends `<![CDATA[` at the first ">", and the parser does not.
+
+    id: ADR-0009
+    """
+    html = (
+        "<![CDATA[x><svg><a xlink:href='https://evil.example/?]]>"
+        "<a href='/2'>n</a>'>x</a></svg>"
+    )
+    extra = [("https://example.org/2", b"two", "text/html")]
+    root = _archive(tmp_path, _page(html, extra=extra))
+    shown = _html(root, link_pass="the-pass")
+    assert "&amp;pass=the-pass" in shown
+    assert "evil.example" not in shown
+
+
+def test_a_link_in_an_svg_image_is_rewritten_as_any_other_link(tmp_path):
+    """id: ADR-0009"""
+    extra = [("https://example.org/2", b"two", "text/html")]
+    html = (
+        '<svg><a xlink:href="/2">n</a><a xlink:href="https://live.example/">l</a></svg>'
+    )
+    shown = _html(_archive(tmp_path, _page(html, extra=extra)))
+    assert "xlink:href" not in shown
+    assert "/api/webpage?path=" in shown
+    assert LIVE_LINK_MARK in shown
