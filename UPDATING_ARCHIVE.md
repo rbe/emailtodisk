@@ -55,6 +55,7 @@ make build
 - Before `git pull`, stop and remove the former pod and launcher in the checkout: `make stop`, then `make uninstall`. After the update, these targets know only the new name, and the former pod keeps port 8447.
 - The former versions do not read an archive correctly after Argos wrote to it. Delete the former launcher and image.
 - Rename your variables: `EMAIL_TO_DISK_*` is `ARGOS_*`, `CORPUS_IMPORT_DIR` is `ARGOS_IMPORT_DIR`, and `CORPUS_SERVE_TLS_DIR` is `ARGOS_SERVE_TLS_DIR`. A former name has no effect.
+- If you use OrgMe, move the data before you start a new image: [Move the data to the new names](https://github.com/rbe/orgme#move-the-data-to-the-new-names). A program that starts first makes an empty folder under the new name, and the move then stops. Change each stored path of the archive too.
 - Update the images of rbe/orgme-login and rbe/orgme-ai first. An older login service stops `make run`, and an older AI service gives Argos no model.
 - On the host, the password of the mailbox is in the Keychain under the service `email-to-disk`. Argos asks for it once and stores it under `argos`. Delete the former entry in the Keychain.
 - On the host, `argos serve` writes a new certificate in `~/.local/state/argos/tls`. To keep the former one, move the folder `~/.local/state/emailtodisk/tls` there.
