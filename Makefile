@@ -87,7 +87,7 @@ COVERAGE_CMD = set -eu; \
 	$(NODE) npm exec -- vitest run --coverage $(VITEST_ARGS) $(VITEST_COVERAGE_ARGS); \
 	$(DIFF_COVER_ALL)
 # diff-cover reads both reports. The paths in the lcov file are relative to ui/.
-COVERAGE_REPORTS = build/coverage/coverage.xml ui/coverage/lcov.info@ui
+COVERAGE_REPORTS = build/coverage/coverage.xml build/coverage/ui/lcov.info@ui
 
 # The targets that run a tool on the host (docs/adr/ADR-0013.md).
 HOST_TARGETS = diag check-deps probe test-asr host-setup install-omlx
