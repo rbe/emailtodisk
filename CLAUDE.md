@@ -24,7 +24,7 @@ This project ships as the container image `ghcr.io/rbe/argos`, which runs `argos
 > **Local by default; remote only on an explicit, per-run request.** No cloud OCR and no telemetry,
 > ever. A hosted model may be used when the operator asks for it by flag (`--remote`),
 > never as a fallback and never from a config default. Every analysis records where it was
-> computed (since schema 6), so the archive can answer which of its contents a `argos` run sent out.
+> computed (since schema 6), so the archive can answer which of its contents an `argos` run sent out.
 > The second way out is the assistant of OrgMe: when the owner turns on its switch there, it passes what
 > the tools of `argos serve` answer to the AI provider of OrgMe, and `argos` does not record it.
 > Tests remain hermetic and offline unconditionally. ([ADR-0001](docs/adr/ADR-0001.md))

@@ -140,5 +140,5 @@ chats; all three are now settled:
 - `email_summary.md` became `unit_summary.md` (DECISIONS #1), with the old name kept in
   `ANALYSIS_OUTPUT_NAMES` as a read-never-written fallback
   ([wave 49](waves/49-the-pipeline-was-named-for-the-mail-it-no-longer-is.md)).
-  The CLI and application names were also settled in the same wave: `argos`, `import-imap`,
+  The CLI and application names were also settled in the same wave: `corpus` (since 0.18.0 `argos`), `import-imap`,
   `import-files`, `--archive-dir`. See [feature 29](features/29-naming-what-this-became.md).

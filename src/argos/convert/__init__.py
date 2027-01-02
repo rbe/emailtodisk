@@ -28,7 +28,7 @@ and table rows), ``rtf``, and ``textflow`` (paragraphs and cells into Markdown).
 
 The package imports nothing at load time. Each public name is imported from
 its module on first use (PEP 562), because the converters pull in MarkItDown,
-pytesseract and pdf2image, and a ``argos`` command that converts nothing
+pytesseract and pdf2image, and an ``argos`` command that converts nothing
 should not pay for them at start.
 """
 

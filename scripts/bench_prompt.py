@@ -126,7 +126,8 @@ def _source_tree(argv: list[str]) -> Path:
 SRC = _source_tree(sys.argv[1:])
 if not (SRC / "argos" / "__init__.py").is_file():
     raise SystemExit(
-        f"--src {SRC}: no argos package there. Point it at a checkout's src/."
+        f"--src {SRC}: no argos package there. Point it at a checkout's src/, "
+        "version 0.18.0 or newer."
     )
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(SRC))

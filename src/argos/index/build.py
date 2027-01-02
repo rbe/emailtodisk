@@ -1311,7 +1311,7 @@ def _move_into_place(built: Path, building: Path, destination: Path) -> None:
 def _remove_journals(destination: Path) -> None:
     """Delete what SQLite left beside the index that is about to be replaced.
 
-    A `argos serve` that was stopped during a write in place leaves a rollback
+    An `argos serve` that was stopped during a write in place leaves a rollback
     journal. SQLite would play it back into the new file at the next open, and
     the new index would then hold old rows, or be damaged.
     """
