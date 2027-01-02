@@ -106,7 +106,7 @@ IMAGE ?= ghcr.io/rbe/emailtodisk
 HOST_PORT = 8447
 RUN_IMAGE = 1
 # Set with = for the same reason: an exported RUN_BIND must not publish the
-# archive on the network, because serve has no login.
+# archive on the network, because serve has no login without the login service.
 RUN_BIND = 127.0.0.1
 # The archive of make run. The default is an empty folder below build/, so make
 # run reads no real mail by surprise. It is set with = and not ?=, so an
@@ -148,10 +148,10 @@ HUB_PATH = hub=$${HF_HUB_CACHE:-$${HUGGINGFACE_HUB_CACHE:-$${HF_HOME:-$${XDG_CAC
 HUB_FIND = $(HUB_PATH); if [ -d "$$hub" ]; then hub=$$(cd "$$hub" && pwd); else hub=; fi
 # The speech models go in read-only, at HF_HUB_CACHE of the Containerfile.
 HUB_MOUNT = $${hub:+-v "$$hub:/var/cache/huggingface/hub:ro"}
-RUN_PREPARE = $(HUB_FIND); mkdir -p "$(RUN_ARCHIVE)"; \
+RUN_PREPARE = $(HUB_FIND); $(TOKEN_CHECK); mkdir -p "$(RUN_ARCHIVE)"; \
 	if [ -n "$(RUN_IMPORT)" ] && [ ! -d "$(RUN_IMPORT)" ]; then echo "run: IMPORT_DIR $(RUN_IMPORT) is no folder." >&2; exit 1; fi; \
 	if [ -n "$(RUN_INTERACTIVE)" ]; then echo "run: RUN_INTERACTIVE starts no AI service, so there is no model." >&2; fi; \
-	$(AI_FOLDERS)
+	$(AI_FOLDERS); $(LOGIN_PREPARE)
 # The model comes from the AI service of rbe/orgme-ai, which stands beside corpus in
 # one pod (docs/adr/ADR-0001.md). make build and make image in the checkout of
 # rbe/orgme-ai build AI_IMAGE. Without that image corpus starts and has no model. The
@@ -173,7 +173,22 @@ POD_MEMBER_ARGS = $(AI_SERVICE_ARGS) $(if $(filter Darwin,$(shell uname -s)),$(A
 RUN_ARGS = -v "$$(cd "$(RUN_ARCHIVE)" && pwd):/archive:Z" \
 	$(if $(RUN_IMPORT),-v "$$(cd "$(RUN_IMPORT)" && pwd):$$(cd "$(RUN_IMPORT)" && pwd):ro" -e "CORPUS_IMPORT_DIR=$$(cd "$(RUN_IMPORT)" && pwd)") \
 	$(if $(wildcard $(CONFIG_FILE)),-v "$(abspath $(CONFIG_FILE)):/app/config.json:ro") \
-	$(HUB_MOUNT) $(AI_CLIENT_ARGS)
+	$(HUB_MOUNT) $(AI_CLIENT_ARGS) $(TOKEN_ARGS) $(LOGIN_ARGS)
+# A program sends the token of ORGME_TOKEN_FILE. The variable names a file with mode 600
+# by its absolute path (docs/adr/ADR-0019.md).
+TOKEN_ARGS = $${ORGME_TOKEN_FILE:+-e ORGME_TOKEN_FILE=/api-token -v "$$ORGME_TOKEN_FILE:/api-token:ro,z"}
+# A wrong file stops make run here, before it replaces the running pod.
+TOKEN_CHECK = case "$${ORGME_TOKEN_FILE:-/}" in (/*) ;; (*) echo "ORGME_TOKEN_FILE must be an absolute path." >&2; exit 1 ;; esac; \
+	if [ -n "$${ORGME_TOKEN_FILE:-}" ] && [ -z "$$(find "$$ORGME_TOKEN_FILE" -prune -type f -perm 600)" ]; then \
+	echo "ORGME_TOKEN_FILE must name a file with mode 600." >&2; exit 1; fi
+# With the image of the login service rbe/orgme-login, make run also starts that service,
+# prints its sign-in link, and mounts the client folder of emailtodisk (docs/adr/ADR-0019.md).
+# LOGIN_PREPARE sets the shell variable login_client, which LOGIN_ARGS reads in the same recipe.
+LOGIN_IMAGE ?= localhost/orgme-login:local
+LOGIN_STATE_DIR ?= $${XDG_STATE_HOME:-$$HOME/.local/state}/orgme-login
+LOGIN_SERVICE = LOGIN_IMAGE="$(LOGIN_IMAGE)" LOGIN_STATE_DIR="$(LOGIN_STATE_DIR)" sh scripts/login-service.sh emailtodisk
+LOGIN_PREPARE = login_client=$$($(LOGIN_SERVICE) "$(HOST_PORT)" 8447) || exit 1
+LOGIN_ARGS = $${login_client:+-e ORGME_LOGIN_CLIENT_DIR=/login-client -v "$$login_client:/login-client:ro,z"}
 # An empty archive answers /api/overview with has_index false, and / is the
 # React page. serve speaks https only (docs/adr/ADR-0020.md), as the HTTP
 # smoke check of container.mk asks.
@@ -291,12 +306,16 @@ include .claude/skills/r-node/node.mk
 
 # Project targets in Podman.
 
-.PHONY: config testdata demo-data _demo-data quote-stall test-ocr test-model test-relations clean
+.PHONY: sign-in config testdata demo-data _demo-data quote-stall test-ocr test-model test-relations clean
 
 # The tool image is PYTHON_IMAGE, so every $(PYTHON) of the skills needs it.
 # The contract targets build or load it themselves. The targets of the
 # next line are no contract targets, so they depend on tool-image. Host mode has no image.
 toon check-docs test-ocr test-model test-relations: tool-image
+
+sign-in: ## Print a new sign-in link of the login service
+	@client=$$($(LOGIN_SERVICE) 8447 8447) || exit 1; \
+	if [ -z "$$client" ]; then echo "sign-in: the image $(LOGIN_IMAGE) is missing. Without it, emailtodisk needs no sign-in." >&2; exit 1; fi
 
 # The CLI renders config.json from the settings defaults themselves. A
 # template written out here would be a second copy of those defaults.

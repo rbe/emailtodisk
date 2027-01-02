@@ -207,7 +207,7 @@ def _started(monkeypatch):
         def server_close(self):
             return None
 
-    def _fake(settings, host, port, tls_context, token=""):
+    def _fake(settings, host, port, tls_context, token="", login=None):
         seen.update(archive=settings.output_dir, host=host, port=port, token=token)
         seen["https"] = tls_context is not None
         return _Stopped()

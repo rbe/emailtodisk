@@ -141,6 +141,7 @@ async function request<T>(
     throw new RequestFailed(0, "");
   }
   if (!response.ok) {
+    tellSignedOut(response);
     throw new RequestFailed(response.status, await errorMessage(response));
   }
   const body = (await response.json()) as T;
@@ -149,6 +150,15 @@ async function request<T>(
     document.dispatchEvent(new CustomEvent(WROTE_EVENT, { detail: { path } }));
   }
   return body;
+}
+
+// Fired on document when the server asks for a sign-in, which ended while the
+// page is open.
+export const SIGNED_OUT_EVENT = "corpus:signed-out";
+
+function tellSignedOut(response: Response): void {
+  if (response.status === 401)
+    document.dispatchEvent(new CustomEvent(SIGNED_OUT_EVENT));
 }
 
 // Fired on document after each successful write, so that the notice of a stale
@@ -996,7 +1006,10 @@ export async function fetchFileText(
       throw cause;
     throw new RequestFailed(0, "");
   }
-  if (!response.ok) throw new RequestFailed(response.status, "");
+  if (!response.ok) {
+    tellSignedOut(response);
+    throw new RequestFailed(response.status, "");
+  }
   return response.text();
 }
 

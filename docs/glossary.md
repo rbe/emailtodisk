@@ -26,7 +26,9 @@ Each row is one term that the user and the agents use for one thing. `r-record` 
 | import job | One import that `corpus serve` runs beside its requests, with a state, a progress, and a result. | `src/email_to_disk/serve/import_jobs.py` |
 | index | The derived SQLite database `.index.sqlite3` that `corpus index` builds by reading the archive. | `src/email_to_disk/index/build.py` |
 | knowledge | The register of a unit that holds reference text, which `summarize` keeps searchable without a model call. | `src/email_to_disk/analysis/knowledge.py` |
+| link pass | The value in a link of a stored web page that stands for the sign-in of the owner, because the frame of that page sends no cookie. | `src/email_to_disk/serve/login_gate.py` |
 | local model | The language model on the machine of the operator, such as one of Ollama or oMLX, that the AI service names. | `src/email_to_disk/llm/factory.py` |
+| login service | The program of `rbe/orgme-login` that signs the browser of the owner in, for OrgMe and each app that runs on its own. | `src/email_to_disk/serve/login_service.py` |
 | No Text Found | The outcome of `convert` for an attachment that it read and that holds no text or no speech; only `convert --force` reads it again. | `src/email_to_disk/archive/provenance.py` |
 | people.json | The file in the archive root that holds the people, groups, and topics that the operator maintains. | `src/email_to_disk/index/people.py` |
 | person | One human being with names and addresses, an entry of the key `people` in `people.json`. | `src/email_to_disk/index/people_edit.py` |

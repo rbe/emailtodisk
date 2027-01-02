@@ -145,11 +145,13 @@ def webpage_file(
     path: str,
     url: str = "",
     form: str = "",
+    link_pass: str = "",
 ) -> dict:
     """One stored response of the WARC at ``path`` as ``unit_file`` returns a file, or ``error``.
 
     ``url`` picks a response (default: the page); ``form`` ``"sent"`` skips the
-    rendered form. The keys are those of ``unit_file``: ``body``,
+    rendered form. A link to a stored page carries ``link_pass``, if one is
+    given (``serve/login_gate.py``). The keys are those of ``unit_file``: ``body``,
     ``content_type``, ``disposition``, ``csp``, ``filename``, ``path``.
     """
     root, target, refusal = unit_file_target(storage_or_root, path)
@@ -194,7 +196,11 @@ def webpage_file(
         }
     html = _decode(body, shown_entry.charset)
     rewriter = _Rewriter(
-        warc, relative, entry.url, drop_noscript=shown_entry is not entry
+        warc,
+        relative,
+        entry.url,
+        drop_noscript=shown_entry is not entry,
+        link_pass=link_pass,
     )
     return {
         **result,
@@ -204,9 +210,10 @@ def webpage_file(
     }
 
 
-def webpage_href(warc_path: str, url: str) -> str:
+def webpage_href(warc_path: str, url: str, link_pass: str = "") -> str:
     """The ``/api/webpage`` address of one stored response."""
-    return f"{ROUTE}?path={quote(warc_path, safe='')}&url={quote(url, safe='')}"
+    address = f"{ROUTE}?path={quote(warc_path, safe='')}&url={quote(url, safe='')}"
+    return f"{address}&pass={quote(link_pass, safe='')}" if link_pass else address
 
 
 def _index(path: Path) -> _Warc:
@@ -300,11 +307,18 @@ class _Rewriter(HTMLParser):
     """Re-emits the document token by token, with the rewrites of the module docstring."""
 
     def __init__(
-        self, warc: _Warc, warc_path: str, page_url: str, *, drop_noscript: bool
+        self,
+        warc: _Warc,
+        warc_path: str,
+        page_url: str,
+        *,
+        drop_noscript: bool,
+        link_pass: str = "",
     ) -> None:
         super().__init__(convert_charrefs=False)
         self._warc = warc
         self._warc_path = warc_path
+        self._link_pass = link_pass
         self._base = page_url
         self._base_set = False
         self._dropped = set(_DROPPED_WITH_CONTENT)
@@ -463,7 +477,9 @@ class _Rewriter(HTMLParser):
             return [("href", href)], False
         absolute = urljoin(self._base, raw)
         if _key(absolute) in self._warc.responses:
-            return [("href", webpage_href(self._warc_path, absolute))], False
+            return [
+                ("href", webpage_href(self._warc_path, absolute, self._link_pass))
+            ], False
         shown = _shown(absolute)
         if urlsplit(absolute).scheme.lower() not in _LIVE_SCHEMES:
             return [("title", f"Not archived: {shown}")], False
