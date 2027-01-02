@@ -65,7 +65,10 @@ BUILD_CMD = set -eu; \
 	$(THIS_MAKE) --no-print-directory image-ci
 # The check of @rbe/orgme-contract reads shared/openapi.json (docs/adr/ADR-2026-12-13-r22.md).
 CONTRACT_CHECK_CMD = $(NODE) npm exec -- orgme-contract-check ../shared/openapi.json
-TEST_CMD = $(DEV) -m pytest -q -p no:cacheprovider $(ARGS) && $(NODE_DEPS) && $(NODE) npm exec -- vitest run && $(CONTRACT_CHECK_CMD)
+# Vitest writes every test to this file, a path from ui/. The terminal shows only
+# failed tests and the totals.
+VITEST_REPORT = ../build/test-results/vitest.xml
+TEST_CMD = $(DEV) -m pytest -q -p no:cacheprovider $(ARGS) && $(NODE_DEPS) && $(NODE) npm exec -- vitest run $(VITEST_ARGS) && $(CONTRACT_CHECK_CMD)
 INTEGRATION_CMD = true
 FORMAT_CMD = $(RUFF) format --check $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- prettier --check .
 FORMAT_FIX_CMD = $(RUFF) format $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec -- prettier --write .
@@ -77,14 +80,14 @@ LINT_CMD = $(RUFF) check $(RUFF_EXCLUDES) && $(NODE_DEPS) && $(NODE) npm exec --
 TEST_CHANGED_CMD = $(DEV) .claude/skills/r-project-report/scripts/pytest_cover.py changed; \
 	page=$$(sed -n 's|^ui/\(src/.*\)$$|\1|p' build/coverage/changed.txt | tr '\n' ' '); \
 	if [ -z "$$page" ]; then printf '%s\n' "test-changed: no file of the React page changed."; \
-	else $(NODE_DEPS); $(NODE) npm exec -- vitest related --run $$page; fi
+	else $(NODE_DEPS); $(NODE) npm exec -- vitest related --run $(VITEST_ARGS) $$page; fi
 COVERAGE_CMD = set -eu; \
 	$(DEV) .claude/skills/r-project-report/scripts/pytest_cover.py cover; \
 	$(NODE_DEPS); \
-	$(NODE) npm exec -- vitest run --coverage; \
+	$(NODE) npm exec -- vitest run --coverage $(VITEST_ARGS) $(VITEST_COVERAGE_ARGS); \
 	$(DIFF_COVER_ALL)
 # diff-cover reads both reports. The paths in the lcov file are relative to ui/.
-COVERAGE_REPORTS = build/coverage/coverage.xml ui/coverage/lcov.info@ui
+COVERAGE_REPORTS = build/coverage/coverage.xml build/coverage/ui/lcov.info@ui
 
 # The targets that run a tool on the host (docs/adr/ADR-0013.md).
 HOST_TARGETS = diag check-deps probe test-asr host-setup install-omlx
